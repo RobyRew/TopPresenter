@@ -403,11 +403,15 @@ struct MainControlView: View {
 
         func updateNSView(_ nsView: NSView, context: Context) {
             let id = toolbarID
+            let key = "tp_toolbarDisplayModeSeeded_\(id)"
+            // Once seeded there is nothing to do. This runs on every render of
+            // the window root — every selection — and used to queue a block
+            // each time regardless.
+            guard !UserDefaults.standard.bool(forKey: key) else { return }
             // The NSToolbar is attached after SwiftUI lays this out, so reaching
             // for it synchronously finds nothing.
             DispatchQueue.main.async {
                 guard let toolbar = nsView.window?.toolbar else { return }
-                let key = "tp_toolbarDisplayModeSeeded_\(id)"
                 guard !UserDefaults.standard.bool(forKey: key) else { return }
                 UserDefaults.standard.set(true, forKey: key)
                 toolbar.displayMode = .iconAndLabel

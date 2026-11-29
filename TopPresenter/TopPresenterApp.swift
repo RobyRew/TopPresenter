@@ -8,6 +8,7 @@
 import SwiftUI
 import SwiftData
 import CoreSpotlight
+import Combine
 
 @main
 struct TopPresenterApp: App {
@@ -182,12 +183,40 @@ struct MainWindowRoot: View {
             // same value via the global `appAccent`. On „Sistem” the tint is
             // NIL — inheriting the real macOS accent (see AccentStore.tintOverride).
             .tint(AccentStore.shared.tintOverride)
+            // A Bible replaced or deleted by a background job, or a song deleted
+            // from another window, left this window's selection pointing at a
+            // row that no longer exists — and the next read of it faulted a
+            // deleted object. Checked whenever the library changes. Posts can
+            // come from an import's thread, so this hops to the main queue.
+            .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)
+                .receive(on: DispatchQueue.main)) { _ in
+                validateSelection()
+            }
             // System Spotlight result clicked → jump straight to the item.
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
                 guard let raw = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
                       let (kind, id) = SpotlightIndexer.parse(identifier: raw) else { return }
                 openFromSpotlight(kind: kind, id: id)
             }
+    }
+
+    /// Drop selections whose rows are gone. One indexed count each.
+    private func validateSelection() {
+        if let module = libraryManager.selectedBibleModule {
+            let id = module.id
+            let d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearBibleSelection() }
+        }
+        if let song = libraryManager.selectedSong {
+            let id = song.id
+            let d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearSongSelection() }
+        }
+        if let schedule = libraryManager.selectedSchedule {
+            let id = schedule.id
+            let d = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSchedule = nil }
+        }
     }
 
     private func openFromSpotlight(kind: String, id: UUID) {

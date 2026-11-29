@@ -95,6 +95,9 @@ struct BibleView: View {
             Button(String(localized: "Cancel", comment: "Alert button"), role: .cancel) { }
             Button(String(localized: "Delete", comment: "Alert button"), role: .destructive) {
                 if let module = moduleToDelete {
+                    // Released BEFORE the delete: the row goes away as SQL,
+                    // and the alert message reads this state.
+                    moduleToDelete = nil
                     deleteBibleModule(module)
                 }
             }

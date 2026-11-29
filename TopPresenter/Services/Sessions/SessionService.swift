@@ -83,6 +83,7 @@ enum SessionService {
             payload.songKey = HistoryStore.songKey(ccli: song.ccliNumber, title: song.title,
                                                    source: song.collection?.sourceFormat ?? "")
             payload.songTitle = song.title
+            payload.songID = song.id.uuidString
             payload.versionID = version?.id.uuidString ?? ""
             payload.versionName = version?.name ?? ""
             let subtitle = [song.author, version?.name ?? ""]
@@ -129,14 +130,30 @@ private struct BibleItemResolver: SessionItemResolving {
         guard let module = modules.first(where: { $0.abbreviation.lowercased() == wanted }) else {
             return .missing(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
         }
-        guard let book = module.books.first(where: { $0.bookNumber == p.bookNumber }),
-              let chapter = book.chapters.first(where: { $0.chapterNumber == p.chapter }) else {
+        // Targeted fetches, ONE relationship hop each (a predicate may not
+        // traverse two). Walking `module.books` → `book.chapters` →
+        // `chapter.verses` on every render of the session panel pinned whole
+        // modules in the main context.
+        let moduleID = module.id, bookNumber = p.bookNumber, chapterNumber = p.chapter
+        var bookQuery = FetchDescriptor<BibleBook>(
+            predicate: #Predicate { $0.module?.id == moduleID && $0.bookNumber == bookNumber })
+        bookQuery.fetchLimit = 1
+        guard let book = (try? context.fetch(bookQuery))?.first else {
+            return .missing(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
+        }
+        let bookID = book.id
+        var chapterQuery = FetchDescriptor<BibleChapter>(
+            predicate: #Predicate { $0.book?.id == bookID && $0.chapterNumber == chapterNumber })
+        chapterQuery.fetchLimit = 1
+        guard let chapter = (try? context.fetch(chapterQuery))?.first else {
             return .missing(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
         }
         let end = max(p.verseEnd, p.verseStart)
-        let verses = chapter.verses
-            .filter { $0.verseNumber >= p.verseStart && $0.verseNumber <= end }
-            .sorted { $0.verseNumber < $1.verseNumber }
+        let chapterID = chapter.id, start = p.verseStart
+        let verseQuery = FetchDescriptor<BibleVerse>(
+            predicate: #Predicate { $0.chapter?.id == chapterID && $0.verseNumber >= start && $0.verseNumber <= end },
+            sortBy: [SortDescriptor(\.verseNumber)])
+        let verses = (try? context.fetch(verseQuery)) ?? []
         guard !verses.isEmpty else {
             return .missing(String(localized: "Versetele \(p.verseStart)-\(end) lipsesc", comment: "Missing session item reason"))
         }
@@ -157,10 +174,22 @@ private struct SongItemResolver: SessionItemResolving {
             if !item.content.isEmpty { return .text(title: item.title, content: item.content) }
             return .missing(String(localized: "Cântec fără referință", comment: "Missing session item reason"))
         }
+        // The song's own id first — indexed, one row, and it survives renames.
+        var song: Song?
+        if let id = UUID(uuidString: p.songID) {
+            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
+            d.fetchLimit = 1
+            song = (try? context.fetch(d))?.first
+        }
+        func matchesKey(_ s: Song) -> Bool {
+            HistoryStore.songKey(ccli: s.ccliNumber, title: s.title,
+                                 source: s.collection?.sourceFormat ?? "") == p.songKey
+        }
         // FAST PATH: "ccli:NNN" keys resolve via an indexed predicate — a 60k-song
         // library must never be fetched wholesale just to find one song.
-        let song: Song?
-        if p.songKey.hasPrefix("ccli:") {
+        if song != nil {
+            // found by id
+        } else if p.songKey.hasPrefix("ccli:") {
             let ccli = String(p.songKey.dropFirst(5))
             var d = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli })
             d.fetchLimit = 8
@@ -169,11 +198,16 @@ private struct SongItemResolver: SessionItemResolving {
                                      source: $0.collection?.sourceFormat ?? "") == p.songKey
             }
         } else {
-            // Title-based keys need the normalized comparison — full scan fallback.
-            let songs = (try? context.fetch(FetchDescriptor<Song>())) ?? []
-            song = songs.first {
-                HistoryStore.songKey(ccli: $0.ccliNumber, title: $0.title,
-                                     source: $0.collection?.sourceFormat ?? "") == p.songKey
+            // The stored title, exactly — `title` is indexed. The session panel
+            // resolves every row on every render, and this used to fetch the
+            // WHOLE library (40 000 songs, a regular expression each) per row.
+            let title = p.songTitle
+            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.title == title })
+            d.fetchLimit = 16
+            song = ((try? context.fetch(d)) ?? []).first(where: matchesKey)
+            if song == nil {
+                // Last resort, for a title that changed since: the normalized scan.
+                song = ((try? context.fetch(FetchDescriptor<Song>())) ?? []).first(where: matchesKey)
             }
         }
         guard let song else {
@@ -191,10 +225,15 @@ private struct MediaItemResolver: SessionItemResolving {
     let itemType = "media"
 
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
-        let items = (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
-        if let byID = items.first(where: { $0.id.uuidString == p.mediaID }) { return .media(byID) }
+        if let id = UUID(uuidString: p.mediaID) {
+            var d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
+            d.fetchLimit = 1
+            if let byID = (try? context.fetch(d))?.first { return .media(byID) }
+        }
         let name = p.mediaName.isEmpty ? item.title : p.mediaName
-        if let byName = items.first(where: { $0.name == name }) { return .media(byName) }
+        var byNameQuery = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.name == name })
+        byNameQuery.fetchLimit = 1
+        if let byName = (try? context.fetch(byNameQuery))?.first { return .media(byName) }
         return .missing(String(localized: "Fișierul media „\(name)” lipsește", comment: "Missing session item reason"))
     }
 }

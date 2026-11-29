@@ -323,6 +323,14 @@ nonisolated final class ExportService {
         if !media.isEmpty { dict["media"] = media }
         if song.verified { dict["verified"] = true }
         dict["versions"] = song.sortedVersions.map { versionDictV2($0) }
+        if song.versions.isEmpty {
+            // A song from before versions existed keeps its lyrics ONLY in the
+            // flattened cache. Exported without it, it arrived with no lyrics at
+            // all; the importer reads this legacy array when `versions` is empty.
+            dict["verses"] = song.sortedVerses.map {
+                ["label": $0.label, "verseType": $0.verseType, "text": $0.text, "order": $0.order] as [String: Any]
+            }
+        }
         if let ext = decodeExt(song.extensionsJSON) { dict["_extensions"] = ext }
         return dict
     }

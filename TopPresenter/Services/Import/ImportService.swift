@@ -293,16 +293,32 @@ final class ImportService {
         // for at most one module, to decide how. A genuinely new Bible — the
         // common case — now walks nothing at all.
         let incomingCheap = cheapIdentity(of: result)
-        let matchIndex = existingModules.firstIndex {
-            incomingCheap.identityMatch(with: cheapIdentity(of: $0)) != nil
+        // EVERY module that might be the same translation, not only the first.
+        // A "Keep both" copy used to carry the original's contentID, and only
+        // the first cheap match was compared — so a file identical to the copy
+        // was never recognised, and every re-import added one more copy.
+        let candidates = existingModules.indices.filter {
+            incomingCheap.identityMatch(with: cheapIdentity(of: existingModules[$0])) != nil
         }
-        let verdict: DuplicateVerdict = matchIndex.map { index in
-            // Re-run the full comparison against the single candidate, then put
-            // its real index back — the resolver saw a one-element array.
-            DuplicateResolver.verdict(for: identity(of: result),
-                                      against: [identity(of: existingModules[index])])
-                .reindexed(to: index)
-        } ?? .unique
+        var verdict: DuplicateVerdict = .unique
+        if !candidates.isEmpty {
+            func rank(_ v: DuplicateVerdict) -> Int {
+                switch v {
+                case .identical: return 3
+                case .sameIdentityDifferentContent: return 2
+                case .probable: return 1
+                case .unique: return 0
+                }
+            }
+            let incomingFull = identity(of: result)
+            for index in candidates {
+                let v = DuplicateResolver.verdict(for: incomingFull,
+                                                  against: [identity(of: existingModules[index])])
+                    .reindexed(to: index)
+                if rank(v) > rank(verdict) { verdict = v }
+                if rank(verdict) == 3 { break }
+            }
+        }
         if case .identical(let match) = verdict {
             await progressHandler?(1.0, String(localized: "Already in the library", comment: "Import progress"))
             return BibleImportOutcome(module: existingModules[match.existingIndex],
@@ -310,7 +326,12 @@ final class ImportService {
         }
 
         var resolvedName = result.moduleName
-        if let existing = verdict.existingIndex.map({ existingModules[$0] }) {
+        /// The module a `.replace` removes — AFTER the new one is written.
+        var replacing: UUID?
+        var freshContentID = false
+        switch verdict {
+        case .sameIdentityDifferentContent(let match):
+            let existing = existingModules[match.existingIndex]
             switch resolution {
             case .ask:
                 throw BibleConflict(
@@ -329,10 +350,21 @@ final class ImportService {
                 await progressHandler?(1.0, String(localized: "Complete!", comment: "Import progress"))
                 return BibleImportOutcome(module: existing, action: .merged)
             case .replace:
-                modelContext.delete(existing)
+                // Deleting first and writing second left the library with NO
+                // copy of the translation whenever the write failed — and the
+                // in-memory cascade faulted all 31 000 verses to do it.
+                replacing = existing.id
             case .keepBoth:
                 resolvedName = uniqueModuleName(result.moduleName, modelContext: modelContext)
+                freshContentID = true
             }
+        case .probable:
+            // Only a shared NAME (neither has an abbreviation): a different
+            // translation. Replacing or merging into it would destroy or graft
+            // into the wrong Bible, so it is imported beside it.
+            resolvedName = uniqueModuleName(result.moduleName, modelContext: modelContext)
+        case .unique, .identical:
+            break
         }
 
         await progressHandler?(0.5, String(localized: "Importing books...", comment: "Import progress"))
@@ -371,7 +403,8 @@ final class ImportService {
             extensionsJSON: result.extensionsJSON,
             // Keep the incoming identity when the file states one, so the same
             // module landing in two libraries stays one module.
-            contentID: result.contentID.isEmpty ? UUID().uuidString : result.contentID
+            // A kept-both copy is a different module and gets an identity of its own.
+            contentID: result.contentID.isEmpty || freshContentID ? UUID().uuidString : result.contentID
         )
         let totalBooks = result.books.count
 
@@ -393,6 +426,10 @@ final class ImportService {
         // store; a module this context had already materialised would keep its
         // `books` relationship cached as empty for the rest of its life.
         var bulkWritten: BibleModule?
+        /// The writer committed its transaction. From here the rows ARE in the
+        /// store, and falling back to the SwiftData loop would write the whole
+        /// Bible a second time.
+        var bulkCommitted = false
         do {
             guard usesBulkBibleWriter else { throw BulkWriterDisabled() }
             // Commit whatever is pending — a `.replace` deletion, most of all —
@@ -414,6 +451,7 @@ final class ImportService {
                     }
                 }
             )
+            bulkCommitted = true
             var descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == moduleID })
             descriptor.fetchLimit = 1
             let fetched = try modelContext.fetch(descriptor).first
@@ -431,7 +469,13 @@ final class ImportService {
             fetched?.importDate = Date()
             bulkWritten = fetched
         } catch {
+            if bulkCommitted { throw error }
             BibleBulkWriter.noteDecline(error)
+        }
+        if bulkCommitted, bulkWritten == nil {
+            // Written, but not readable back on this context — refuse rather
+            // than write it again through the fallback.
+            throw CocoaError(.fileReadUnknown)
         }
 
         let wroteInBulk = bulkWritten != nil
@@ -441,7 +485,13 @@ final class ImportService {
         // counted rather than saving per book.
         var pendingRows = 0
 
+        // The fallback saves every `saveEveryRows` rows, so a failure part-way
+        // used to leave a module with only some of its books committed — and a
+        // re-import then matched it as "the same translation, different content"
+        // and added a copy. A failure takes the partial module back out.
+        do {
         for (index, importBook) in result.books.enumerated() where !wroteInBulk {
+            if Task.isCancelled { throw CancellationError() }
             // autoreleasepool: the chapter/verse loops churn thousands of
             // transient Foundation objects — drain them per book so a whole-Bible
             // import can't balloon the heap (the malloc-corruption crash class).
@@ -514,10 +564,26 @@ final class ImportService {
 
         await progressHandler?(0.95, String(localized: "Saving...", comment: "Import progress"))
         if modelContext.hasChanges { try modelContext.save() }
+        } catch {
+            if !wroteInBulk {
+                let partialID = module.id
+                modelContext.rollback()
+                try? modelContext.delete(model: BibleModule.self, where: #Predicate { $0.id == partialID })
+                try? modelContext.save()
+            }
+            throw error
+        }
+        // The new module is stored; only now does the one it replaces go — as
+        // SQL, without faulting its verses. If this fails the operator has both
+        // editions, which loses nothing.
+        if let replacing {
+            try? modelContext.delete(model: BibleModule.self, where: #Predicate { $0.id == replacing })
+            try? modelContext.save()
+        }
         await progressHandler?(1.0, String(localized: "Complete!", comment: "Import progress"))
 
         return BibleImportOutcome(module: bulkWritten ?? module,
-                                  action: resolution == .replace && verdict.isDuplicate ? .replaced : .imported)
+                                  action: replacing != nil ? .replaced : .imported)
     }
 
     /// Total verse count of a parsed result (for the conflict dialog stats).
@@ -598,12 +664,17 @@ final class ImportService {
                         crossRefsJSON: BibleRichData.encode(iv.crossReferences),
                         hasWordsOfChrist: iv.hasWordsOfChrist,
                         gloss: iv.gloss,
+                        poetryIndent: iv.poetryIndent,
                         extensionsJSON: iv.extensionsJSON
                     )
                     verse.chapter = chapter
                 }
             }
         }
+        // The module's content changed under the same id. The verse search
+        // index is cached per module and stamped with `importDate`; without a
+        // new stamp the merged verses were never searchable.
+        module.importDate = Date()
     }
 
     /// Auto-detect Bible format from file content and extension.
@@ -848,7 +919,16 @@ final class ImportService {
     nonisolated struct SongBatchResult {
         var collection: SongCollection?
         var importedTitles: [String] = []
+        /// Added as an arrangement of a song that was already there.
+        var mergedTitles: [String] = []
+        /// Replaced a song that was already there.
+        var replacedTitles: [String] = []
+        /// Not written: already in the library (identical content), or the
+        /// policy said skip. With what they matched on, for the summary.
+        var skipped: [(title: String, matchedOn: String)] = []
         var failures: [(file: String, reason: String)] = []
+        /// Stopped by the operator. What was saved before that stays saved.
+        var wasCancelled = false
 
         /// The part of the result that can leave the actor that produced it.
         ///
@@ -857,7 +937,11 @@ final class ImportService {
         /// it anyway — the coordinator reports titles and failures.
         var sendableSummary: SongImportSummary {
             SongImportSummary(importedTitles: importedTitles,
-                              failures: failures.map { .init(file: $0.file, reason: $0.reason) })
+                              mergedTitles: mergedTitles,
+                              replacedTitles: replacedTitles,
+                              skipped: skipped.map { .init(title: $0.title, matchedOn: $0.matchedOn) },
+                              failures: failures.map { .init(file: $0.file, reason: $0.reason) },
+                              wasCancelled: wasCancelled)
         }
     }
 
@@ -866,8 +950,57 @@ final class ImportService {
             let file: String
             let reason: String
         }
+        nonisolated struct Skip: Sendable {
+            let title: String
+            let matchedOn: String
+        }
         var importedTitles: [String] = []
+        var mergedTitles: [String] = []
+        var replacedTitles: [String] = []
+        var skipped: [Skip] = []
         var failures: [Failure] = []
+        var wasCancelled = false
+    }
+
+    /// The identity of a parsed song — built the same way as
+    /// `songIdentity(of: Song)`, so a file and the song it produced compare equal.
+    nonisolated static func songIdentity(of result: SongImportResult) -> SongIdentity {
+        func text(_ s: SongImportSection) -> String { s.lines.map(\.text).joined(separator: "\n") }
+        let original = result.versions.first(where: \.isOriginal) ?? result.versions.first
+        let originalSections = original.map { $0.sections.sorted { $0.order < $1.order }.map(text) }
+            ?? result.verses.sorted { $0.order < $1.order }.map(\.text)
+        let allLyrics = result.versions.isEmpty
+            ? originalSections
+            : result.versions.flatMap { $0.sections.sorted { $0.order < $1.order }.map(text) }
+        return makeSongIdentity(ccli: result.ccliNumber, title: result.title,
+                                originalSections: originalSections, allLyrics: allLyrics,
+                                versionCount: max(result.versions.count, 1))
+    }
+
+    nonisolated static func songIdentity(of song: Song) -> SongIdentity {
+        let originalSections = song.activeVersion.map { $0.sortedSections.map(\.plainText) }
+            ?? song.sortedVerses.map(\.text)
+        let allLyrics = song.versions.isEmpty
+            ? originalSections
+            : song.sortedVersions.flatMap { $0.sortedSections.map(\.plainText) }
+        return makeSongIdentity(ccli: song.ccliNumber, title: song.title,
+                                originalSections: originalSections, allLyrics: allLyrics,
+                                versionCount: max(song.versions.count, 1))
+    }
+
+    nonisolated private static func makeSongIdentity(ccli: String, title: String, originalSections: [String],
+                                                     allLyrics: [String], versionCount: Int) -> SongIdentity {
+        let firstLine = originalSections.lazy
+            .flatMap { $0.split(separator: "\n", omittingEmptySubsequences: true) }
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .first { !$0.isEmpty } ?? ""
+        return SongIdentity(
+            ccliNumber: ccli.trimmingCharacters(in: .whitespacesAndNewlines),
+            normalizedTitle: normalizedSongKey(title),
+            normalizedFirstLine: normalizedSongKey(firstLine),
+            versionCount: versionCount,
+            sectionCount: originalSections.count,
+            lyricsDigest: ContentFingerprint.digest(of: allLyrics.joined(separator: "\n\n")))
     }
 
     /// Imports any mix of song FILES and/or DIRECTORIES into one collection.
@@ -892,6 +1025,12 @@ final class ImportService {
     ) async -> SongBatchResult {
         var result = SongBatchResult()
         let run = ImportRun()
+        // „Colecție nouă…" starts empty, and nothing stopped an import into a
+        // collection with no name — a blank row in the collection menu.
+        let trimmedName = collectionName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let collectionName = trimmedName.isEmpty
+            ? String(localized: "Cântece importate", comment: "Default name for a song collection")
+            : trimmedName
 
         // E6 — the scope has to stay open for the whole import (files are read
         // one at a time, well after this loop) and then actually be CLOSED.
@@ -920,9 +1059,34 @@ final class ImportService {
 
         guard !fileURLs.isEmpty else { return result }
 
-        // Duplicate-detection index (normalized title → existing song), built from the collection.
-        var index: [String: Song] = [:]
-        var indexBuilt = false
+        // Duplicates are found by IDENTITY (`SongIdentity`): a CCLI number is
+        // certain, the title AND the first line are strong, the title alone is
+        // weak. Matching on the title alone merged any two different songs
+        // that shared a name — the incoming one became an extra "arrangement"
+        // of the other — and re-importing a file added the same arrangement
+        // again, because identical content was never recognised.
+        var byTitle: [String: [Song]] = [:]
+        var byCCLI: [String: Song] = [:]
+        var identities: [UUID: SongIdentity] = [:]
+        func identity(of song: Song) -> SongIdentity {
+            if let known = identities[song.id] { return known }
+            let made = songIdentity(of: song)
+            identities[song.id] = made
+            return made
+        }
+        func remember(_ song: Song, as known: SongIdentity?) {
+            byTitle[normalizedSongKey(song.title), default: []].append(song)
+            let ccli = song.ccliNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !ccli.isEmpty, byCCLI[ccli] == nil { byCCLI[ccli] = song }
+            if let known { identities[song.id] = known }
+        }
+        func forget(_ song: Song) {
+            byTitle[normalizedSongKey(song.title)]?.removeAll { $0.id == song.id }
+            let ccli = song.ccliNumber.trimmingCharacters(in: .whitespacesAndNewlines)
+            if byCCLI[ccli]?.id == song.id { byCCLI[ccli] = nil }
+            identities[song.id] = nil
+            run.pendingCollectionMembers.removeAll { $0.id == song.id }
+        }
         func collection() -> SongCollection {
             if let existing = result.collection { return existing }
             let descriptor = FetchDescriptor<SongCollection>(
@@ -931,25 +1095,70 @@ final class ImportService {
             let col: SongCollection
             if let found = (try? modelContext.fetch(descriptor))?.first {
                 col = found
+                for s in col.songs { remember(s, as: nil) }
             } else {
                 col = SongCollection(name: collectionName, sourceFormat: "mixed")
                 modelContext.insert(col)
             }
             result.collection = col
-            if !indexBuilt {
-                for s in col.songs { index[normalizedSongKey(s.title)] = s }
-                indexBuilt = true
-            }
             return col
         }
 
-        for (offset, item) in fileURLs.enumerated() {
-            if isCancelled() { break }
+        // Saved in CHUNKS. The whole import used to be ONE unsaved transaction
+        // until the very end — every song, version and section of a 40 000-song
+        // import pending in memory at once, all of it lost if anything failed —
+        // and that one save was `try?`, so a failure still reported every song
+        // as imported.
+        let chunkSize = 500
+        var writtenSinceSave = 0
+        var savedMarks = (imported: 0, merged: 0, replaced: 0)
+        var wroteAnything = false
+        func flush() -> Bool {
+            if let col = result.collection, !run.pendingCollectionMembers.isEmpty {
+                // One assignment instead of thousands of single appends — see
+                // `ImportRun.pendingCollectionMembers`.
+                col.songs = col.songs + run.pendingCollectionMembers
+                run.pendingCollectionMembers.removeAll()
+            }
+            writtenSinceSave = 0
+            guard modelContext.hasChanges else { return true }
+            do {
+                try modelContext.save()
+                wroteAnything = true
+                savedMarks = (result.importedTitles.count, result.mergedTitles.count, result.replacedTitles.count)
+                return true
+            } catch {
+                // What this chunk claimed did not happen. Take it back out of
+                // the summary, undo it in memory, and say so.
+                let lost = (result.importedTitles.count - savedMarks.imported)
+                    + (result.mergedTitles.count - savedMarks.merged)
+                    + (result.replacedTitles.count - savedMarks.replaced)
+                result.importedTitles.removeLast(result.importedTitles.count - savedMarks.imported)
+                result.mergedTitles.removeLast(result.mergedTitles.count - savedMarks.merged)
+                result.replacedTitles.removeLast(result.replacedTitles.count - savedMarks.replaced)
+                modelContext.rollback()
+                result.failures.append((
+                    String(localized: "\(lost) songs", comment: "Import failure subject"),
+                    String(localized: "Could not be saved: \(error.localizedDescription)", comment: "Import error")))
+                return false
+            }
+        }
+
+        var saveFailed = false
+        // At most one progress report per 0.1 %: one per FILE was a main-actor
+        // hop and a progress-bar redraw for each of 40 000 songs.
+        var lastPermille = -1
+        fileLoop: for (offset, item) in fileURLs.enumerated() {
+            if isCancelled() { result.wasCancelled = true; break }
             let name = item.url.lastPathComponent
-            progressHandler?(
-                Double(offset) / Double(fileURLs.count),
-                String(localized: "Se importă \(name)…", comment: "Import progress")
-            )
+            let permille = offset * 1000 / max(fileURLs.count, 1)
+            if permille != lastPermille {
+                lastPermille = permille
+                progressHandler?(
+                    Double(offset) / Double(fileURLs.count),
+                    String(localized: "Se importă \(name)…", comment: "Import progress")
+                )
+            }
 
             guard let format = detectSongFormat(fileURL: item.url) else {
                 result.failures.append((name, String(localized: "Format necunoscut (acceptat: TopPresenter/OpenSong/OpenLyrics, ChordPro, TXT, PPTX, PPT).", comment: "Import error")))
@@ -965,32 +1174,55 @@ final class ImportService {
                 // ResurseCrestine per-letter exports). Apply duplicate handling per song.
                 let parsedSongs = try await importer.parseAll(fileURL: item.url)
                 let col = collection()
-                for parsed in parsedSongs {
-                    let key = normalizedSongKey(parsed.title)
+                for var parsed in parsedSongs {
+                    // Checked per SONG: one bundle can hold thousands.
+                    if isCancelled() { result.wasCancelled = true; break fileLoop }
+                    if parsed.sourceFile.isEmpty { parsed.sourceFile = name }
+                    let incoming = songIdentity(of: parsed)
+                    var candidates = byTitle[incoming.normalizedTitle] ?? []
+                    if !incoming.ccliNumber.isEmpty, let match = byCCLI[incoming.ccliNumber],
+                       !candidates.contains(where: { $0.id == match.id }) {
+                        candidates.insert(match, at: 0)
+                    }
+                    let verdict = DuplicateResolver.bestVerdict(for: incoming, against: candidates.map(identity(of:)))
 
-                    func makeNew(updateIndex: Bool) {
+                    func makeNew() {
                         let song = createSongFromResult(parsed, collection: col,
                                                         modelContext: modelContext, run: run)
                         applyFolderTag(item.parent, to: song)
-                        if updateIndex { index[key] = song }
-                        result.importedTitles.append(parsed.title)
+                        remember(song, as: incoming)
                     }
 
-                    if let existing = index[key] {
+                    switch verdict {
+                    case .unique, .probable:
+                        // A shared title and nothing else is not the same song.
+                        makeNew()
+                        result.importedTitles.append(parsed.title)
+                    case .identical(let match):
+                        result.skipped.append((parsed.title, match.matchedOn))
+                    case .sameIdentityDifferentContent(let match):
+                        let existing = candidates[match.existingIndex]
                         switch duplicateResolution {
                         case .addAsVersion:
                             appendVersions(from: parsed, to: existing)
-                            result.importedTitles.append(parsed.title)
+                            identities[existing.id] = nil
+                            result.mergedTitles.append(parsed.title)
                         case .replace:
+                            forget(existing)
                             modelContext.delete(existing)
-                            makeNew(updateIndex: true)
+                            makeNew()
+                            result.replacedTitles.append(parsed.title)
                         case .keepBoth:
-                            makeNew(updateIndex: false)
+                            makeNew()
+                            result.importedTitles.append(parsed.title)
                         case .skip:
-                            break
+                            result.skipped.append((parsed.title, match.matchedOn))
                         }
-                    } else {
-                        makeNew(updateIndex: true)
+                    }
+                    writtenSinceSave += 1
+                    if writtenSinceSave >= chunkSize, !flush() {
+                        saveFailed = true
+                        break fileLoop
                     }
                 }
             } catch {
@@ -998,14 +1230,8 @@ final class ImportService {
             }
         }
 
-        // One assignment instead of thousands of individual appends — see
-        // `ImportRun.pendingCollectionMembers`.
-        if let col = result.collection, !run.pendingCollectionMembers.isEmpty {
-            col.songs = col.songs + run.pendingCollectionMembers
-        }
-
-        if result.collection != nil {
-            try? modelContext.save()
+        if !saveFailed { _ = flush() }
+        if wroteAnything {
             Notification.Name.postLibraryChange(.song)
         }
         progressHandler?(1.0, String(localized: "Gata!", comment: "Import progress"))
@@ -1189,8 +1415,16 @@ final class ImportService {
         }
 
         // Clear the existing graph (cascade deletes sections) before rebuilding.
-        for v in song.versions { modelContext.delete(v) }
-        for verse in song.verses { modelContext.delete(verse) }
+        // DETACH first: a deleted object stays in the relationship until the
+        // save, and everything below reads `song.versions` — the original
+        // could otherwise resolve to the version being deleted, which is
+        // exactly what happened when a revert reused its id.
+        let oldVersions = song.versions
+        let oldVerses = song.verses
+        song.versions = []
+        song.verses = []
+        for v in oldVersions { modelContext.delete(v) }
+        for verse in oldVerses { modelContext.delete(verse) }
 
         let builtVersions = makeVersions(from: result)
         // E5 — restore the previous identities so anything referencing an
@@ -1212,20 +1446,8 @@ final class ImportService {
         }
         finalizeVersionMetadata(for: song)
 
-        // Flatten the active version into the SongVerse cache (legacy presenter / search / schedule).
-        var lyrics = ""
-        if let active = builtVersions.first {
-            for (i, sec) in active.sortedSections.enumerated() {
-                let verse = SongVerse(label: sec.label, verseType: sec.type, text: sec.plainText, order: i)
-                verse.song = song
-                lyrics += " " + sec.plainText
-            }
-        }
-        song.searchText = Song.makeSearchText(
-            title: song.title, titles: song.titles, author: song.author,
-            authorWords: song.authorWords, songNumber: song.songNumber,
-            songbookNumber: song.songbookNumber, lyrics: lyrics
-        )
+        // Flatten the ORIGINAL — chosen just above — not the first version.
+        song.rebuildFlattenedCache(in: modelContext)
         // Cancelling an edit changed nothing, so it must not look like an edit.
         // A real import deliberately does NOT take `result.modifiedDate`: that
         // is when the SENDER last touched the song, not when this library did.
@@ -1233,9 +1455,11 @@ final class ImportService {
         // resolver needs it to answer "is the incoming copy newer than mine?".
         if preservesTimestamps { song.modifiedDate = previousModifiedDate }
         // A batch posts this ONCE when it finishes. Per song it is both wasteful
-        // and a lie: the library has not settled until the import has.
+        // and a lie: the library has not settled until the import has. One song
+        // is NAMED, so the index re-projects that entry instead of re-walking
+        // all 40 000.
         if run == nil {
-            Notification.Name.postLibraryChange(.song)
+            Notification.Name.postSongChange([song.id])
         }
     }
 
@@ -1407,14 +1631,8 @@ final class ImportService {
     /// searchText, and re-link Song.songbook from the original's songbookName —
     /// call after changing which version is the original.
     static func applyOriginalVersionChange(for song: Song, modelContext: ModelContext) {
-        for verse in song.verses { modelContext.delete(verse) }
-        var lyrics = ""
+        song.rebuildFlattenedCache(in: modelContext)
         if let active = song.activeVersion {
-            for (i, sec) in active.sortedSections.enumerated() {
-                let verse = SongVerse(label: sec.label, verseType: sec.type, text: sec.plainText, order: i)
-                verse.song = song
-                lyrics += " " + sec.plainText
-            }
             if !active.songbookName.isEmpty {
                 let all = (try? modelContext.fetch(FetchDescriptor<Songbook>())) ?? []
                 song.songbook = all.first { $0.name == active.songbookName } ?? {
@@ -1424,11 +1642,6 @@ final class ImportService {
                 }()
             }
         }
-        song.searchText = Song.makeSearchText(
-            title: song.title, titles: song.titles, author: song.author,
-            authorWords: song.authorWords, songNumber: song.songNumber,
-            songbookNumber: song.songbookNumber, lyrics: lyrics
-        )
         song.modifiedDate = .now
         try? modelContext.save()
         Notification.Name.postSongChange([song.id])
@@ -1443,24 +1656,29 @@ final class ImportService {
         let versions = song.sortedVersions
         guard let first = versions.first else { return }
 
-        for v in versions.dropFirst() where !v.overridesMetadata {
-            let differs = v.key != first.key
-                || v.language != first.language
-                || v.author != first.author
-                || v.songbookName != first.songbookName
-                || v.songbookNumber != first.songbookNumber
-                || v.copyright != first.copyright
-                || v.ccliNumber != first.ccliNumber
-                || v.tempo != first.tempo
-                || v.style != first.style
+        // Respect an explicit still-valid choice; otherwise default the original
+        // to the first version that carries a songbook. Chosen FIRST, because
+        // the other versions inherit from the original — comparing them with
+        // version 1 stamped the wrong ones as "own data" whenever the original
+        // was not the first.
+        if !versions.contains(where: { $0.id.uuidString == song.originalVersionID }) {
+            let picked = versions.first(where: { !$0.songbookName.isEmpty }) ?? first
+            song.originalVersionID = picked.id.uuidString
+        }
+        let original = versions.first { $0.id.uuidString == song.originalVersionID } ?? first
+
+        for v in versions where v.id != original.id && !v.overridesMetadata {
+            let differs = v.key != original.key
+                || v.language != original.language
+                || v.author != original.author
+                || v.songbookName != original.songbookName
+                || v.songbookNumber != original.songbookNumber
+                || v.copyright != original.copyright
+                || v.ccliNumber != original.ccliNumber
+                || v.tempo != original.tempo
+                || v.style != original.style
             if differs { v.overridesMetadata = true }
         }
-
-        // Respect an explicit still-valid choice; otherwise default the original
-        // to the first version that carries a songbook.
-        if versions.contains(where: { $0.id.uuidString == song.originalVersionID }) { return }
-        let original = versions.first(where: { !$0.songbookName.isEmpty }) ?? first
-        song.originalVersionID = original.id.uuidString
     }
 
     /// Normalized key for duplicate detection (diacritic- and case-insensitive, whitespace-collapsed).

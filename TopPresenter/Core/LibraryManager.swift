@@ -420,7 +420,7 @@ final class LibraryManager {
         layout: String = "inline",
         showPrefix: Bool = false
     ) -> Int {
-        guard selectedChapter != nil else { return 0 }
+        guard let chapter = selectedChapter else { return 0 }
         let sorted = cachedSortedVerses
         guard !sorted.isEmpty else { return 0 }
 
@@ -432,7 +432,15 @@ final class LibraryManager {
             startIndex = 0
         }
 
-        return Self.versesCountThatFits(
+        // The preview panel reads this up to four times per render, and each
+        // answer lays out the verse text once per candidate verse — quadratic in
+        // the passage. Remember the last answer for the same inputs.
+        let key = FitKey(chapter: chapter.id, start: startIndex, verseCount: sorted.count,
+                         fontSize: fontSize, fontName: fontName, lineSpacing: lineSpacing,
+                         padding: padding, width: screenSize.width, height: screenSize.height,
+                         layout: layout, showPrefix: showPrefix)
+        if let cached = fitCache, cached.key == key { return cached.value }
+        let value = Self.versesCountThatFits(
             sorted: sorted,
             startIndex: startIndex,
             fontSize: fontSize,
@@ -443,7 +451,24 @@ final class LibraryManager {
             layout: layout,
             showPrefix: showPrefix
         )
+        fitCache = (key, value)
+        return value
     }
+
+    private struct FitKey: Hashable {
+        let chapter: UUID
+        let start: Int
+        let verseCount: Int
+        let fontSize: Double
+        let fontName: String
+        let lineSpacing: Double
+        let padding: Double
+        let width: Double
+        let height: Double
+        let layout: String
+        let showPrefix: Bool
+    }
+    @ObservationIgnored private var fitCache: (key: FitKey, value: Int)?
 
     /// Pure calculation: how many consecutive verses from `startIndex` fit on screen.
     private static func versesCountThatFits(

@@ -26,6 +26,11 @@ struct SessionItemPayload: Codable, Equatable {
     // Song — HistoryStore.songKey + display title; optional specific arrangement.
     var songKey = ""
     var songTitle = ""
+    /// The song's own UUID. Resolved FIRST: the key above is built from the
+    /// title and the collection's source, so renaming the song or moving it
+    /// to another collection broke every session that used it. "" for items
+    /// made before this existed, and for items from another library.
+    var songID = ""
     var versionID = ""      // UUID string; "" = the song's active version
     var versionName = ""    // fuzzy re-match fallback after re-import
 
@@ -45,6 +50,7 @@ struct SessionItemPayload: Codable, Equatable {
         verseEnd = try c.decodeIfPresent(Int.self, forKey: .verseEnd) ?? 0
         songKey = try c.decodeIfPresent(String.self, forKey: .songKey) ?? ""
         songTitle = try c.decodeIfPresent(String.self, forKey: .songTitle) ?? ""
+        songID = try c.decodeIfPresent(String.self, forKey: .songID) ?? ""
         versionID = try c.decodeIfPresent(String.self, forKey: .versionID) ?? ""
         versionName = try c.decodeIfPresent(String.self, forKey: .versionName) ?? ""
         mediaID = try c.decodeIfPresent(String.self, forKey: .mediaID) ?? ""

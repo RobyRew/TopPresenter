@@ -241,8 +241,13 @@ struct ScheduleView: View {
                             .disabled(index == items.count - 1)
                             Divider()
                             Button(String(localized: "Delete", comment: "Context menu"), role: .destructive) {
+                                let running = runner.activeScheduleID == schedule.id
+                                let current = running ? runner.currentItemID(context: modelContext) : nil
                                 modelContext.delete(item)
                                 try? modelContext.save()
+                                if running {
+                                    runner.reanchor(to: current == item.id ? nil : current, context: modelContext)
+                                }
                                 refreshMissing(in: schedule)
                             }
                         }
@@ -287,6 +292,19 @@ struct ScheduleView: View {
         ) {
             Button(String(localized: "OK", comment: "Alert button")) { archiveResultMessage = nil }
         }
+        // ONE selection. ⌘K and Spotlight set the library's selection; this
+        // view kept its own, so a session opened from search showed in the
+        // right panel and not here — and new items went to a different session
+        // depending on which way they were added.
+        .onAppear {
+            if let chosen = libraryManager.selectedSchedule, chosen.id != selectedSchedule?.id {
+                selectedSchedule = chosen
+            }
+        }
+        .onChange(of: libraryManager.selectedSchedule?.id) { _, newID in
+            guard newID != selectedSchedule?.id else { return }
+            selectedSchedule = libraryManager.selectedSchedule
+        }
         .confirmDestructive(
             String(localized: "Delete Session", comment: "Alert title"),
             item: $scheduleToDelete,
@@ -325,6 +343,14 @@ struct ScheduleView: View {
         if selectedSchedule?.id == schedule.id {
             selectedSchedule = nil
         }
+        // The preview panel reads the LIBRARY's selection, and the runner its
+        // own id — both were left on the deleted session.
+        if libraryManager.selectedSchedule?.id == schedule.id {
+            libraryManager.selectedSchedule = nil
+        }
+        if runner.activeScheduleID == schedule.id {
+            runner.stop()
+        }
         modelContext.delete(schedule)
         try? modelContext.save()
         Notification.Name.postLibraryChange(.session)
@@ -342,15 +368,18 @@ struct ScheduleView: View {
     }
 
     private func moveItem(_ item: ScheduleItem, direction: Int, in schedule: ServiceSchedule) {
-        let items = schedule.sortedItems
+        var items = schedule.sortedItems
         guard let idx = items.firstIndex(where: { $0.id == item.id }) else { return }
         let target = idx + direction
         guard target >= 0, target < items.count else { return }
-        let other = items[target]
-        let tmp = item.order
-        item.order = other.order
-        other.order = tmp
+        let running = runner.activeScheduleID == schedule.id
+        let current = running ? runner.currentItemID(context: modelContext) : nil
+        // Renumber, then move by POSITION. Swapping two `order` values did
+        // nothing at all when they were equal, which imported sessions have.
+        items.swapAt(idx, target)
+        for (position, entry) in items.enumerated() { entry.order = position }
         try? modelContext.save()
+        if running { runner.reanchor(to: current, context: modelContext) }
     }
 
     /// Cheap identity for when the missing-check must re-run.
@@ -485,6 +514,8 @@ struct NewScheduleSheet: View {
                     )
                     modelContext.insert(schedule)
                     try? modelContext.save()
+                    // Without this the new session never reached ⌘K or Spotlight.
+                    Notification.Name.postLibraryChange(.session)
                     dismiss()
                 }
                 .buttonStyle(.borderedProminent)

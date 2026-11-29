@@ -2588,8 +2588,8 @@ struct PresentationManagerTests {
         return ModelContext(container)
     }
 
-    private func writeSong(_ title: String, to url: URL) throws {
-        let xml = "<song><title>\(title)</title><lyrics>[V1]\nPrima strofa\n[C]\nRefren aici</lyrics></song>"
+    private func writeSong(_ title: String, chorus: String = "Refren aici", to url: URL) throws {
+        let xml = "<song><title>\(title)</title><lyrics>[V1]\nPrima strofa\n[C]\n\(chorus)</lyrics></song>"
         try Data(xml.utf8).write(to: url)
     }
 
@@ -2616,8 +2616,12 @@ struct PresentationManagerTests {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: dir) }
 
+        // The same title (diacritics folded) and the same first line, with a
+        // different chorus: the same song, a second arrangement. Identical
+        // lyrics are not a new arrangement — they are skipped, see
+        // `SongImportIdentityTests.reimportingTheSameFileAddsNothing`.
         try writeSong("Același Cântec", to: dir.appendingPathComponent("v1.xml"))
-        try writeSong("Acelasi Cantec", to: dir.appendingPathComponent("v2.xml")) // diacritic-folded match
+        try writeSong("Acelasi Cantec", chorus: "Alt refren", to: dir.appendingPathComponent("v2.xml"))
 
         let result = await ImportService.importSongItems(
             urls: [dir], collectionName: "Dup", modelContext: context, duplicateResolution: .addAsVersion
@@ -2634,8 +2638,10 @@ struct PresentationManagerTests {
         try fm.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: dir) }
 
+        // Different content under the same title and first line. (Identical
+        // content is skipped whatever the policy, as it is for Bibles.)
         try writeSong("Egal", to: dir.appendingPathComponent("a.xml"))
-        try writeSong("Egal", to: dir.appendingPathComponent("b.xml"))
+        try writeSong("Egal", chorus: "Alt refren", to: dir.appendingPathComponent("b.xml"))
 
         let result = await ImportService.importSongItems(
             urls: [dir], collectionName: "Keep", modelContext: context, duplicateResolution: .keepBoth
@@ -5528,7 +5534,7 @@ struct VerseIndexCacheTests {
         let books = [BookIndexEntry(moduleID: moduleID, bookNumber: 43, name: "Ioan",
                                     folded: "ioan", abbreviationFolded: "in",
                                     chapterCount: 21, verseCounts: [3: 36])]
-        return VerseIndexCache(moduleID: moduleID, books: books, verses: verses,
+        return VerseIndexCache(moduleID: moduleID, stamp: 1000, books: books, verses: verses,
                                tokens: TokenIndex.build(blobs: verses.map(\.folded)))
     }
 
@@ -5538,7 +5544,7 @@ struct VerseIndexCacheTests {
         let cache = sample(moduleID: moduleID)
         cache.save()
 
-        let loaded = try #require(VerseIndexCache.load(moduleID: moduleID))
+        let loaded = try #require(VerseIndexCache.load(moduleID: moduleID, stamp: 1000))
         #expect(loaded.moduleID == moduleID)
         #expect(loaded.verses.count == 2)
         #expect(loaded.verses[0].text == cache.verses[0].text)
@@ -5555,16 +5561,26 @@ struct VerseIndexCacheTests {
         stale.format = VerseIndexCache.currentFormat + 1
         stale.save()
         // Wrong format version → treated as missing (rebuild, never migrate).
-        #expect(VerseIndexCache.load(moduleID: moduleID) == nil)
+        #expect(VerseIndexCache.load(moduleID: moduleID, stamp: 1000) == nil)
         // And a module with no file at all → nil.
-        #expect(VerseIndexCache.load(moduleID: UUID()) == nil)
+        #expect(VerseIndexCache.load(moduleID: UUID(), stamp: 1000) == nil)
+    }
+
+    /// A merge keeps the module id and stamps a new `importDate`. The file
+    /// built before it must be refused, or the merged verses are never found.
+    @Test func rejectsAFileBuiltBeforeTheModuleChanged() {
+        let moduleID = UUID()
+        defer { VerseIndexCache.delete(moduleID: moduleID) }
+        sample(moduleID: moduleID).save()
+        #expect(VerseIndexCache.load(moduleID: moduleID, stamp: 1000) != nil)
+        #expect(VerseIndexCache.load(moduleID: moduleID, stamp: 2000) == nil)
     }
 
     @Test func deleteRemovesTheFile() {
         let moduleID = UUID()
         sample(moduleID: moduleID).save()
         VerseIndexCache.delete(moduleID: moduleID)
-        #expect(VerseIndexCache.load(moduleID: moduleID) == nil)
+        #expect(VerseIndexCache.load(moduleID: moduleID, stamp: 1000) == nil)
     }
 }
 

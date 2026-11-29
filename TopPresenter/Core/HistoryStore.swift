@@ -178,6 +178,37 @@ final class HistoryStore {
     func record(_ event: PresentationEvent) {
         context.insert(event)
         try? context.save()
+        presentCountsCache = nil
+    }
+
+    /// songKey → distinct presentation sessions, cached until history changes.
+    /// The search index asks for it after every library change; it used to
+    /// re-read and group the ENTIRE event log each time, a cost that grows
+    /// with every service the app has ever presented.
+    @ObservationIgnored private var presentCountsCache: [String: Int]?
+
+    func songPresentCounts() -> [String: Int] {
+        if let presentCountsCache { return presentCountsCache }
+        var sessionsByKey: [String: Set<UUID>] = [:]
+        for e in songEvents() { sessionsByKey[e.songKey, default: []].insert(e.sessionID) }
+        let counts = sessionsByKey.mapValues(\.count)
+        presentCountsCache = counts
+        return counts
+    }
+
+    /// Song events only, filtered by the store rather than in memory.
+    private func songEvents(key: String? = nil) -> [PresentationEvent] {
+        let descriptor: FetchDescriptor<PresentationEvent>
+        if let key {
+            descriptor = FetchDescriptor(
+                predicate: #Predicate { $0.contentType == "song" && $0.songKey == key },
+                sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+        } else {
+            descriptor = FetchDescriptor(
+                predicate: #Predicate { $0.contentType == "song" },
+                sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+        }
+        return (try? context.fetch(descriptor)) ?? []
     }
 
     // MARK: Stable keys
@@ -203,7 +234,7 @@ final class HistoryStore {
 
     /// Songs presented, one summary per stable song key.
     func songSummaries() -> [SongHistorySummary] {
-        let songs = allEvents().filter { $0.contentType == "song" }
+        let songs = songEvents()
         let groups = Dictionary(grouping: songs, by: \.songKey)
         return groups.map { key, evs in
             SongHistorySummary(
@@ -217,9 +248,10 @@ final class HistoryStore {
         }.sorted { $0.lastPresented > $1.lastPresented }
     }
 
-    /// All events for one song (its drill-down feed).
+    /// All events for one song (its drill-down feed). Read on every render of
+    /// the song detail panel, so it asks the store for that song's rows only.
     func events(forSongKey key: String) -> [PresentationEvent] {
-        allEvents().filter { $0.contentType == "song" && $0.songKey == key }
+        songEvents(key: key)
     }
 
     /// One song's summary (nil if never presented) — for the song detail panel.
@@ -326,5 +358,6 @@ final class HistoryStore {
         try? context.delete(model: PresentationEvent.self)
         try? context.delete(model: SearchEvent.self)
         try? context.save()
+        presentCountsCache = nil
     }
 }

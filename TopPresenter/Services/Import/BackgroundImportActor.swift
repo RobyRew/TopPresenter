@@ -2,20 +2,30 @@
 //  BackgroundImportActor.swift
 //  TopPresenter
 //
-//  Batch imports run HERE — a native SwiftData @ModelActor with its own
-//  serialized ModelContext on the shared container, fully off the main actor.
-//  This is the fix for the batch-import heap-corruption crash: the view's
-//  main-actor ModelContext must never do heavy work across thread hops.
-//  ImportService.importBible is nonisolated(nonsending), so calling it from
-//  here keeps parse + insert + chunked saves ON this actor; only Sendable
-//  progress updates hop back to the main actor (throttled per file/book).
+//  Batch imports run HERE, off the main actor.
+//
+//  This was a `@ModelActor`, and a `@ModelActor` runs its jobs on the MAIN
+//  thread on this OS wherever it is created (measured: 1.5 s of work inside
+//  one let the main actor tick once). So every song insert of a 40 000-song
+//  import ran on the thread that draws the window. It is a plain actor now,
+//  and each import opens its own `ModelContext` on the actor's executor —
+//  a fresh one per job, so nothing fetched by one import is still sitting in
+//  memory, or stale, when the next one runs.
 //
 
 import Foundation
 import SwiftData
 
-@ModelActor
 actor BackgroundImportActor {
+    let modelContainer: ModelContainer
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+    }
+
+    /// For the test that keeps this off the main thread (`LibraryActorThreadTests`).
+    func executesOnMainThread() -> Bool { pthread_main_np() != 0 }
+
     /// Import every Bible file in the batch on this actor's context.
     /// Status updates hop to the main actor; returns how many succeeded.
     @discardableResult
@@ -69,6 +79,11 @@ actor BackgroundImportActor {
                     results.append(.imported(outcome.moduleName))
                     await onUpdate(file.id, .success(outcome.moduleName))
                 }
+            } catch is ImportService.BibleImportCancelled {
+                let reason = String(localized: "an edition already in the library", comment: "Duplicate match reason")
+                results.append(.skippedDuplicate(name: file.fileName, matchedOn: reason))
+                await onUpdate(file.id, .success(String(localized: "\(file.fileName) — already in the library",
+                                                        comment: "Batch import status")))
             } catch {
                 results.append(.failed(name: file.fileName, reason: error.localizedDescription))
                 await onUpdate(file.id, .failed(error.localizedDescription))
@@ -92,6 +107,8 @@ actor BackgroundImportActor {
         onProgress: @escaping @MainActor @Sendable (Double, String) -> Void = { _, _ in },
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) async -> ImportService.SongImportSummary {
+        let modelContext = ModelContext(modelContainer)
+        modelContext.autosaveEnabled = false
         let batch = await ImportService.importSongItems(
             urls: urls,
             collectionName: collectionName,

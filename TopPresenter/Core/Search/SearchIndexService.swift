@@ -3,7 +3,7 @@
 //  TopPresenter
 //
 //  THE search/browse backbone for large libraries (30–60k songs, whole Bibles).
-//  Native only: a @ModelActor builder walks SwiftData OFF the main actor and
+//  Native only: a plain-actor builder walks SwiftData OFF the main actor and
 //  produces immutable, Sendable PROJECTIONS + a token inverted index; the
 //  MainActor `SearchIndex` publishes snapshots that the library browser and the
 //  ⌘K palette render from — zero SwiftData faulting per keystroke/cell, no
@@ -211,9 +211,8 @@ nonisolated struct TokenIndex: Sendable, Codable {
     ///
     /// Postings stay sorted ascending, as `build` leaves them. An `entry` equal
     /// to `postings`' entry count is an APPEND (a new song); `oldBlob` is then
-    /// "". Deleting is not expressed here — indices are positional, and
-    /// removing one would shift every posting after it — so a delete takes the
-    /// full rebuild.
+    /// "". Deleting is `removing(entries:blobs:)`: indices are positional, so
+    /// a removal also shifts every posting after it.
     func replacing(entry: Int32, oldBlob: String, newBlob: String) -> TokenIndex {
         let before = Self.tokens(in: oldBlob)
         let after = Self.tokens(in: newBlob)
@@ -246,6 +245,61 @@ nonisolated struct TokenIndex: Sendable, Codable {
             }
         }
         return TokenIndex(tokens: tokens, postings: postings)
+    }
+
+    /// This index with the entries at `removed` (ascending) taken out, and every
+    /// posting after them shifted down to match the compacted entries array.
+    /// `blobs[i]` is the blob `removed[i]` was indexed with.
+    ///
+    /// The shift touches every posting list once — tens of milliseconds at 40k
+    /// songs, run off the main actor — which is what makes a delete an
+    /// incremental update instead of a rebuild of the whole library.
+    func removing(entries removed: [Int32], blobs: [String]) -> TokenIndex {
+        guard !removed.isEmpty else { return self }
+        var tokens = self.tokens
+        var postings = self.postings
+        for (entry, blob) in zip(removed, blobs) {
+            for tok in Self.tokens(in: blob) {
+                guard let j = Self.find(tok, in: tokens) else { continue }
+                postings[j].removeAll { $0 == entry }
+                if postings[j].isEmpty {
+                    tokens.remove(at: j)
+                    postings.remove(at: j)
+                }
+            }
+        }
+        // Filtering as well as shifting: a removed entry that is still listed
+        // anywhere would otherwise come out of the shift as its neighbour.
+        let gone = Set(removed)
+        let first = removed[0]
+        var keptTokens: [String] = []
+        var keptPostings: [[Int32]] = []
+        keptTokens.reserveCapacity(tokens.count)
+        keptPostings.reserveCapacity(postings.count)
+        for (j, list) in postings.enumerated() {
+            let shifted: [Int32]
+            if let last = list.last, last >= first {
+                shifted = list.compactMap { p in
+                    gone.contains(p) ? nil : p - Int32(Self.countLess(than: p, in: removed))
+                }
+            } else {
+                shifted = list
+            }
+            guard !shifted.isEmpty else { continue }
+            keptTokens.append(tokens[j])
+            keptPostings.append(shifted)
+        }
+        return TokenIndex(tokens: keptTokens, postings: keptPostings)
+    }
+
+    /// How many values in `sorted` (ascending) are below `value`.
+    static func countLess(than value: Int32, in sorted: [Int32]) -> Int {
+        var lo = 0, hi = sorted.count
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            if sorted[mid] < value { lo = mid + 1 } else { hi = mid }
+        }
+        return lo
     }
 
     private static func find(_ tok: String, in table: [String]) -> Int? {
@@ -658,8 +712,31 @@ nonisolated enum PaletteSearch {
 
 // MARK: - Off-main builder
 
-@ModelActor
+/// A PLAIN actor, deliberately not `@ModelActor`.
+///
+/// A `@ModelActor` runs its jobs on the MAIN thread on this OS, wherever it is
+/// created — measured: 1.5 s of work inside one let the main actor tick once.
+/// So the "off-main" song index build (8 s at 40 000 songs) froze the window
+/// after every launch, import and delete. A plain actor runs on the
+/// cooperative pool, and each job opens its own `ModelContext` there.
 actor SearchIndexBuilder {
+    let modelContainer: ModelContainer
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+    }
+
+    /// For the test that keeps this off the main thread (`LibraryActorThreadTests`).
+    func executesOnMainThread() -> Bool { pthread_main_np() != 0 }
+
+    /// A context for ONE job, created on this actor's executor. Never stored:
+    /// a long-lived context keeps every object it ever fetched.
+    private func makeContext() -> ModelContext {
+        let context = ModelContext(modelContainer)
+        context.autosaveEnabled = false
+        return context
+    }
+
     struct SongsPayload: Sendable {
         let entries: [SongIndexEntry]
         let tokens: TokenIndex
@@ -683,14 +760,39 @@ actor SearchIndexBuilder {
     /// `relationshipKeyPathsForPrefetching` made it SLOWER (19 s → 25 s):
     /// SwiftData materialises the full related object per row.
     func buildSongs() -> SongsPayload {
-        if let payload = try? buildSongsFromColumns() { return payload }
-        return buildSongsByWalking()
+        let entries = (try? songEntriesFromColumns()) ?? songEntriesByWalking()
+        return SongsPayload(entries: entries,
+                            tokens: TokenIndex.build(blobs: entries.map(\.blob)),
+                            languages: SongIndexState.languages(in: entries))
+    }
+
+    /// The whole song side, orderings included — what `SearchIndex` publishes.
+    func buildSongState() -> SongIndexState {
+        SongIndexState.build(entries: (try? songEntriesFromColumns()) ?? songEntriesByWalking())
+    }
+
+    /// Fresh projections of the named songs. An id missing from the result no
+    /// longer exists.
+    func buildSongs(ids: Set<UUID>) -> [UUID: SongIndexEntry] {
+        let context = makeContext()
+        var out: [UUID: SongIndexEntry] = [:]
+        for id in ids {
+            if let entry = Self.buildSong(id: id, in: context) { out[id] = entry }
+        }
+        return out
     }
 
     /// Lazily opened; the bridge stack is reused across rebuilds.
     private var columnContext: NSManagedObjectContext?
 
     func buildSongsFromColumns() throws -> SongsPayload {
+        let entries = try songEntriesFromColumns()
+        return SongsPayload(entries: entries,
+                            tokens: TokenIndex.build(blobs: entries.map(\.blob)),
+                            languages: SongIndexState.languages(in: entries))
+    }
+
+    func songEntriesFromColumns() throws -> [SongIndexEntry] {
         let context: NSManagedObjectContext
         if let existing = columnContext {
             context = existing
@@ -724,7 +826,7 @@ actor SearchIndexBuilder {
             return try context.fetch(request)
         }
 
-        var payload: SongsPayload?
+        var result: [SongIndexEntry]?
         var failure: Error?
         context.performAndWait {
             do {
@@ -768,12 +870,10 @@ actor SearchIndexBuilder {
                 ])
                 var entries: [SongIndexEntry] = []
                 entries.reserveCapacity(songRows.count)
-                var languages = Set<String>()
                 for r in songRows {
                     guard let id = r["id"] as? UUID, let oid = r["oid"] as? NSManagedObjectID else { continue }
                     let title = r["title"] as? String ?? ""
                     let language = r["language"] as? String ?? ""
-                    if !language.isEmpty { languages.insert(language) }
                     let searchText = r["searchText"] as? String ?? ""
                     let mediaJSON = r["mediaJSON"] as? String ?? "[]"
                     let col = (r["collection"] as? NSManagedObjectID).flatMap { collections[$0] }
@@ -800,19 +900,25 @@ actor SearchIndexBuilder {
                         foldedTitle: searchFold(title)
                     ))
                 }
-                payload = SongsPayload(entries: entries,
-                                       tokens: TokenIndex.build(blobs: entries.map(\.blob)),
-                                       languages: languages.sorted())
+                result = entries
             } catch {
                 failure = error
             }
         }
         if let failure { throw failure }
-        return payload!
+        return result ?? []
     }
 
     /// The original walk — kept for stores the bridge cannot open.
     func buildSongsByWalking() -> SongsPayload {
+        let entries = songEntriesByWalking()
+        return SongsPayload(entries: entries,
+                            tokens: TokenIndex.build(blobs: entries.map(\.blob)),
+                            languages: SongIndexState.languages(in: entries))
+    }
+
+    func songEntriesByWalking() -> [SongIndexEntry] {
+        let modelContext = makeContext()
         // First lyric line per song — ONE query instead of 60k faults.
         var firstLines: [UUID: String] = [:]
         let verseDescriptor = FetchDescriptor<SongVerse>(predicate: #Predicate { $0.order == 0 })
@@ -829,7 +935,6 @@ actor SearchIndexBuilder {
         }
 
         var entries: [SongIndexEntry] = []
-        var languages = Set<String>()
         // NO relationshipKeyPathsForPrefetching here: measured on a 40k-song
         // library it made every phase SLOWER (19 s → 25 s, 24 s → 34 s) —
         // SwiftData materialises the full related object per row. The faults
@@ -838,14 +943,11 @@ actor SearchIndexBuilder {
         entries.reserveCapacity(songs.count)
         for song in songs {
             autoreleasepool {
-                if !song.language.isEmpty { languages.insert(song.language) }
                 entries.append(Self.project(song, firstLine: firstLines[song.id] ?? "",
                                             versionCount: versionCounts[song.id] ?? 0))
             }
         }
-        let tokenIndex = TokenIndex.build(blobs: entries.map(\.blob))
-        return SongsPayload(entries: entries, tokens: tokenIndex,
-                            languages: languages.sorted())
+        return entries
     }
 
     /// ONE song's projection — for the incremental path, so an edit updates one
@@ -854,6 +956,10 @@ actor SearchIndexBuilder {
     /// Reads the song's own relationships directly (a handful of faults for one
     /// row), which is exactly the cost `buildSongs` avoids by batching.
     func buildSong(id: UUID) -> SongIndexEntry? {
+        Self.buildSong(id: id, in: makeContext())
+    }
+
+    nonisolated static func buildSong(id: UUID, in modelContext: ModelContext) -> SongIndexEntry? {
         var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
         d.fetchLimit = 1
         guard let song = (try? modelContext.fetch(d))?.first else { return nil }
@@ -889,6 +995,7 @@ actor SearchIndexBuilder {
     }
 
     func buildMediaAndSessions() -> (media: [MediaIndexEntry], sessions: [SessionIndexEntry]) {
+        let modelContext = makeContext()
         let media = ((try? modelContext.fetch(FetchDescriptor<MediaItem>())) ?? []).map {
             MediaIndexEntry(id: $0.id, name: $0.name, mediaType: $0.mediaType,
                             folded: searchFold($0.name))
@@ -900,42 +1007,33 @@ actor SearchIndexBuilder {
         return (media, sessions)
     }
 
-    /// Verse full-text index for ONE translation (the active one) — ~31k rows,
-    /// built once per module switch.
+    /// Verse full-text index for ONE translation — ~31k rows, built once per
+    /// module and then cached on disk (`VerseIndexCache`).
     ///
-    /// `buildVerses` says "off-main" and was not: a sample of a cold module
-    /// switch put 10 714 of 12 944 MAIN-THREAD samples in here, 9 758 of them
-    /// sorting verses. Being on a `@ModelActor` does not put a `nonisolated`
-    /// callee anywhere in particular — the caller's executor does, and the
-    /// chain starts on `@MainActor`. `detachedBuildVerses` is the one that
-    /// actually runs elsewhere; this stays for callers already on the actor.
+    /// For callers already on this actor (tests). The app builds verses in
+    /// `SearchIndex.indexVerses`, on a detached task it can cancel.
     func buildVerses(moduleID: UUID) -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex) {
-        Self.buildVerses(moduleID: moduleID, in: modelContext)
+        Self.buildVerses(moduleID: moduleID, in: makeContext())
+            ?? ([], [], .empty)
     }
 
-    /// The same walk on a context of its own, off every actor.
+    /// nil when the module does not exist, or when `isCancelled` turned true
+    /// part-way: a partial index must never be published or saved.
     ///
-    /// Everything it returns is already `Sendable` — `BookIndexEntry`,
-    /// `VerseIndexEntry` and `TokenIndex` are plain `Codable` values, which is
-    /// why this needed no new types, only a place to run.
-    nonisolated static func detachedBuildVerses(
-        moduleID: UUID, container: ModelContainer
-    ) async -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex) {
-        await Task.detached(priority: .userInitiated) {
-            buildVerses(moduleID: moduleID, in: ModelContext(container))
-        }.value
-    }
-
+    /// The check runs per book. Cancelling the task that awaited a detached
+    /// walk never reached the walk itself, so switching quickly through
+    /// translations stacked several 31 000-verse walks on the store at once.
     nonisolated static func buildVerses(
-        moduleID: UUID, in modelContext: ModelContext
-    ) -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex) {
+        moduleID: UUID, in modelContext: ModelContext, isCancelled: () -> Bool = { false }
+    ) -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex)? {
         var d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == moduleID })
         d.fetchLimit = 1
-        guard let module = (try? modelContext.fetch(d))?.first else { return ([], [], .empty) }
+        guard let module = (try? modelContext.fetch(d))?.first else { return nil }
 
         var books: [BookIndexEntry] = []
         var verses: [VerseIndexEntry] = []
         for book in module.books.sorted(by: { $0.bookNumber < $1.bookNumber }) {
+            if isCancelled() { return nil }
             var verseCounts: [Int: Int] = [:]
             autoreleasepool {
                 // Relationship arrays are UNORDERED — sort, so index position
@@ -972,6 +1070,8 @@ final class SearchIndex {
     private(set) var songs: [SongIndexEntry] = []
     private(set) var songTokens: TokenIndex = .empty
     private(set) var availableLanguages: [String] = []
+    /// Collection id → song count, from the projection — no relationship faults.
+    private(set) var collectionCounts: [UUID: Int] = [:]
     private(set) var media: [MediaIndexEntry] = []
     private(set) var sessions: [SessionIndexEntry] = []
     private(set) var books: [BookIndexEntry] = []
@@ -982,23 +1082,38 @@ final class SearchIndex {
     private(set) var isIndexingVerses = false
     /// songKey → distinct presentation sessions — palette popularity ranking.
     private(set) var presentCounts: [String: Int] = [:]
-    /// Bumps on every publish — cheap invalidation key for cached sort orders.
+    /// Bumps on every publish of anything — the ⌘K palette's invalidation key.
     private(set) var generation = 0
+    /// Bumps only when the SONG side changes (entries, tokens, orderings,
+    /// popularity). Song-sized caches key on this, not on `generation`: the
+    /// two used to be one counter, so every Bible switch threw away the song
+    /// ranks and the Songs list re-swept 40 000 entries on its next render.
+    private(set) var songsGeneration = 0
+    /// Bumps only when the published verse index changes.
+    private(set) var versesGeneration = 0
 
+    /// Published together with `songs`, never separately — see `SongIndexState`.
+    @ObservationIgnored private var songOrders: [SongSortKey: [Int32]] = [:]
     @ObservationIgnored private var builder: SearchIndexBuilder?
     /// Kept so the verse walk can be handed a context of its own, off any actor.
     @ObservationIgnored private var container: ModelContainer?
     @ObservationIgnored private weak var historyStore: HistoryStore?
-    @ObservationIgnored private var rebuildTask: Task<Void, Never>?
-    @ObservationIgnored private var verseTask: Task<Void, Never>?
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
-    /// Per-sort-key cached orderings of `songs` (indices) — computed lazily once
-    /// per generation, so keystrokes never re-sort 60k rows.
-    @ObservationIgnored private var sortCache: [SongSortKey: [Int32]] = [:]
-    /// In-memory LRU of built verse indexes (newest first) — switching back to
-    /// a recently used translation publishes instantly, no disk, no SwiftData.
+    @ObservationIgnored private var pending = PendingIndexChanges()
+    @ObservationIgnored private var debounceTask: Task<Void, Never>?
+    /// The ONE task that applies pending changes. While it runs, new changes
+    /// queue in `pending` and the same loop picks them up — two rebuilds can
+    /// never overlap, so an older payload can never be published over a newer one.
+    @ObservationIgnored private var loopTask: Task<Void, Never>?
+    @ObservationIgnored private var verseTask: Task<Void, Never>?
+    /// The detached verse walk itself. Held so it can be cancelled: cancelling
+    /// `verseTask` alone never reached it.
+    @ObservationIgnored private var verseWork: Task<VerseBuildOutcome, Never>?
+    @ObservationIgnored private var spotlightTask: Task<Void, Never>?
+    /// In-memory LRU of built verse indexes (newest first).
     @ObservationIgnored private var versePayloadLRU: [VerseIndexCache] = []
     private static let versePayloadLRUCap = 3
+    @ObservationIgnored private var rankCache: (generation: Int, rules: SongPriorityRules, table: [Int32])?
 
     // MARK: Lifecycle
 
@@ -1014,7 +1129,11 @@ final class SearchIndex {
             let kinds = note.userInfo?[Notification.Name.changedKindsKey] as? [String]
             let ids = note.userInfo?[Notification.Name.changedSongIDsKey] as? [UUID]
             MainActor.assumeIsolated {
-                self?.scheduleRebuild(changed: kinds.map(Set.init), songIDs: ids.map(Set.init))
+                // A named song edit is small: catch up quickly so the row the
+                // operator just changed does not show its old title for a second.
+                let named = ids.map { !$0.isEmpty } ?? false
+                self?.scheduleRebuild(after: named ? .milliseconds(150) : .seconds(1),
+                                      changed: kinds.map(Set.init), songIDs: ids.map(Set.init))
             }
         }
         scheduleRebuild(after: .zero)
@@ -1024,138 +1143,139 @@ final class SearchIndex {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
-    /// Kinds whose change has not been folded into the index yet.
-    ///
-    /// Coalesced across a debounce window: five notifications naming different
-    /// kinds must rebuild the union of them, not just the last one's.
-    @ObservationIgnored private var pendingKinds: Set<String>?
-    /// Song ids named by the posts since the last rebuild, when EVERY song
-    /// post named its ids. nil means at least one did not (an import batch, a
-    /// bulk delete) and the songs need a full rebuild.
-    @ObservationIgnored private var pendingSongIDs: Set<UUID>? = []
     /// Above this many named songs a full rebuild is cheaper than N single
     /// fetches — and a batch that size is an import, not an edit.
     private static let incrementalCap = 64
 
-    /// Debounced background rebuild (imports fire many change events).
-    ///
-    /// `changed` is the kinds that actually changed; nil means "everything",
-    /// which is what an un-annotated poster gets. Importing thirty Bibles used
-    /// to re-walk all 9 643 SONGS afterwards, every time — the work was
-    /// unconditional and had nothing to do with what was imported.
-    ///
-    /// `songIDs` names the songs a `.song` change touched. When every song
-    /// post in the window names its ids, the rebuild is INCREMENTAL: those
-    /// entries are re-projected and swapped in place. Editing one song used to
-    /// re-walk the whole library (11.7 s at 6 000 songs) and contend the store
-    /// with whatever the operator did next — that is what made a Bible verse
-    /// step take fifteen seconds on a Sunday.
+    /// Record a change and (re)start the debounce. `changed` nil = everything.
     func scheduleRebuild(after delay: Duration = .seconds(1), changed: Set<String>? = nil,
                          songIDs: Set<UUID>? = nil) {
-        if let changed, pendingKinds != nil {
-            pendingKinds?.formUnion(changed)
-        } else {
-            pendingKinds = changed
-        }
-        let touchesSongs = changed == nil || changed!.contains(ImportKind.song.rawValue)
-        if touchesSongs {
-            if let songIDs, pendingSongIDs != nil {
-                pendingSongIDs!.formUnion(songIDs)
-            } else {
-                pendingSongIDs = nil   // an un-named song change: full rebuild
+        pending.record(kinds: changed, songIDs: songIDs)
+        debounceTask?.cancel()
+        debounceTask = Task { [weak self] in
+            if delay > .zero {
+                try? await Task.sleep(for: delay)
+                guard !Task.isCancelled else { return }
             }
-        }
-        rebuildTask?.cancel()
-        rebuildTask = Task { [weak self] in
-            try? await Task.sleep(for: delay)
-            guard !Task.isCancelled else { return }
-            await self?.rebuildNow()
+            self?.startLoop()
         }
     }
 
+    /// Rebuild everything now and return when the index has caught up.
     func rebuildNow() async {
-        guard let builder else { return }
-        let changed = pendingKinds
-        let namedSongs = pendingSongIDs
-        pendingKinds = nil
-        pendingSongIDs = []
-        // Songs are the expensive projection; media and sessions are small.
-        let songsChanged = changed == nil || changed!.contains(ImportKind.song.rawValue)
-        let extrasChanged = changed == nil
-            || !changed!.isDisjoint(with: [ImportKind.media.rawValue, ImportKind.session.rawValue])
+        pending.record(kinds: nil, songIDs: nil)
+        debounceTask?.cancel()
+        startLoop()
+        await loopTask?.value
+    }
 
+    /// Apply whatever is pending NOW and return when it is applied — without
+    /// widening it to a full rebuild the way `rebuildNow` does. For tests.
+    func flushPendingChanges() async {
+        debounceTask?.cancel()
+        startLoop()
+        await loopTask?.value
+    }
+
+    private func startLoop() {
+        guard loopTask == nil else { return }   // the running loop takes what was just recorded
+        loopTask = Task { [weak self] in await self?.runLoop() }
+    }
+
+    private func runLoop() async {
+        while !pending.isEmpty {
+            let batch = pending
+            pending = PendingIndexChanges()
+            await apply(batch)
+        }
+        // No suspension between the emptiness check and this line, so a change
+        // recorded in between cannot be stranded without a loop to run it.
+        loopTask = nil
+    }
+
+    private func apply(_ batch: PendingIndexChanges) async {
+        guard let builder else { return }
         isBuilding = true
+        defer { isBuilding = false }
+        let rules = SongPriorityStore.shared.rules
+
         var songsRebuiltFully = false
-        if songsChanged {
-            // Incremental only when the index already exists, every post named
-            // its songs, and there are few enough of them to be edits.
-            if !songs.isEmpty, let ids = namedSongs, !ids.isEmpty, ids.count <= Self.incrementalCap,
-               await applyIncrementally(ids, using: builder) {
-                // done in place
+        if batch.touchesSongs {
+            if let ids = batch.songIDs, !ids.isEmpty, ids.count <= Self.incrementalCap, !songs.isEmpty {
+                let fresh = await builder.buildSongs(ids: ids)
+                // Captured AFTER the await, from what is published now. Only
+                // this loop publishes songs, so nothing can change it before
+                // the result comes back.
+                let current = SongIndexState(entries: songs, tokens: songTokens, orders: songOrders,
+                                             languages: availableLanguages, collectionCounts: collectionCounts)
+                let (next, ranks) = await Task.detached(priority: .userInitiated) {
+                    let next = current.applying(fresh: fresh, requested: ids)
+                    return (next, next.entries.map { SongPriorityRules.pack(rules.rank($0)) })
+                }.value
+                publishSongs(next, ranks: ranks, rules: rules)
             } else {
-                let songsPayload = await builder.buildSongs()
-                songs = songsPayload.entries
-                songTokens = songsPayload.tokens
-                availableLanguages = songsPayload.languages
+                let next = await builder.buildSongState()
+                let ranks = await Task.detached(priority: .userInitiated) {
+                    next.entries.map { SongPriorityRules.pack(rules.rank($0)) }
+                }.value
+                publishSongs(next, ranks: ranks, rules: rules)
                 songsRebuiltFully = true
             }
         }
-        if extrasChanged {
+        if batch.touchesMedia || batch.touchesSessions {
             let extra = await builder.buildMediaAndSessions()
             media = extra.media
             sessions = extra.sessions
+            generation += 1
         }
-        if let historyStore {
-            presentCounts = Dictionary(uniqueKeysWithValues:
-                historyStore.songSummaries().map { ($0.songKey, $0.timesPresented) })
+        if songsRebuiltFully || batch.touchesSongs {
+            refreshPresentCounts()
         }
-        sortCache.removeAll()
-        generation += 1
-        isBuilding = false
-        // Spotlight mirrors the same projections — only worth re-pushing when
-        // one of them actually moved. An incremental song update skips it: the
-        // next full rebuild catches Spotlight up, and re-pushing 40k items for
-        // one edit is the kind of work this path exists to avoid.
-        if songsRebuiltFully || extrasChanged {
-            SpotlightIndexer.reindex(songs: songs, sessions: sessions)
+        if batch.touchesBibles {
+            revalidateVerseCaches()
         }
-        // NO verse re-index here: verses only change via bible import/delete
-        // (import re-selects its module, delete goes through moduleDeleted).
-        // Song edits fire .libraryDidChange constantly — re-walking 31k verse
-        // rows on each one contended the store with the main thread (beachball).
+        // Spotlight mirrors the projections. Songs only after a FULL rebuild:
+        // re-pushing 40 000 items for one edit is the work the incremental
+        // path exists to avoid, and a media change has nothing to do with songs.
+        if songsRebuiltFully || batch.touchesSessions {
+            pushSpotlight(songs: songsRebuiltFully ? songs : nil,
+                          sessions: batch.touchesSessions || songsRebuiltFully ? sessions : nil)
+        }
     }
 
-    /// Re-project the named songs and swap them into the published index.
-    ///
-    /// Returns false when something needs the full path instead — a song that
-    /// was deleted (positional postings cannot lose an entry), or a song the
-    /// index has never seen that is not simply new.
-    private func applyIncrementally(_ ids: Set<UUID>, using builder: SearchIndexBuilder) async -> Bool {
-        var position: [UUID: Int] = [:]
-        for (i, e) in songs.enumerated() { position[e.id] = i }
+    /// Everything the song side shows changes in ONE synchronous step.
+    private func publishSongs(_ state: SongIndexState, ranks: [Int32], rules: SongPriorityRules) {
+        songs = state.entries
+        songTokens = state.tokens
+        songOrders = state.orders
+        availableLanguages = state.languages
+        collectionCounts = state.collectionCounts
+        songsGeneration += 1
+        generation += 1
+        rankCache = ranks.count == state.entries.count ? (songsGeneration, rules, ranks) : nil
+    }
 
-        var updated = songs
-        var tokens = songTokens
-        var languages = Set(availableLanguages)
-        for id in ids {
-            guard let fresh = await builder.buildSong(id: id) else {
-                // Deleted. The full rebuild is the honest answer.
-                return false
-            }
-            if !fresh.language.isEmpty { languages.insert(fresh.language) }
-            if let i = position[id] {
-                tokens = tokens.replacing(entry: Int32(i), oldBlob: updated[i].blob, newBlob: fresh.blob)
-                updated[i] = fresh
-            } else {
-                // A song created since the last build: append.
-                tokens = tokens.replacing(entry: Int32(updated.count), oldBlob: "", newBlob: fresh.blob)
-                updated.append(fresh)
-            }
+    private func refreshPresentCounts() {
+        guard let historyStore else { return }
+        let counts = historyStore.songPresentCounts()
+        guard counts != presentCounts else { return }
+        presentCounts = counts
+        songsGeneration += 1
+        generation += 1
+        // Ranks do not depend on popularity; carry the table across.
+        if let c = rankCache { rankCache = (songsGeneration, c.rules, c.table) }
+    }
+
+    private func pushSpotlight(songs: [SongIndexEntry]?, sessions: [SessionIndexEntry]?) {
+        let previous = spotlightTask
+        previous?.cancel()
+        // Each push waits for the one before it: two interleaved pushes could
+        // delete the domain under each other and leave deleted songs behind.
+        spotlightTask = Task.detached(priority: .utility) {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await SpotlightIndexer.reindex(songs: songs, sessions: sessions)
         }
-        songs = updated
-        songTokens = tokens
-        availableLanguages = languages.sorted()
-        return true
     }
 
     /// O(1) capture for the palette's detached query.
@@ -1168,28 +1288,47 @@ final class SearchIndex {
                                priority: rules, ranks: rankTable(for: rules))
     }
 
-    @ObservationIgnored private var rankCache: (generation: Int, rules: SongPriorityRules, table: [Int32])?
-
     /// Every song's priority rank under `rules`, packed, parallel to `songs`.
-    /// Cached until the index or the rules change — folding facet values is
-    /// the expensive part of ranking, and it does not depend on the query.
+    /// Built off-main with each publish for the current rules; recomputed here
+    /// only when the operator changes the rules.
     func rankTable(for rules: SongPriorityRules) -> [Int32] {
-        if let c = rankCache, c.generation == generation, c.rules == rules { return c.table }
+        if let c = rankCache, c.generation == songsGeneration, c.rules == rules,
+           c.table.count == songs.count { return c.table }
         let table = songs.map { SongPriorityRules.pack(rules.rank($0)) }
-        rankCache = (generation, rules, table)
+        rankCache = (songsGeneration, rules, table)
         return table
     }
 
-    /// Point the verse index at a translation. Resolution order:
-    /// in-memory LRU (instant) → disk cache (fast decode off-main, zero
-    /// SwiftData) → ONE SwiftData build, then persisted to disk. The store is
-    /// only ever walked once per module — the old per-switch rebuild contended
-    /// with the main thread's display faults on the store coordinator, which
-    /// was the version-switch beachball.
+    /// The library browser's ordering for a sort key. Built with the index,
+    /// off the main actor, and published together with `songs`.
+    func sortedOrder(for key: SongSortKey) -> [Int32] {
+        if let order = songOrders[key], order.count == songs.count { return order }
+        let order = SongOrdering.order(for: key, songs: songs)
+        songOrders[key] = order
+        return order
+    }
+
+    // MARK: Verses
+
+    /// What a verse walk produced.
+    nonisolated enum VerseBuildOutcome: Sendable {
+        case built(VerseIndexCache)
+        /// The module no longer exists.
+        case missing
+        case cancelled
+    }
+
+    /// Point the verse index at a translation: in-memory LRU (instant) → disk
+    /// cache whose stamp still matches the module → ONE walk, saved to disk.
+    ///
+    /// At most one walk runs at a time: a newer request cancels the older walk,
+    /// which stops at its next book. A walk that finishes is saved even when the
+    /// operator has moved on, so it is never paid for twice.
     func indexVerses(moduleID: UUID, force: Bool = false) {
         guard force || moduleID != activeVerseModuleID else { return }
         activeVerseModuleID = moduleID
         verseTask?.cancel()
+        verseWork?.cancel()
 
         if force {
             versePayloadLRU.removeAll { $0.moduleID == moduleID }
@@ -1199,29 +1338,32 @@ final class SearchIndex {
             publishVerses(hit)
             return
         }
+        guard let container else { return }
 
         isIndexingVerses = true
-        verseTask = Task { [weak self] in
-            // 1. Disk cache — decoded detached: pure file IO, can't contend.
-            let cached = await Task.detached(priority: .userInitiated) {
-                VerseIndexCache.load(moduleID: moduleID)
-            }.value
-            guard !Task.isCancelled, self?.activeVerseModuleID == moduleID else { return }
-            if let cached {
-                self?.publishVerses(cached)
-                return
+        let work = Task.detached(priority: .userInitiated) { () -> VerseBuildOutcome in
+            let context = ModelContext(container)
+            context.autosaveEnabled = false
+            guard let stamp = VerseIndexCache.stamp(moduleID: moduleID, in: context) else { return .missing }
+            if let cached = VerseIndexCache.load(moduleID: moduleID, stamp: stamp) { return .built(cached) }
+            guard let payload = SearchIndexBuilder.buildVerses(
+                moduleID: moduleID, in: context, isCancelled: { Task.isCancelled }) else {
+                return Task.isCancelled ? .cancelled : .missing
             }
-            // 2. First time for this module: build from SwiftData, persist.
-            //    Detached, on a context of its own — going through the actor ran
-            //    the whole walk on the main thread (see `detachedBuildVerses`).
-            guard let container = self?.container else { return }
-            let payload = await SearchIndexBuilder.detachedBuildVerses(
-                moduleID: moduleID, container: container)
-            guard !Task.isCancelled, self?.activeVerseModuleID == moduleID else { return }
-            let cache = VerseIndexCache(moduleID: moduleID, books: payload.books,
+            let cache = VerseIndexCache(moduleID: moduleID, stamp: stamp, books: payload.books,
                                         verses: payload.verses, tokens: payload.tokens)
-            self?.publishVerses(cache)
-            Task.detached(priority: .utility) { cache.save() }
+            cache.save()
+            return .built(cache)
+        }
+        verseWork = work
+        verseTask = Task { [weak self] in
+            let outcome = await work.value
+            guard let self, !Task.isCancelled, self.activeVerseModuleID == moduleID else { return }
+            switch outcome {
+            case .built(let cache): self.publishVerses(cache)
+            case .missing: self.clearPublishedVerses()
+            case .cancelled: self.isIndexingVerses = false
+            }
         }
     }
 
@@ -1230,6 +1372,7 @@ final class SearchIndex {
         verses = cache.verses
         verseTokens = cache.tokens
         isIndexingVerses = false
+        versesGeneration += 1
         generation += 1
         versePayloadLRU.removeAll { $0.moduleID == cache.moduleID }
         versePayloadLRU.insert(cache, at: 0)
@@ -1238,19 +1381,48 @@ final class SearchIndex {
         }
     }
 
-    /// A bible module was deleted: drop its caches; clear the published index
+    private func clearPublishedVerses() {
+        verseTask?.cancel()
+        verseWork?.cancel()
+        activeVerseModuleID = nil
+        books = []
+        verses = []
+        verseTokens = .empty
+        isIndexingVerses = false
+        versesGeneration += 1
+        generation += 1
+    }
+
+    /// A Bible module was deleted: drop its caches; clear the published index
     /// if it was the active one (a re-import gets a NEW module UUID).
     func moduleDeleted(_ moduleID: UUID) {
         versePayloadLRU.removeAll { $0.moduleID == moduleID }
         VerseIndexCache.delete(moduleID: moduleID)
-        if activeVerseModuleID == moduleID {
-            verseTask?.cancel()
-            activeVerseModuleID = nil
-            books = []
-            verses = []
-            verseTokens = .empty
-            isIndexingVerses = false
-            generation += 1
+        if activeVerseModuleID == moduleID { clearPublishedVerses() }
+    }
+
+    /// After any Bible change: drop cached indexes whose module changed (merge,
+    /// replace) or vanished, and rebuild the active one if it is among them.
+    ///
+    /// Merging new verses into a module kept its id, so the old verse index —
+    /// in memory and on disk — kept being served and the new verses were never
+    /// searchable. The disk cache is also stamp-checked on load; this covers
+    /// the in-memory copies.
+    private func revalidateVerseCaches() {
+        guard let container, !versePayloadLRU.isEmpty else { return }
+        let cached = versePayloadLRU.map { ($0.moduleID, $0.stamp) }
+        Task { [weak self] in
+            let stale = await Task.detached(priority: .utility) { () -> Set<UUID> in
+                let context = ModelContext(container)
+                return Set(cached.compactMap { id, stamp in
+                    VerseIndexCache.stamp(moduleID: id, in: context) == stamp ? nil : id
+                })
+            }.value
+            guard let self, !stale.isEmpty else { return }
+            self.versePayloadLRU.removeAll { stale.contains($0.moduleID) }
+            if let active = self.activeVerseModuleID, stale.contains(active) {
+                self.indexVerses(moduleID: active, force: true)
+            }
         }
     }
 
@@ -1285,36 +1457,6 @@ final class SearchIndex {
         rest.sort { $0.title < $1.title }
         let ranked = prefix + titleHit + rest
         return limit > 0 ? Array(ranked.prefix(limit)) : ranked
-    }
-
-    /// The library browser's ordering for a sort key — cached per generation.
-    func sortedOrder(for key: SongSortKey) -> [Int32] {
-        if let cached = sortCache[key] { return cached }
-        let idx = Array(Int32(0) ..< Int32(songs.count))
-        let order: [Int32]
-        switch key {
-        case .title:
-            order = idx.sorted { songs[Int($0)].title.localizedStandardCompare(songs[Int($1)].title) == .orderedAscending }
-        case .author:
-            order = idx.sorted { songs[Int($0)].author.localizedStandardCompare(songs[Int($1)].author) == .orderedAscending }
-        case .songbook:
-            order = idx.sorted {
-                let a = songs[Int($0)].songbookName.isEmpty ? "\u{10FFFF}" : songs[Int($0)].songbookName
-                let b = songs[Int($1)].songbookName.isEmpty ? "\u{10FFFF}" : songs[Int($1)].songbookName
-                return a.localizedStandardCompare(b) == .orderedAscending
-            }
-        case .language:
-            order = idx.sorted {
-                let c = songs[Int($0)].language.localizedStandardCompare(songs[Int($1)].language)
-                return c == .orderedSame
-                    ? songs[Int($0)].title.localizedStandardCompare(songs[Int($1)].title) == .orderedAscending
-                    : c == .orderedAscending
-            }
-        case .recent:
-            order = idx.sorted { songs[Int($0)].modifiedDate > songs[Int($1)].modifiedDate }
-        }
-        sortCache[key] = order
-        return order
     }
 
     func searchVerses(_ query: String, limit: Int = 12) -> [VerseIndexEntry] {

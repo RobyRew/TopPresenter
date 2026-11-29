@@ -213,8 +213,11 @@ final class ServiceSchedule {
         sourceSessionID.isEmpty ? id.uuidString : sourceSessionID
     }
 
+    /// Ties broken by id: imported sessions can carry equal `order` values, and
+    /// relationship arrays have no order of their own, so equal items swapped
+    /// places between renders — and the runner's position moved with them.
     var sortedItems: [ScheduleItem] {
-        items.sorted { $0.order < $1.order }
+        items.sorted { $0.order != $1.order ? $0.order < $1.order : $0.id.uuidString < $1.id.uuidString }
     }
 }
 

@@ -222,8 +222,11 @@ final class LibraryTaskRunner {
 
     /// Export Bible modules to a folder. Same deal as import: off the main
     /// thread, reported in the strip, cancellable, and the sheet may close.
-    func exportBibleModules(_ modules: [BibleModule], to folder: URL) {
-        guard !isBusy, !modules.isEmpty else { return }
+    /// Returns false when nothing was started (another library job is running),
+    /// so the caller can say so instead of closing as if it had worked.
+    @discardableResult
+    func exportBibleModules(_ modules: [BibleModule], to folder: URL) -> Bool {
+        guard !isBusy, !modules.isEmpty else { return false }
         let ids = modules.map(\.id)
         progress.begin(.exporting, total: ids.count)
         current = Task { [weak self] in
@@ -234,12 +237,60 @@ final class LibraryTaskRunner {
                 onItemProgress: { [weak self] in self?.progress.setItemFraction($0) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
+            // The reasons, not just a count: "2 failed" told nobody what to fix.
             lastNote = outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) exported.", comment: "Export result")
                 : String(localized: "\(outcome.exported) exported, \(outcome.failures.count) failed.",
-                         comment: "Export result")
+                         comment: "Export result") + "\n" + outcome.failures.joined(separator: "\n")
             progress.end()
         }
+        return true
+    }
+
+    /// Export songs (some collections, or nil for all) to a folder, off the
+    /// main thread, reported in the strip. Returns false when another job runs.
+    @discardableResult
+    func exportSongs(collections: [SongCollection]?, to folder: URL) -> Bool {
+        guard !isBusy else { return false }
+        let ids = collections?.map(\.id)
+        progress.begin(.exporting, total: max(ids?.count ?? 1, 1))
+        current = Task { [weak self] in
+            guard let self else { return }
+            let outcome = await makeMaintenance().exportSongs(
+                collectionIDs: ids, toFolder: folder,
+                onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
+                onItemProgress: { [weak self] in self?.progress.setItemFraction($0) },
+                isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
+            )
+            lastNote = outcome.failures.isEmpty
+                ? String(localized: "\(outcome.exported) songs exported.", comment: "Export result")
+                : String(localized: "\(outcome.exported) songs exported, \(outcome.failures.count) failed.",
+                         comment: "Export result") + "\n" + outcome.failures.prefix(20).joined(separator: "\n")
+            progress.end()
+        }
+        return true
+    }
+
+    /// Export one module to a chosen file, off the main thread. Not a strip
+    /// job: the export sheet stays open and shows its own progress.
+    func exportBibleModule(_ module: BibleModule, format: SupportedExportFormat, to url: URL,
+                           onProgress: @escaping @MainActor @Sendable (Double, String) -> Void,
+                           onFinish: @escaping @MainActor @Sendable (String?) -> Void) {
+        let id = module.id
+        let actor = makeMaintenance()
+        Task {
+            do {
+                try await actor.exportBibleModule(id: id, format: format, to: url, onProgress: onProgress)
+                onFinish(nil)
+            } catch {
+                onFinish(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Verse count of one module, computed off the main thread.
+    func verseCount(of moduleID: UUID) async -> Int {
+        await makeMaintenance().verseCount(moduleID: moduleID)
     }
 
     func cancel() { progress.cancel() }

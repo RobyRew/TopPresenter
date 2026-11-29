@@ -17,36 +17,45 @@ nonisolated enum SpotlightIndexer {
     static let songDomain = "songs"
     static let sessionDomain = "sessions"
 
-    /// Replace both domains with the fresh projections, off-main, batched.
-    static func reindex(songs: [SongIndexEntry], sessions: [SessionIndexEntry]) {
-        Task.detached(priority: .utility) {
-            let index = CSSearchableIndex.default()
-            try? await index.deleteSearchableItems(withDomainIdentifiers: [songDomain, sessionDomain])
+    /// Replace the given domains with fresh projections, in batches. A nil
+    /// argument leaves that domain alone: a session edit used to delete and
+    /// re-push all 40 000 songs as well.
+    ///
+    /// The caller runs this on a detached task and chains each push behind the
+    /// previous one (`SearchIndex.pushSpotlight`); cancellation stops it between
+    /// batches.
+    static func reindex(songs: [SongIndexEntry]?, sessions: [SessionIndexEntry]?) async {
+        let index = CSSearchableIndex.default()
+        var domains: [String] = []
+        if songs != nil { domains.append(songDomain) }
+        if sessions != nil { domains.append(sessionDomain) }
+        guard !domains.isEmpty else { return }
+        try? await index.deleteSearchableItems(withDomainIdentifiers: domains)
 
-            var items: [CSSearchableItem] = []
-            items.reserveCapacity(songs.count + sessions.count)
-            for s in songs {
-                let attr = CSSearchableItemAttributeSet(contentType: .text)
-                attr.title = s.title
-                attr.contentDescription = s.author.isEmpty ? s.firstLine : s.author
-                attr.keywords = [s.songbookName, s.language, s.collectionName].filter { !$0.isEmpty }
-                items.append(CSSearchableItem(uniqueIdentifier: "song:\(s.id.uuidString)",
-                                              domainIdentifier: songDomain, attributeSet: attr))
-            }
-            for s in sessions {
-                let attr = CSSearchableItemAttributeSet(contentType: .text)
-                attr.title = s.name
-                attr.contentDescription = s.date.formatted(date: .complete, time: .omitted)
-                items.append(CSSearchableItem(uniqueIdentifier: "session:\(s.id.uuidString)",
-                                              domainIdentifier: sessionDomain, attributeSet: attr))
-            }
+        var items: [CSSearchableItem] = []
+        items.reserveCapacity((songs?.count ?? 0) + (sessions?.count ?? 0))
+        for s in songs ?? [] {
+            let attr = CSSearchableItemAttributeSet(contentType: .text)
+            attr.title = s.title
+            attr.contentDescription = s.author.isEmpty ? s.firstLine : s.author
+            attr.keywords = [s.songbookName, s.language, s.collectionName].filter { !$0.isEmpty }
+            items.append(CSSearchableItem(uniqueIdentifier: "song:\(s.id.uuidString)",
+                                          domainIdentifier: songDomain, attributeSet: attr))
+        }
+        for s in sessions ?? [] {
+            let attr = CSSearchableItemAttributeSet(contentType: .text)
+            attr.title = s.name
+            attr.contentDescription = s.date.formatted(date: .complete, time: .omitted)
+            items.append(CSSearchableItem(uniqueIdentifier: "session:\(s.id.uuidString)",
+                                          domainIdentifier: sessionDomain, attributeSet: attr))
+        }
 
-            var start = 0
-            while start < items.count {
-                let end = min(start + 1000, items.count)
-                try? await index.indexSearchableItems(Array(items[start..<end]))
-                start = end
-            }
+        var start = 0
+        while start < items.count {
+            if Task.isCancelled { return }
+            let end = min(start + 1000, items.count)
+            try? await index.indexSearchableItems(Array(items[start..<end]))
+            start = end
         }
     }
 

@@ -178,7 +178,13 @@ struct BatchExportSheet: View {
         // No completion alert: the job outlives this sheet now, so the result
         // is reported where the job lives — the progress strip in the main
         // window, which also carries the Stop button.
-        libraryTasks.exportBibleModules(selectedModules, to: folder)
+        guard libraryTasks.exportBibleModules(selectedModules, to: folder) else {
+            appState.showError(
+                String(localized: "Export not started", comment: "Alert title"),
+                message: String(localized: "Another library task is still running. Try again when it finishes.",
+                                comment: "Alert message"))
+            return
+        }
         dismiss()
     }
 }

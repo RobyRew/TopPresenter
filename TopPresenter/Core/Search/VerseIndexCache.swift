@@ -15,14 +15,21 @@
 //
 
 import Foundation
+import SwiftData
 
 nonisolated struct VerseIndexCache: Codable, Sendable {
     /// Bump when BookIndexEntry / VerseIndexEntry / TokenIndex change shape —
     /// stale files are silently ignored and rebuilt, never migrated.
-    static let currentFormat = 1
+    /// 2: carries `stamp`.
+    static let currentFormat = 2
 
     var format: Int = VerseIndexCache.currentFormat
     let moduleID: UUID
+    /// The module's `importDate` when this index was built. Merging verses
+    /// into a module keeps its id but stamps a new `importDate`, so a file
+    /// built before the merge no longer matches and is rebuilt instead of
+    /// serving the old verses.
+    let stamp: Double
     let books: [BookIndexEntry]
     let verses: [VerseIndexEntry]
     let tokens: TokenIndex
@@ -40,14 +47,22 @@ nonisolated struct VerseIndexCache: Codable, Sendable {
 
     // MARK: IO — pure file + Codable, safe from any executor
 
-    static func load(moduleID: UUID) -> VerseIndexCache? {
+    static func load(moduleID: UUID, stamp: Double) -> VerseIndexCache? {
         guard let data = try? Data(contentsOf: fileURL(moduleID: moduleID)),
               let cache = try? PropertyListDecoder().decode(VerseIndexCache.self, from: data),
               cache.format == currentFormat,
               cache.moduleID == moduleID,
+              cache.stamp == stamp,
               !cache.verses.isEmpty
         else { return nil }
         return cache
+    }
+
+    /// The current stamp of a module, nil when it no longer exists. One row.
+    static func stamp(moduleID: UUID, in context: ModelContext) -> Double? {
+        var d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == moduleID })
+        d.fetchLimit = 1
+        return (try? context.fetch(d))?.first.map { $0.importDate.timeIntervalSinceReferenceDate }
     }
 
     func save() {

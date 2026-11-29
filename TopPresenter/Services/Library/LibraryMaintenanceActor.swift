@@ -42,8 +42,25 @@
 import Foundation
 import SwiftData
 
-@ModelActor
+/// A PLAIN actor, not `@ModelActor`: a `@ModelActor` runs on the main thread
+/// on this OS, so these "background" deletes, moves and exports all ran on the
+/// thread that draws the window. Each job opens its own context here.
 actor LibraryMaintenanceActor {
+    let modelContainer: ModelContainer
+
+    init(modelContainer: ModelContainer) {
+        self.modelContainer = modelContainer
+    }
+
+    /// For the test that keeps this off the main thread (`LibraryActorThreadTests`).
+    func executesOnMainThread() -> Bool { pthread_main_np() != 0 }
+
+    /// A context for ONE job, created on this actor's executor.
+    private func makeContext() -> ModelContext {
+        let context = ModelContext(modelContainer)
+        context.autosaveEnabled = false
+        return context
+    }
 
     struct DeleteOutcome: Sendable {
         var deleted = 0
@@ -61,6 +78,7 @@ actor LibraryMaintenanceActor {
         onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async -> DeleteOutcome {
+        let modelContext = makeContext()
         var outcome = DeleteOutcome()
 
         for (index, id) in ids.enumerated() {
@@ -96,6 +114,7 @@ actor LibraryMaintenanceActor {
         onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async -> DeleteOutcome {
+        let modelContext = makeContext()
         var outcome = DeleteOutcome()
         for (index, id) in ids.enumerated() {
             if await isCancelled() {
@@ -128,6 +147,7 @@ actor LibraryMaintenanceActor {
     /// decision, and a separate command — it cascades to its songs, so the two
     /// must never be one gesture.
     func moveSongs(fromCollection source: UUID, toCollection target: UUID) async -> Int {
+        let modelContext = makeContext()
         let targetDescriptor = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == target })
         guard let destination = try? modelContext.fetch(targetDescriptor).first else { return 0 }
         let songDescriptor = FetchDescriptor<Song>(
@@ -157,14 +177,15 @@ actor LibraryMaintenanceActor {
     func deleteAllSongs(
         onProgress: @escaping @MainActor @Sendable (String, Int) -> Void
     ) async -> DeleteOutcome {
+        let modelContext = makeContext()
         var outcome = DeleteOutcome()
         let steps: [(String, () throws -> Void)] = [
             (String(localized: "Collections", comment: "Delete progress"),
-             { try self.modelContext.delete(model: SongCollection.self) }),
+             { try modelContext.delete(model: SongCollection.self) }),
             (String(localized: "Songs", comment: "Delete progress"),
-             { try self.modelContext.delete(model: Song.self) }),
+             { try modelContext.delete(model: Song.self) }),
             (String(localized: "Songbooks", comment: "Delete progress"),
-             { try self.modelContext.delete(model: Songbook.self) }),
+             { try modelContext.delete(model: Songbook.self) }),
         ]
         for (index, step) in steps.enumerated() {
             await onProgress(step.0, index)
@@ -177,6 +198,127 @@ actor LibraryMaintenanceActor {
             }
         }
         return outcome
+    }
+
+    /// Export ONE module to a file the operator chose, in any export format.
+    ///
+    /// The export sheet used to run this in a plain `Task` on the main actor:
+    /// 31 000 verses through a dictionary, JSON and a file write on the thread
+    /// that draws the window, with its own progress bar frozen until the end.
+    func exportBibleModule(
+        id: UUID, format: SupportedExportFormat, to url: URL,
+        onProgress: @escaping @MainActor @Sendable (Double, String) -> Void
+    ) async throws {
+        let modelContext = makeContext()
+        let descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
+        guard let module = try modelContext.fetch(descriptor).first else {
+            throw CocoaError(.fileReadNoSuchFile)
+        }
+        try await ExportService.exportBible(module: module, format: format, to: url) { fraction, text in
+            Task { @MainActor in onProgress(fraction, text) }
+        }
+    }
+
+    /// Export songs, one `.tpsong` per song, into `folder` — a subfolder per
+    /// collection, plus one for songs in no collection when exporting everything.
+    ///
+    /// There was no way to export more than one song: the collection exporter
+    /// had no caller, named files by title (so two songs with one title
+    /// overwrote each other) and wrote `.json`, which the importer refuses.
+    func exportSongs(
+        collectionIDs: [UUID]?,
+        toFolder folder: URL,
+        onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
+        onItemProgress: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
+        isCancelled: @escaping @MainActor @Sendable () -> Bool
+    ) async -> ExportOutcome {
+        var outcome = ExportOutcome()
+        let listing = makeContext()
+        var groups: [(id: UUID?, name: String)] = []
+        let all = (try? listing.fetch(FetchDescriptor<SongCollection>(sortBy: [SortDescriptor(\.name)]))) ?? []
+        for collection in all where collectionIDs?.contains(collection.id) ?? true {
+            groups.append((collection.id, collection.name))
+        }
+        if collectionIDs == nil {
+            groups.append((nil, String(localized: "Fără colecție", comment: "Folder for songs in no collection")))
+        }
+
+        var usedFolders = Set<String>()
+        for (index, group) in groups.enumerated() {
+            if await isCancelled() { outcome.wasCancelled = true; break }
+            await onProgress(group.name, index)
+            // A context per collection, so one collection's songs are released
+            // before the next is read.
+            let context = makeContext()
+            let songs: [Song]
+            if let id = group.id {
+                songs = (try? context.fetch(FetchDescriptor<Song>(
+                    predicate: #Predicate { $0.collection?.id == id }, sortBy: [SortDescriptor(\.title)]))) ?? []
+            } else {
+                songs = (try? context.fetch(FetchDescriptor<Song>(
+                    predicate: #Predicate { $0.collection == nil }, sortBy: [SortDescriptor(\.title)]))) ?? []
+            }
+            guard !songs.isEmpty else { continue }
+            let folderName = Self.unique(Self.safeFileName(group.name), used: &usedFolders)
+            let subfolder = folder.appendingPathComponent(folderName, isDirectory: true)
+            do {
+                try FileManager.default.createDirectory(at: subfolder, withIntermediateDirectories: true)
+            } catch {
+                outcome.failures.append("\(group.name) — \(error.localizedDescription)")
+                continue
+            }
+            var usedNames = Set<String>()
+            for (n, song) in songs.enumerated() {
+                if n % 200 == 0 {
+                    if await isCancelled() { outcome.wasCancelled = true; break }
+                    let fraction = Double(n) / Double(songs.count)
+                    Task { @MainActor in onItemProgress(fraction) }
+                }
+                autoreleasepool {
+                    let name = Self.unique(ExportNaming.filename(song.title, format: .song), used: &usedNames)
+                    do {
+                        try ExportService.exportSongToTopPresenterJSON(song)
+                            .write(to: subfolder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+                        outcome.exported += 1
+                    } catch {
+                        outcome.failures.append("\(song.title) — \(error.localizedDescription)")
+                    }
+                }
+            }
+            if outcome.wasCancelled { break }
+        }
+        return outcome
+    }
+
+    /// A collection name as a folder name: no path separators or colons.
+    static func safeFileName(_ name: String) -> String {
+        let cleaned = name.map { "/:\\".contains($0) ? "-" : $0 }
+        let result = String(cleaned).trimmingCharacters(in: .whitespacesAndNewlines)
+        return result.isEmpty ? "Songs" : result
+    }
+
+    /// Verses in one module, counted on this actor — never in a view body,
+    /// where it faulted every verse of the module on the main thread.
+    func verseCount(moduleID: UUID) -> Int {
+        let modelContext = makeContext()
+        let descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == moduleID })
+        guard let module = (try? modelContext.fetch(descriptor))?.first else { return 0 }
+        return module.books.reduce(0) { $0 + $1.chapters.reduce(0) { $0 + $1.verses.count } }
+    }
+
+    /// `name`, or `name (2)`, `name (3)`… — whichever this run has not used.
+    static func unique(_ name: String, used: inout Set<String>) -> String {
+        let url = URL(fileURLWithPath: name)
+        let ext = url.pathExtension
+        let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
+        var candidate = name
+        var n = 2
+        while used.contains(candidate.lowercased()) {
+            candidate = ext.isEmpty ? "\(stem) (\(n))" : "\(stem) (\(n)).\(ext)"
+            n += 1
+        }
+        used.insert(candidate.lowercased())
+        return candidate
     }
 
     struct ExportOutcome: Sendable {
@@ -198,25 +340,40 @@ actor LibraryMaintenanceActor {
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async -> ExportOutcome {
         var outcome = ExportOutcome()
+        var usedNames = Set<String>()
         for (index, id) in ids.enumerated() {
+            // A context per MODULE: one for the whole batch kept every exported
+            // Bible's 31 000 verses alive until the last one was written.
+            let modelContext = makeContext()
             if await isCancelled() {
                 outcome.wasCancelled = true
                 break
             }
             let descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
-            guard let module = try? modelContext.fetch(descriptor).first else { continue }
+            guard let module = try? modelContext.fetch(descriptor).first else {
+                // Counted, not skipped: "3 exported" for four selected was a lie.
+                outcome.failures.append(String(localized: "A module that is no longer in the library",
+                                               comment: "Export failure"))
+                continue
+            }
             let name = module.name
             await onProgress(name, index)
 
-            let fileName = ExportNaming.filename(
+            // Two modules with the same abbreviation and language — a revised
+            // edition beside the old one — mapped to ONE file name, and the
+            // second export silently replaced the first.
+            let fileName = Self.unique(ExportNaming.filename(
                 module.abbreviation.isEmpty ? module.name : module.abbreviation,
-                qualifier: module.language.uppercased(), format: .bible)
+                qualifier: module.language.uppercased(), format: .bible), used: &usedNames)
             do {
                 try await ExportService.exportBible(
                     module: module, format: .topPresenter,
                     to: folder.appendingPathComponent(fileName)
                 ) { fraction, _ in
-                    MainActor.assumeIsolated { onItemProgress(fraction) }
+                    // HOP to the main actor. `MainActor.assumeIsolated` only
+                    // held while this actor was (wrongly) running on the main
+                    // thread; off it, the assumption traps.
+                    Task { @MainActor in onItemProgress(fraction) }
                 }
                 outcome.exported += 1
             } catch {

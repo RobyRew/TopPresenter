@@ -263,6 +263,41 @@ final class Song {
     }
 }
 
+extension Song {
+    /// Rebuild the flattened `verses` cache and `searchText` from the song's
+    /// versions. The cache is the ORIGINAL version's sections (what the
+    /// presenter, sessions and the index read); the search text carries the
+    /// lyrics of EVERY version, so a translation or an alternate arrangement is
+    /// findable by its own words.
+    ///
+    /// The one place this happens. The editor, a revert, the filmstrip's
+    /// section delete and every import each had their own copy, and they
+    /// disagreed: one flattened the first version instead of the original, one
+    /// deleted the cache without rebuilding it.
+    nonisolated func rebuildFlattenedCache(in context: ModelContext) {
+        // A song from before versions existed has nothing to rebuild FROM: its
+        // cache is its only copy of the lyrics, and is left alone.
+        if let active = activeVersion {
+            let old = verses
+            verses = []
+            for verse in old { context.delete(verse) }
+            for (i, sec) in active.sortedSections.enumerated() {
+                let verse = SongVerse(label: sec.label, verseType: sec.type, text: sec.plainText, order: i)
+                verse.song = self
+            }
+        }
+        var lyrics: [String] = []
+        for version in sortedVersions {
+            for sec in version.sortedSections where !sec.plainText.isEmpty { lyrics.append(sec.plainText) }
+        }
+        if lyrics.isEmpty { lyrics = sortedVerses.map(\.text) }
+        searchText = Song.makeSearchText(
+            title: title, titles: titles, author: author, authorWords: authorWords,
+            songNumber: songNumber, songbookNumber: songbookNumber,
+            lyrics: lyrics.joined(separator: " "))
+    }
+}
+
 // MARK: - Song Version (a specific rendition: 3 RO versions, an ES translation, an alt arrangement…)
 @Model
 final class SongVersion {

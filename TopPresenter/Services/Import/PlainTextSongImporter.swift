@@ -19,7 +19,11 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw SongImportError.emptyFile }
-        guard let content = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+        // Windows-1250 before Latin-1: Latin-1 decodes ANY bytes, so a Romanian
+        // text saved on Windows came in with ș and ț as other characters.
+        guard let content = String(data: data, encoding: .utf8)
+                ?? String(data: data, encoding: .windowsCP1250)
+                ?? String(data: data, encoding: .isoLatin1) else {
             throw SongImportError.parsingFailed("Unreadable text encoding")
         }
         return Self.parse(content: content, fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
@@ -71,16 +75,22 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         // Strip [ ] or trailing :
         if s.hasPrefix("["), s.hasSuffix("]") { s = String(s.dropFirst().dropLast()) }
         s = s.trimmingCharacters(in: CharacterSet(charactersIn: ": "))
-        let lower = s.lowercased()
-        // Only treat short tokens as labels (avoid eating a real lyric line).
-        guard s.count <= 24 else { return nil }
-        if lower.hasPrefix("refren") || lower.hasPrefix("chorus") || lower.hasPrefix("cor") { return ("chorus", "Chorus") }
-        if lower.hasPrefix("punte") || lower.hasPrefix("bridge") { return ("bridge", "Bridge") }
-        if lower.hasPrefix("pre") { return ("prechorus", "Pre-Chorus") }
-        if lower.hasPrefix("strofa") || lower.hasPrefix("verse") || lower.hasPrefix("v.") { return ("verse", s) }
-        if lower.hasPrefix("final") || lower.hasPrefix("ending") { return ("ending", "Ending") }
-        return nil
+        // A label is a label WORD, optionally numbered — nothing else on the line.
+        // Matching by prefix ate real first lines: „Preamărit să fie Domnul"
+        // became a pre-chorus marker and „Coroana vieții" a chorus marker, and
+        // the line itself was dropped.
+        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
+        let labelPattern = /(refren|chorus|cor|punte|bridge|pre-?refren|pre-?chorus|strofa|verse|vers|v\.?|final|ending)\s*\.?\s*(\d+)?/
+        guard let match = folded.wholeMatch(of: labelPattern) else { return nil }
+        switch String(match.1) {
+        case "refren", "chorus", "cor": return ("chorus", "Chorus")
+        case "punte", "bridge": return ("bridge", "Bridge")
+        case "pre-refren", "prerefren", "pre-chorus", "prechorus": return ("prechorus", "Pre-Chorus")
+        case "final", "ending": return ("ending", "Ending")
+        default: return ("verse", s)
+        }
     }
+
 
     private static func keyAndLabel(type: String, n: Int, explicit: String) -> (String, String) {
         switch type {

@@ -121,11 +121,25 @@ nonisolated enum StoreRecovery {
             ? describeFailure(schema: schema, configuration: configuration)
             : ""
 
+        // 1b — once more, after a moment. A store another process still has
+        // open, or a disk that is slow to wake, is not a damaged store — and the
+        // next rung sets the write-ahead log aside, which takes every commit not
+        // yet checkpointed out of the library with it.
+        Thread.sleep(forTimeInterval: 0.5)
+        if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
+            return Outcome(container: container, result: .opened)
+        }
+
         // 2 — sidecars aside, then try again.
-        if let sidecarHome = moveSidecars(of: storeURL, label: label),
+        let sidecarHome = moveSidecars(of: storeURL, label: label)
+        if let sidecarHome,
            let container = try? ModelContainer(for: schema, configurations: [configuration]) {
             return Outcome(container: container, result: .openedAfterMovingSidecars(movedTo: sidecarHome))
         }
+        // The sidecars were not the problem. Put them BACK before quarantining:
+        // the WAL holds the newest commits, and quarantining the store in one
+        // folder while its WAL sat in another left the rescued copy without them.
+        if let sidecarHome { restoreSidecars(from: sidecarHome, to: storeURL) }
 
         // 3 — quarantine the store itself and start empty.
         if let quarantine = quarantine(storeURL, label: label),
@@ -170,6 +184,21 @@ nonisolated enum StoreRecovery {
             try? fm.moveItem(at: sidecar, to: folder.appending(path: sidecar.lastPathComponent))
         }
         return folder
+    }
+
+    /// Undo `moveSidecars`, and drop the folder it made if it is empty again.
+    private static func restoreSidecars(from folder: URL, to storeURL: URL) {
+        let fm = FileManager.default
+        for suffix in ["-wal", "-shm"] {
+            let name = storeURL.lastPathComponent + suffix
+            let moved = folder.appending(path: name)
+            let home = URL(fileURLWithPath: storeURL.path + suffix)
+            guard fm.fileExists(atPath: moved.path), !fm.fileExists(atPath: home.path) else { continue }
+            try? fm.moveItem(at: moved, to: home)
+        }
+        if (try? fm.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
+            try? fm.removeItem(at: folder)
+        }
     }
 
     /// Moves the store AND its sidecars aside. Never deletes: this is somebody's

@@ -364,7 +364,11 @@ struct QuickSearchPalette: View {
                 expandedSections = []
                 return
             }
-            try? await Task.sleep(for: .milliseconds(30))
+            // Long enough for the keystrokes of a word to coalesce. At 30 ms
+            // every letter started its own detached search over the whole
+            // library, and a detached search runs to the end even after the
+            // next letter supersedes it.
+            try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
             let snapshot = index.snapshot()
             let result = await Task.detached(priority: .userInitiated) {

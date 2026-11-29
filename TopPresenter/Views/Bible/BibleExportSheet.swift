@@ -15,6 +15,7 @@ struct BibleExportSheet: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(LibraryManager.self) private var libraryManager
     @Environment(AppState.self) private var appState
+    @Environment(LibraryTaskRunner.self) private var libraryTasks
 
     @Query(sort: \BibleModule.name) private var modules: [BibleModule]
 
@@ -23,6 +24,8 @@ struct BibleExportSheet: View {
     @State private var isExporting = false
     @State private var exportProgress: Double = 0
     @State private var exportStatusText = ""
+    /// Counted off the main thread when the selection changes.
+    @State private var verseCount: Int?
 
     private var selectedModule: BibleModule? {
         guard let id = selectedModuleID else { return nil }
@@ -86,10 +89,11 @@ struct BibleExportSheet: View {
                                 Text(String(localized: "\(module.books.count) books", comment: "Module stats"))
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
-                                let totalVerses = module.books.flatMap { $0.chapters }.flatMap { $0.verses }.count
-                                Text(String(localized: "\(totalVerses) verses", comment: "Module stats"))
-                                    .font(.caption2)
-                                    .foregroundStyle(.tertiary)
+                                if let verseCount {
+                                    Text(String(localized: "\(verseCount) verses", comment: "Module stats"))
+                                        .font(.caption2)
+                                        .foregroundStyle(.tertiary)
+                                }
                             }
                         }
                         .padding(10)
@@ -160,6 +164,12 @@ struct BibleExportSheet: View {
             // Pre-select the currently selected module
             selectedModuleID = libraryManager.selectedBibleModule?.id
         }
+        .task(id: selectedModuleID) {
+            verseCount = nil
+            guard let id = selectedModuleID else { return }
+            let count = await libraryTasks.verseCount(of: id)
+            if !Task.isCancelled { verseCount = count }
+        }
     }
 
     private func performExport() {
@@ -182,35 +192,21 @@ struct BibleExportSheet: View {
         exportProgress = 0
         exportStatusText = String(localized: "Starting export...", comment: "Export progress")
 
-        Task {
-            do {
-                try await ExportService.exportBible(
-                    module: module,
-                    format: selectedFormat,
-                    to: url
-                ) { progress, status in
-                    Task { @MainActor in
-                        exportProgress = progress
-                        exportStatusText = status
-                    }
-                }
-
-                await MainActor.run {
-                    isExporting = false
-                    appState.showSuccess(
-                        String(localized: "Export Successful", comment: "Alert title"),
-                        message: String(localized: "Successfully exported \"\(module.name)\" as \(selectedFormat.displayName).", comment: "Alert message")
-                    )
-                    dismiss()
-                }
-            } catch {
-                await MainActor.run {
-                    isExporting = false
-                    appState.showError(
-                        String(localized: "Export Failed", comment: "Alert title"),
-                        message: error.localizedDescription
-                    )
-                }
+        let name = module.name
+        let format = selectedFormat
+        libraryTasks.exportBibleModule(module, format: format, to: url) { progress, status in
+            exportProgress = progress
+            exportStatusText = status
+        } onFinish: { failure in
+            isExporting = false
+            if let failure {
+                appState.showError(String(localized: "Export Failed", comment: "Alert title"), message: failure)
+            } else {
+                appState.showSuccess(
+                    String(localized: "Export Successful", comment: "Alert title"),
+                    message: String(localized: "Successfully exported \"\(name)\" as \(format.displayName).", comment: "Alert message")
+                )
+                dismiss()
             }
         }
     }

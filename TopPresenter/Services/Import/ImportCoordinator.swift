@@ -35,6 +35,8 @@ final class ImportCoordinator {
 
     struct Summary {
         var results: [Result] = []
+        /// The operator stopped it part-way. What was saved before that stays.
+        var wasCancelled = false
 
         var imported: Int { results.filter { if case .imported = $0 { return true }; return false }.count }
         var skipped: Int { results.filter { if case .skippedDuplicate = $0 { return true }; return false }.count }
@@ -55,9 +57,12 @@ final class ImportCoordinator {
             if merged > 0 { parts.append(String(localized: "\(merged) merged", comment: "Import summary")) }
             if failed > 0 { parts.append(String(localized: "\(failed) failed", comment: "Import summary")) }
             if unsupported > 0 { parts.append(String(localized: "\(unsupported) not recognised", comment: "Import summary")) }
-            return parts.isEmpty
+            let line = parts.isEmpty
                 ? String(localized: "Nothing to import", comment: "Import summary")
                 : parts.joined(separator: ", ")
+            return wasCancelled
+                ? String(localized: "Cancelled — \(line)", comment: "Import summary when stopped part-way")
+                : line
         }
 
         /// The per-file detail, for "Copy report". A summary line is enough to
@@ -137,7 +142,7 @@ final class ImportCoordinator {
                 if let background {
                     summary.results += await background.importBibles(
                         files: group,
-                        resolution: resolution(for: policies[.bible] ?? .keepBoth),
+                        resolution: resolution(for: policies[.bible] ?? DuplicatePolicy.batchDefault(for: .bible)),
                         onUpdate: { [progress] id, status in
                             onUpdate(id, status)
                             if case .importing = status,
@@ -157,7 +162,7 @@ final class ImportCoordinator {
                     do {
                         let outcome = try await ImportService.importBible(
                             fileURL: file.url, format: format, modelContext: modelContext,
-                            resolution: resolution(for: policies[.bible] ?? .keepBoth))
+                            resolution: resolution(for: policies[.bible] ?? DuplicatePolicy.batchDefault(for: .bible)))
                         switch outcome.action {
                         case .imported:
                             summary.results.append(.imported(outcome.module.name))
@@ -173,6 +178,14 @@ final class ImportCoordinator {
                             summary.results.append(.merged(outcome.module.name))
                             onUpdate(file.id, .success(outcome.module.name))
                         }
+                    } catch is ImportService.BibleImportCancelled {
+                        // The "Skip" policy met an edition already in the
+                        // library: a skip, not a failure with an empty reason.
+                        let reason = String(localized: "an edition already in the library",
+                                            comment: "Duplicate match reason")
+                        summary.results.append(.skippedDuplicate(name: file.fileName, matchedOn: reason))
+                        onUpdate(file.id, .success(String(localized: "\(file.fileName) — already in the library",
+                                                          comment: "Batch import status")))
                     } catch {
                         summary.results.append(.failed(name: file.fileName, reason: error.localizedDescription))
                         onUpdate(file.id, .failed(error.localizedDescription))
@@ -182,7 +195,7 @@ final class ImportCoordinator {
             case .song:
                 progress?.startItem(group.first?.fileName ?? "")
                 defer { progress?.finishItem() }
-                let resolution = songResolution(for: policies[.song] ?? .addAsVersion)
+                let resolution = songResolution(for: policies[.song] ?? DuplicatePolicy.batchDefault(for: .song))
                 let urls = group.map(\.url)
                 let batch: ImportService.SongImportSummary
                 if let background {
@@ -209,9 +222,24 @@ final class ImportCoordinator {
                         duplicateResolution: resolution
                     ).sendableSummary
                 }
+                // Every outcome reported as what it was. All of these used to
+                // read "imported", skipped songs were not counted at all, and
+                // every file was marked successful — failed ones included.
                 summary.results += batch.importedTitles.map { .imported($0) }
+                summary.results += batch.mergedTitles.map { .merged($0) }
+                summary.results += batch.replacedTitles.map { .replaced($0) }
+                summary.results += batch.skipped.map { .skippedDuplicate(name: $0.title, matchedOn: $0.matchedOn) }
                 summary.results += batch.failures.map { .failed(name: $0.file, reason: $0.reason) }
-                for file in group { onUpdate(file.id, .success(file.fileName)) }
+                if batch.wasCancelled { summary.wasCancelled = true }
+                let failedFiles = Dictionary(batch.failures.map { ($0.file, $0.reason) },
+                                             uniquingKeysWith: { first, _ in first })
+                for file in group {
+                    if let reason = failedFiles[file.fileName] {
+                        onUpdate(file.id, .failed(reason))
+                    } else {
+                        onUpdate(file.id, .success(file.fileName))
+                    }
+                }
 
             case .theme:
                 // One write of the gallery for the whole batch instead of one

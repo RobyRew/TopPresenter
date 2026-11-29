@@ -68,6 +68,13 @@ final class BibleNavigator {
     @ObservationIgnored private var bookNumbers: [UUID: [Int]] = [:]
     @ObservationIgnored private var modulesByAbbreviation: [String: BibleModule] = [:]
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
+    @ObservationIgnored private var prefetchTask: Task<Void, Never>?
+    /// Modules whose spines are cached, most recent last.
+    @ObservationIgnored private var moduleOrder: [UUID] = []
+    /// Translations whose spines stay cached. The caches used to grow by one
+    /// module's worth for every translation visited and empty only when the
+    /// library changed — with the cached books holding their model objects.
+    private static let moduleCap = 4
 
     /// Chapters kept resolved. Generous enough to cover a reading that walks a
     /// few chapters back and forth, small enough that the objects it pins are a
@@ -93,8 +100,27 @@ final class BibleNavigator {
         if let observer { NotificationCenter.default.removeObserver(observer) }
     }
 
+    /// Mark `moduleID` as used, evicting the least recently used module's
+    /// caches once more than `moduleCap` are held.
+    private func touch(_ moduleID: UUID) {
+        if moduleOrder.last == moduleID { return }
+        moduleOrder.removeAll { $0 == moduleID }
+        moduleOrder.append(moduleID)
+        while moduleOrder.count > Self.moduleCap {
+            let evicted = moduleOrder.removeFirst()
+            bookCache = bookCache.filter { $0.key.moduleID != evicted }
+            chapterNumbers.removeValue(forKey: evicted)
+            chapterCounts.removeValue(forKey: evicted)
+            bookNumbers.removeValue(forKey: evicted)
+            passageOrder.removeAll { $0.moduleID == evicted }
+            passages = passages.filter { $0.key.moduleID != evicted }
+        }
+    }
+
     /// Drop every cached object and spine. Called whenever Bibles change.
     func invalidate() {
+        moduleOrder.removeAll()
+        prefetchTask?.cancel()
         passages.removeAll()
         passageOrder.removeAll()
         bookCache.removeAll()
@@ -125,6 +151,7 @@ final class BibleNavigator {
 
     /// Book numbers present in a module, ascending.
     func bookNumbers(moduleID: UUID, in context: ModelContext) -> [Int] {
+        touch(moduleID)
         if let hit = bookNumbers[moduleID] { return hit }
         var d = FetchDescriptor<BibleBook>(
             predicate: #Predicate { $0.module?.id == moduleID },
@@ -146,6 +173,7 @@ final class BibleNavigator {
     /// indexed relationship; the win over the original is that it runs ONCE
     /// per module rather than per row per render (×3 for `ViewThatFits`).
     func chapterCounts(moduleID: UUID, in context: ModelContext) -> [Int: Int] {
+        touch(moduleID)
         if let hit = chapterCounts[moduleID] { return hit }
         let books = FetchDescriptor<BibleBook>(predicate: #Predicate { $0.module?.id == moduleID })
         var counts: [Int: Int] = [:]
@@ -168,6 +196,7 @@ final class BibleNavigator {
     /// raises `NSInvalidArgumentException` from inside the fetch, which is an
     /// uncatchable crash rather than a thrown error.
     func book(moduleID: UUID, bookNumber: Int, in context: ModelContext) -> BibleBook? {
+        touch(moduleID)
         let key = BookKey(moduleID: moduleID, bookNumber: bookNumber)
         if let hit = bookCache[key] { return hit }
         var d = FetchDescriptor<BibleBook>(predicate: #Predicate {
@@ -200,6 +229,7 @@ final class BibleNavigator {
     /// One chapter with its verses, ordered — cached by coordinate.
     func passage(moduleID: UUID, bookNumber: Int, chapter: Int,
                  in context: ModelContext) -> Passage? {
+        touch(moduleID)
         let key = Key(moduleID: moduleID, bookNumber: bookNumber, chapter: chapter)
         if let hit = passages[key] { return hit }
 
@@ -268,11 +298,15 @@ final class BibleNavigator {
     /// dropping it changes only the timing.
     func prefetchNeighbours(moduleID: UUID, bookNumber: Int, chapter: Int,
                             in context: ModelContext) {
-        Task { @MainActor [weak self] in
+        // One at a time: holding → used to queue one warm-up per step, each
+        // running to the end after the operator had already moved on.
+        prefetchTask?.cancel()
+        prefetchTask = Task { @MainActor [weak self] in
             guard let self else { return }
             // Yield first: the present that triggered this still owns the frame.
             await Task.yield()
             for direction in [1, -1] {
+                guard !Task.isCancelled else { return }
                 guard let next = self.adjacentChapter(
                     moduleID: moduleID, bookNumber: bookNumber,
                     chapter: chapter, direction: direction, in: context) else { continue }

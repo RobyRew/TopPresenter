@@ -36,7 +36,9 @@ TopPresenter/
 │   │                           (one per app, injected beside historyStore), in-memory only
 │   ├── Search/
 │   │   ├── SearchIndexService.swift  SearchIndex (@Observable, APP-GLOBAL) + SearchIndexBuilder
-│   │   │                       (@ModelActor): off-main-built Sendable PROJECTIONS (SongIndexEntry…)
+│   │   │                       (PLAIN actor, never @ModelActor): off-main-built Sendable PROJECTIONS (SongIndexEntry…)
+│   │   ├── SongIndexState.swift  the song side, published as ONE value + PendingIndexChanges
+│   │   ├── SongOrdering.swift    the five browse orderings, built off-main, kept incrementally
 │   │   │                       + token inverted index — the browse/search backbone at 30-60k songs
 │   │   └── BibleReferenceParser.swift  pure "ioan 3:16"/"1 cor 13 4-7" parser (unit-tested)
 │   └── PresentationManager.swift @Observable — live output state, screen management,
@@ -320,7 +322,7 @@ TopPresenter/
   - `ImportCoordinator` — runs kinds in `kindOrder`: **media, bible, song, theme, slides, session**. Media BEFORE sessions is a correctness rule, not a preference: `importSession` re-links media against the library as it stands, so a session imported first arrives with everything missing. Its `Summary` distinguishes imported/skipped/replaced/merged/failed/unsupported — a bare count cannot tell "12 imported" from "2 imported, 10 already there", which is how a silent double-import goes unnoticed
 - **Native formats own their extensions (v1)**: `.tpbible` `.tpsong` `.tpsongcollection` `.tpslides` `.tpschedule` `.tptheme` — all in `TopPresenterFormat`, all declared in Info.plist with `UTTypeIconFile` + `LSHandlerRank: Owner`. They still ARE JSON (`UTTypeConformsTo: public.json`), so Quick Look, `jq` and git all still work; what the extension buys is the icon, the double-click and an open panel that offers OUR documents. **`.json` is no longer read or written** — a `.json` is refused with an actionable message (rename / re-export), never "unrecognized file". Filenames come from `ExportNaming`: `<Name>[_<Qualifier>]_TopPresenter_<Type>.<ext>`, redundant on purpose because Windows and WhatsApp hide the extension
 - **Export is TopPresenter-only (v1)**: plain-text and CSV writers are GONE. They were lossy one-way doors — what they wrote could never be read back. Only TopPresenter reads what TopPresenter writes, and everything it writes it reads back whole
-- **Performance backbone (v10.6)**: the Songs browser and ⌘K read ONLY `SearchIndex` projections (SongIndexEntry etc.) — NEVER iterate/fault Song models per keystroke or per cell (`collections.flatMap { $0.songs }` is banned). Real @Models are fetched ON DEMAND by id (`withSong`, predicate + fetchLimit 1). The index rebuilds off-main (SearchIndexBuilder @ModelActor), debounced on `.libraryDidChange` — POST that notification from every song/media/session mutation site or the UI goes stale. Verse full-text search covers the ACTIVE translation only (`indexVerses(moduleID:)`, follows module switch in MainControlView). ⌘K = QuickSearchPalette (Spotlight-style; Enter opens, ⌘Enter presents; reference parser + songs + verses + media + sessions). NO fetch-all to find one row — use a #Predicate (Song has `#Index` on id/title/ccliNumber); SongItemResolver has a ccli fast-path.
+- **Performance backbone (v10.6)**: the Songs browser and ⌘K read ONLY `SearchIndex` projections (SongIndexEntry etc.) — NEVER iterate/fault Song models per keystroke or per cell (`collections.flatMap { $0.songs }` is banned). Real @Models are fetched ON DEMAND by id (`withSong`, predicate + fetchLimit 1). The index rebuilds off-main (SearchIndexBuilder, a plain actor — see "Library work and the main thread"), debounced on `.libraryDidChange` — POST that notification from every song/media/session mutation site or the UI goes stale. Verse full-text search covers the ACTIVE translation only (`indexVerses(moduleID:)`, follows module switch in MainControlView). ⌘K = QuickSearchPalette (Spotlight-style; Enter opens, ⌘Enter presents; reference parser + songs + verses + media + sessions). NO fetch-all to find one row — use a #Predicate (Song has `#Index` on id/title/ccliNumber); SongItemResolver has a ccli fast-path.
 - **⌘K palette v2 (v10.7)**: the palette's `body` renders `hits: PaletteHits` STATE only — the search runs ONCE per (30 ms debounced) keystroke in a detached task via `PaletteSearch.run(query, in: index.snapshot())`. NEVER put searching into a computed property the body re-reads (the v1 palette recomputed the full search ~30× per keystroke through `sections`/`runningIndexBase`). Typo tolerance = `TokenIndex.fuzzyCandidates` (prefix-Levenshtein; `fuzzyDistance`: 0 for ≤3 chars / 1 for 4-6 / 2 for ≥7) — the fuzzy fallback fires per-token only when exact prefix has ZERO hits, and vocabulary scans run OFF-main only. Verses have their own `TokenIndex` (built in `buildVerses`) — no linear `contains` over 31k rows. Recents = `PaletteRecentsStore` (UserDefaults, cap 10, shown on empty query). Matches are highlighted via `paletteHighlight` (`range(of:options:[.caseInsensitive,.diacriticInsensitive])`). RESULT PRIORITY (user-locked, CONTEXT-AWARE since v10.10): section DISPLAY order comes from the pure `paletteSectionOrder(context:)` (SearchIndexService) keyed on `appState.selectedSidebarItem.rawValue` — reference is ALWAYS pinned first (it only exists when the query parses as one); Bible tabs then float verses above songs, Media/Schedule float their own kind, everything else keeps reference → `songsByTitle` → verses → `songsByContent` (lyrics-only matches) → media → sessions. The boosted section (first after ref) gets a collapsed cap of 8. Display-only — ranking INSIDE sections never changes; AppState is per-window so ordering is per-tab. SEARCH LOG: `HistoryStore.recordSearch` fires on COMMIT (open/present with a typed query) and on ABANDONED dismiss (non-empty query, nothing opened, kind "abandoned") — NEVER per keystroke; shown in History ▸ Căutări (`searchSummaries()` groups by folded query). NUMERIC query tokens match EXACTLY (`TokenIndex.candidates(for:)` — "matei 1 2" must never pull songs quoting "Matei 28:19") and never fuzz; single DIGITS are indexed (songbook numbers). Palette rows are identified by RESULT id — never `.id(flatIndex)` (an index-identity override made lazy rows render one result's content under another section's header). VERSE RANKING (v10.8): `buildVerses` sorts chapters/verses (relationship arrays are UNORDERED — index position = canonical Bible order); `PaletteSearch.bookHint` (STRICT name/abbrev prefix, any token position, never the reference parser's fuzzy) scopes „isus fapte" to Faptele Apostolilor — scoped hits rank FIRST, then global phrase-first hits capped 2/book while filling (spread), then relaxed. Songs rank by `presentCounts[songKey]` (HistoryStore.songSummaries, refreshed in rebuildNow) inside each bucket. `PaletteSearch.run` carries 50/category + per-category TOTALS; the palette owns collapsed caps (8/6/6/5/5) + „Arată mai multe" (`expandedSections`, reset per query). AUTOSCROLL: keyboard-only via `scrollTarget` + `anchor: nil` (minimal), hover suppressed ~250 ms after an arrow press — hover/click must NEVER scroll the list. SESSIONS (v10.13): ⌥↩ or row context-menu „Adaugă la sesiune" appends the selected result via `sessionDraft(for:)` → `SessionService.append` (library-linked payloads; target = selectedSchedule → most recent → new). The palette STAYS OPEN on ⌥↩ (stack several items) with a transient footer note; schedules are fetched on demand (FetchDescriptor limit 8), never @Query in the palette.
 - **System Spotlight (v10.7)**: `SpotlightIndexer.reindex(songs:sessions:)` runs at the end of every `SearchIndex.rebuildNow()` (domains "songs"/"sessions", ids `song:<uuid>`/`session:<uuid>`); deep links come back as `CSSearchableItemActionType` activities handled in `MainWindowRoot.openFromSpotlight`. New findable entity kinds → extend BOTH the indexer and the parser/handler.
 - **Verse index cache (v10.10) — build once, never contend**: `SearchIndex.indexVerses` resolves in-memory LRU (3 modules, `versePayloadLRU`) → `VerseIndexCache.load` on disk (binary plist, `App Support/TopPresenter/VerseIndex/<moduleID>.plist`, decoded in a detached task — pure file IO) → ONE `builder.buildVerses` walk, then `cache.save()`. NEVER reintroduce a SwiftData verse rebuild on module switch or on `.libraryDidChange`/`rebuildNow` — the rebuild storm shares the store coordinator with the main thread's display faults and beachballs version switching (song edits must never touch the verse index; bibles only change via import, which re-selects its module, or delete, which goes through `SearchIndex.moduleDeleted`). Cache invalidation = bump `VerseIndexCache.currentFormat` whenever BookIndexEntry/VerseIndexEntry/TokenIndex change shape (stale files are ignored and rebuilt, never migrated); module delete removes its file + LRU entry; Settings ▸ Avansat ▸ „Reindexează tot" (`reindexEverything`) wipes everything.
@@ -337,7 +339,7 @@ TopPresenter/
 - **MEASURED on a real library (v1.1) — `TopPresenterTests/RealLibraryPerformanceTests.swift`**: the only performance evidence that counts. It opens a COPY of a real store (`TEST_RUNNER_TP_REAL_STORE=…/default.store`, always under the app container's `Data/tmp/` — the sandboxed test host cannot create Core Data's `_EXTERNAL_DATA` beside a store in `/private/tmp`), times the paths a service exercises with the OLD code re-implemented inline against the NEW, and writes a markdown table (`TEST_RUNNER_TP_PERF_OUT`). `RealLibraryScaleUp` imports `.tpsong` files from `TEST_RUNNER_TP_SCALE_SOURCE` until `TEST_RUNNER_TP_SCALE_TARGET` songs (Sunday's 40k came from `ExtraAssets/`). Skipped when unset, so CI never sees it. Every number below is from it, at 40 000 songs / 820 733 verses unless stated. **Do not "optimise" this codebase without running it first** — three of the changes in this section were guesses that measured WORSE before they were fixed.
 - **`relationshipKeyPathsForPrefetching` makes SwiftData aggregate loops SLOWER (v1.1)**: `v.song?.id` over 39k verses took 19 s faulting and 25 s prefetched; `ver.song?.id` over 43k versions 24 s → 34 s. SwiftData materialises the full related object per row. Prefetch is right for ONE parent and its children (`BibleNavigator.passage` prefetches `verses` for one chapter); it is wrong for "every row of a table and its parent". Never add it to a loop without the harness.
 - **The song index is built from COLUMNS, not objects (v1.1)**: `SearchIndexBuilder.buildSongsFromColumns` runs dictionary-result `NSFetchRequest`s (`.dictionaryResultType`, relationships projected as `NSManagedObjectID`s, version counts via `propertiesToGroupBy: ["song"]` + a `count:` expression) on a `NSManagedObjectContext` over `SwiftDataModelBridge.coordinator(for:)` — official Core Data, nothing instantiated, nothing faults. **73 s → 8.2 s** for the full build, and the harness asserts the result is field-for-field IDENTICAL to the SwiftData walk (`buildSongsByWalking`, kept as the fallback for in-memory stores). `Song.webURL(inExtensionsJSON:)` is the static form the column path shares with the model.
-- **A song edit updates ONE index entry (v1.1)**: post `Notification.Name.postSongChange([ids])` from anything that knows which songs it touched (editor save, verified toggle, move, create). `SearchIndex.scheduleRebuild(changed:songIDs:)` keeps the ids; when every song post in the window named its songs and there are ≤ 64, `applyIncrementally` re-projects those via `builder.buildSong(id:)` and swaps them in — `TokenIndex.replacing(entry:oldBlob:newBlob:)` edits only the postings that changed. An un-named `.song` post (import batch, bulk delete) or a DELETE (positional postings cannot lose an entry) falls back to the full build. Both paths share `SearchIndexBuilder.project(_:firstLine:versionCount:)`, and `TokenIndexIncrementalTests` asserts the incremental result equals a full rebuild. Before this, one verified-toggle re-walked the library and contended the store with the next Bible step — the "15 s per verse" on a Sunday.
+- **A song edit updates ONE index entry (v1.1)**: post `Notification.Name.postSongChange([ids])` from anything that knows which songs it touched (editor save, verified toggle, move, create). `SearchIndex.scheduleRebuild(changed:songIDs:)` keeps the ids; when every song post in the window named its songs and there are ≤ 64, `applyIncrementally` re-projects those via `builder.buildSong(id:)` and swaps them in — `TokenIndex.replacing(entry:oldBlob:newBlob:)` edits only the postings that changed. An un-named `.song` post (import batch, bulk delete) falls back to the full build. A named DELETE is incremental too since 2026-11: `SongIndexState.applying` removes the entry and `TokenIndex.removing(entries:blobs:)` shifts every later posting down. Both paths share `SearchIndexBuilder.project(_:firstLine:versionCount:)`, and `TokenIndexIncrementalTests` asserts the incremental result equals a full rebuild. Before this, one verified-toggle re-walked the library and contended the store with the next Bible step — the "15 s per verse" on a Sunday.
 - **`TokenIndex.build` walks unicode SCALARS and runs chunked across cores (v1.1)**: 13.4 s → 3.1 s over 27 MB of lyrics. `TokenIndex.tokens(in:)` is the ONE tokeniser (build, incremental swap, and `searchTokens` all use its word rule); a `Character` walk on already-folded text paid grapheme segmentation for nothing. Chunks are contiguous ranges so concatenated postings stay ascending, which `match` relies on.
 - **Ranking: precomputed, and sort LIGHT keys (v1.1)**: `SearchIndex.rankTable(for:)` packs `priority.rank` for every song once per (generation, rules) — rank is a function of the entry and the rules, never the query — and `PaletteSnapshot.ranks` carries it to the detached palette query. Inside `PaletteSearch.songBuckets` the thing sorted is `(index, rank, popularity, foldedTitle)`, NOT the entry: sorting 17-field entries with ten refcounted Strings retained/released ten Strings per swap, and that — not folding, not ranking, not bridged strings (all three were tried and measured flat) — was most of the 600 ms a 22 000-hit query cost. **3.9 s → 178 ms.** `SongIndexEntry.foldedTitle` is folded once at build time.
 - **Chapter counts are the relationship's own COUNT(*) (v1.1)**: `BibleNavigator.chapterCounts` reads `book.chapters.count` per book, once per module, cached. It was rewritten twice on theory before being measured: prefetching every chapter object cost 89 ms cold, a `fetchCount` with a `$0.book?.id == bookID` predicate cost 252 ms (it joins through the UUID column, not the FK) — the original faults cost 22 ms and the cached form costs 16 ms.
@@ -488,7 +490,7 @@ signatures (e.g. a dev-team app with ad-hoc Sparkle, or vice versa) crash at lau
   PresentationCommandRouter).
 - Bible importers are created FRESH per import (`makeBibleImporter`) — the XML parsers
   hold mutable state; never share importer instances.
-- **Batch imports run on `BackgroundImportActor` (@ModelActor)** with chunked per-book
+- **Batch imports run on `BackgroundImportActor` (a PLAIN actor, a fresh `ModelContext` per import — never `@ModelActor`, see "Library work and the main thread")** with chunked per-book
   saves inside `autoreleasepool`; `ImportService.importBible` is nonisolated(nonsending)
   — call it with a context that BELONGS to the calling isolation, never across.
 
@@ -736,6 +738,102 @@ reproducing an entity — usually a new property type or `@Attribute` option —
 `bothWritePathsProduceTheSameBible` imports the same file down both paths and
 compares the result whole, so a field the writer forgets is a red test rather
 than data quietly lost.
+
+### Library work and the main thread (2026-11)
+
+The operator's report: with ~40 000 songs and all 70 Bibles imported, saving,
+editing, searching, importing and exporting all lagged, and switching between
+Bibles and Songs lagged more each time until the app crashed. What was found,
+and the rules that came out of it:
+
+**`@ModelActor` runs on the MAIN thread on this OS — do not use it for heavy
+work.** Measured 2026-11-27 (macOS 15.6, standalone SwiftData program): a
+`@ModelActor` doing 1.5 s of work let the main actor tick ONCE, whether the
+actor was created on the main actor or inside `Task.detached`. A plain `actor`
+or a `Task.detached` that opens `ModelContext(container)` on its own executor
+runs on the cooperative pool and the main actor keeps ticking. The song index
+build (8 s at 40 000 songs), the song import, the bulk deletes and the batch
+Bible export were all `@ModelActor` work — all of it on the main thread.
+`SearchIndexBuilder`, `BackgroundImportActor` and `LibraryMaintenanceActor` are
+plain actors now; each job makes its own context (`makeContext()`), never stored —
+a long-lived context keeps every object it ever fetched. Each has
+`executesOnMainThread()`, pinned false by `LibraryActorThreadTests`.
+`MainActor.assumeIsolated` inside such an actor only held because it was on the
+main thread; hop with `Task { @MainActor in … }` instead.
+
+**Other SwiftData facts measured the same day (do not re-derive):** a background
+context's re-fetch returns fresh values; the MAIN context does not see another
+context's save on objects it already holds until it re-fetches them; two
+contexts saving the same object resolve last-writer-wins, no throw; editing a
+row a batch delete removed does not throw either.
+
+**The search index is ONE serialized loop, published atomically.**
+`SearchIndex.scheduleRebuild` records into `PendingIndexChanges` (which can only
+widen: "everything" stays everything) and debounces; ONE `loopTask` drains it.
+Two `rebuildNow` runs used to overlap, so an older full payload could be
+published over a newer incremental one. The song side — entries, tokens, the
+five orderings, languages, collection counts — is a `SongIndexState` value
+built off-main and assigned in one synchronous `publishSongs`. It used to be
+published in pieces with an `await` in between, and a render in that window
+indexed the new, shorter `songs` with the old orderings: an out-of-range crash
+after a delete (`SearchIndexPublishTests`). Orderings are built off-main
+(`SongOrdering.allOrders`, one key per core) and kept incrementally (binary
+insertion with an index tie-break, so they equal a stable full sort —
+`SongIndexStateTests`); they were a 600 000-comparison sort on the main actor
+after every edit. **`songsGeneration` and `versesGeneration` are separate** —
+one shared counter made every Bible switch throw away the song ranks and
+re-sweep 40 000 songs. Key song-sized caches on `songsGeneration`.
+
+**The Songs list sweep runs off-main** (`SongSweep.run` on a value snapshot,
+cancelled through `SweepCancellation`, 120 ms debounce while typing). Collection
+counts come from `SearchIndex.collectionCounts` — `collection.songs` in a view
+faults every song of the collection.
+
+**Verse index:** one detached walk at a time (`verseWork`, cancelled explicitly —
+cancelling the awaiting task never reached a detached walk, so fast switching
+stacked 31 000-verse walks); a finished walk is saved even if the operator moved
+on; the disk cache carries a `stamp` (`BibleModule.importDate`) and merges stamp
+a new `importDate`, so a merged module is re-indexed; `revalidateVerseCaches()`
+runs on every Bible change. **Never count or walk a whole module on the main
+context** — relationship arrays on objects the UI holds (`@Query` keeps every
+module) pin what they load for the session (the export sheet counted every verse
+of every module while drawing).
+
+**Song editor:** autosave is paused while `SongEditorSheet` is open, so
+„Renunță" is `modelContext.rollback()`; the GOAT-snapshot rebuild is only the
+fallback when something else saved mid-edit. „Gata" reports a failed save
+instead of closing. "The original" is `song.activeVersion` (honours
+`originalVersionID`) everywhere — never `sortedVersions.first`.
+`Song.rebuildFlattenedCache(in:)` is the ONE flatten (the original's sections →
+`verses`; every version's lyrics → `searchText`). Section add/duplicate/delete/
+reorder go through `SongArrangementEditing` — an arranged version plays its
+arrangement, not its sections. `SongSlideCache` keys on a content hash, not
+`modifiedDate`.
+
+**Song import:** duplicates by `SongIdentity` (CCLI certain; title + first line
+strong; title alone weak = a different song); identical content is skipped
+whatever the policy (as Bibles are); the policy applies only to strong/certain
+matches. Saves every 500 songs with errors reported; cancel is checked per song
+and reported. `DuplicatePolicy.batchDefault(for:)` is the ONE default — the
+picker and the coordinator used to disagree — and `.ask` is not offered for
+songs or Bibles (no dialog exists in a batch).
+
+**Bible import:** `.replace` writes the new module FIRST and batch-deletes the
+old one after; `.keepBoth` gives the copy a fresh `contentID`; a name-only
+(`.probable`) match is imported beside, never replaced or merged into; every
+cheap match is compared, so a file identical to any copy is skipped.
+
+**`StoreRecovery`** retries once after 0.5 s before touching sidecars, and moves
+them BACK before quarantining so the quarantined store keeps its WAL.
+
+**Sessions** store `songID`; resolvers use id / indexed predicates — the panel
+resolves every row on every render, and title keys used to fetch all songs.
+
+**Real-library harness:** `RealLibraryScaleTests.swift` adds a Bible scale-up
+and `RealLibraryLagTests` (index build with a main-actor tick count, one edit,
+the list sweep, Bible switching with RSS). The sandboxed test host only reads
+inside `~/Library/Containers/com.robyrew.TopPresenter/Data`, so the store and
+corpus go there (APFS clones: `cp -c`).
 
 ### Bible book names have THREE forms — pick the right one
 

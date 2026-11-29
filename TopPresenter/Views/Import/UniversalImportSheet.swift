@@ -306,7 +306,7 @@ struct UniversalImportSheet: View {
 
     private func policyBinding(for kind: ImportKind) -> Binding<DuplicatePolicy> {
         Binding(
-            get: { plan.policies[kind] ?? DuplicatePolicy.allowed(for: kind).first ?? .skip },
+            get: { plan.policies[kind] ?? DuplicatePolicy.batchDefault(for: kind) },
             set: { plan.policies[kind] = $0 }
         )
     }

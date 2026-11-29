@@ -109,10 +109,25 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
 
     /// Each kind offers only the choices that mean something for it — merging is
     /// a Bible idea, adding an arrangement is a song one.
+    /// What a batch import does when the operator picks nothing — and so what
+    /// the picker SHOWS. The picker and the coordinator each had their own
+    /// fallback, and they disagreed.
+    static func batchDefault(for kind: ImportKind) -> DuplicatePolicy {
+        switch kind {
+        case .bible: return .keepBoth
+        case .song: return .addAsVersion
+        default: return allowed(for: kind).first ?? .skip
+        }
+    }
+
     static func allowed(for kind: ImportKind) -> [DuplicatePolicy] {
         switch kind {
-        case .bible: return [.ask, .skip, .replace, .merge, .keepBoth]
-        case .song: return [.ask, .skip, .replace, .addAsVersion, .keepBoth]
+        // No `.ask` for Bibles or songs: a batch import has no dialog to ask
+        // with. It was offered anyway — and shown as the default while the
+        // import silently applied something else; picking it skipped songs and
+        // failed Bibles with an error nobody could read.
+        case .bible: return [.skip, .replace, .merge, .keepBoth]
+        case .song: return [.skip, .replace, .addAsVersion, .keepBoth]
         case .media: return [.skip, .keepBoth]
         case .session: return [.ask, .skip, .replace, .keepBoth]
         case .theme: return [.ask, .skip, .replace, .keepBoth]
@@ -182,6 +197,33 @@ nonisolated enum DuplicateResolver {
                 : .probable(match)
         }
         return .unique
+    }
+
+    /// The STRONGEST verdict over every candidate: identical, then the same
+    /// thing with different content, then probable.
+    ///
+    /// `verdict(for:against:)` stops at the first candidate with any identity
+    /// match, and a shared title alone is one. With two songs of the same title
+    /// in the library, a weak match on the first hid an identical second — and
+    /// re-importing the file added it again.
+    static func bestVerdict<T: DuplicateComparable>(for incoming: T, against existing: [T]) -> DuplicateVerdict {
+        func rank(_ v: DuplicateVerdict) -> Int {
+            switch v {
+            case .identical: return 3
+            case .sameIdentityDifferentContent: return 2
+            case .probable: return 1
+            case .unique: return 0
+            }
+        }
+        var best: DuplicateVerdict = .unique
+        for (index, candidate) in existing.enumerated() {
+            let v = verdict(for: incoming, against: [candidate]).reindexed(to: index)
+            if rank(v) > rank(best) {
+                best = v
+                if rank(best) == 3 { break }
+            }
+        }
+        return best
     }
 
     /// Duplicates WITHIN one batch, by file fingerprint.

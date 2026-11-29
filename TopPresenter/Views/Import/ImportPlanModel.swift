@@ -149,7 +149,7 @@ final class ImportPlanModel {
             guard file.category.kind != nil else { return nil }
             return Row(id: file.id, url: file.url, category: file.category)
         }
-        markDuplicatesWithinBatch()
+        await markDuplicatesWithinBatch(roots: urls)
         applyPreselection()
         stage = rows.isEmpty && unsupported.isEmpty ? .empty : .planning
     }
@@ -158,8 +158,17 @@ final class ImportPlanModel {
     /// `Biblia copy.tpbible`. The scanner drops the same PATH twice; it cannot
     /// see this. The first is kept, the rest are deselected, and each says what
     /// it matched so the operator can disagree.
-    private func markDuplicatesWithinBatch() {
-        let fingerprints = rows.map { ContentFingerprint(contentsOf: $0.url) }
+    ///
+    /// Fingerprinting reads up to 64 KB of EVERY file and hashes it. That ran
+    /// on the main actor: picking a folder of 40 000 songs froze the window
+    /// for as long as it took to read them all. It runs beside the scan now,
+    /// inside the same security scopes.
+    private func markDuplicatesWithinBatch(roots: [URL]) async {
+        let urls = rows.map(\.url)
+        let fingerprints = await Task.detached(priority: .userInitiated) {
+            ImportScanner.withScopedRoots(roots) { urls.map { ContentFingerprint(contentsOf: $0) } }
+        }.value
+        guard fingerprints.count == rows.count else { return }
         for (index, original) in DuplicateResolver.duplicatesWithinBatch(fingerprints) {
             rows[index].isSelected = false
             rows[index].duplicateOf = rows[original].fileName

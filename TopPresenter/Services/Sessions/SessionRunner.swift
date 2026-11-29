@@ -87,6 +87,30 @@ final class SessionRunner {
         presentCurrent(context: context)
     }
 
+    /// The item the runner is on, by id. Positions shift when the running order
+    /// is edited; ids do not.
+    func currentItemID(context: ModelContext) -> UUID? {
+        guard let schedule = activeSchedule(context) else { return nil }
+        let items = schedule.sortedItems
+        return items.indices.contains(itemIndex) ? items[itemIndex].id : nil
+    }
+
+    /// Put the runner back on `itemID` after the running order changed under
+    /// it. The runner kept only a position, so deleting or moving an item
+    /// silently made a DIFFERENT item current. When the item itself is gone,
+    /// the runner stays at the same position (clamped).
+    func reanchor(to itemID: UUID?, context: ModelContext) {
+        guard let schedule = activeSchedule(context) else { return }
+        let items = schedule.sortedItems
+        guard !items.isEmpty else { stop(); return }
+        if let itemID, let idx = items.firstIndex(where: { $0.id == itemID }) {
+            itemIndex = idx
+        } else {
+            itemIndex = min(itemIndex, items.count - 1)
+            slideIndex = 0
+        }
+    }
+
     /// Jump straight to an item (running-order click); presents immediately.
     func jump(toItem index: Int, context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }

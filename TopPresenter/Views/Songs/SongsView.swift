@@ -131,7 +131,9 @@ struct SongsView: View {
 
 // MARK: - Sort
 
-enum SongSortKey: String, CaseIterable, Identifiable {
+/// `nonisolated`: the search index builds every ordering OFF the main actor and
+/// keys them by this enum, so its Hashable conformance cannot be MainActor-bound.
+nonisolated enum SongSortKey: String, CaseIterable, Identifiable, Sendable {
     case title, author, songbook, language, recent
     var id: String { rawValue }
     var label: String {
@@ -158,6 +160,7 @@ enum SongSortKey: String, CaseIterable, Identifiable {
 
 struct SongListPanel: View {
     @Environment(LibraryManager.self) private var libraryManager
+    @Environment(AppState.self) private var appState
     @Environment(PresentationManager.self) private var presentationManager
     @Environment(PinStore.self) private var pinStore
     @Environment(SearchIndex.self) private var index
@@ -219,7 +222,7 @@ struct SongListPanel: View {
     // depends on, and `body` renders stored results.
 
     /// One rendered section: an A-Z initial / book / language, or the pin group.
-    struct SongGroup: Identifiable, Equatable {
+    nonisolated struct SongGroup: Identifiable, Equatable, Sendable {
         let key: String
         let songs: [SongIndexEntry]
         var id: String { key }
@@ -242,7 +245,7 @@ struct SongListPanel: View {
     private var inputs: ListInputs {
         ListInputs(query: query, sortKey: sortKey, language: languageFilter,
                    collection: collectionFilter, onlyWithMedia: onlyWithMedia,
-                   onlyVerified: onlyVerified, generation: index.generation,
+                   onlyVerified: onlyVerified, generation: index.songsGeneration,
                    pinned: pinStore.pinnedSongIDs, priority: priority.rules)
     }
 
@@ -257,59 +260,45 @@ struct SongListPanel: View {
     /// yanks the list under the pointer.
     @State private var locallySelected: UUID?
 
-    /// PROJECTION-based filtering: candidates come from the token inverted index
-    /// (O(µs) even at 60k songs), ordering comes from the per-generation sort
-    /// cache — no SwiftData model is touched per keystroke or per row.
-    private func filter() -> [SongIndexEntry] {
-        var tokens = searchTokens(query)
-        // "verificat" / "✓" tokens act as the verified filter, like before.
-        var mustBeVerified = onlyVerified
-        tokens.removeAll { tok in
-            if tok == "verificat" || tok == "✓" { mustBeVerified = true; return true }
-            return false
-        }
-
-        func passes(_ e: SongIndexEntry) -> Bool {
-            if let id = collectionFilter, e.collectionID != id { return false }
-            if !languageFilter.isEmpty, e.language != languageFilter { return false }
-            if onlyWithMedia, !e.hasMedia { return false }
-            if mustBeVerified, !e.verified { return false }
-            return true
-        }
-
-        // A QUERY is answered by RELEVANCE, using the same ranking ⌘K uses:
-        // title-prefix, then title-contains, then lyrics/author, most-presented
-        // first inside each, with ⌘K's typo tolerance. This box used to do a
-        // bare AND-match and then render the results alphabetically, so the
-        // same words ranked differently depending on which search field they
-        // were typed into, and one typo returned nothing at all.
-        if !tokens.isEmpty {
-            return PaletteSearch.rankedSongList(tokens, songs: index.songs,
-                                                tokens: index.songTokens,
-                                                presentCounts: index.presentCounts,
-                                                priority: priority.rules,
-                                                ranks: index.rankTable(for: priority.rules))
-                .filter(passes)
-        }
-
-        // No query: this is a browser, and the chosen sort key orders it.
-        let order = index.sortedOrder(for: sortKey)
-        var out: [SongIndexEntry] = []
-        out.reserveCapacity(min(order.count, 4096))
-        for i in order {
-            let e = index.songs[Int(i)]
-            if passes(e) { out.append(e) }
-        }
-        return out
+    /// The sweep's input, captured on the main actor. Every field is a value,
+    /// so taking it is O(1) — the arrays are copy-on-write.
+    private func sweepInput() -> SongSweepInput {
+        let searching = !searchTokens(query).isEmpty
+        return SongSweepInput(
+            songs: index.songs, tokens: index.songTokens,
+            order: searching ? [] : index.sortedOrder(for: sortKey),
+            presentCounts: index.presentCounts, priority: priority.rules,
+            ranks: searching ? index.rankTable(for: priority.rules) : [],
+            query: query, sortKey: sortKey, language: languageFilter,
+            collection: collectionFilter, onlyWithMedia: onlyWithMedia,
+            onlyVerified: onlyVerified, pinned: pinStore.pinnedSongIDs,
+            noSongbookLabel: String(localized: "Fără carte", comment: "No songbook"))
     }
 
-    /// Run the sweep and publish it.
-    private func rebuildRows() {
-        let entries = filter()
-        matchCount = entries.count
-        groups = group(entries)
+    /// Run the sweep OFF the main actor and publish it, unless the inputs moved
+    /// on while it ran. Typing waits for the keystrokes to settle first.
+    private func rebuildRows(debounce: Bool) async {
+        if debounce {
+            try? await Task.sleep(for: .milliseconds(120))
+            if Task.isCancelled { return }
+        }
+        let input = sweepInput()
+        let cancellation = SweepCancellation()
+        let result = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) {
+                SongSweep.run(input, isCancelled: { cancellation.isCancelled })
+            }.value
+        } onCancel: {
+            cancellation.cancel()
+        }
+        guard !Task.isCancelled, let result else { return }
+        matchCount = result.count
+        groups = result.groups
         didSweep = true
     }
+
+    /// The query the last sweep ran with — a change to ONLY the query is typing.
+    @State private var sweptQuery: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -338,7 +327,11 @@ struct SongListPanel: View {
         // The ONE place the library sweep runs. `.task(id:)` fires on appear and
         // whenever `inputs` differs — never because something unrelated
         // re-rendered the panel.
-        .task(id: inputs) { rebuildRows() }
+        .task(id: inputs) {
+            let typing = didSweep && sweptQuery != nil && sweptQuery != inputs.query
+            sweptQuery = inputs.query
+            await rebuildRows(debounce: typing)
+        }
         .confirmDestructive(
             String(localized: "Delete Song", comment: "Alert title"),
             item: $songToDelete,
@@ -361,7 +354,7 @@ struct SongListPanel: View {
                 collectionToDelete = nil
             }
         } message: { col in
-            Text(String(localized: "„\(col.name)” și cele \(col.songs.count) cântece ale ei dispar definitiv. Mută-le întâi în altă colecție dacă vrei să le păstrezi.",
+            Text(String(localized: "„\(col.name)” și cele \(index.collectionCounts[col.id] ?? 0) cântece ale ei dispar definitiv. Mută-le întâi în altă colecție dacă vrei să le păstrezi.",
                         comment: "Delete collection message"))
         }
     }
@@ -434,6 +427,10 @@ struct SongListPanel: View {
             // it opens rather than toggles.
             Menu {
                 Button(String(localized: "Toate", comment: "All collections")) { collectionFilter = nil }
+                Button(String(localized: "Exportă toate cântecele…", comment: "Menu — export every song")) {
+                    exportSongs(nil)
+                }
+                .disabled(index.songs.isEmpty)
                 Divider()
                 // Each collection is a submenu: pick it to filter, or act on it.
                 // Managing collections had no home at all — the delete command
@@ -444,13 +441,17 @@ struct SongListPanel: View {
                         Button(String(localized: "Arată doar această colecție", comment: "Menu")) {
                             collectionFilter = col.id
                         }
+                        Button(String(localized: "Exportă colecția…", comment: "Menu — export one collection")) {
+                            exportSongs([col])
+                        }
+                        .disabled((index.collectionCounts[col.id] ?? 0) == 0)
                         Divider()
                         Menu(String(localized: "Mută toate cântecele în", comment: "Menu")) {
                             ForEach(collections.filter { $0.id != col.id }) { target in
                                 Button(target.name) { libraryTasks.moveSongs(from: col, to: target) }
                             }
                         }
-                        .disabled(collections.count < 2 || col.songs.isEmpty)
+                        .disabled(collections.count < 2 || (index.collectionCounts[col.id] ?? 0) == 0)
                         Divider()
                         Button(role: .destructive) {
                             collectionToDelete = col
@@ -477,58 +478,8 @@ struct SongListPanel: View {
         }
     }
 
-    /// Sentinel group key for the session pins — \u{0} can never collide with an
-    /// A-Z initial, book name, or language code.
-    static let pinnedGroupKey = "\u{0}pinned"
-
-    /// The filtered entries grouped by the active sort key (A-Z initial / book / language /
-    /// artist initial). Empty key = a single ungrouped section (Recente). Order is
-    /// preserved from `filtered`, which is already sorted. Pinned songs float into
-    /// a single "Fixate" group prepended on top (they appear ONLY there).
-    private func group(_ entries: [SongIndexEntry]) -> [SongGroup] {
-        var pinned: [SongIndexEntry] = []
-        var rest: [SongIndexEntry] = []
-        if pinStore.hasPins {
-            for e in entries {
-                if pinStore.isPinned(e.id) { pinned.append(e) } else { rest.append(e) }
-            }
-        } else {
-            rest = entries
-        }
-        var groups: [SongGroup] = []
-        if !pinned.isEmpty { groups.append(SongGroup(key: Self.pinnedGroupKey, songs: pinned)) }
-        // While SEARCHING the list is in relevance order, so A-Z (or book, or
-        // language) headings would scatter the best matches across the
-        // alphabet. One flat section keeps the ranking visible.
-        if sortKey == .recent || !searchTokens(query).isEmpty {
-            groups.append(SongGroup(key: "", songs: rest))
-            return groups
-        }
-        func keyFor(_ e: SongIndexEntry) -> String {
-            switch sortKey {
-            case .title: return initialLetter(e.title)
-            case .author: return e.author.isEmpty ? "—" : initialLetter(e.author)
-            case .songbook: return e.songbookName.isEmpty ? String(localized: "Fără carte", comment: "No songbook") : e.songbookName
-            case .language: return e.language.isEmpty ? "—" : e.language.uppercased()
-            case .recent: return ""
-            }
-        }
-        var order: [String] = []
-        var map: [String: [SongIndexEntry]] = [:]
-        for e in rest {
-            let k = keyFor(e)
-            if map[k] == nil { order.append(k); map[k] = [] }
-            map[k]?.append(e)
-        }
-        return groups + order.map { SongGroup(key: $0, songs: map[$0] ?? []) }
-    }
-
-    /// First letter (diacritic-folded) for an A-Z heading; "#" for non-letters.
-    private func initialLetter(_ s: String) -> String {
-        guard let c = s.trimmingCharacters(in: .whitespaces).first else { return "#" }
-        let u = String(c).folding(options: .diacriticInsensitive, locale: nil).uppercased()
-        return u.range(of: "[A-Z]", options: .regularExpression) != nil ? u : "#"
-    }
+    /// Sentinel group key for the session pins — see `SongSweep.pinnedGroupKey`.
+    static let pinnedGroupKey = SongSweep.pinnedGroupKey
 
     /// A very subtle group heading.
     private func subtleHeader(_ text: String) -> some View {
@@ -797,12 +748,37 @@ struct SongListPanel: View {
         )
     }
 
+    /// Export some collections (nil = every song) to a folder, as `.tpsong`
+    /// files — off the main thread, in the library task strip.
+    private func exportSongs(_ collections: [SongCollection]?) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.allowsMultipleSelection = false
+        panel.message = String(localized: "Choose a folder for the exported songs", comment: "Panel message")
+        panel.prompt = String(localized: "Export Here", comment: "Panel button")
+        guard panel.runModal() == .OK, let folder = panel.url else { return }
+        if !libraryTasks.exportSongs(collections: collections, to: folder) {
+            appState.showError(
+                String(localized: "Export not started", comment: "Alert title"),
+                message: String(localized: "Another library task is still running. Try again when it finishes.",
+                                comment: "Alert message"))
+        }
+    }
+
     private func exportSong(_ song: Song) {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(filenameExtension: TopPresenterFormat.song.fileExtension) ?? .json]
         panel.nameFieldStringValue = ExportNaming.filename(song.title, format: .song)
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        try? ExportService.exportSongToTopPresenterJSON(song).write(to: url, atomically: true, encoding: .utf8)
+        do {
+            try ExportService.exportSongToTopPresenterJSON(song).write(to: url, atomically: true, encoding: .utf8)
+        } catch {
+            // A full disk or a read-only volume used to leave no file and no word.
+            appState.showError(String(localized: "Export Failed", comment: "Alert title"),
+                               message: error.localizedDescription)
+        }
     }
 
     private func deleteSong(_ song: Song) {
@@ -810,10 +786,14 @@ struct SongListPanel: View {
             libraryManager.selectedSong = nil
             libraryManager.selectedSongVersion = nil
             libraryManager.selectedSongVerse = nil
+            libraryManager.songSlideText = ""
         }
+        let id = song.id
         modelContext.delete(song)
         try? modelContext.save()
-        Notification.Name.postLibraryChange(.song)
+        // Named: the index drops this one entry instead of re-walking the
+        // whole library for a single delete.
+        Notification.Name.postSongChange([id])
     }
 
     @ViewBuilder
@@ -1175,7 +1155,13 @@ enum SongSlideCache {
     private struct Stamp: Equatable {
         let song: UUID
         let version: UUID?
-        let modified: Date
+        /// A hash of everything the slides are built from. The stamp used to
+        /// lean on `song.modifiedDate`, which moves only when the change log
+        /// notices a change — reordering sections, changing a section's type
+        /// or repeat count, or editing the arrangement left the filmstrip, the
+        /// preview and the projector on the old slides.
+        let content: Int
+        let labelsInAppLanguage: Bool
         let maxLines: Int
         let bilingual: Bool
         let bracket: String
@@ -1192,7 +1178,9 @@ enum SongSlideCache {
     static var repeatCount: String { UserDefaults.standard.string(forKey: "song_repeatCount") ?? "times" }
 
     static func slides(for song: Song, version: SongVersion?) -> [SongSlide] {
-        let stamp = Stamp(song: song.id, version: version?.id, modified: song.modifiedDate,
+        let stamp = Stamp(song: song.id, version: version?.id,
+                          content: contentHash(song: song, version: version),
+                          labelsInAppLanguage: songSectionLabelsInAppLanguage,
                           maxLines: maxLines, bilingual: bilingual,
                           bracket: repeatBracket, countStyle: repeatCount)
         if let hit = cache[song.id], hit.stamp == stamp { return hit.slides }
@@ -1204,6 +1192,32 @@ enum SongSlideCache {
         if cache.count >= cap { cache.removeAll() }
         cache[song.id] = (stamp, built)
         return built
+    }
+
+    private static func contentHash(song: Song, version: SongVersion?) -> Int {
+        var h = Hasher()
+        if let version, !version.sections.isEmpty {
+            h.combine(version.arrangementJSON)
+            h.combine(version.repeatStyle)
+            h.combine(version.language)
+            for s in version.sortedSections {
+                h.combine(s.id)
+                h.combine(s.order)
+                h.combine(s.sectionKey)
+                h.combine(s.type)
+                h.combine(s.label)
+                h.combine(s.repeatCount)
+                h.combine(s.linesJSON)
+            }
+        } else {
+            for v in song.sortedVerses {
+                h.combine(v.order)
+                h.combine(v.verseType)
+                h.combine(v.label)
+                h.combine(v.text)
+            }
+        }
+        return h.finalize()
     }
 }
 
@@ -1392,11 +1406,21 @@ struct SongSlideFilmstrip: View {
     private func deleteSection(for slide: SongSlide) {
         defer { slideToDelete = nil }
         guard let version, let section = version.sections.first(where: { $0.sectionKey == slide.sectionKey }) else { return }
+        let key = section.sectionKey
+        version.sections.removeAll { $0.id == section.id }
         modelContext.delete(section)
-        // Keep the flattened SongVerse cache + searchText in sync.
-        for old in song.verses { modelContext.delete(old) }
+        for (i, s) in version.sortedSections.enumerated() { s.order = i }
+        if !version.sections.contains(where: { $0.sectionKey == key }) {
+            version.arrangement = SongArrangementEditing.removing(key, from: version.arrangement)
+        }
+        // REBUILD the flattened cache. This used to delete every SongVerse and
+        // stop there, so the song lost its cached lyrics — and its search text
+        // and the index never heard about the delete.
+        song.rebuildFlattenedCache(in: modelContext)
+        song.modifiedDate = .now
         if libraryManager.songSlideText == slide.text { libraryManager.selectSongSlide(text: "", label: "", index: 0, count: 0) }
         try? modelContext.save()
+        Notification.Name.postSongChange([song.id])
     }
 
     private func select(_ slide: SongSlide) {
@@ -1626,6 +1650,19 @@ struct SongEditorSheet: View {
     /// song that only exists because the editor was opened — reverting it to its
     /// empty snapshot would leave an untitled row in the library instead.
     @State private var isNew = false
+    /// `song.title` when the editor opened — tells a canonical-title edit apart
+    /// from an edit of the original version's display title.
+    @State private var openTitle = ""
+    /// Something else saved the main context while this sheet was open, so a
+    /// plain rollback would no longer land on the opening state.
+    @State private var savedElsewhere = false
+    @State private var isSavingHere = false
+    @State private var autosaveBefore = true
+    /// Shown instead of closing when „Gata" could not save.
+    @State private var saveError: String?
+    /// „Gata" saved or „Renunță" reverted. A sheet closed any other way (its
+    /// song deleted elsewhere) must not leave half-made edits for autosave.
+    @State private var finished = false
     @AppStorage("song_repeatBracket") private var globalRepeatBracket = "none"
     @AppStorage("song_repeatCount") private var globalRepeatCount = "times"
 
@@ -1651,13 +1688,40 @@ struct SongEditorSheet: View {
         .onAppear {
             isNew = libraryManager.songEditIsNew
             libraryManager.songEditIsNew = false
+            // Edits go straight into the live model. With autosave paused for
+            // the life of the sheet, „Renunță" is an exact rollback to what was
+            // stored when it opened: nothing half-typed reaches the store, and
+            // nothing has to be torn down and rebuilt to undo it. Saving first
+            // makes that baseline the current state of everything else.
+            try? modelContext.save()
+            autosaveBefore = modelContext.autosaveEnabled
+            modelContext.autosaveEnabled = false
+            openTitle = song.title
             ensureVersion()
             if openSnapshot.isEmpty { openSnapshot = (try? ExportService.exportSongToTopPresenterJSON(song)) ?? "" }
         }
+        .onDisappear {
+            if !finished, modelContext.hasChanges { modelContext.rollback() }
+            modelContext.autosaveEnabled = autosaveBefore
+        }
+        .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
+            guard !isSavingHere, (note.object as? ModelContext) === modelContext else { return }
+            savedElsewhere = true
+        }
+        .alert(String(localized: "Cântecul nu a putut fi salvat", comment: "Alert title"),
+               isPresented: Binding(get: { saveError != nil }, set: { if !$0 { saveError = nil } })) {
+            Button(String(localized: "OK", comment: "Alert button"), role: .cancel) { saveError = nil }
+        } message: {
+            Text(saveError ?? "")
+        }
     }
 
+    /// The ★ original — `song.activeVersion`, which honours `originalVersionID`.
+    /// The editor used `sortedVersions.first` while the rest of the app used
+    /// the ★ version, so metadata edits went to one version and the lyrics came
+    /// from another, and the real original could be deleted from its own tab.
     private var isOriginalVersion: Bool {
-        currentVersion?.id == song.sortedVersions.first?.id
+        currentVersion?.id == song.activeVersion?.id
     }
 
     // MARK: Version tabs (top)
@@ -1667,7 +1731,8 @@ struct SongEditorSheet: View {
                 HStack(spacing: 6) {
                     ForEach(Array(song.sortedVersions.enumerated()), id: \.element.id) { idx, v in
                         let selected = currentVersion?.id == v.id
-                        let title = idx == 0
+                        let isOriginal = v.id == song.activeVersion?.id
+                        let title = isOriginal
                             ? String(localized: "Original", comment: "Version")
                             : (v.name.isEmpty ? "Versiunea \(idx + 1)" : v.name)
                         Button {
@@ -1675,7 +1740,7 @@ struct SongEditorSheet: View {
                             focusedSectionID = nil
                         } label: {
                             HStack(spacing: 4) {
-                                Image(systemName: idx == 0 ? "star.fill" : "doc.on.doc").font(.system(size: 9))
+                                Image(systemName: isOriginal ? "star.fill" : "doc.on.doc").font(.system(size: 9))
                                 Text(title).font(.caption.weight(.medium)).lineLimit(1)
                             }
                             .padding(.horizontal, 12).padding(.vertical, 6)
@@ -1684,7 +1749,7 @@ struct SongEditorSheet: View {
                         }
                         .buttonStyle(.plain)
                         .contextMenu {
-                            if idx != 0 {
+                            if !isOriginal {
                                 Button(role: .destructive) { deleteVersion(v) } label: {
                                     Label(String(localized: "Șterge versiunea", comment: "Menu"), systemImage: "trash")
                                 }
@@ -1737,7 +1802,7 @@ struct SongEditorSheet: View {
 
             Button(String(localized: "Renunță", comment: "Cancel button")) { revert(); dismiss() }
                 .keyboardShortcut(.cancelAction)
-            Button(String(localized: "Gata", comment: "Button")) { save(); dismiss() }
+            Button(String(localized: "Gata", comment: "Button")) { if save() { dismiss() } }
                 .buttonStyle(.borderedProminent)
                 .keyboardShortcut(.defaultAction)
         }
@@ -1780,7 +1845,7 @@ struct SongEditorSheet: View {
     @ViewBuilder private var versionMetadataGroup: some View {
         if let v = currentVersion {
             let editable = isOriginalVersion || v.overridesMetadata
-            let src = editable ? v : (song.sortedVersions.first ?? v)   // inherited values shown read-only
+            let src = editable ? v : (song.activeVersion ?? v)   // inherited values shown read-only
             VStack(alignment: .leading, spacing: 8) {
                 if !isOriginalVersion {
                     Toggle(isOn: Binding(
@@ -1926,7 +1991,7 @@ struct SongEditorSheet: View {
     /// Seed a version's override fields from the original (so toggling "own data" starts from
     /// the inherited values rather than blanks).
     private func seedOverrides(into v: SongVersion) {
-        guard let orig = song.sortedVersions.first, orig.id != v.id else { return }
+        guard let orig = song.activeVersion, orig.id != v.id else { return }
         if v.displayTitle.isEmpty { v.displayTitle = orig.displayTitle.isEmpty ? song.title : orig.displayTitle }
         if v.author.isEmpty { v.author = orig.author.isEmpty ? song.author : orig.author }
         if v.language.isEmpty { v.language = orig.language }
@@ -1949,7 +2014,7 @@ struct SongEditorSheet: View {
     /// Existing/imported songs store metadata on the Song. Copy it onto the original version
     /// (where empty) so the per-version editor and inheritance have a real source.
     private func hydrateOriginalFromSong() {
-        guard let orig = song.sortedVersions.first else { return }
+        guard let orig = song.activeVersion else { return }
         if orig.displayTitle.isEmpty { orig.displayTitle = song.title }
         if orig.author.isEmpty { orig.author = song.author }
         if orig.authorWords.isEmpty { orig.authorWords = song.authorWords }
@@ -1970,8 +2035,17 @@ struct SongEditorSheet: View {
     /// Mirror the original version's metadata back onto the Song so the library browser
     /// and search stay accurate.
     private func mirrorOriginalToSong() {
-        guard let orig = song.sortedVersions.first else { return }
-        if !orig.displayTitle.isEmpty { song.title = orig.displayTitle }
+        guard let orig = song.activeVersion else { return }
+        // The original's display title is hydrated FROM the canonical title on
+        // open, so copying it back unconditionally put the old title back over
+        // whatever was typed into „Titlu canonic". The field that changed wins:
+        // an edited canonical title carries a display title that was only ever
+        // its copy along with it; otherwise a display-title edit names the song.
+        if song.title != openTitle {
+            if orig.displayTitle == openTitle { orig.displayTitle = song.title }
+        } else if !orig.displayTitle.isEmpty {
+            song.title = orig.displayTitle
+        }
         song.author = orig.author
         song.authorWords = orig.authorWords
         song.authorMusic = orig.authorMusic
@@ -1986,6 +2060,10 @@ struct SongEditorSheet: View {
         if !orig.songbookName.isEmpty {
             song.songbook = allSongbooks.first { $0.name.caseInsensitiveCompare(orig.songbookName) == .orderedSame }
                 ?? { let b = Songbook(name: orig.songbookName); modelContext.insert(b); return b }()
+        } else {
+            // „Fără carte" has to be able to REMOVE a songbook. It was ignored,
+            // so the song kept its old book however often it was cleared.
+            song.songbook = nil
         }
         song.themes = orig.themes
         song.notes = orig.notes
@@ -2158,9 +2236,14 @@ struct SongEditorSheet: View {
 
     private func addSection(_ type: String, to version: SongVersion) {
         let n = version.sections.count
-        let s = SongSection(sectionKey: "\(type.prefix(1))\(n + 1)", type: type,
+        let key = SongArrangementEditing.uniqueKey("\(type.prefix(1))\(n + 1)",
+                                                   taken: Set(version.sections.map(\.sectionKey)))
+        let s = SongSection(sectionKey: key, type: type,
                             label: "\(songTypeLabel(type)) \(n + 1)", order: n, lines: [SongLine(text: "")])
         s.version = version
+        // A version with an arrangement plays THAT, not its sections in order,
+        // so a section missing from it never reached a slide.
+        version.arrangement = SongArrangementEditing.appending(key, to: version.arrangement)
         focusedSectionID = s.id
     }
 
@@ -2170,9 +2253,14 @@ struct SongEditorSheet: View {
     /// via the GOAT snapshot.
     private func deleteSection(_ section: SongSection, in version: SongVersion) {
         if focusedSectionID == section.id { focusedSectionID = nil }
+        let key = section.sectionKey
         version.sections.removeAll { $0.id == section.id }
         modelContext.delete(section)
         for (i, s) in version.sortedSections.enumerated() { s.order = i }
+        // Another section still answering to the same key keeps its plays.
+        if !version.sections.contains(where: { $0.sectionKey == key }) {
+            version.arrangement = SongArrangementEditing.removing(key, from: version.arrangement)
+        }
     }
 
     private func duplicateSection(_ section: SongSection, in version: SongVersion) {
@@ -2180,11 +2268,15 @@ struct SongEditorSheet: View {
         for s in version.sortedSections where s.order > section.order {
             s.order += 1
         }
+        let key = SongArrangementEditing.uniqueKey("\(section.sectionKey)2",
+                                                   taken: Set(version.sections.map(\.sectionKey)))
         let copy = SongSection(
-            sectionKey: "\(section.sectionKey)2", type: section.type, label: section.label,
+            sectionKey: key, type: section.type, label: section.label,
             order: section.order + 1, repeatCount: section.repeatCount, lines: section.lines
         )
         copy.version = version
+        version.arrangement = SongArrangementEditing.inserting(key, after: section.sectionKey,
+                                                               in: version.arrangement)
         focusedSectionID = copy.id
     }
 
@@ -2193,9 +2285,12 @@ struct SongEditorSheet: View {
         guard let i = sorted.firstIndex(where: { $0.id == section.id }) else { return }
         let j = i + delta
         guard j >= 0, j < sorted.count else { return }
+        let before = sorted.map(\.sectionKey)
         let tmp = sorted[i].order
         sorted[i].order = sorted[j].order
         sorted[j].order = tmp
+        version.arrangement = SongArrangementEditing.reordered(
+            version.arrangement, from: before, to: version.sortedSections.map(\.sectionKey))
     }
 
     /// Drag-reorder: move the dragged section to sit just before `target`, then renumber.
@@ -2203,10 +2298,13 @@ struct SongEditorSheet: View {
         guard let dragged = version.sections.first(where: { $0.id.uuidString == draggedID }),
               dragged.id != target.id else { return }
         var ordered = version.sortedSections
+        let before = ordered.map(\.sectionKey)
         ordered.removeAll { $0.id == dragged.id }
         guard let ti = ordered.firstIndex(where: { $0.id == target.id }) else { return }
         ordered.insert(dragged, at: ti)
         for (i, s) in ordered.enumerated() { s.order = i }
+        version.arrangement = SongArrangementEditing.reordered(
+            version.arrangement, from: before, to: ordered.map(\.sectionKey))
     }
 
     private func listBinding(get: @escaping () -> [String], set: @escaping ([String]) -> Void) -> Binding<String> {
@@ -2273,69 +2371,107 @@ struct SongEditorSheet: View {
     }
 
     private func deleteVersion(_ v: SongVersion) {
-        let fallback = song.sortedVersions.first { $0.id != v.id }?.id
+        // Never the original — the tab hides the command, and this holds the line.
+        guard v.id != song.activeVersion?.id else { return }
+        let fallback = song.activeVersion?.id ?? song.sortedVersions.first { $0.id != v.id }?.id
+        // Out of the relationship FIRST: a deleted model stays in `song.versions`
+        // until the save, and the save flattens from what is in there.
+        song.versions.removeAll { $0.id == v.id }
+        if song.originalVersionID == v.id.uuidString { song.originalVersionID = "" }
+        if libraryManager.selectedSongVersion?.id == v.id {
+            libraryManager.selectedSongVersion = song.activeVersion
+        }
         modelContext.delete(v)
+        for (i, version) in song.sortedVersions.enumerated() { version.order = i }
         selectedVersionID = fallback
     }
 
-    /// Keep the flattened SongVerse cache + searchText in sync with the active version.
-    private func save() {
+    /// „Gata": mirror the original's metadata, rebuild the flattened cache,
+    /// log the change, and SAVE — reporting a failure instead of closing as if
+    /// it had worked. Returns whether the song is stored.
+    @discardableResult
+    private func save() -> Bool {
         mirrorOriginalToSong()
-        for old in song.verses { modelContext.delete(old) }
-        var lyrics = ""
-        if let active = song.activeVersion {
-            for (i, sec) in active.sortedSections.enumerated() {
-                let verse = SongVerse(label: sec.label, verseType: sec.type, text: sec.plainText, order: i)
-                verse.song = song
-                lyrics += " " + sec.plainText
-            }
-        }
-        song.searchText = Song.makeSearchText(
-            title: song.title, titles: song.titles, author: song.author,
-            authorWords: song.authorWords, songNumber: song.songNumber,
-            songbookNumber: song.songbookNumber, lyrics: lyrics
-        )
-        // Append a coarse change-log entry if anything actually changed since open.
+        song.rebuildFlattenedCache(in: modelContext)
         recordEditLog()
-        try? modelContext.save()
+        isSavingHere = true
+        defer { isSavingHere = false }
+        do {
+            try modelContext.save()
+        } catch {
+            saveError = error.localizedDescription
+            return false
+        }
+        finished = true
+        resyncSelection(keeping: libraryManager.selectedSongVersion?.id)
         // The browser renders SearchIndex projections, so an edit that never
         // announces itself shows the pre-edit title until something else
         // happens to rebuild the index. Named, so ONE entry is re-projected
         // rather than the whole library.
         Notification.Name.postSongChange([song.id])
+        return true
     }
 
-    /// Diff the open snapshot against the current song and append summaries to the
-    /// change log (edit-log only — no restore). Updates `modifiedDate` on any change.
+    /// Diff the open snapshot against the current song and append summaries to
+    /// the change log (edit-log only — no restore).
+    ///
+    /// `modifiedDate` moves on ANY stored difference, not only on the ones the
+    /// summary has words for: reordering sections, a section's type or repeat
+    /// count, capo or the arrangement used to leave it untouched, and the
+    /// "Recente" sort and everything keyed on the date never saw the edit.
     private func recordEditLog() {
-        guard let old = TopPresenterSongImporter.result(fromJSON: openSnapshot),
-              let new = TopPresenterSongImporter.result(fromJSON: (try? ExportService.exportSongToTopPresenterJSON(song)) ?? "") else { return }
-        let summaries = ImportService.summarizeChanges(old: old, new: new)
-        guard !summaries.isEmpty else { return }
+        let current = (try? ExportService.exportSongToTopPresenterJSON(song)) ?? ""
+        guard current != openSnapshot else { return }
         let now = Date.now
-        var log = song.editLog
-        log.append(contentsOf: summaries.map { SongEditEntry(date: now, summary: $0) })
-        song.editLog = log
+        if let old = TopPresenterSongImporter.result(fromJSON: openSnapshot),
+           let new = TopPresenterSongImporter.result(fromJSON: current) {
+            let summaries = ImportService.summarizeChanges(old: old, new: new)
+            if !summaries.isEmpty {
+                var log = song.editLog
+                log.append(contentsOf: summaries.map { SongEditEntry(date: now, summary: $0) })
+                song.editLog = log
+            }
+        }
         song.modifiedDate = now
         // Re-baseline so a second Gata without edits doesn't double-log.
         openSnapshot = (try? ExportService.exportSongToTopPresenterJSON(song)) ?? openSnapshot
     }
 
-    /// Discard all edits made in this session by rebuilding the song from the snapshot.
+    /// „Renunță": put the song back exactly as it was stored when the sheet
+    /// opened.
     ///
-    /// A revert is not an import: the song is the SAME song, so its edit time
-    /// and its arrangements' identities have to come back too. Without those
-    /// two flags, cancelling stamped the song as just-edited and handed every
-    /// arrangement a new UUID, breaking any session that pointed at one.
+    /// Autosave is paused while the sheet is open, so that is a rollback of the
+    /// main context — every edit, every added or deleted version and section,
+    /// gone, with every identity intact. The old way rebuilt the song from a
+    /// snapshot: every version and section deleted and re-created, ids reused
+    /// on unsaved replacements, and the selection left pointing at deleted
+    /// objects. That path remains only for when something else saved the
+    /// context mid-edit, which a rollback can no longer undo.
     private func revert() {
+        finished = true
         if isNew {
             discardNewSong()
             return
         }
-        guard let result = TopPresenterSongImporter.result(fromJSON: openSnapshot) else { return }
-        ImportService.applyResult(result, to: song, modelContext: modelContext,
-                                  preservesTimestamps: true, preservingVersionIDs: true)
-        try? modelContext.save()
+        let selectedVersion = libraryManager.selectedSongVersion?.id
+        if savedElsewhere, let result = TopPresenterSongImporter.result(fromJSON: openSnapshot) {
+            ImportService.applyResult(result, to: song, modelContext: modelContext,
+                                      preservesTimestamps: true, preservingVersionIDs: true)
+            try? modelContext.save()
+        } else {
+            modelContext.rollback()
+        }
+        resyncSelection(keeping: selectedVersion)
+        Notification.Name.postSongChange([song.id])
+    }
+
+    /// Point the library's selection back at live objects of this song: the
+    /// version it had (by id), else the original; the preview text re-derives.
+    private func resyncSelection(keeping versionID: UUID?) {
+        guard libraryManager.selectedSong?.id == song.id else { return }
+        libraryManager.selectedSongVersion = song.versions.first { $0.id == versionID } ?? song.activeVersion
+        libraryManager.selectedSongVerse = song.sortedVerses.first
+        libraryManager.songSlideText = ""
     }
 
     /// Throw away a song that was created to be edited and never kept.
@@ -2343,13 +2479,14 @@ struct SongEditorSheet: View {
     /// The selection is dropped BEFORE the delete: `LibraryManager` would
     /// otherwise be holding a reference to a row that no longer exists.
     private func discardNewSong() {
+        let id = song.id
         libraryManager.selectedSong = nil
         libraryManager.selectedSongVersion = nil
         libraryManager.selectedSongVerse = nil
         libraryManager.songToEdit = nil
         modelContext.delete(song)
         try? modelContext.save()
-        Notification.Name.postLibraryChange(.song)
+        Notification.Name.postSongChange([id])
     }
 }
 

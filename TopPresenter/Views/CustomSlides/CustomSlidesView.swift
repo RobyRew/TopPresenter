@@ -368,7 +368,9 @@ struct CustomSlidesView: View {
             title: String(localized: "New Slide", comment: "Default slide title"),
             content: "",
             slideType: "text",
-            order: slides.count
+            // After the max, not the count: deletes leave gaps, and `count`
+            // then handed a new slide an order that already existed.
+            order: (slides.map(\.order).max() ?? -1) + 1
         )
         modelContext.insert(slide)
         try? modelContext.save()

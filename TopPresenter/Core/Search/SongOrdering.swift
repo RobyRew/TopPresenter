@@ -1,0 +1,111 @@
+//
+//  SongOrdering.swift
+//  TopPresenter
+//
+//  The library browser's sort orders, built OFF the main actor and maintained
+//  incrementally.
+//
+//  They used to be computed lazily on the main actor, the first time a view
+//  asked after any index change: 40 000 titles through `localizedStandardCompare`
+//  (about 600 000 comparisons) on the thread that draws the window, after every
+//  song edit and — because songs and verses shared one generation counter —
+//  after every Bible switch too.
+//
+
+import Foundation
+import Synchronization
+
+nonisolated enum SongOrdering {
+
+    /// The strict total order for `key`. The entry index is the final
+    /// tie-break, which makes it identical to a STABLE sort of `0..<n`; that
+    /// is what lets an incremental insert land exactly where a full sort would
+    /// have put the entry.
+    static func precedes(_ a: Int32, _ b: Int32, in songs: [SongIndexEntry], key: SongSortKey) -> Bool {
+        let x = songs[Int(a)], y = songs[Int(b)]
+        switch key {
+        case .title:
+            let c = x.title.localizedStandardCompare(y.title)
+            if c != .orderedSame { return c == .orderedAscending }
+        case .author:
+            let c = x.author.localizedStandardCompare(y.author)
+            if c != .orderedSame { return c == .orderedAscending }
+        case .songbook:
+            // No songbook sorts last.
+            let c = songbookKey(x).localizedStandardCompare(songbookKey(y))
+            if c != .orderedSame { return c == .orderedAscending }
+        case .language:
+            let c = x.language.localizedStandardCompare(y.language)
+            if c != .orderedSame { return c == .orderedAscending }
+            let t = x.title.localizedStandardCompare(y.title)
+            if t != .orderedSame { return t == .orderedAscending }
+        case .recent:
+            if x.modifiedDate != y.modifiedDate { return x.modifiedDate > y.modifiedDate }
+        }
+        return a < b
+    }
+
+    private static func songbookKey(_ e: SongIndexEntry) -> String {
+        e.songbookName.isEmpty ? "\u{10FFFF}" : e.songbookName
+    }
+
+    /// One full ordering.
+    static func order(for key: SongSortKey, songs: [SongIndexEntry]) -> [Int32] {
+        Array(Int32(0) ..< Int32(songs.count)).sorted { precedes($0, $1, in: songs, key: key) }
+    }
+
+    /// Every ordering, one per core.
+    static func allOrders(for songs: [SongIndexEntry]) -> [SongSortKey: [Int32]] {
+        let keys = SongSortKey.allCases
+        let slots = Mutex<[SongSortKey: [Int32]]>([:])
+        DispatchQueue.concurrentPerform(iterations: keys.count) { i in
+            let built = order(for: keys[i], songs: songs)
+            slots.withLock { $0[keys[i]] = built }
+        }
+        return slots.withLock { $0 }
+    }
+
+    /// `orders` with the entries at `changed` re-placed: each is taken out and
+    /// binary-inserted at its new position. `songs` is the array AFTER the
+    /// change; indices at or past the old count are appends.
+    static func updating(_ orders: [SongSortKey: [Int32]], songs: [SongIndexEntry],
+                         changed: [Int32]) -> [SongSortKey: [Int32]] {
+        guard !changed.isEmpty else { return orders }
+        let changedSet = Set(changed)
+        var out: [SongSortKey: [Int32]] = [:]
+        for key in SongSortKey.allCases {
+            guard let base = orders[key] else {
+                out[key] = order(for: key, songs: songs)
+                continue
+            }
+            var order = base.filter { !changedSet.contains($0) }
+            for i in changed {
+                var lo = 0, hi = order.count
+                while lo < hi {
+                    let mid = (lo + hi) / 2
+                    if precedes(order[mid], i, in: songs, key: key) { lo = mid + 1 } else { hi = mid }
+                }
+                order.insert(i, at: lo)
+            }
+            // An ordering that does not cover every entry exactly once would
+            // index past the end of `songs` somewhere downstream. Rebuild it
+            // rather than publish it.
+            out[key] = order.count == songs.count ? order : self.order(for: key, songs: songs)
+        }
+        return out
+    }
+
+    /// `orders` with the entries at `removed` (ascending) dropped and every
+    /// later index shifted down to match the compacted array.
+    static func removing(_ removed: [Int32], from orders: [SongSortKey: [Int32]]) -> [SongSortKey: [Int32]] {
+        guard !removed.isEmpty else { return orders }
+        let gone = Set(removed)
+        var out: [SongSortKey: [Int32]] = [:]
+        for (key, order) in orders {
+            out[key] = order.compactMap { i in
+                gone.contains(i) ? nil : i - Int32(TokenIndex.countLess(than: i, in: removed))
+            }
+        }
+        return out
+    }
+}
