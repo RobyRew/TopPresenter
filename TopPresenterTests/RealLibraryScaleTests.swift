@@ -12,12 +12,18 @@
 //    TEST_RUNNER_TP_SCALE_TARGET=40000 TEST_RUNNER_TP_SCALE_SOURCE=<folder of .tpsong>
 //    TEST_RUNNER_TP_SCALE_BIBLES=<folder of .tpbible>
 //    TEST_RUNNER_TP_PERF_OUT=<file.md>
-//    xcodebuild test … -only-testing:TopPresenterTests/RealLibraryBibleScaleUp
+//    xcodebuild test … -parallel-testing-enabled NO
+//                      -only-testing:TopPresenterTests/RealLibraryBibleScaleUp
 //                      -only-testing:TopPresenterTests/RealLibraryScaleUp
 //                      -only-testing:TopPresenterTests/RealLibraryLagTests
 //
 //  The sandboxed test host can only read inside its container, so the store
 //  and the corpus live under ~/Library/Containers/com.robyrew.TopPresenter/Data.
+//
+//  `-parallel-testing-enabled NO` matters: with parallel clones each scale-up
+//  ran in two processes at once, and the store ended up with both copies.
+//  Build the store in one run and measure in a SECOND run — Swift Testing runs
+//  suites concurrently, and a measurement against a half-built store is noise.
 //
 
 import Testing

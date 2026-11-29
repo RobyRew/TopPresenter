@@ -829,11 +829,22 @@ them BACK before quarantining so the quarantined store keeps its WAL.
 **Sessions** store `songID`; resolvers use id / indexed predicates — the panel
 resolves every row on every render, and title keys used to fetch all songs.
 
+**Verse index from COLUMNS:** `SearchIndexBuilder.buildVersesFromColumns`
+reads books, chapters and verses as dictionary rows over the Core Data bridge
+(like the song index); the relationship walk remains for in-memory stores.
+Measured 2026-11-29 on a 74 484-song, 129-module store: the walk took 7.4–8.9 s
+per 31 000-verse module on first open. An incremental song edit reuses every
+unchanged rank (`SearchIndex.ranks(for:…)`) — recomputing all of them was 1.06 s
+of that edit at 74 000 songs. The in-memory verse LRU holds 5 modules (a
+dropped one costs 1.4–2 s of plist decode to come back).
+
 **Real-library harness:** `RealLibraryScaleTests.swift` adds a Bible scale-up
 and `RealLibraryLagTests` (index build with a main-actor tick count, one edit,
 the list sweep, Bible switching with RSS). The sandboxed test host only reads
 inside `~/Library/Containers/com.robyrew.TopPresenter/Data`, so the store and
-corpus go there (APFS clones: `cp -c`).
+corpus go there (APFS clones: `cp -c`). Pass `-parallel-testing-enabled NO`
+(parallel clones ran each scale-up twice, into one store), build the store in
+one run and measure in a second.
 
 ### Bible book names have THREE forms — pick the right one
 

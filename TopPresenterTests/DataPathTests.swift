@@ -578,3 +578,73 @@ struct SongImportBestVerdictTests {
         #expect(try ctx.fetchCount(FetchDescriptor<Song>()) == 2)
     }
 }
+
+// MARK: - Verse index from columns
+
+@MainActor
+@Suite("Verse index from columns")
+struct VerseIndexColumnsTests {
+    /// The column path replaces the relationship walk for real stores; it must
+    /// produce exactly what the walk did — order, counts, folding, tokens.
+    @Test func columnsMatchTheWalkOnAStoreOnDisk() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "vcol-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: [ModelConfiguration(url: dir.appending(path: "v.store"))])
+        let context = ModelContext(container)
+        let module = BibleModule(name: "Test", abbreviation: "TST", sourceFormat: "test")
+        context.insert(module)
+        // Books, chapters and verses deliberately OUT of order.
+        for (bookNumber, name) in [(43, "Ioan"), (40, "Matei")] {
+            let book = BibleBook(name: name, bookNumber: bookNumber, testament: "NT")
+            book.module = module
+            context.insert(book)
+            for chapterNumber in [2, 1] {
+                let chapter = BibleChapter(chapterNumber: chapterNumber)
+                chapter.book = book
+                context.insert(chapter)
+                for verseNumber in [3, 1, 2] {
+                    let verse = BibleVerse(verseNumber: verseNumber,
+                                           text: "Ăsta e \(name) \(chapterNumber):\(verseNumber)")
+                    verse.chapter = chapter
+                    context.insert(verse)
+                }
+            }
+        }
+        try context.save()
+
+        let walked = try #require(SearchIndexBuilder.buildVerses(moduleID: module.id, in: ModelContext(container)))
+        let columns = try #require(try SearchIndexBuilder.buildVersesFromColumns(moduleID: module.id,
+                                                                                  container: container))
+        #expect(columns.verses.map { "\($0.bookNumber) \($0.chapter):\($0.verse) \($0.folded)" }
+                == walked.verses.map { "\($0.bookNumber) \($0.chapter):\($0.verse) \($0.folded)" })
+        // Dictionaries print in no fixed order: compare the counts sorted.
+        func describe(_ b: BookIndexEntry) -> String {
+            let counts = b.verseCounts.sorted { $0.key < $1.key }.map { "\($0.key):\($0.value)" }
+            return "\(b.bookNumber) \(b.name) \(b.chapterCount) \(counts)"
+        }
+        #expect(columns.books.map(describe) == walked.books.map(describe))
+        #expect(columns.tokens.tokens == walked.tokens.tokens)
+        #expect(columns.tokens.postings == walked.tokens.postings)
+        #expect(columns.verses.first?.bookNumber == 40)
+    }
+}
+
+// MARK: - Ranks after an edit
+
+@Suite("Search index — ranks after an edit")
+struct RankReuseTests {
+    @Test func reusedRanksEqualAFullRecompute() {
+        let rules = SongPriorityRules.standard
+        let old = (0..<50).map { entry("Cântec \($0)", author: "Autor \($0 % 3)") }
+        let previous = old.map { SongPriorityRules.pack(rules.rank($0)) }
+        var next = old
+        next[7] = entry("Alt titlu", id: old[7].id, author: "Altcineva")
+        next.remove(at: 20)
+        next.append(entry("Nou"))
+        let changed: Set<UUID> = [old[7].id, old[20].id, next.last!.id]
+        let reused = SearchIndex.ranks(for: next, rules: rules, reusing: previous, from: old, except: changed)
+        #expect(reused == next.map { SongPriorityRules.pack(rules.rank($0)) })
+    }
+}

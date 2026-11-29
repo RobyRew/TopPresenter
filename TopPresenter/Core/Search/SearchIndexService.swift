@@ -1063,6 +1063,120 @@ actor SearchIndexBuilder {
     }
 }
 
+extension SearchIndexBuilder {
+    /// One module's verse index from COLUMNS: dictionary-result fetches over
+    /// the Core Data bridge (books, then their chapters, then those chapters'
+    /// verses), so nothing is instantiated and nothing faults.
+    ///
+    /// The relationship walk (`buildVerses(moduleID:in:)`) faults every book,
+    /// chapter and verse of the module. Measured on a 74 000-song, 129-module
+    /// library: 7.4–8.9 s for each 31 000-verse module the first time it was
+    /// opened — the walk that switching Bibles kept paying for. Throws for a
+    /// store the bridge cannot open (in-memory stores: every test); the caller
+    /// then walks. nil when the module is gone or `isCancelled` turned true.
+    nonisolated static func buildVersesFromColumns(
+        moduleID: UUID, container: ModelContainer, isCancelled: () -> Bool = { false }
+    ) throws -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex)? {
+        let coordinator = try SwiftDataModelBridge.coordinator(for: container)
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = coordinator
+
+        func rows(_ entity: String, _ properties: [String], _ predicate: NSPredicate) throws -> [NSDictionary] {
+            let request = NSFetchRequest<NSDictionary>(entityName: entity)
+            request.resultType = .dictionaryResultType
+            request.predicate = predicate
+            request.includesPendingChanges = false
+            let oid = NSExpressionDescription()
+            oid.name = "oid"
+            oid.expression = NSExpression.expressionForEvaluatedObject()
+            oid.expressionResultType = .objectIDAttributeType
+            request.propertiesToFetch = properties + [oid]
+            return try context.fetch(request)
+        }
+
+        var output: (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex)?
+        var failure: Error?
+        context.performAndWait {
+            do {
+                let modules = try rows("BibleModule", ["id"], NSPredicate(format: "id == %@", moduleID as NSUUID))
+                guard let moduleOID = modules.first?["oid"] as? NSManagedObjectID else { return }
+
+                struct Book { let number: Int; let name: String; let abbreviation: String }
+                var books: [NSManagedObjectID: Book] = [:]
+                for r in try rows("BibleBook", ["bookNumber", "name", "abbreviation"],
+                                  NSPredicate(format: "module == %@", moduleOID)) {
+                    guard let oid = r["oid"] as? NSManagedObjectID else { continue }
+                    books[oid] = Book(number: r["bookNumber"] as? Int ?? 0,
+                                      name: r["name"] as? String ?? "",
+                                      abbreviation: r["abbreviation"] as? String ?? "")
+                }
+                if isCancelled() { return }
+
+                struct Chapter { let book: NSManagedObjectID; let number: Int }
+                var chapters: [NSManagedObjectID: Chapter] = [:]
+                if !books.isEmpty {
+                    for r in try rows("BibleChapter", ["chapterNumber", "book"],
+                                      NSPredicate(format: "book IN %@", Array(books.keys))) {
+                        guard let oid = r["oid"] as? NSManagedObjectID,
+                              let book = r["book"] as? NSManagedObjectID else { continue }
+                        chapters[oid] = Chapter(book: book, number: r["chapterNumber"] as? Int ?? 0)
+                    }
+                }
+                if isCancelled() { return }
+
+                struct Verse { let number: Int; let text: String }
+                var versesByChapter: [NSManagedObjectID: [Verse]] = [:]
+                if !chapters.isEmpty {
+                    for r in try rows("BibleVerse", ["verseNumber", "text", "chapter"],
+                                      NSPredicate(format: "chapter IN %@", Array(chapters.keys))) {
+                        guard let chapter = r["chapter"] as? NSManagedObjectID else { continue }
+                        versesByChapter[chapter, default: []].append(
+                            Verse(number: r["verseNumber"] as? Int ?? 0, text: r["text"] as? String ?? ""))
+                    }
+                }
+                if isCancelled() { return }
+
+                // The same shape and order as the walk: books by number,
+                // chapters by number, verses by number — index position IS
+                // canonical Bible order.
+                var chaptersByBook: [NSManagedObjectID: [(oid: NSManagedObjectID, number: Int)]] = [:]
+                for (oid, c) in chapters { chaptersByBook[c.book, default: []].append((oid, c.number)) }
+
+                var bookEntries: [BookIndexEntry] = []
+                var verseEntries: [VerseIndexEntry] = []
+                verseEntries.reserveCapacity(versesByChapter.values.reduce(0) { $0 + $1.count })
+                for (bookOID, book) in books.sorted(by: { $0.value.number < $1.value.number }) {
+                    var verseCounts: [Int: Int] = [:]
+                    let bookChapters = (chaptersByBook[bookOID] ?? []).sorted { $0.number < $1.number }
+                    for chapter in bookChapters {
+                        let sorted = (versesByChapter[chapter.oid] ?? []).sorted { $0.number < $1.number }
+                        verseCounts[chapter.number] = sorted.last?.number ?? 0
+                        for verse in sorted {
+                            verseEntries.append(VerseIndexEntry(
+                                moduleID: moduleID, bookNumber: book.number, bookName: book.name,
+                                chapter: chapter.number, verse: verse.number, text: verse.text,
+                                folded: searchFold(verse.text)))
+                        }
+                    }
+                    bookEntries.append(BookIndexEntry(
+                        moduleID: moduleID, bookNumber: book.number, name: book.name,
+                        folded: searchFold(book.name),
+                        abbreviationFolded: searchFold(book.abbreviation),
+                        chapterCount: bookChapters.count,
+                        verseCounts: verseCounts))
+                }
+                output = (bookEntries, verseEntries, .empty)
+            } catch {
+                failure = error
+            }
+        }
+        if let failure { throw failure }
+        guard var built = output, !isCancelled() else { return nil }
+        built.tokens = TokenIndex.build(blobs: built.verses.map(\.folded))
+        return built
+    }
+}
+
 // MARK: - MainActor façade (what views read)
 
 @Observable
@@ -1112,7 +1226,9 @@ final class SearchIndex {
     @ObservationIgnored private var spotlightTask: Task<Void, Never>?
     /// In-memory LRU of built verse indexes (newest first).
     @ObservationIgnored private var versePayloadLRU: [VerseIndexCache] = []
-    private static let versePayloadLRUCap = 3
+    /// Five translations: going back to one that had dropped out cost 1.4–2 s
+    /// of disk decode on a large library; each payload is ~15 MB.
+    private static let versePayloadLRUCap = 5
     @ObservationIgnored private var rankCache: (generation: Int, rules: SongPriorityRules, table: [Int32])?
 
     // MARK: Lifecycle
@@ -1208,9 +1324,14 @@ final class SearchIndex {
                 // the result comes back.
                 let current = SongIndexState(entries: songs, tokens: songTokens, orders: songOrders,
                                              languages: availableLanguages, collectionCounts: collectionCounts)
+                let previousRanks = rankCache.flatMap {
+                    $0.generation == songsGeneration && $0.rules == rules && $0.table.count == songs.count
+                        ? $0.table : nil
+                }
                 let (next, ranks) = await Task.detached(priority: .userInitiated) {
                     let next = current.applying(fresh: fresh, requested: ids)
-                    return (next, next.entries.map { SongPriorityRules.pack(rules.rank($0)) })
+                    return (next, Self.ranks(for: next.entries, rules: rules, reusing: previousRanks,
+                                             from: current.entries, except: ids))
                 }.value
                 publishSongs(next, ranks: ranks, rules: rules)
             } else {
@@ -1240,6 +1361,24 @@ final class SearchIndex {
         if songsRebuiltFully || batch.touchesSessions {
             pushSpotlight(songs: songsRebuiltFully ? songs : nil,
                           sessions: batch.touchesSessions || songsRebuiltFully ? sessions : nil)
+        }
+    }
+
+    /// Ranks for `entries`, reusing `previous` (parallel to `old`) for every
+    /// entry not in `changed`. Folding the facets of every song again after one
+    /// edit measured 1.06 s at 74 000 songs.
+    nonisolated static func ranks(for entries: [SongIndexEntry], rules: SongPriorityRules,
+                                  reusing previous: [Int32]?, from old: [SongIndexEntry],
+                                  except changed: Set<UUID>) -> [Int32] {
+        guard let previous, previous.count == old.count else {
+            return entries.map { SongPriorityRules.pack(rules.rank($0)) }
+        }
+        var oldPosition: [UUID: Int] = [:]
+        oldPosition.reserveCapacity(old.count)
+        for (i, e) in old.enumerated() { oldPosition[e.id] = i }
+        return entries.map { e in
+            if !changed.contains(e.id), let p = oldPosition[e.id] { return previous[p] }
+            return SongPriorityRules.pack(rules.rank(e))
         }
     }
 
@@ -1346,7 +1485,11 @@ final class SearchIndex {
             context.autosaveEnabled = false
             guard let stamp = VerseIndexCache.stamp(moduleID: moduleID, in: context) else { return .missing }
             if let cached = VerseIndexCache.load(moduleID: moduleID, stamp: stamp) { return .built(cached) }
-            guard let payload = SearchIndexBuilder.buildVerses(
+            // Columns first; the relationship walk only for stores the bridge
+            // cannot open (in-memory).
+            let columns = try? SearchIndexBuilder.buildVersesFromColumns(
+                moduleID: moduleID, container: container, isCancelled: { Task.isCancelled })
+            guard let payload = columns ?? SearchIndexBuilder.buildVerses(
                 moduleID: moduleID, in: context, isCancelled: { Task.isCancelled }) else {
                 return Task.isCancelled ? .cancelled : .missing
             }
