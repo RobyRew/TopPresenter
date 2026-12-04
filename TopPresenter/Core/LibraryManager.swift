@@ -80,7 +80,6 @@ final class LibraryManager {
         songEditIsNew = false
         songEditVersionID = nil
         songEditSectionKey = nil
-        selectedSongVerse = nil
         selectedSongVersion = nil
         selectedSong = nil
         selectedSongCollection = nil
@@ -90,7 +89,6 @@ final class LibraryManager {
     var selectedSongCollection: SongCollection?
     var selectedSong: Song?
     var selectedSongVersion: SongVersion?
-    var selectedSongVerse: SongVerse?
     /// The song-LIBRARY browser's live filter text (global search lives in ⌘K).
     /// Shared so clickable chips in the detail can search by tag/source.
     var songLibraryQuery: String = ""
@@ -110,7 +108,6 @@ final class LibraryManager {
     var songSlideText: String = ""
     var songSlideLabel: String = ""
     var songSlideIndex: Int = 0
-    var songSlideCount: Int = 1
 
     // MARK: - Media State
     /// The media item highlighted in the Media view — drives the tab title and
@@ -624,17 +621,14 @@ final class LibraryManager {
     func selectCollection(_ collection: SongCollection) {
         selectedSongCollection = collection
         selectedSong = nil
-        selectedSongVerse = nil
     }
 
     func selectSong(_ song: Song) {
         selectedSong = song
         selectedSongVersion = song.activeVersion
-        selectedSongVerse = song.sortedVerses.first
         songSlideText = ""
         songSlideLabel = ""
         songSlideIndex = 0
-        songSlideCount = 1
     }
 
     func selectSongVersion(_ version: SongVersion) {
@@ -648,11 +642,6 @@ final class LibraryManager {
         songSlideText = text
         songSlideLabel = label
         songSlideIndex = index
-        songSlideCount = count
-    }
-
-    func selectSongVerse(_ verse: SongVerse) {
-        selectedSongVerse = verse
     }
 
     // MARK: - Private Helpers

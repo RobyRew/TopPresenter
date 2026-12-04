@@ -42,7 +42,7 @@ nonisolated final class OSISBibleImporter: BibleImporter {
         var result = BibleImportResult(
             moduleName: delegate.workTitle.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : delegate.workTitle,
             abbreviation: delegate.workAbbreviation,
-            language: delegate.language.isEmpty ? "en" : delegate.language,
+            language: delegate.language,     // "" when undeclared: inferred from the book names
             description: delegate.workDescription,
             books: delegate.books
         )
@@ -197,6 +197,10 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
 
         case "language":
             currentText = ""
+
+        case "osisText":
+            // The language is often only here, as xml:lang.
+            if language.isEmpty, let lang = attributeDict["xml:lang"] ?? attributeDict["lang"] { language = lang }
 
         case "description", "rights", "identifier":
             currentText = ""

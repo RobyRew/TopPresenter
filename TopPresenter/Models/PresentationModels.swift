@@ -423,10 +423,6 @@ final class LiveContent {
         self.slideCount = max(slideCount, 1)
     }
 
-    func setVideo() {
-        setMedia(kind: "video", url: nil)
-    }
-
     /// Marks the output as showing media (image or video). Audio plays through
     /// AudioPlayerManager and never claims the visual output.
     ///

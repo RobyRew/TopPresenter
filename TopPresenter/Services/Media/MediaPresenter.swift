@@ -50,11 +50,6 @@ enum MediaPresenter {
         backfillDurationIfNeeded(item, url: url)
     }
 
-    /// Step a live PDF. No-op when the live content is not one.
-    static func turnPage(by delta: Int, pm: PresentationManager) {
-        pm.turnDocumentPage(by: delta)
-    }
-
     /// Use an image (or GIF/video) as the global output background.
     static func setAsBackground(_ item: MediaItem, pm: PresentationManager) {
         guard let url = item.resolvedURL else { return }

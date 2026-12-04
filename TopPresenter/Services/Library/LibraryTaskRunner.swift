@@ -28,7 +28,29 @@ final class LibraryTaskRunner {
     /// The last finished import, so the sheet can still show its summary after
     /// the job outlived the sheet that started it.
     private(set) var lastSummary: ImportCoordinator.Summary?
-    private(set) var lastNote = ""
+    /// What the last job did, failures included. It was written and read by
+    /// nothing: an export of 0 files or a failed delete ended without a word.
+    /// The task strip shows it until dismissed or until the next job starts.
+    private(set) var lastNote = "" {
+        didSet { finishedNote = lastNote.isEmpty ? nil : lastNote }
+    }
+    private(set) var finishedNote: String?
+    /// Set when a job was asked for while another was running; the strip
+    /// raises the alert. These requests used to be dropped silently.
+    var busyNotice = false
+    /// Identifies the import the sheet started, so it adopts only its own summary.
+    private(set) var importSerial = 0
+    /// The import `lastSummary` belongs to.
+    private(set) var lastSummarySerial = 0
+
+    func dismissNote() { finishedNote = nil }
+
+    /// True when a job is running, after flagging it for the operator.
+    private func refuseWhileBusy() -> Bool {
+        guard isBusy else { return false }
+        busyNotice = true
+        return true
+    }
 
     private let container: ModelContainer
     private var background: BackgroundImportActor?
@@ -67,6 +89,7 @@ final class LibraryTaskRunner {
     /// restored from a bookmark grants nothing until its scope is open, so
     /// without this the walk finds every file in the folder and then every
     /// single one fails to open with "you don't have permission to view it".
+    @discardableResult
     func startImport(
         files: [PendingImportFile],
         collectionName: String,
@@ -74,9 +97,14 @@ final class LibraryTaskRunner {
         presentationManager: PresentationManager?,
         roots: [URL] = [],
         onUpdate: @escaping @MainActor @Sendable (UUID, ImportFileStatus) -> Void = { _, _ in }
-    ) {
-        guard !isBusy else { return }
+    ) -> Int? {
+        // nil = not started. The sheet used to switch to "running" anyway and
+        // then show the OTHER job's progress and summary as its own.
+        guard !isBusy else { return nil }
         lastSummary = nil
+        finishedNote = nil
+        importSerial &+= 1
+        let serial = importSerial
         progress.begin(.importing, total: files.count)
 
         let opened = roots.filter { $0.startAccessingSecurityScopedResource() }
@@ -95,6 +123,7 @@ final class LibraryTaskRunner {
             coordinator.policies = policies
             let summary = await coordinator.run(files, songCollectionName: collectionName, onUpdate: onUpdate)
             lastSummary = summary
+            lastSummarySerial = serial
             lastNote = summary.headline
             progress.end()
             // Name what actually changed, so the search index rebuilds only that.
@@ -104,6 +133,7 @@ final class LibraryTaskRunner {
                 name: .libraryDidChange, object: nil,
                 userInfo: [Notification.Name.changedKindsKey: Array(kinds)])
         }
+        return serial
     }
 
     // MARK: - Delete
@@ -122,7 +152,7 @@ final class LibraryTaskRunner {
     func deleteBibleModules(_ modules: [BibleModule],
                             searchIndex: SearchIndex?,
                             clearing libraryManager: LibraryManager? = nil) {
-        guard !isBusy, !modules.isEmpty else { return }
+        guard !modules.isEmpty, !refuseWhileBusy() else { return }
         let ids = modules.map(\.id)
         for id in ids { searchIndex?.moduleDeleted(id) }
 
@@ -154,7 +184,7 @@ final class LibraryTaskRunner {
     /// Move every song from one collection into another, off the main thread.
     func moveSongs(from source: SongCollection, to target: SongCollection,
                    onFinish: @escaping @MainActor (Int) -> Void = { _ in }) {
-        guard !isBusy else { return }
+        guard !refuseWhileBusy() else { return }
         let sourceID = source.id, targetID = target.id, name = target.name
         progress.begin(.importing, total: 1)
         current = Task { [weak self] in
@@ -174,7 +204,7 @@ final class LibraryTaskRunner {
 
     func deleteSongCollections(_ collections: [SongCollection],
                                clearing libraryManager: LibraryManager? = nil) {
-        guard !isBusy, !collections.isEmpty else { return }
+        guard !collections.isEmpty, !refuseWhileBusy() else { return }
         let ids = collections.map(\.id)
 
         if let libraryManager,
@@ -201,7 +231,7 @@ final class LibraryTaskRunner {
     /// thread, reported in the strip.
     func deleteAllSongs(clearing libraryManager: LibraryManager? = nil,
                         onFinish: @escaping @MainActor (Bool) -> Void = { _ in }) {
-        guard !isBusy else { return }
+        guard !refuseWhileBusy() else { return }
         libraryManager?.clearSongSelection()
         progress.begin(.deleting, total: 3)
         current = Task { [weak self] in

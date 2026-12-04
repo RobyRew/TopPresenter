@@ -73,14 +73,6 @@ final class ImportService {
     /// Cancelled by the user — callers should ignore silently.
     struct BibleImportCancelled: Error, Sendable {}
 
-    /// Finds an already-imported module by code (case-insensitive abbreviation).
-    nonisolated static func existingBibleModule(code: String, modelContext: ModelContext) -> BibleModule? {
-        let needle = code.lowercased()
-        guard !needle.isEmpty else { return nil }
-        let all = (try? modelContext.fetch(FetchDescriptor<BibleModule>())) ?? []
-        return all.first { $0.abbreviation.lowercased() == needle }
-    }
-
     /// What actually happened, so a caller can report "3 imported, 2 already in
     /// the library" instead of a bare count that hides a silent double-import.
     nonisolated enum BibleImportAction: Sendable, Equatable {
@@ -274,7 +266,16 @@ final class ImportService {
             }
         }
 
-        let result = try await importer.parse(fileURL: fileURL)
+        var result = try await importer.parse(fileURL: fileURL)
+        // A file that declares no language (USFM has no field for it; many
+        // OSIS files leave it out) takes the language its book names are in,
+        // and every declared code is put in the app's own codes. Done here,
+        // before the duplicate check, which compares languages. Those modules
+        // were all tagged English.
+        if result.language.isEmpty {
+            result.language = BibleBookLocalization.language(ofBookNames: result.books.map(\.name)) ?? "en"
+        }
+        result.language = BibleLanguageDetection.normalize(result.language)
 
         // ── Duplicate handling ──
         //
@@ -792,129 +793,6 @@ final class ImportService {
 
     // MARK: - Song Import
 
-    /// Import a single song file
-    static func importSong(
-        fileURL: URL,
-        format: SupportedSongFormat,
-        collection: SongCollection,
-        modelContext: ModelContext
-    ) async throws -> Song {
-        guard let importer = makeSongImporter(for: format) else {
-            throw SongImportError.invalidFormat(format.displayName)
-        }
-
-        let accessing = fileURL.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                fileURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        let name = fileURL.lastPathComponent
-        let results = try await importer.parseAll(fileURL: fileURL).map { r -> SongImportResult in
-            var r = r; if r.sourceFile.isEmpty { r.sourceFile = name }; return r
-        }
-        guard let first = results.first else { throw SongImportError.noSongsFound }
-        // A bundle file yields many songs; return the first, create the rest too.
-        let song = createSongFromResult(first, collection: collection, modelContext: modelContext)
-        for extra in results.dropFirst() {
-            _ = createSongFromResult(extra, collection: collection, modelContext: modelContext)
-        }
-        return song
-    }
-
-    /// Import all songs from a directory
-    static func importSongsFromDirectory(
-        directoryURL: URL,
-        format: SupportedSongFormat,
-        collectionName: String,
-        modelContext: ModelContext,
-        progressHandler: ((Double, String) -> Void)? = nil
-    ) async throws -> SongCollection {
-        guard let importer = makeSongImporter(for: format) else {
-            throw SongImportError.invalidFormat(format.displayName)
-        }
-
-        let accessing = directoryURL.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                directoryURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        progressHandler?(0.1, String(localized: "Scanning directory...", comment: "Import progress"))
-
-        let collection = SongCollection(
-            name: collectionName,
-            sourceFormat: format.rawValue
-        )
-        modelContext.insert(collection)
-
-        let results = try await importer.parseDirectory(directoryURL: directoryURL)
-
-        guard !results.isEmpty else {
-            throw SongImportError.noSongsFound
-        }
-
-        for (index, result) in results.enumerated() {
-            _ = createSongFromResult(result, collection: collection, modelContext: modelContext)
-
-            let progress = 0.1 + (Double(index + 1) / Double(results.count)) * 0.8
-            progressHandler?(progress, String(localized: "Importing \(result.title)...", comment: "Import progress"))
-        }
-
-        progressHandler?(0.95, String(localized: "Saving...", comment: "Import progress"))
-        try modelContext.save()
-        progressHandler?(1.0, String(localized: "Complete!", comment: "Import progress"))
-
-        return collection
-    }
-
-    /// Import a single song file into a collection
-    static func importSingleSongFile(
-        fileURL: URL,
-        format: SupportedSongFormat,
-        collectionName: String,
-        modelContext: ModelContext
-    ) async throws -> SongCollection {
-        guard let importer = makeSongImporter(for: format) else {
-            throw SongImportError.invalidFormat(format.displayName)
-        }
-
-        let accessing = fileURL.startAccessingSecurityScopedResource()
-        defer {
-            if accessing {
-                fileURL.stopAccessingSecurityScopedResource()
-            }
-        }
-
-        // Check if collection already exists
-        let descriptor = FetchDescriptor<SongCollection>(
-            predicate: #Predicate { $0.name == collectionName }
-        )
-        let existing = try? modelContext.fetch(descriptor)
-        let collection: SongCollection
-
-        if let existingCollection = existing?.first {
-            collection = existingCollection
-        } else {
-            collection = SongCollection(name: collectionName, sourceFormat: format.rawValue)
-            modelContext.insert(collection)
-        }
-
-        let name = fileURL.lastPathComponent
-        let results = try await importer.parseAll(fileURL: fileURL).map { r -> SongImportResult in
-            var r = r; if r.sourceFile.isEmpty { r.sourceFile = name }; return r
-        }
-        guard !results.isEmpty else { throw SongImportError.noSongsFound }
-        for result in results {
-            _ = createSongFromResult(result, collection: collection, modelContext: modelContext)
-        }
-
-        try modelContext.save()
-        return collection
-    }
-
     /// Result of a multi-file song import: what worked, what didn't and why.
     nonisolated struct SongBatchResult {
         var collection: SongCollection?
@@ -929,6 +807,8 @@ final class ImportService {
         var failures: [(file: String, reason: String)] = []
         /// Stopped by the operator. What was saved before that stays saved.
         var wasCancelled = false
+        /// How many of the files, in order, were reached. nil = all of them.
+        var reachedCount: Int?
 
         /// The part of the result that can leave the actor that produced it.
         ///
@@ -941,7 +821,7 @@ final class ImportService {
                               replacedTitles: replacedTitles,
                               skipped: skipped.map { .init(title: $0.title, matchedOn: $0.matchedOn) },
                               failures: failures.map { .init(file: $0.file, reason: $0.reason) },
-                              wasCancelled: wasCancelled)
+                              wasCancelled: wasCancelled, reachedCount: reachedCount)
         }
     }
 
@@ -960,6 +840,7 @@ final class ImportService {
         var skipped: [Skip] = []
         var failures: [Failure] = []
         var wasCancelled = false
+        var reachedCount: Int?
     }
 
     /// The identity of a parsed song — built the same way as
@@ -1149,7 +1030,7 @@ final class ImportService {
         // hop and a progress-bar redraw for each of 40 000 songs.
         var lastPermille = -1
         fileLoop: for (offset, item) in fileURLs.enumerated() {
-            if isCancelled() { result.wasCancelled = true; break }
+            if isCancelled() { result.wasCancelled = true; result.reachedCount = offset; break }
             let name = item.url.lastPathComponent
             let permille = offset * 1000 / max(fileURLs.count, 1)
             if permille != lastPermille {

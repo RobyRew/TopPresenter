@@ -364,6 +364,21 @@ nonisolated enum BibleBookLocalization {
         return names[number - 1]
     }
 
+    /// The language most of these book names are written in, when at least
+    /// three match one language's table and more than any other's.
+    static func language(ofBookNames names: [String]) -> String? {
+        let keys = Set(names.map(matchKey))
+        var best: (code: String, count: Int)?
+        var tied = false
+        for (code, table) in byLanguage {
+            let count = table.reduce(0) { $0 + (keys.contains(matchKey($1)) ? 1 : 0) }
+            if let current = best, count == current.count { tied = true }
+            if best == nil || count > best!.count { best = (code, count); tied = false }
+        }
+        guard let best, best.count >= 3, !tied else { return nil }
+        return best.code
+    }
+
     /// The canonical number of a book written in ANY language we know, or nil.
     static func canonicalNumber(forName name: String) -> Int? {
         let key = matchKey(name)

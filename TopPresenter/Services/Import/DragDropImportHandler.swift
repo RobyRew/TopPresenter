@@ -100,14 +100,6 @@ enum ImportFileStatus: Equatable, Sendable {
 /// Service that classifies dropped files and performs batch imports.
 final class DragDropImportHandler {
 
-    /// UTTypes for an import panel, so it greys out what we cannot read.
-    /// Folders stay selectable (`canChooseDirectories`), so a USFM folder or a
-    /// tree of Bibles can still be picked.
-    ///
-    /// Derived from `ImportCatalog` — this used to be a third hand-rolled copy
-    /// of the extension list, next to the folder walk's and the classifier's.
-    static var bibleSongContentTypes: [UTType] { ImportCatalog.contentTypes(for: [.bible, .song]) }
-
     /// Classify a single file URL into a category.
     nonisolated static func classify(_ url: URL) -> DroppedFileCategory {
         let ext = url.pathExtension.lowercased()
@@ -186,36 +178,4 @@ final class DragDropImportHandler {
     // Batch Bible imports route through BackgroundImportActor (own ModelContext,
     // off-main) — see Services/Import/BackgroundImportActor.swift.
 
-    /// Import all pending Song files sequentially.
-    static func importSongs(
-        files: [PendingImportFile],
-        collectionName: String,
-        modelContext: ModelContext,
-        onUpdate: @escaping (UUID, ImportFileStatus) -> Void
-    ) async -> [SongCollection] {
-        var collections: [SongCollection] = []
-
-        for file in files {
-            guard case .song(let format) = file.category else { continue }
-
-            onUpdate(file.id, .importing)
-
-            do {
-                let collection = try await ImportService.importSingleSongFile(
-                    fileURL: file.url,
-                    format: format,
-                    collectionName: collectionName,
-                    modelContext: modelContext
-                )
-                if !collections.contains(where: { $0.id == collection.id }) {
-                    collections.append(collection)
-                }
-                onUpdate(file.id, .success(file.fileName))
-            } catch {
-                onUpdate(file.id, .failed(error.localizedDescription))
-            }
-        }
-
-        return collections
-    }
 }

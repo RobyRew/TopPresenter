@@ -20,9 +20,6 @@ nonisolated protocol SongImporter {
     /// song, but a TopPresenter Song JSON *bundle* (`{ "songs": [ … ] }`) holds many —
     /// the scraper userscript emits one bundle per letter. Default = `[parse()]`.
     func parseAll(fileURL: URL) async throws -> sending [SongImportResult]
-
-    /// Parse a directory of song files (for formats that use one file per song)
-    func parseDirectory(directoryURL: URL) async throws -> sending [SongImportResult]
 }
 
 /// Default implementations
@@ -31,30 +28,6 @@ nonisolated extension SongImporter {
         [try await parse(fileURL: fileURL)]
     }
 
-    nonisolated func parseDirectory(directoryURL: URL) async throws -> sending [SongImportResult] {
-        let fileManager = FileManager.default
-        let contents = try fileManager.contentsOfDirectory(
-            at: directoryURL,
-            includingPropertiesForKeys: nil,
-            options: [.skipsHiddenFiles]
-        )
-
-        var results: [SongImportResult] = []
-        for fileURL in contents {
-            if format.fileExtensions.contains(fileURL.pathExtension.lowercased()) ||
-               fileURL.pathExtension.isEmpty {
-                do {
-                    var result = try await parse(fileURL: fileURL)
-                    result.sourceFile = fileURL.lastPathComponent
-                    results.append(result)
-                } catch {
-                    // Skip files that can't be parsed
-                    continue
-                }
-            }
-        }
-        return results
-    }
 }
 
 /// Result of a song import operation.

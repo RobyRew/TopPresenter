@@ -157,18 +157,21 @@ enum SlideTokenResolver {
     }()
 
     static func resolve(_ template: String, context: SlideTokenContext) async -> String {
+        // Every token starts at once and the results are joined in order.
+        // They were awaited one after another, so each unreachable url/rss
+        // token added its own 6 s timeout before the slide showed.
+        let segments = SlideTemplate.parse(template)
+        let pending: [Task<String?, Never>?] = segments.map { segment in
+            guard case .token(let token) = segment, let provider = providers[token.scheme] else { return nil }
+            return Task { await provider.resolve(token, context: context) }
+        }
         var out = ""
-        for segment in SlideTemplate.parse(template) {
+        for (segment, task) in zip(segments, pending) {
             switch segment {
             case .literal(let s):
                 out += s
-            case .token(let token):
-                if let provider = providers[token.scheme],
-                   let value = await provider.resolve(token, context: context) {
-                    out += value
-                } else {
-                    out += SlideTokenContext.unresolved
-                }
+            case .token:
+                out += await task?.value ?? SlideTokenContext.unresolved
             }
         }
         return out
@@ -178,9 +181,10 @@ enum SlideTokenResolver {
     static func resolveSlide(title: String, subtitle: String, content: String,
                              context: SlideTokenContext)
         async -> (title: String, subtitle: String, content: String) {
-        (await resolve(title, context: context),
-         await resolve(subtitle, context: context),
-         await resolve(content, context: context))
+        async let resolvedTitle = resolve(title, context: context)
+        async let resolvedSubtitle = resolve(subtitle, context: context)
+        async let resolvedContent = resolve(content, context: context)
+        return await (resolvedTitle, resolvedSubtitle, resolvedContent)
     }
 }
 

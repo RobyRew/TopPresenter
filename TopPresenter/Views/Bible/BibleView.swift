@@ -728,6 +728,14 @@ struct BibleContentPanel: View {
             reference: libraryManager.selectedVersesReference,
             translationName: libraryManager.selectedBibleModule?.abbreviation ?? "",
             runs: libraryManager.selectedVersesRuns,
+            // The same sources the panel's Show sends. Return in this list sent
+            // none, so a theme's heading, footnote and cross-reference boxes
+            // were filled or empty depending on where the keyboard focus was.
+            footnote: libraryManager.selectedVersesFootnotes,
+            crossReference: libraryManager.selectedVersesCrossRefs,
+            heading: libraryManager.selectedVersesHeading,
+            gloss: libraryManager.selectedVersesGloss,
+            strongs: libraryManager.selectedVersesStrongs,
             bookNumber: libraryManager.selectedBook?.bookNumber ?? 0,
             bookName: libraryManager.selectedBook?.name ?? "",
             chapter: libraryManager.selectedChapter?.chapterNumber ?? 0,
@@ -825,7 +833,8 @@ struct BibleContentPanel: View {
                                 headingRow(h)
                             }
                         }
-                        BibleVerseRow(verse: verse, onSelect: { versesFocused = true })
+                        BibleVerseRow(verse: verse, onSelect: { versesFocused = true },
+                                      onPresentSelection: { presentSelection() })
                             .id(verse.id)
                     }
                     // Headings positioned past the last verse.
@@ -894,6 +903,8 @@ struct BibleVerseRow: View {
     let verse: BibleVerse
     /// Fired on single click — the content panel uses it to arm keyboard flow.
     var onSelect: () -> Void = {}
+    /// Presents the whole current selection (the panel's own present path).
+    var onPresentSelection: () -> Void = {}
 
     @Environment(LibraryManager.self) private var libraryManager
     @Environment(PresentationManager.self) private var presentationManager
@@ -1030,7 +1041,14 @@ struct BibleVerseRow: View {
         })
         .contextMenu {
             Button(String(localized: "Show on Screen", comment: "Context menu")) {
-                projectVerse()
+                // The whole selection when this row is part of it, as "Add to
+                // session" in the same menu does; it showed this verse alone.
+                if libraryManager.selectedVerses.count > 1,
+                   libraryManager.selectedVerses.contains(where: { $0.id == verse.id }) {
+                    onPresentSelection()
+                } else {
+                    projectVerse()
+                }
             }
             AddToSessionMenu(draft: sessionDraft)
             Divider()

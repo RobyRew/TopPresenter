@@ -256,6 +256,14 @@ struct AdvancedSettingsTab: View {
 
     private func perform(_ action: DestructiveAction) {
         guard !isWorking else { return }
+        // The library deletes run through the task runner, which takes one
+        // job at a time. During an import they did nothing, while the Bible
+        // one had already removed every verse cache and said it was deleting.
+        if action != .deleteHistory, libraryTasks.isBusy {
+            lastActionNote = String(localized: "Another library task is still running. Try again when it finishes.",
+                                    comment: "Alert message")
+            return
+        }
         isWorking = true
         defer { isWorking = false }
         switch action {

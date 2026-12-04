@@ -57,7 +57,12 @@ struct UniversalImportSheet: View {
             if !initialURLs.isEmpty { await plan.load(initialURLs) }
         }
         .onChange(of: libraryTasks.progress.isRunning) { wasRunning, isRunning in
-            if wasRunning, !isRunning, let summary = libraryTasks.lastSummary {
+            // Only the summary of the import this sheet started: any job
+            // ending used to be adopted, so a sheet still being planned jumped
+            // to "finished" with another import's headline.
+            if wasRunning, !isRunning, plan.stage == .running,
+               libraryTasks.lastSummarySerial == plan.runSerial,
+               let summary = libraryTasks.lastSummary {
                 plan.adopt(summary)
             }
         }
@@ -477,7 +482,11 @@ struct UniversalImportSheet: View {
                     plan.run(using: libraryTasks, presentationManager: presentationManager)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(!plan.canImport)
+                .disabled(!plan.canImport || libraryTasks.isBusy)
+                .help(libraryTasks.isBusy
+                      ? String(localized: "Another library task is still running. Try again when it finishes.",
+                               comment: "Alert message")
+                      : "")
             }
         }
         .padding(16)

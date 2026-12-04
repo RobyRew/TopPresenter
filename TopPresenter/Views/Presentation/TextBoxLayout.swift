@@ -1693,12 +1693,11 @@ struct LayoutEditorSheet: View {
         // Same file, two homes: the casetă keeps its own bookmark either way, and
         // the library copy makes it reachable from the Media module next time.
         if alsoImportToLibrary {
-            let kind = ["mp4", "mov", "m4v", "avi", "mkv", "webm"].contains(url.pathExtension.lowercased())
-                ? "video" : (url.pathExtension.lowercased() == "gif" ? "image" : "image")
-            let item = MediaItem(name: url.lastPathComponent, filePath: url.path, mediaType: kind)
-            modelContext.insert(item)
-            item.createBookmark(from: url)
-            try? modelContext.save()
+            // Through the one media importer: duplicate check, thumbnail,
+            // duration and the library-change notice. This inserted a bare
+            // MediaItem of its own, so the same file could be added again and
+            // again and the Media grid did not hear about it.
+            _ = MediaImportService.importMedia(urls: [url], modelContext: modelContext)
         }
     }
 
@@ -2535,13 +2534,6 @@ struct LayoutEditorSheet: View {
                     .lineLimit(2...5)
                 }
 
-                clockFormatPicker(
-                    source: pm.sourceRaw(for: section),
-                    format: Binding(
-                        get: { pm.sourceFormat(for: section) },
-                        set: { pm.setSourceFormat($0, for: section) }
-                    )
-                )
 
                 Text(boxSourceDescription(for: .section(section), pm: pm))
                     .font(.caption2)
@@ -2660,44 +2652,10 @@ struct LayoutEditorSheet: View {
                     .help(String(localized: "Text fix adăugat în jurul valorii live (gol când valoarea lipsește)", comment: "Tooltip"))
                 }
 
-                clockFormatPicker(
-                    source: binding.wrappedValue.sourceRaw,
-                    format: Binding(
-                        get: { binding.wrappedValue.sourceFormatRaw },
-                        set: { binding.wrappedValue.sourceFormatRaw = $0 }
-                    )
-                )
             }
         } label: {
             Label(String(localized: "Conținut", comment: "Inspector group"), systemImage: "arrow.triangle.branch")
                 .font(.caption.bold())
-        }
-    }
-
-    /// Date/time format picker — only shown for clock sources.
-    @ViewBuilder
-    private func clockFormatPicker(source: String, format: Binding<String>) -> some View {
-        if source == "date" {
-            labeledRow(String(localized: "Format:", comment: "Setting label")) {
-                Picker("", selection: format) {
-                    Text(String(localized: "Lung (11 iunie 2026)", comment: "Date format")).tag("")
-                    Text(String(localized: "Scurt (11.06.2026)", comment: "Date format")).tag("short")
-                    Text(String(localized: "Cu ziua săptămânii", comment: "Date format")).tag("weekday")
-                }
-                .labelsHidden()
-                .controlSize(.small)
-            }
-            .help(String(localized: "Cum se afișează data", comment: "Tooltip"))
-        } else if source == "time" {
-            labeledRow(String(localized: "Format:", comment: "Setting label")) {
-                Picker("", selection: format) {
-                    Text(String(localized: "Oră : Minute", comment: "Time format")).tag("")
-                    Text(String(localized: "Oră : Minute : Secunde", comment: "Time format")).tag("hms")
-                }
-                .labelsHidden()
-                .controlSize(.small)
-            }
-            .help(String(localized: "Cum se afișează ora (se actualizează live pe ecran)", comment: "Tooltip"))
         }
     }
 

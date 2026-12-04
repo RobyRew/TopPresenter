@@ -18,8 +18,10 @@ same setup to reuse for every future macOS app (see *Reuse* below).
 The one-time setup below is **done**: EdDSA keys generated, `SUPublicEDKey` set in `Info.plist`,
 `SPARKLE_PRIVATE_KEY` added as a repo secret, GitHub Pages source = **GitHub Actions** (the appcast is
 deployed straight from CI — **there is no `gh-pages` branch**, only `main`), served at
-`https://robyrew.github.io/TopPresenter/`. **Just push to `main`** and CI publishes the appcast; the app
-updates itself. Signing is **ad-hoc for now** (see note below — Gatekeeper still says "unidentified
+`https://robyrew.github.io/TopPresenter/`. A push to `main` builds and runs the unit tests and
+**publishes nothing**. An update reaches the app in two ways: push the `beta` branch (CI tags
+`v<version>-beta.N` and adds a feed item on the "beta" channel), or push a `v<version>` tag (the stable
+release for that version). Signing is **ad-hoc for now** (see note below — Gatekeeper still says "unidentified
 developer" on first open of each version; upgrade to Developer ID later for a clean, silent experience).
 The steps below are kept for reference and for reusing this setup in future apps.
 
@@ -41,8 +43,8 @@ The steps below are kept for reference and for reusing this setup in future apps
 5. **Confirm the feed URL**: `Info.plist ▸ SUFeedURL` = `https://<owner>.github.io/<repo>/appcast.xml`
    (currently `https://robyrew.github.io/TopPresenter/appcast.xml`).
 
-That's it. Every push to `main` publishes a **beta** appcast item; every `vX.Y.Z` tag publishes a
-**stable** one. Versions are compared by a monotonic `CFBundleVersion` (CI sets it to the run number).
+That's it. Every push to the `beta` branch publishes a **beta** appcast item; every `vX.Y.Z` tag
+publishes a **stable** one; a push to `main` publishes neither. Versions are compared by a monotonic `CFBundleVersion` (CI sets it to the run number).
 
 ## Signing note (current: ad-hoc / "unsigned")
 CI ad-hoc-signs the app (`CODE_SIGN_IDENTITY="-"`) so the sandbox + Sparkle installer work with **no
@@ -69,7 +71,7 @@ Copy, then redo steps 1–5 with that app's own keys/repo:
   `.github/workflows/build-and-release.yml`.
 
 ## Verify end-to-end
-1. Set the secret + public key + Pages, push twice (two different `github.run_number`s).
+1. Set the secret + public key + Pages, push the `beta` branch twice (two different `github.run_number`s).
 2. `https://<owner>.github.io/<repo>/appcast.xml` lists items with `sparkle:edSignature`.
 3. Run an older build → within a few seconds it offers the update → Install & Relaunch → new version.
 4. Settings ▸ Actualizări: toggle auto-checks off (no prompts); *Toate versiunile…* → install/downgrade.

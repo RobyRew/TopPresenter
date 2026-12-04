@@ -66,7 +66,7 @@ nonisolated struct BibleCrossRef: Codable, Equatable {
 nonisolated struct BibleImportResult {
     let moduleName: String
     let abbreviation: String
-    let language: String
+    var language: String
     let description: String
     let books: [BibleImportBook]
     var versification: String? = nil   // "kjv" | "lxx" | "vulgate" …

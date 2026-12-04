@@ -10,6 +10,16 @@ import Observation
 
 @Observable
 final class AppState {
+    init() {
+        // Settings ▸ Interfață ▸ „Secțiunea de start". The choice was saved and
+        // read by nothing, so every window opened on Bible.
+        switch UserDefaults.standard.string(forKey: "startupSection") {
+        case "songs": selectedSidebarItem = .songs
+        case "schedule": selectedSidebarItem = .schedule
+        default: break
+        }
+    }
+
     // MARK: - Navigation
     var selectedSidebarItem: SidebarItem = .bible {
         didSet {
@@ -26,11 +36,6 @@ final class AppState {
     /// One-shot request: SettingsContentView switches to this tab id and
     /// clears it (the 10-click unlock auto-opens „Avansat").
     var settingsTabRequest: String?
-    var isImporting: Bool = false
-    var importProgress: Double = 0.0
-    var importStatus: String = ""
-
-    // MARK: - Menu-triggered Actions
 
     // MARK: - Alert
     var showAlert: Bool = false

@@ -1629,26 +1629,10 @@ final class SearchIndex {
         return limit > 0 ? Array(ranked.prefix(limit)) : ranked
     }
 
-    func searchVerses(_ query: String, limit: Int = 12) -> [VerseIndexEntry] {
-        let folded = searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
-        guard folded.count >= 3 else { return [] }
-        var out: [VerseIndexEntry] = []
-        for v in verses where v.folded.contains(folded) {
-            out.append(v)
-            if out.count >= limit { break }
-        }
-        return out
-    }
-
     func searchMedia(_ query: String, limit: Int = 6) -> [MediaIndexEntry] {
         let folded = searchFold(query)
         guard !folded.isEmpty else { return [] }
         return Array(media.filter { $0.folded.contains(folded) }.prefix(limit))
     }
 
-    func searchSessions(_ query: String, limit: Int = 6) -> [SessionIndexEntry] {
-        let folded = searchFold(query)
-        guard !folded.isEmpty else { return [] }
-        return Array(sessions.filter { $0.folded.contains(folded) }.prefix(limit))
-    }
 }

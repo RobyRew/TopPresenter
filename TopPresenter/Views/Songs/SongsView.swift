@@ -69,8 +69,14 @@ struct SongsView: View {
         } message: {
             Text(String(localized: "Are you sure you want to delete \"\(collectionToDelete?.name ?? "")\"? This cannot be undone.", comment: "Alert message"))
         }
+        // The collection the list is filtered to. This read
+        // selectedSongCollection, which the browser no longer sets.
         .onKeyWindowNotification(.deleteSongCollection) { _ in
-            collectionToDelete = libraryManager.selectedSongCollection
+            guard let id = libraryManager.songCollectionFilter else { return }
+            var d = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == id })
+            d.fetchLimit = 1
+            guard let collection = (try? modelContext.fetch(d))?.first else { return }
+            collectionToDelete = collection
             showDeleteConfirmation = true
         }
     }
@@ -131,6 +137,7 @@ struct SongsView: View {
                                 comment: "Alert message"))
             return
         }
+        if libraryManager.songCollectionFilter == collection.id { libraryManager.songCollectionFilter = nil }
         libraryTasks.deleteSongCollections([collection], clearing: libraryManager)
     }
 }
@@ -176,9 +183,6 @@ struct SongListPanel: View {
     @Query(sort: \SongCollection.name) private var collections: [SongCollection]
     /// Set from the collection menu; the alert below is the only way it is acted on.
     @State private var collectionToDelete: SongCollection?
-    @AppStorage("song_maxLinesPerSlide") private var maxLines: Int = 6
-    @AppStorage("song_repeatBracket") private var repeatBracket = "none"
-    @AppStorage("song_repeatCount") private var repeatCount = "times"
 
     /// Lives on LibraryManager so detail-panel chips can set it to search.
     private var query: String { libraryManager.songLibraryQuery }
@@ -270,6 +274,12 @@ struct SongListPanel: View {
     /// must not scroll the list: centring the row the operator just clicked
     /// yanks the list under the pointer.
     @State private var locallySelected: UUID?
+    /// A song to scroll to once the list holds it: the rows are rebuilt by a
+    /// debounced sweep, so a reveal asked for before that (tab just opened,
+    /// search just cleared) scrolled to a row that was not there yet.
+    @State private var pendingReveal: UUID?
+    /// Bumped each time the sweep publishes rows.
+    @State private var sweepSerial = 0
 
     /// The sweep's input, captured on the main actor. Every field is a value,
     /// so taking it is O(1) — the arrays are copy-on-write.
@@ -277,7 +287,9 @@ struct SongListPanel: View {
         let searching = !searchTokens(query).isEmpty
         return SongSweepInput(
             songs: index.songs, tokens: index.songTokens,
-            order: searching ? [] : index.sortedOrder(for: sortKey),
+            // Always: "verificat" alone is a FILTER, stripped inside the sweep,
+            // which then browses — over an empty order it returned no songs.
+            order: index.sortedOrder(for: sortKey),
             presentCounts: index.presentCounts, priority: priority.rules,
             ranks: searching ? index.rankTable(for: priority.rules) : [],
             query: query, sortKey: sortKey, language: languageFilter,
@@ -305,6 +317,7 @@ struct SongListPanel: View {
         guard !Task.isCancelled, let result else { return }
         matchCount = result.count
         groups = result.groups
+        sweepSerial &+= 1
         didSweep = true
     }
 
@@ -357,9 +370,12 @@ struct SongListPanel: View {
                                     set: { if !$0 { collectionToDelete = nil } }),
                presenting: collectionToDelete) { col in
             Button(String(localized: "Șterge", comment: "Alert button"), role: .destructive) {
+                collectionToDelete = nil
+                // The runner takes one job at a time and used to drop this one
+                // without a word while an import or export ran.
+                guard !warnIfBusy(String(localized: "Collection not deleted", comment: "Alert title")) else { return }
                 if collectionFilter == col.id { collectionFilter = nil }
                 libraryTasks.deleteSongCollections([col], clearing: libraryManager)
-                collectionToDelete = nil
             }
             Button(String(localized: "Cancel", comment: "Alert button"), role: .cancel) {
                 collectionToDelete = nil
@@ -459,7 +475,10 @@ struct SongListPanel: View {
                         Divider()
                         Menu(String(localized: "Mută toate cântecele în", comment: "Menu")) {
                             ForEach(collections.filter { $0.id != col.id }) { target in
-                                Button(target.name) { libraryTasks.moveSongs(from: col, to: target) }
+                                Button(target.name) {
+                                    guard !warnIfBusy(String(localized: "Songs not moved", comment: "Alert title")) else { return }
+                                    libraryTasks.moveSongs(from: col, to: target)
+                                }
                             }
                         }
                         .disabled(collections.count < 2 || (index.collectionCounts[col.id] ?? 0) == 0)
@@ -551,7 +570,8 @@ struct SongListPanel: View {
                 }
             }
             .listStyle(.inset)
-            .onChange(of: revealTarget) { _, id in reveal(id, with: proxy) }
+            .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
+            .onChange(of: sweepSerial) { revealPending(with: proxy) }
         }
     }
 
@@ -588,7 +608,8 @@ struct SongListPanel: View {
             }
             .padding(8)
         }
-        .onChange(of: revealTarget) { _, id in reveal(id, with: proxy) }
+        .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
+        .onChange(of: sweepSerial) { revealPending(with: proxy) }
         }
     }
 
@@ -603,20 +624,24 @@ struct SongListPanel: View {
         guard let id else { return }
         // Selected by clicking a row in THIS list — it is already on screen.
         guard id != locallySelected else { return }
+        locallySelected = nil   // the selection moved on; a later return to that row reveals again
         // A song the current filter hides cannot be scrolled to. Clearing the
         // browser's own query is the only way to show it, and is what the
         // operator asked for by opening it — but only do it when it is actually
         // missing, so an unrelated search survives.
         if !groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) {
-            guard !query.isEmpty else { return }
-            libraryManager.songLibraryQuery = ""
-            // `groups` is rebuilt by the sweep task; scroll on the next pass.
-            Task { @MainActor in
-                await Task.yield()
-                withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
-            }
+            // `groups` is rebuilt by the sweep task; scroll when it publishes.
+            pendingReveal = id
+            if !query.isEmpty { libraryManager.songLibraryQuery = "" }
             return
         }
+        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+    }
+
+    private func revealPending(with proxy: ScrollViewProxy) {
+        guard let id = pendingReveal,
+              groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) else { return }
+        pendingReveal = nil
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
     }
 
@@ -746,10 +771,21 @@ struct SongListPanel: View {
         return (try? modelContext.fetch(d))?.first
     }
 
+    /// True (after telling the operator) when the library task runner is busy.
+    private func warnIfBusy(_ title: String) -> Bool {
+        guard libraryTasks.isBusy else { return false }
+        appState.showError(title, message: String(
+            localized: "Another library task is still running. Try again when it finishes.",
+            comment: "Alert message"))
+        return true
+    }
+
     private func projectFirstSlide(_ song: Song) {
         libraryManager.selectSong(song)
         let version = song.activeVersion
-        let slides = buildSongSlides(song: song, version: version, maxLines: maxLines, bilingual: false, language: nil, bracket: repeatBracket, countStyle: repeatCount)
+        // The shared builder, like every other path: this one built its own
+        // slides with the bilingual line forced off.
+        let slides = SongSlideCache.slides(for: song, version: version)
         guard let first = slides.first else { return }
         libraryManager.selectSongSlide(text: first.text, label: first.label, index: 0, count: first.total)
         presentationManager.showSongVerse(
@@ -796,7 +832,6 @@ struct SongListPanel: View {
         if libraryManager.selectedSong?.id == song.id {
             libraryManager.selectedSong = nil
             libraryManager.selectedSongVersion = nil
-            libraryManager.selectedSongVerse = nil
             libraryManager.songSlideText = ""
         }
         let id = song.id
@@ -909,7 +944,9 @@ struct SongDetailPanel: View {
                         infoChip(String(localized: "Ton: \(key)", comment: "Key"))
                     }
                     Button {
-                        libraryManager.selectSong(song)
+                        // No selectSong here: the song IS the selected one, and
+                        // selecting it again put the pane back on the original
+                        // version, so an edit to „Versiunea 2" looked unapplied.
                         libraryManager.songEditVersionID = version?.id
                         libraryManager.songEditSectionKey = nil
                         libraryManager.songToEdit = song
@@ -1304,18 +1341,6 @@ enum SongChordIndex {
     }
 }
 
-/// Decorate a flattened verse (text + recovered chords) with repeat markers — used
-/// by the live verse-navigation path, which works off the marker-less SongVerse cache
-/// (so markers reach the output/preview there, not only via the filmstrip).
-func decoratedVerse(_ verse: SongVerse, version: SongVersion?, bracket: String, countStyle: String) -> (text: String, lines: [SongLine]) {
-    let matched = richLines(forSlideText: verse.text, in: version)
-    let base = matched.isEmpty ? verse.text.components(separatedBy: "\n").map { SongLine(text: $0) } : matched
-    let count = version?.sections.first { $0.label == verse.label || $0.sectionKey == verse.label }?.repeatCount ?? 1
-    let (b, c) = resolveRepeat(versionStyle: version?.repeatStyle ?? "", globalBracket: bracket, globalCount: countStyle)
-    let rich = applyRepeatMarkerRich(base, count: count, bracket: b, countStyle: c)
-    return (rich.map { $0.text }.joined(separator: "\n"), rich)
-}
-
 struct SongSlideFilmstrip: View {
     let song: Song
     let version: SongVersion?
@@ -1687,6 +1712,8 @@ struct SongEditorSheet: View {
     /// `song.title` when the editor opened — tells a canonical-title edit apart
     /// from an edit of the original version's display title.
     @State private var openTitle = ""
+    /// The original version's display title when the sheet opened.
+    @State private var openDisplayTitle = ""
     /// Something else saved the main context while this sheet was open, so a
     /// plain rollback would no longer land on the opening state.
     @State private var savedElsewhere = false
@@ -1730,6 +1757,7 @@ struct SongEditorSheet: View {
             EditorAutosavePause.begin(modelContext)
             openTitle = song.title
             ensureVersion()
+            openDisplayTitle = song.activeVersion?.displayTitle ?? ""
             if openSnapshot.isEmpty { openSnapshot = (try? ExportService.exportSongToTopPresenterJSON(song)) ?? "" }
         }
         .onDisappear {
@@ -1880,6 +1908,11 @@ struct SongEditorSheet: View {
             let src = editable ? v : (song.activeVersion ?? v)   // inherited values shown read-only
             VStack(alignment: .leading, spacing: 8) {
                 if !isOriginalVersion {
+                    // The name the version picker shows. Nothing could edit
+                    // it, so a version stayed „Versiunea 3" for good.
+                    TextField(String(localized: "Version name", comment: "Field"),
+                              text: Binding(get: { v.name }, set: { v.name = $0 }))
+                        .textFieldStyle(.roundedBorder).controlSize(.small)
                     Toggle(isOn: Binding(
                         get: { v.overridesMetadata },
                         set: { on in
@@ -2073,9 +2106,14 @@ struct SongEditorSheet: View {
         // whatever was typed into „Titlu canonic". The field that changed wins:
         // an edited canonical title carries a display title that was only ever
         // its copy along with it; otherwise a display-title edit names the song.
+        //
+        // A display title that was DIFFERENT from the canonical one at open
+        // („… (Live)") is its own field: it used to be copied over the library
+        // title on any save that had not touched the canonical field.
         if song.title != openTitle {
             if orig.displayTitle == openTitle { orig.displayTitle = song.title }
-        } else if !orig.displayTitle.isEmpty {
+        } else if orig.displayTitle != openDisplayTitle, openDisplayTitle == openTitle,
+                  !orig.displayTitle.isEmpty {
             song.title = orig.displayTitle
         }
         song.author = orig.author
@@ -2203,13 +2241,6 @@ struct SongEditorSheet: View {
         }
     }
 
-    private func compactField(_ label: String, text: Binding<String>, width: CGFloat? = nil) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(label).font(.system(size: 9)).foregroundStyle(.secondary)
-            TextField("", text: text).textFieldStyle(.roundedBorder).frame(width: width)
-        }
-    }
-
     private func versionRepeatPicker(_ version: SongVersion) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(String(localized: "Repetare", comment: "Field")).font(.system(size: 9)).foregroundStyle(.secondary)
@@ -2224,41 +2255,6 @@ struct SongEditorSheet: View {
             }
             .labelsHidden().controlSize(.small).fixedSize()
         }
-    }
-
-    private var songbookField: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(String(localized: "Carte de cântări", comment: "Field")).font(.caption2).foregroundStyle(.secondary)
-            Picker("", selection: Binding(
-                get: { song.songbook?.id },
-                set: { id in song.songbook = allSongbooks.first { $0.id == id } }
-            )) {
-                Text(String(localized: "Fără carte", comment: "Option")).tag(UUID?.none)
-                ForEach(allSongbooks) { book in
-                    Text(book.name).tag(UUID?.some(book.id))
-                }
-            }
-            .labelsHidden()
-            HStack(spacing: 6) {
-                TextField(String(localized: "Carte nouă…", comment: "Field"), text: $newBookName)
-                    .textFieldStyle(.roundedBorder)
-                Button(String(localized: "Adaugă", comment: "Button")) { addBook() }
-                    .disabled(newBookName.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-        }
-    }
-
-    private func addBook() {
-        let name = newBookName.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
-        if let existing = allSongbooks.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
-            song.songbook = existing
-        } else {
-            let book = Songbook(name: name)
-            modelContext.insert(book)
-            song.songbook = book
-        }
-        newBookName = ""
     }
 
     private func focusedSection(in version: SongVersion) -> SongSection? {
@@ -2380,7 +2376,12 @@ struct SongEditorSheet: View {
 
     /// New versions start as a copy of the current one (key/tempo/arrangement + all sections).
     private func addVersion() {
-        let v = SongVersion(name: "Versiunea \(song.versions.count + 1)", order: song.versions.count)
+        // A name no other version has: after deleting „Versiunea 2" the next
+        // one was a second „Versiunea 3".
+        let taken = Set(song.versions.map(\.name))
+        var number = song.versions.count + 1
+        while taken.contains("Versiunea \(number)") { number += 1 }
+        let v = SongVersion(name: "Versiunea \(number)", order: (song.versions.map(\.order).max() ?? -1) + 1)
         v.song = song
         if let source = song.activeVersion {
             v.key = source.key
@@ -2391,6 +2392,7 @@ struct SongEditorSheet: View {
             v.arrangement = source.arrangement
             for sec in source.sortedSections {
                 let copy = SongSection(sectionKey: sec.sectionKey, type: sec.type, label: sec.label, order: sec.order, lines: sec.lines)
+                copy.repeatCount = sec.repeatCount      // a chorus marked ×2 stays ×2 in the copy
                 copy.version = v
             }
         } else {
@@ -2532,7 +2534,6 @@ struct SongEditorSheet: View {
     private func resyncSelection(keeping versionID: UUID?) {
         guard libraryManager.selectedSong?.id == song.id else { return }
         libraryManager.selectedSongVersion = song.versions.first { $0.id == versionID } ?? song.activeVersion
-        libraryManager.selectedSongVerse = song.sortedVerses.first
         libraryManager.songSlideText = ""
     }
 
@@ -2544,7 +2545,6 @@ struct SongEditorSheet: View {
         let id = song.id
         libraryManager.selectedSong = nil
         libraryManager.selectedSongVersion = nil
-        libraryManager.selectedSongVerse = nil
         libraryManager.songToEdit = nil
         modelContext.delete(song)
         try? modelContext.save()
@@ -2571,12 +2571,19 @@ struct SectionEditorCard: View {
         if showChords {
             return Binding(
                 get: { songLinesToChordPro(section.lines) },
-                set: { section.lines = songChordProToLines($0) }
+                set: { section.lines = SongLineEditing.merging(songChordProToLines($0), into: section.lines,
+                                                               keepChords: false) }
             )
         }
         return Binding(
             get: { section.plainText },
-            set: { section.lines = $0.components(separatedBy: "\n").map { SongLine(text: $0) } }
+            // With the chords hidden they are not in the text, so they are
+            // carried over along with the translations.
+            set: {
+                section.lines = SongLineEditing.merging(
+                    $0.components(separatedBy: "\n").map { SongLine(text: $0) },
+                    into: section.lines, keepChords: true)
+            }
         )
     }
 

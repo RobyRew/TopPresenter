@@ -116,7 +116,6 @@ final class PresentationManager {
     }
 
     // MARK: - Style
-    var currentStyle: PresentationStyle?
 
     // MARK: - Global Background
     var backgroundImage: NSImage?
@@ -233,8 +232,10 @@ final class PresentationManager {
     static func mediaType(forExtension ext: String) -> String {
         let lower = ext.lowercased()
         if lower == "gif" { return "gif" }
-        if ["mp4", "mov", "m4v", "avi", "mkv", "webm"].contains(lower) { return "video" }
-        return "image"
+        // MediaKind's table, the one list of what a file is. This had a
+        // shorter list of its own, so a .wmv or .mpg set as a background was
+        // loaded as a still image and showed nothing.
+        return MediaKind.classify(extension: lower) == .video ? "video" : "image"
     }
 
     /// App-container directory where imported theme media lives.
@@ -887,15 +888,6 @@ final class PresentationManager {
 
     func chordSetting(for songKey: String) -> ChordSetting { chordSettings[songKey] ?? ChordSetting() }
 
-    /// Semitones the live chord chart is transposed by.
-    var chordTransposeSemitones: Int { chordSetting(for: liveChordSongKey).semitones }
-    /// Capo fret of the live chord chart: the fingered shapes drop by this much.
-    var chordCapo: Int { chordSetting(for: liveChordSongKey).capo }
-
-    /// Flat/sharp flavour for the live chart: the song key shifted by the current
-    /// transpose, then spelled per the resulting key.
-    var chordPreferFlats: Bool { Self.preferFlats(musicalKey: liveContent.songKey, semitones: chordTransposeSemitones) }
-
     private static func preferFlats(musicalKey: String, semitones: Int) -> Bool {
         let base = musicalKey.isEmpty ? "C" : musicalKey
         let shifted = ChordTransposer.transpose(base, by: semitones,
@@ -934,14 +926,6 @@ final class PresentationManager {
 
     /// True when the live song slide carries at least one chord (the chart will draw).
     var liveHasChordLines: Bool { liveContent.songLines.contains { !$0.chords.isEmpty } }
-
-    /// The sounding key after transpose (for the chart header); "" if unknown.
-    var liveSoundingKey: String {
-        let base = liveContent.songKey
-        guard !base.isEmpty else { return "" }
-        return ChordTransposer.transpose(base, by: chordTransposeSemitones,
-                                         preferFlats: ChordTransposer.preferFlats(forKey: base))
-    }
 
     /// The song going live: its own transpose/capo apply from now on.
     func syncChordTranspose(forSongKey key: String) {
@@ -2867,6 +2851,7 @@ final class PresentationManager {
     /// whichever dictionary key happened to come first.
     @discardableResult
     func combineThemes(picks: [String: UUID], base: UUID? = nil, name: String? = nil) -> Theme? {
+        endThemeHoverPreview()
         let resolvedPicks = picks.filter { Self.profileKeys.contains($0.key) }
         guard !resolvedPicks.isEmpty else { return nil }
 
@@ -2963,6 +2948,7 @@ final class PresentationManager {
     /// have on screen.
     @discardableResult
     func saveCurrentAsTheme(named name: String, onlyProfile key: String) -> Theme {
+        endThemeHoverPreview()
         let theme = saveCurrentAsTheme(named: name)
         guard let idx = themes.firstIndex(where: { $0.id == theme.id }) else { return theme }
         let k = resolvedKey(key)
@@ -2973,6 +2959,7 @@ final class PresentationManager {
 
     @discardableResult
     func saveCurrentAsTheme(named name: String, formatRaw: String = "all") -> Theme {
+        endThemeHoverPreview()
         let theme = Theme(name: name, formatRaw: formatRaw, payload: captureThemePayload())
         themes.append(theme)
         activeThemeID = theme.id
@@ -2992,6 +2979,10 @@ final class PresentationManager {
 
     /// Overwrites a theme with the current look.
     func updateTheme(id: UUID) {
+        // The look being saved is the operator's, not a card's hover preview:
+        // with the cursor resting on the card, the theme's own stored payload
+        // was captured and the edits were not saved.
+        endThemeHoverPreview()
         guard let idx = themes.firstIndex(where: { $0.id == id }) else { return }
         themes[idx].payload = captureThemePayload()
     }
@@ -3277,14 +3268,23 @@ final class PresentationManager {
     /// Assets the LAST `importTheme` could not copy — the caller reports them.
     /// Reset at the start of each import.
     var lastThemeImportSkippedAssets: [String] = []
+    enum ThemeImportOutcome { case imported, replaced, skipped }
+    /// What the last `importTheme` did. The caller used to infer it from the
+    /// gallery count, which reads a replacement as "already in the library".
+    private(set) var lastThemeImportOutcome: ThemeImportOutcome = .imported
 
     /// Imports a .tptheme package: media files are copied into the app
     /// container and re-bookmarked, then the theme is added to the library.
     @discardableResult
     /// - Parameter run: shared caches for a BATCH. Without one, every package
     ///   re-digests every theme already in the gallery — see `ImportRun`.
-    func importTheme(from packageURL: URL, run: ImportRun? = nil) throws -> Theme {
+    /// - Parameter policy: for a package whose theme (same id) is already here
+    ///   with another look: `.replace` (the default), `.skip` or `.keepBoth`.
+    ///   What happened is left in `lastThemeImportOutcome`.
+    func importTheme(from packageURL: URL, run: ImportRun? = nil,
+                     policy: DuplicatePolicy = .replace) throws -> Theme {
         lastThemeImportSkippedAssets = []
+        lastThemeImportOutcome = .imported
         let accessing = packageURL.startAccessingSecurityScopedResource()
         defer { if accessing { packageURL.stopAccessingSecurityScopedResource() } }
 
@@ -3314,21 +3314,30 @@ final class PresentationManager {
         let identities = themes.map { Self.identity(of: $0, run: run) }
         let verdict = DuplicateResolver.verdict(for: incoming, against: identities)
         if case .identical(let match) = verdict {
+            lastThemeImportOutcome = .skipped
             return themes[match.existingIndex]
         }
         // Replace only the theme with the SAME id. A match on the name alone
         // counted too, so importing someone's "Default" overwrote the
         // operator's own "Default" (and left its pins on an id that no longer
         // existed).
-        let replacingIndex: Int? = {
+        let sameThemeIndex: Int? = {
             guard case .sameIdentityDifferentContent(let match) = verdict,
                   !incoming.id.isEmpty, identities[match.existingIndex].id == incoming.id else { return nil }
             return match.existingIndex
         }()
+        if let sameThemeIndex, policy == .skip {
+            lastThemeImportOutcome = .skipped
+            return themes[sameThemeIndex]
+        }
+        // Keep both: the copy is a theme of its own, under its own id.
+        let replacingIndex = policy == .keepBoth ? nil : sameThemeIndex
+        if replacingIndex != nil { lastThemeImportOutcome = .replaced }
 
         // Keep the incoming id when there is one, so this theme stays the same
         // theme wherever it travels.
-        let themeID = UUID(uuidString: archive.themeID) ?? UUID()
+        let themeID = (policy == .keepBoth && sameThemeIndex != nil)
+            ? UUID() : (UUID(uuidString: archive.themeID) ?? UUID())
         let fm = FileManager.default
         let containerDir = Self.themeMediaDirectory(for: themeID)
         try fm.createDirectory(at: containerDir, withIntermediateDirectories: true)
@@ -3916,11 +3925,6 @@ final class PresentationManager {
         availableScreens = NSScreen.screens
     }
 
-    func goLive() {
-        liveContent.isLive = true
-        isBlackScreen = false
-    }
-
     func goBlack() {
         isBlackScreen = true
     }
@@ -4220,11 +4224,6 @@ final class PresentationManager {
     /// The Custom Slides slide on the output, when one is.
     private(set) var liveCustomSlideID: UUID?
 
-    /// Bumped by every show and every clear (see presentContent). An async
-    /// presenter reads it before awaiting and drops its result when something
-    /// else took the output meanwhile.
-    var outputGeneration: Int { presentGeneration }
-
     /// Present a custom slide through the token pipeline: templates resolve at
     /// present time, and a result that arrives after something else went live
     /// (or after a clear) is dropped; a remote token can take seconds. The
@@ -4277,6 +4276,7 @@ final class PresentationManager {
     /// under the next slide) and a PDF (the Media arrows paged it back over the
     /// song).
     private func releaseLiveState(for next: Takeover) {
+        endThemeHoverPreview()
         if case .bible(true) = next {} else { bibleLiveAnchor = nil }
         if case .song = next {} else { liveSongID = nil; liveSongVersionID = nil }
         if case .text = next {} else { liveCustomSlideID = nil }
@@ -4396,11 +4396,6 @@ final class PresentationManager {
         }
     }
 
-    /// Marks the output as showing full-screen video.
-    func showVideo() {
-        showMedia(kind: "video", url: nil)
-    }
-
     /// Marks the output as showing full-screen media (image or video). Images are
     /// decoded HERE — inside the caller's security scope — so the output window
     /// never re-opens the sandboxed file; video renders via the shared VideoPlayerService.
@@ -4504,11 +4499,6 @@ final class PresentationManager {
         }
     }
 
-    /// Legacy name kept for callers that set a plain image background.
-    func setBackgroundImage(from url: URL) {
-        setBackgroundMedia(from: url)
-    }
-
     func removeBackgroundImage() {
         registerLayoutUndo()
         backgroundImage = nil
@@ -4517,29 +4507,6 @@ final class PresentationManager {
         backgroundImagePath = nil
         useBackgroundImage = false
         defaults.removeObject(forKey: Self.backgroundBookmarkKey)
-    }
-
-    func applyStyle(_ style: PresentationStyle) {
-        currentStyle = style
-        fontSize = style.fontSize
-        fontName = style.fontName
-        textColorHex = style.textColorHex
-        backgroundColorHex = style.backgroundColorHex
-        backgroundOpacity = style.backgroundOpacity
-        textAlignment = style.alignment
-        lineSpacing = style.lineSpacing
-        padding = style.padding
-        shadowEnabled = style.shadowEnabled
-        shadowRadius = style.shadowRadius
-
-        if let imagePath = style.backgroundImagePath,
-           let image = NSImage(contentsOfFile: imagePath) {
-            backgroundImage = image
-            backgroundImagePath = imagePath
-            useBackgroundImage = true
-        } else {
-            removeBackgroundImage()
-        }
     }
 
     // MARK: - Output Window Management

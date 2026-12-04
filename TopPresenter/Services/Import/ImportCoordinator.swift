@@ -121,6 +121,13 @@ final class ImportCoordinator {
 
         for kind in Self.kindOrder {
             guard let group = byKind[kind], !group.isEmpty else { continue }
+            // Stop covers every kind. Only Bibles and songs checked it, so
+            // themes, sessions and slides still imported after Stop and the
+            // summary did not say the run was cut short.
+            if progress?.isCancelled == true {
+                summary.wasCancelled = true
+                break
+            }
             switch kind {
             case .media:
                 let outcome = MediaImportService.importMedia(
@@ -233,11 +240,16 @@ final class ImportCoordinator {
                 if batch.wasCancelled { summary.wasCancelled = true }
                 let failedFiles = Dictionary(batch.failures.map { ($0.file, $0.reason) },
                                              uniquingKeysWith: { first, _ in first })
-                for file in group {
+                // Files the run never reached (Stop) stay pending; they were
+                // ticked as done along with the rest.
+                let reached = batch.reachedCount ?? group.count
+                for (offset, file) in group.enumerated() {
                     if let reason = failedFiles[file.fileName] {
                         onUpdate(file.id, .failed(reason))
-                    } else {
+                    } else if offset < reached {
                         onUpdate(file.id, .success(file.fileName))
+                    } else {
+                        onUpdate(file.id, .pending)
                     }
                 }
 
@@ -247,28 +259,37 @@ final class ImportCoordinator {
                 presentationManager?.suspendThemePersistence()
                 defer { presentationManager?.flushThemes() }
                 for file in group {
+                    if progress?.isCancelled == true { summary.wasCancelled = true; break }
                     progress?.startItem(file.fileName)
                     defer { progress?.finishItem() }
                     onUpdate(file.id, .importing)
                     do {
-                        let before = presentationManager?.themes.count ?? 0
-                        guard let theme = try presentationManager?.importTheme(from: file.url, run: run) else {
+                        guard let theme = try presentationManager?.importTheme(
+                            from: file.url, run: run,
+                            policy: policies[.theme] ?? DuplicatePolicy.batchDefault(for: .theme)) else {
                             summary.results.append(.failed(name: file.fileName,
                                                            reason: String(localized: "No presentation manager available.",
                                                                           comment: "Import error")))
                             continue
                         }
-                        // The gallery not growing means the package was already
-                        // here, or replaced the theme it came from.
-                        let after = presentationManager?.themes.count ?? 0
-                        if after == before {
+                        switch presentationManager?.lastThemeImportOutcome ?? .imported {
+                        case .skipped:
                             summary.results.append(.skippedDuplicate(
                                 name: theme.name,
                                 matchedOn: String(localized: "the same theme", comment: "Duplicate match reason")))
-                        } else {
+                        case .replaced:
+                            summary.results.append(.replaced(theme.name))
+                        case .imported:
                             summary.results.append(.imported(theme.name))
                         }
-                        onUpdate(file.id, .success(theme.name))
+                        // Assets the package named but did not carry are said,
+                        // not swallowed: the theme would go live with a blank
+                        // background.
+                        let missing = presentationManager?.lastThemeImportSkippedAssets ?? []
+                        onUpdate(file.id, .success(missing.isEmpty
+                            ? theme.name
+                            : String(localized: "\(theme.name) — \(missing.count) media not found",
+                                     comment: "Session import status")))
                     } catch {
                         summary.results.append(.failed(name: file.fileName, reason: error.localizedDescription))
                         onUpdate(file.id, .failed(error.localizedDescription))
@@ -277,6 +298,7 @@ final class ImportCoordinator {
 
             case .session:
                 for file in group {
+                    if progress?.isCancelled == true { summary.wasCancelled = true; break }
                     progress?.startItem(file.fileName)
                     defer { progress?.finishItem() }
                     onUpdate(file.id, .importing)
@@ -313,12 +335,15 @@ final class ImportCoordinator {
 
             case .slides:
                 for file in group {
+                    if progress?.isCancelled == true { summary.wasCancelled = true; break }
                     progress?.startItem(file.fileName)
                     defer { progress?.finishItem() }
                     onUpdate(file.id, .importing)
                     do {
                         let data = try Data(contentsOf: file.url)
-                        let result = try SlideDeckArchiveService.importDeck(data, context: modelContext, run: run)
+                        let result = try SlideDeckArchiveService.importDeck(
+                            data, context: modelContext, run: run,
+                            keepDuplicates: policies[.slides] == .keepBoth)
                         summary.results += result.imported.map { .imported($0.title) }
                         // A deck is a loose collection someone adds to over
                         // months, so identity is per SLIDE: re-importing a deck

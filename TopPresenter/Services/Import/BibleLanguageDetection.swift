@@ -45,13 +45,33 @@ nonisolated enum BibleLanguageDetection {
         return nil
     }
 
+    /// A declared code in the app's own codes: region dropped ("en-US"),
+    /// three-letter ISO forms folded ("eng", "ron", "deu", "ell"…). Files
+    /// carry all of these, and an unrecognised code left the module with no
+    /// book-name table and its code shown in capitals as its language.
+    static func normalize(_ declared: String) -> String {
+        let base = declared.lowercased().split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map(String.init) ?? ""
+        let table: [String: String] = [
+            "eng": "en", "ron": "ro", "rum": "ro", "deu": "de", "ger": "de", "fra": "fr", "fre": "fr",
+            "spa": "es", "ita": "it", "hun": "hu", "rus": "ru",
+            "ell": "gr", "gre": "gr", "grc": "gr", "el": "gr",
+            "heb": "ebr", "hbo": "ebr", "he": "ebr", "la": "lat",
+            "uk": "ukr", "nld": "nl", "dut": "nl", "por": "pg", "pt": "pg",
+            "ara": "arab", "ar": "arab", "srp": "sb", "sr": "sb", "rom": "roma",
+        ]
+        return table[base] ?? base
+    }
+
     /// The corrected language code, given the declared code + a verse-text sample.
     static func refine(declared: String, sample: String) -> String {
+        let code = normalize(declared)
         switch script(of: sample) {
         case "gr": return "gr"
         case "ebr": return "ebr"
-        case "cyrillic": return ["ru", "ukr", "sb"].contains(declared) ? declared : "ru"
-        default: return declared    // latin / unknown → trust the declared code
+        // Only a code that is not a Cyrillic-script language is overridden:
+        // a Bulgarian or Macedonian Bible was being relabelled Russian.
+        case "cyrillic": return ["ru", "ukr", "sb", "bg", "mk", "be", "kk"].contains(code) ? code : "ru"
+        default: return code    // latin / unknown → trust the declared code
         }
     }
 }

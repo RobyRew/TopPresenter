@@ -59,5 +59,7 @@ struct LibrarySearchField: View {
         .animation(.easeOut(duration: 0.12), value: isFocused)
         .contentShape(Capsule())
         .onTapGesture { isFocused = true }
+        // ⌘L (View ▸ Focus Search). The command was posted and nothing listened.
+        .onKeyWindowNotification(.focusSearch) { _ in isFocused = true }
     }
 }

@@ -233,14 +233,6 @@ nonisolated enum SupportedSongFormat: String, CaseIterable, Identifiable {
 }
 
 // MARK: - Supported Song Export Formats
-nonisolated enum SupportedSongExportFormat: String, CaseIterable, Identifiable {
-    case topPresenter = "toppresenter"
-
-    var id: String { rawValue }
-    var displayName: String { String(localized: "TopPresenter Song Collection", comment: "Song export format") }
-    var fileExtension: String { TopPresenterFormat.songCollection.fileExtension }
-    var formatIdentifier: String { TopPresenterFormat.songCollection.marker }
-}
 
 // MARK: - Presentation Defaults
 nonisolated enum PresentationDefaults {

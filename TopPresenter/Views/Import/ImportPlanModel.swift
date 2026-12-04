@@ -237,11 +237,10 @@ final class ImportPlanModel {
     /// runner outlives the sheet: close it and the progress strip in the main
     /// window carries on, with the same cancel button.
     func run(using runner: LibraryTaskRunner, presentationManager: PresentationManager? = nil) {
-        stage = .running
         let selected = selectedRows.map {
             PendingImportFile(url: $0.url, category: $0.category, id: $0.id)
         }
-        runner.startImport(
+        runSerial = runner.startImport(
             files: selected,
             collectionName: songCollectionName,
             policies: policies,
@@ -253,7 +252,12 @@ final class ImportPlanModel {
             guard let self, let index = self.rows.firstIndex(where: { $0.id == id }) else { return }
             self.rows[index].status = status
         }
+        // Running only if the runner took the job: another one may hold it.
+        if runSerial != nil { stage = .running }
     }
+
+    /// The runner's serial for the import THIS sheet started; nil when none.
+    private(set) var runSerial: Int?
 
     /// Called by the sheet when the runner reports the job finished.
     func adopt(_ summary: ImportCoordinator.Summary) {

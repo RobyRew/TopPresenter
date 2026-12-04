@@ -911,7 +911,6 @@ struct VerseSlideControlsBar: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.orange)
-                .keyboardShortcut(.escape, modifiers: [])
                 .disabled(!isLive)
 
                 // Auto-fill toggle — select max verses that fit / revert to single
@@ -1011,7 +1010,6 @@ struct PresentationControlsBar: View {
                     systemImage: pm.isBlackScreen ? "sun.max.fill" : "moon.fill"
                 )
             }
-            .keyboardShortcut("b", modifiers: [.command])
 
             Button {
                 pm.toggleFreeze()

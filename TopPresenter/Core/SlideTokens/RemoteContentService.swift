@@ -35,20 +35,37 @@ actor RemoteContentService {
 
     // MARK: Fetch (cache → network → stale)
 
+    /// Requests in flight, so two tokens for one URL share one fetch.
+    private var inFlight: [URL: Task<Data?, Never>] = [:]
+    /// When a URL last failed. For a short while it is not tried again: a
+    /// host that is down would otherwise cost its full timeout on every slide.
+    private var failedAt: [URL: Date] = [:]
+    private let failureMemory: TimeInterval = 30
+
     private func data(for url: URL) async -> Data? {
         if let hit = cache[url], Date.now.timeIntervalSince(hit.fetchedAt) < ttl {
             return hit.data
         }
-        do {
-            let (data, response) = try await session.data(from: url)
-            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else {
-                return cache[url]?.data   // stale beats nothing
-            }
-            cache[url] = CacheEntry(data: data, fetchedAt: .now)
-            return data
-        } catch {
+        if let failed = failedAt[url], Date.now.timeIntervalSince(failed) < failureMemory {
             return cache[url]?.data
         }
+        if let running = inFlight[url] { return await running.value }
+        let session = session
+        let task = Task<Data?, Never> {
+            guard let (data, response) = try? await session.data(from: url),
+                  let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        }
+        inFlight[url] = task
+        let fresh = await task.value
+        inFlight[url] = nil
+        guard let fresh else {
+            failedAt[url] = .now
+            return cache[url]?.data   // stale beats nothing
+        }
+        failedAt[url] = nil
+        cache[url] = CacheEntry(data: fresh, fetchedAt: .now)
+        return fresh
     }
 
     // MARK: Public token entries

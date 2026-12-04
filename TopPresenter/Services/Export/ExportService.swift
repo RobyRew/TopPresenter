@@ -191,22 +191,6 @@ nonisolated final class ExportService {
 
     // MARK: - Public API — Songs
 
-    /// Export a song collection to the specified format at the given URL.
-    nonisolated static func exportSongs(
-        collection: SongCollection,
-        format: SupportedSongExportFormat,
-        to fileURL: URL,
-        progressHandler: ((Double, String) -> Void)? = nil
-    ) async throws {
-        progressHandler?(0.05, String(localized: "Preparing export...", comment: "Export progress"))
-
-        let content = try await exportSongsToTopPresenterJSON(collection: collection, progressHandler: progressHandler)
-
-        progressHandler?(0.95, String(localized: "Writing file...", comment: "Export progress"))
-        try content.write(to: fileURL, atomically: true, encoding: .utf8)
-        progressHandler?(1.0, String(localized: "Complete!", comment: "Export progress"))
-    }
-
     // MARK: - TopPresenter Song JSON Export (GOAT v2.0.0 — one song per file)
 
     nonisolated static let songExporterVersion = "1.0.0"
@@ -222,55 +206,6 @@ nonisolated final class ExportService {
                 "exporterVersion": songExporterVersion
             ],
             "song": songDictV2(song)
-        ]
-        return try jsonString(from: result)
-    }
-
-    /// Bulk export: write one GOAT file per song into a directory.
-    nonisolated static func exportSongsToFolder(
-        _ songs: [Song],
-        directory: URL,
-        progressHandler: ((Double, String) -> Void)? = nil
-    ) throws {
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let total = max(songs.count, 1)
-        for (index, song) in songs.enumerated() {
-            let json = try exportSongToTopPresenterJSON(song)
-            let name = sanitizeFilename(song.title.isEmpty ? "song-\(index + 1)" : song.title)
-            let url = directory.appendingPathComponent("\(name).json")
-            try json.write(to: url, atomically: true, encoding: .utf8)
-            progressHandler?(Double(index + 1) / Double(total), String(localized: "Exporting \(song.title)...", comment: "Export progress"))
-        }
-    }
-
-    /// Bundle several songs into a single file (array of GOAT song objects).
-    nonisolated private static func exportSongsToTopPresenterJSON(
-        collection: SongCollection,
-        progressHandler: ((Double, String) -> Void)?
-    ) async throws -> String {
-        let sortedSongs = collection.sortedSongs
-        let total = max(sortedSongs.count, 1)
-        var songsArray: [[String: Any]] = []
-        for (index, song) in sortedSongs.enumerated() {
-            songsArray.append(songDictV2(song))
-            progressHandler?(0.1 + (Double(index + 1) / Double(total)) * 0.8,
-                             String(localized: "Exporting \(song.title)...", comment: "Export progress"))
-        }
-        let result: [String: Any] = [
-            "schemaVersion": songExporterVersion,
-            "format": "TopPresenter Songs",
-            "collection": [
-                "name": collection.name,
-                "description": collection.collectionDescription,
-                "sourceFormat": collection.sourceFormat
-            ],
-            "exportInfo": [
-                "source": "TopPresenter",
-                "exportDate": ISO8601DateFormatter().string(from: Date()),
-                "exporterVersion": songExporterVersion,
-                "totalSongs": sortedSongs.count
-            ],
-            "songs": songsArray
         ]
         return try jsonString(from: result)
     }
@@ -393,23 +328,8 @@ nonisolated final class ExportService {
         return string
     }
 
-    nonisolated private static func sanitizeFilename(_ name: String) -> String {
-        let invalid = CharacterSet(charactersIn: "/\\:?%*|\"<>")
-        let cleaned = name.components(separatedBy: invalid).joined(separator: "-")
-        return String(cleaned.prefix(120)).trimmingCharacters(in: .whitespaces)
-    }
 
 
-
-    /// Escape special XML characters
-    nonisolated private static func escapeXML(_ string: String) -> String {
-        string
-            .replacingOccurrences(of: "&", with: "&amp;")
-            .replacingOccurrences(of: "<", with: "&lt;")
-            .replacingOccurrences(of: ">", with: "&gt;")
-            .replacingOccurrences(of: "\"", with: "&quot;")
-            .replacingOccurrences(of: "'", with: "&apos;")
-    }
 }
 
 // MARK: - Export Errors

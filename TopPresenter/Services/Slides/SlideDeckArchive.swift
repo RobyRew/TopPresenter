@@ -96,8 +96,10 @@ enum SlideDeckArchiveService {
     ///   slide in the library and re-digests it, which is fine for a single deck
     ///   and quadratic over four hundred — see `ImportRun`.
     @discardableResult
+    /// - Parameter keepDuplicates: import a slide the library already has
+    ///   ("Keep both" in the import sheet; the choice used to be ignored).
     static func importDeck(_ data: Data, context: ModelContext,
-                           run: ImportRun? = nil) throws -> ImportResult {
+                           run: ImportRun? = nil, keepDuplicates: Bool = false) throws -> ImportResult {
         // Identity check FIRST and strictly: the resilient decoder defaults
         // every missing key, so it would happily "decode" a stranger's JSON
         // into an empty deck and report success.
@@ -132,7 +134,7 @@ enum SlideDeckArchiveService {
 
         var result = ImportResult()
         for archived in archive.slides.sorted(by: { $0.order < $1.order }) {
-            guard existingDigests.insert(archived.contentDigest).inserted else {
+            guard existingDigests.insert(archived.contentDigest).inserted || keepDuplicates else {
                 result.skipped.append(archived.title)
                 continue
             }

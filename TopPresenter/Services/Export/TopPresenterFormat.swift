@@ -55,30 +55,6 @@ nonisolated enum TopPresenterFormat: String, CaseIterable, Sendable, Identifiabl
         }
     }
 
-    var utTypeIdentifier: String {
-        switch self {
-        case .bible: return "com.robyrew.toppresenter.bible"
-        case .song: return "com.robyrew.toppresenter.song"
-        case .songCollection: return "com.robyrew.toppresenter.songcollection"
-        case .slides: return "com.robyrew.toppresenter.slides"
-        case .session: return "com.robyrew.toppresenter.schedule"
-        case .theme: return "com.robyrew.toppresenter.theme"
-        }
-    }
-
-    /// The word in the filename. Deliberately spelled out rather than derived:
-    /// it appears on other people's machines.
-    var nameSuffix: String {
-        switch self {
-        case .bible: return "Bible"
-        case .song: return "Song"
-        case .songCollection: return "SongCollection"
-        case .slides: return "Slides"
-        case .session: return "Session"
-        case .theme: return "Theme"
-        }
-    }
-
     static func matching(extension ext: String) -> TopPresenterFormat? {
         let needle = ext.lowercased()
         return allCases.first { $0.fileExtension == needle }

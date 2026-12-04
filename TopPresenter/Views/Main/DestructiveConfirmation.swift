@@ -22,11 +22,21 @@ struct DestructiveConfirmation<Item>: ViewModifier {
     let name: (Item) -> String
     let perform: (Item) -> Void
 
+    /// Settings ▸ Interfață ▸ „Confirmă înainte de ștergere". The toggle was
+    /// saved and read by nothing, so every delete asked whatever it said.
+    @AppStorage("confirmBeforeDelete") private var confirms = true
+
     func body(content: Content) -> some View {
-        content.alert(
+        content
+            .onChange(of: item != nil) { _, isSet in
+                guard isSet, !confirms, let target = item else { return }
+                perform(target)
+                item = nil
+            }
+            .alert(
             title,
             isPresented: Binding(
-                get: { item != nil },
+                get: { confirms && item != nil },
                 set: { if !$0 { item = nil } }
             ),
             presenting: item

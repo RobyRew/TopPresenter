@@ -144,14 +144,6 @@ final class SessionRunner {
         present(item: item, slide: 0, context: context)
     }
 
-    /// The current item's resolution — the panel reads this for its preview.
-    func currentResolution(context: ModelContext) -> SessionResolution? {
-        guard let schedule = activeSchedule(context) else { return nil }
-        let items = schedule.sortedItems
-        guard itemIndex >= 0, itemIndex < items.count else { return nil }
-        return SessionService.resolve(items[itemIndex], context: context)
-    }
-
     /// How many slides an item expands to right now (0 = missing/unpresentable).
     func slideCount(of item: ScheduleItem, context: ModelContext) -> Int {
         switch SessionService.resolve(item, context: context) {

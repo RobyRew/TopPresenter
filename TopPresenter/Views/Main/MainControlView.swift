@@ -80,7 +80,7 @@ struct MainControlView: View {
             return titled(detail)
         case .songs:
             if let song = libraryManager.selectedSong { return titled(song.title) }
-            return titled(libraryManager.selectedSongCollection?.name)
+            return titled(songCollections.first { $0.id == libraryManager.songCollectionFilter }?.name)
         case .media:
             guard let item = libraryManager.selectedMediaItem else { return section }
             return titled("\(mediaTypeLabel(item.mediaType)) · \(item.name)")
@@ -142,6 +142,15 @@ struct MainControlView: View {
                 }
                 .onKeyWindowNotification(.openLayoutEditor) { _ in
                     showLayoutEditor = true
+                }
+                // ⌘N from any module: go to Schedule, then let its own
+                // listener open the sheet. Outside Schedule nothing listened.
+                .onKeyWindowNotification(.newSchedule) { _ in
+                    guard appState.selectedSidebarItem != .schedule else { return }
+                    appState.selectedSidebarItem = .schedule
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) {
+                        NotificationCenter.default.post(name: .newSchedule, object: nil)
+                    }
                 }
                 // ⌘, — Settings lives in-app; only the key tab navigates.
                 .onKeyWindowNotification(.openSettings) { _ in
@@ -206,8 +215,18 @@ struct MainControlView: View {
         // window that becomes key takes it back. Opening a tab while in Songs
         // set it to the new tab's Bible, and the Songs window's right bar then
         // edited the Bible profile.
-        .onKeyWindowNotification(NSWindow.didBecomeKeyNotification) { _ in
-            syncEditedProfile()
+        .onKeyWindowNotification(NSWindow.didBecomeKeyNotification) { note in
+            // Only when focus MOVES to this window from another main window.
+            // Regaining key after an alert, a file panel or ⌘Tab must leave the
+            // profile alone: the presenter chips in the panel gallery choose
+            // one on purpose.
+            guard let window = note.object as? NSWindow, window.sheetParent == nil,
+                  window.parent == nil else { return }
+            let id = ObjectIdentifier(window)
+            guard Self.lastProfileWindow != id else { return }
+            let first = Self.lastProfileWindow == nil
+            Self.lastProfileWindow = id
+            if !first { syncEditedProfile() }
         }
         // Keep the ⌘K verse full-text index pointed at the ACTIVE translation.
         .onChange(of: libraryManager.selectedBibleModule?.id, initial: true) { _, id in
@@ -451,6 +470,9 @@ struct MainControlView: View {
         .allowsHitTesting(false)
     }
 
+    /// The main window that last took the edited profile (see didBecomeKey).
+    private static var lastProfileWindow: ObjectIdentifier?
+
     /// The profile the right bar, preview Edit Mode and Editor de Teme operate
     /// on follows the module this window shows.
     private func syncEditedProfile() {
@@ -546,7 +568,7 @@ struct MainControlView: View {
             }
 
             ToolbarItem(id: "songs.delete") {
-                if libraryManager.selectedSongCollection != nil {
+                if libraryManager.songCollectionFilter != nil {
                     Button {
                         NotificationCenter.default.post(name: .deleteSongCollection, object: nil)
                     } label: {
@@ -654,7 +676,6 @@ struct MainControlView: View {
                     systemImage: presentationManager.isBlackScreen ? "rectangle.fill" : "rectangle"
                 )
             }
-            .keyboardShortcut("b", modifiers: [.command])
             .help(String(localized: "Toggle Black Screen", comment: "Toolbar tooltip"))
         }
 
@@ -681,7 +702,6 @@ struct MainControlView: View {
                     systemImage: "xmark.rectangle"
                 )
             }
-            .keyboardShortcut(.escape, modifiers: [])
             .help(String(localized: "Clear Output", comment: "Toolbar tooltip"))
         }
 

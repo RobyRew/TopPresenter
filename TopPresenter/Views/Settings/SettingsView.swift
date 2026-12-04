@@ -358,7 +358,6 @@ struct InterfaceSettingsTab: View {
 
 // MARK: - Bible Settings Tab
 struct BibleSettingsTab: View {
-    @AppStorage("autoSelectFirstModule") private var autoSelectFirstModule: Bool = true
     @AppStorage("rememberLastModule") private var rememberLastModule: Bool = true
     // Same key BibleView's footnote chip uses, so this actually toggles footnotes.
     @AppStorage("bibleShowFootnotes") private var showFootnotes: Bool = false
@@ -372,7 +371,6 @@ struct BibleSettingsTab: View {
     var body: some View {
         Form {
             Section(String(localized: "Module", comment: "Settings section")) {
-                Toggle(String(localized: "Selectează automat primul modul", comment: "Setting label"), isOn: $autoSelectFirstModule)
                 Toggle(String(localized: "Reține ultimul modul folosit", comment: "Setting label"), isOn: $rememberLastModule)
             }
 
@@ -450,9 +448,6 @@ struct BibleSettingsTab: View {
 
 // MARK: - Import / Export Settings
 struct ImportExportSettingsTab: View {
-    @AppStorage("defaultExportFormat") private var defaultExportFormat: String = SupportedExportFormat.topPresenter.rawValue
-    @AppStorage("includeMetadataOnExport") private var includeMetadata: Bool = true
-    @AppStorage("exportPrettyPrint") private var prettyPrint: Bool = true
 
     var body: some View {
         Form {
@@ -495,16 +490,9 @@ struct ImportExportSettingsTab: View {
                 }
             }
 
-            Section(String(localized: "Export", comment: "Settings section")) {
-                Picker(String(localized: "Format export implicit:", comment: "Setting label"), selection: $defaultExportFormat) {
-                    ForEach(SupportedExportFormat.allCases) { format in
-                        Text(format.displayName).tag(format.rawValue)
-                    }
-                }
-
-                Toggle(String(localized: "Include metadata în exporturi", comment: "Setting label"), isOn: $includeMetadata)
-                Toggle(String(localized: "Formatare JSON (pretty-print)", comment: "Setting label"), isOn: $prettyPrint)
-            }
+            // The Export section that was here had three controls (default
+            // format, include metadata, pretty-print) that nothing read: there
+            // is one export format, and it is always written the same way.
 
             Section(String(localized: "Despre Formate", comment: "Settings section")) {
                 VStack(alignment: .leading, spacing: 4) {

@@ -1010,7 +1010,7 @@ struct QuickSearchPalette: View {
     private func pinnableSongID(_ result: PaletteResult) -> UUID? {
         switch result {
         case .song(let e): return e.id
-        case .recent(let r) where r.kind == "song": return UUID(uuidString: r.id)
+        case .recent(let r) where r.kind == "song": return r.uuid   // r.id is "song:<uuid>", never a UUID
         default: return nil
         }
     }

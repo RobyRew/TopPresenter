@@ -122,8 +122,6 @@ final class LibraryTaskProgress {
 
     var elapsed: TimeInterval { startedAt.map { Date().timeIntervalSince($0) } ?? 0 }
 
-    var elapsedForItem: TimeInterval { itemStartedAt.map { Date().timeIntervalSince($0) } ?? 0 }
-
     /// nil until there is enough evidence to be worth showing.
     ///
     /// Two finished items is the threshold: with one, the estimate is that

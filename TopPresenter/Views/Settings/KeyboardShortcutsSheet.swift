@@ -42,6 +42,7 @@ struct KeyboardShortcutsSheet: View {
                         title: String(localized: "File", comment: "Shortcut section"),
                         icon: "doc",
                         shortcuts: [
+                            ShortcutItem(keys: "⌘ N", description: String(localized: "New Schedule", comment: "Menu item")),
                             ShortcutItem(keys: "⌘ T", description: String(localized: "Filă nouă (tab nou de prezentare)", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ I", description: String(localized: "Import Bible Module", comment: "Shortcut")),
                             ShortcutItem(keys: "⇧ ⌘ I", description: String(localized: "Import Songs", comment: "Shortcut")),
@@ -62,6 +63,7 @@ struct KeyboardShortcutsSheet: View {
                             ShortcutItem(keys: "⌘ 3", description: String(localized: "Media", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ 4", description: String(localized: "Schedule", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ 5", description: String(localized: "Custom Slides", comment: "Shortcut")),
+                            ShortcutItem(keys: "⌘ Y", description: String(localized: "Presentation History", comment: "Menu item")),
                             ShortcutItem(keys: "⌘ L", description: String(localized: "Focus Search Field", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ K", description: String(localized: "Quick Search (everything)", comment: "Shortcut")),
                         ]
@@ -87,6 +89,7 @@ struct KeyboardShortcutsSheet: View {
                         shortcuts: [
                             ShortcutItem(keys: "←", description: String(localized: "Previous Verse / Song Section", comment: "Shortcut")),
                             ShortcutItem(keys: "→", description: String(localized: "Next Verse / Song Section", comment: "Shortcut")),
+                            ShortcutItem(keys: "↑ ↓", description: String(localized: "Move the verse selection (verse list)", comment: "Shortcut")),
                             ShortcutItem(keys: "↵ Return", description: String(localized: "Show Selected on Screen", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ Click", description: String(localized: "Select Multiple Verses", comment: "Shortcut")),
                             ShortcutItem(keys: "Double Click", description: String(localized: "Show Verse on Screen", comment: "Shortcut")),
@@ -177,9 +180,17 @@ private struct ShortcutSection: View {
 private struct ShortcutKeysView: View {
     let keys: String
 
+    /// One cap per key. A phrase with no key glyph in it ("Drag & Drop",
+    /// "Double Click") is one cap; it was split at its spaces into three.
+    private var caps: [String] {
+        let glyphs = CharacterSet(charactersIn: "⌘⇧⌥⌃↵←→↑↓")
+        let isChord = keys.unicodeScalars.contains(where: glyphs.contains) || !keys.contains(" ")
+        return isChord ? keys.split(separator: " ").map(String.init) : [keys]
+    }
+
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(keys.split(separator: " ").map(String.init), id: \.self) { key in
+            ForEach(caps, id: \.self) { key in
                 Text(key)
                     .font(.system(.caption, design: .rounded, weight: .semibold))
                     .padding(.horizontal, 6)

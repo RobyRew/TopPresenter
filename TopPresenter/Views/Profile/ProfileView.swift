@@ -14,7 +14,9 @@ struct ProfileView: View {
     @AppStorage("profile_church") private var church = ""
     @AppStorage("profile_defaultLanguage") private var defaultLanguage = "ro"
     @AppStorage("song_maxLinesPerSlide") private var songMaxLines = 6
-    @AppStorage("profile_confirmBeforeDelete") private var confirmBeforeDelete = true
+    // The same key as Settings ▸ Interfață and the delete alerts: this was a
+    // second switch of its own that nothing read.
+    @AppStorage("confirmBeforeDelete") private var confirmBeforeDelete = true
 
     private let languages = ["ro", "en", "es", "ca"]
 

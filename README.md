@@ -150,7 +150,7 @@ The output window is transparent and borderless, opens on whichever screen you c
 
 | Key | |
 |---|---|
-| `Return` | Show / hide |
+| `Return` | Show the selection |
 | `← →` | Previous / next verse or slide |
 | `Escape` | Clear the output |
 | `⌘B` | Black screen |
@@ -210,13 +210,14 @@ The browser handles a real library — list or grid, indexed search, sort by tit
 
 <br>
 
-Point it at a folder of thousands of files and it will work through them with progress and duplicate handling. Four userscripts are included for building a library from the web:
+Point it at a folder of thousands of files and it will work through them with progress and duplicate handling. Five userscripts are included for building a library from the web:
 
 | Script | Site |
 |---|---|
 | [`eBiblia-Scraper.user.js`](scrapers/eBiblia-Scraper.user.js) | ebiblia.ro — exports whole Bible translations |
 | [`melodia-scraper.user.js`](scrapers) | melodia.ro |
 | [`cantaricrestine-scraper.user.js`](scrapers) | cantaricrestine.ro |
+| [`resursecrestine-scraper.user.js`](scrapers) | resursecrestine.ro |
 | [`worshiptogether-scraper.user.js`](scrapers) | worshiptogether.com (EN / ES / PT) |
 
 They run in Tampermonkey or Violentmonkey on Chrome, Firefox and Safari, and export straight into TopPresenter's own formats.
@@ -251,7 +252,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1393 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1396 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|
@@ -310,7 +311,7 @@ cd TopPresenter
 open TopPresenter.xcodeproj
 ```
 
-Select the **TopPresenter** scheme and run (`⌘R`). Requires macOS 15.7+ and Xcode 16.3+.
+Select the **TopPresenter** scheme and run (`⌘R`). Requires macOS 15.7+ and Xcode 26.3+.
 
 ```bash
 xcodebuild -scheme TopPresenter -destination 'platform=macOS' test -only-testing:TopPresenterTests

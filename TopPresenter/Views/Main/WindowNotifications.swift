@@ -52,16 +52,22 @@ extension View {
     /// action only fires when this view's window is the key window. Use for any
     /// notification handler that must run ONCE app-wide (menu commands, cross-view
     /// selection messages) now that multiple tabs host the same views.
+    /// - Parameter underSheet: also deliver while a sheet attached to this
+    ///   window is key. Off by default: ⌘1…⌘5 pressed over the song editor
+    ///   switched module underneath it, which tore the editor down and undid
+    ///   its edits, and ⌘I over the import sheet rebuilt the sheet empty.
     func onKeyWindowNotification(
         _ name: Notification.Name,
+        underSheet: Bool = false,
         perform action: @escaping (Notification) -> Void
     ) -> some View {
-        modifier(KeyWindowNotificationModifier(name: name, action: action))
+        modifier(KeyWindowNotificationModifier(name: name, underSheet: underSheet, action: action))
     }
 }
 
 private struct KeyWindowNotificationModifier: ViewModifier {
     let name: Notification.Name
+    var underSheet = false
     let action: (Notification) -> Void
 
     @State private var window: NSWindow?
@@ -78,11 +84,11 @@ private struct KeyWindowNotificationModifier: ViewModifier {
     private var isKey: Bool {
         guard let window else { return false }
         if window === NSApp.keyWindow { return true }
-        // Sheets presented on this window make the sheet key — still "ours"
-        if let key = NSApp.keyWindow, key.sheetParent === window || key.parent === window {
-            return true
-        }
-        return false
+        guard let key = NSApp.keyWindow else { return false }
+        // A sheet on this window is key: ours only for a caller that asked.
+        if key.sheetParent != nil { return underSheet && key.sheetParent === window }
+        // A popover or other child window of this window is still "ours".
+        return key.parent === window
     }
 }
 
@@ -109,9 +115,26 @@ final class PresentationCommandRouter {
         on(.toggleFreeze) { pm.toggleFreeze() }
         on(.clearOutput) { pm.clearOutput() }
         on(.hideOutput) { pm.hideOutputNow() }
-        on(.increaseFontSize) { pm.fontSize = min(pm.fontSize + 2, PresentationDefaults.maxFontSize) }
-        on(.decreaseFontSize) { pm.fontSize = max(pm.fontSize - 2, PresentationDefaults.minFontSize) }
-        on(.resetFontSize) { pm.fontSize = PresentationDefaults.fontSize }
+        // The size the main text box USES: its own size once customised (the
+        // panel's „Mărime text" slider does that), the global size otherwise.
+        // These stepped only the global size, which a customised box ignores.
+        func step(_ delta: Double?) {
+            var style = pm.verseStyle
+            if style.isCustomized, style.fontSize > 0 {
+                style.fontSize = delta.map {
+                    min(max(style.fontSize + $0, PresentationDefaults.minFontSize), PresentationDefaults.maxFontSize)
+                } ?? 0      // reset: back to following the global size
+                pm.verseStyle = style
+            } else if let delta {
+                pm.fontSize = min(max(pm.fontSize + delta, PresentationDefaults.minFontSize),
+                                  PresentationDefaults.maxFontSize)
+            } else {
+                pm.fontSize = PresentationDefaults.fontSize
+            }
+        }
+        on(.increaseFontSize) { step(2) }
+        on(.decreaseFontSize) { step(-2) }
+        on(.resetFontSize) { step(nil) }
     }
 
     // isolated deinit (SE-0371): main-actor teardown may read the isolated tokens.

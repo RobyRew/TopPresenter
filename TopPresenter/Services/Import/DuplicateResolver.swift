@@ -132,7 +132,7 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         // No `.ask` for sessions either: nothing asked, and the choice was
         // never read.
         case .session: return [.replace, .skip, .keepBoth]
-        case .theme: return [.ask, .skip, .replace, .keepBoth]
+        case .theme: return [.replace, .skip, .keepBoth]
         case .slides: return [.skip, .keepBoth]
         }
     }

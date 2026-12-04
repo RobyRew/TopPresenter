@@ -24,7 +24,7 @@ nonisolated final class USFMBibleImporter: BibleImporter {
 
         var allBooks: [BibleImportBook] = []
         var moduleName = fileURL.deletingPathExtension().lastPathComponent
-        var language = "en"
+        var language = ""       // undeclared: ImportService infers it from the book names
 
         if isDirectory.boolValue {
             // Parse all USFM files in the directory
