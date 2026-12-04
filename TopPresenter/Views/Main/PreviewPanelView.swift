@@ -169,7 +169,12 @@ struct PresentationPreviewCard: View {
     private var previewChordLines: [SongLine] {
         let base = pm.liveContent.isLive ? pm.liveContent.songLines : (pendingContent?.lines ?? [])
         guard base.contains(where: { !$0.chords.isEmpty }) else { return [] }
-        return pm.applyChordTranspose(to: base)
+        if pm.liveContent.isLive { return pm.applyChordTranspose(to: base) }
+        // Not live: the selected song's own transpose, not the live one's.
+        let key = libraryManager.selectedSong.map {
+            HistoryStore.songKey(ccli: $0.ccliNumber, title: $0.title, source: $0.collection?.sourceFormat ?? "")
+        }
+        return pm.applyChordTranspose(to: base, forSongKey: key)
     }
 
     private var previewReference: String {
@@ -426,12 +431,14 @@ struct PresentationPreviewCard: View {
                             // Auto-fit: computed at FULL resolution then scaled — same math as output
                             let fitted: CGFloat? = style.autoFit
                                 ? pm.fittedVerseFontSize(
-                                    text: text,
+                                    text: style.display(text),
                                     boxSize: pm.boxFrame(for: section, in: key).rect(in: metrics.points).size,
                                     maxSize: CGFloat(style.fontSize) * targetScale,
                                     padding: CGFloat(style.padding) * targetScale,
                                     fontName: style.fontName,
-                                    lineSpacing: style.lineSpacing
+                                    lineSpacing: style.lineSpacing,
+                                    weight: style.weight,
+                                    tracking: CGFloat(style.tracking) * targetScale
                                   ) * canvasScale
                                 : nil
 
@@ -466,12 +473,14 @@ struct PresentationPreviewCard: View {
                             let style = pm.resolvedCustomStyle(box, in: key)
                             let fitted: CGFloat? = style.autoFit
                                 ? pm.fittedVerseFontSize(
-                                    text: text,
+                                    text: style.display(text),
                                     boxSize: box.frame.rect(in: metrics.points).size,
                                     maxSize: CGFloat(style.fontSize) * targetScale,
                                     padding: CGFloat(style.padding) * targetScale,
                                     fontName: style.fontName,
-                                    lineSpacing: style.lineSpacing
+                                    lineSpacing: style.lineSpacing,
+                                    weight: style.weight,
+                                    tracking: CGFloat(style.tracking) * targetScale
                                   ) * canvasScale
                                 : nil
                             previewBoxText(text, style: style, rect: rect, fontScale: targetScale * canvasScale, fittedSize: fitted, dim: dim)
@@ -625,40 +634,54 @@ struct VerseSlideControlsBar: View {
     /// count matches what the output actually renders.
     private var maxFittingCount: Int {
         let mv = pm.bibleMultiVerse
+        let style = verseStyle
         return libraryManager.versesCountThatFits(
-            fontSize: pm.fontSize * pm.targetFontScale,
-            fontName: pm.fontName,
-            lineSpacing: pm.lineSpacing,
-            padding: pm.padding * pm.targetFontScale,
+            fontSize: style.fontSize * pm.targetFontScale,
+            fontName: style.fontName.isEmpty ? "System" : style.fontName,
+            lineSpacing: style.lineSpacing,
+            padding: style.padding * pm.targetFontScale,
             screenSize: pm.verseBoxPointSize,
             layout: mv.layout,
             showPrefix: mv.showNumbers
         )
+    }
+
+    /// The verse box's OWN resolved style. The panel's „Mărime text" slider
+    /// gives the box a size of its own, and measuring with the global font
+    /// kept the block worked out at the old size, so verses overflowed on the
+    /// projector and the "only N fit" warning stayed silent.
+    private var verseStyle: PresentationManager.ResolvedBoxStyle {
+        pm.resolvedStyle(for: .verseContent, in: "bible")
+    }
+
+    /// Changes whenever anything auto-fill measures with changes.
+    private var verseStyleKey: String {
+        let s = verseStyle
+        return "\(s.fontSize)|\(s.fontName)|\(s.lineSpacing)|\(s.padding)"
     }
 
     private func runAutoFill() {
         let mv = pm.bibleMultiVerse
+        let style = verseStyle
         libraryManager.autoFillVerses(
-            fontSize: pm.fontSize * pm.targetFontScale,
-            fontName: pm.fontName,
-            lineSpacing: pm.lineSpacing,
-            padding: pm.padding * pm.targetFontScale,
+            fontSize: style.fontSize * pm.targetFontScale,
+            fontName: style.fontName.isEmpty ? "System" : style.fontName,
+            lineSpacing: style.lineSpacing,
+            padding: style.padding * pm.targetFontScale,
             screenSize: pm.verseBoxPointSize,
             layout: mv.layout,
             showPrefix: mv.showNumbers
         )
     }
 
-    /// Re-render the LIVE content when display settings change. While a bible
-    /// anchor is live this re-presents the ANCHOR (what's on the projector) —
-    /// never the browse selection.
+    /// Re-render the live passage when display settings change: the ANCHOR
+    /// (what is on the projector), never the browse selection, and only while a
+    /// Bible passage is what is live. This used to re-present for any live
+    /// content, so a font, theme or verse-box change put the Bible selection
+    /// over a live song, photo or slide.
     private func updateLiveOutput() {
-        guard pm.liveContent.isLive else { return }
-        if pm.bibleLiveAnchor != nil {
-            _ = pm.stepBibleAnchor(direction: 0, context: modelContext)
-            return
-        }
-        presentSelection()
+        guard anchoredLive else { return }
+        _ = pm.stepBibleAnchor(direction: 0, context: modelContext)
     }
 
     /// Push the current SELECTION live (Show button) — supplies the structured
@@ -680,7 +703,8 @@ struct VerseSlideControlsBar: View {
             chapter: libraryManager.selectedChapter?.chapterNumber ?? 0,
             verseStart: numbers.min() ?? 0,
             verseEnd: numbers.max() ?? 0,
-            translation: libraryManager.selectedBibleModule?.abbreviation ?? ""
+            translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
+            moduleID: libraryManager.selectedBibleModule?.id
         )
     }
 
@@ -708,7 +732,7 @@ struct VerseSlideControlsBar: View {
     /// While a bible anchor is live, ←/→ drive the anchor — always enabled
     /// (stepping no-ops at the ends of the module).
     private var anchoredLive: Bool {
-        pm.liveContent.isLive && pm.bibleLiveAnchor != nil
+        pm.liveContent.isLive && pm.liveContent.contentType == .bible && pm.bibleLiveAnchor != nil
     }
 
     /// Whether the ← → buttons should be disabled, considering cross-chapter nav.
@@ -771,7 +795,7 @@ struct VerseSlideControlsBar: View {
         let verses = libraryManager.cachedSortedVerses
         guard verses.indices.contains(index) else { return }
         libraryManager.selectVerse(verses[index])
-        if present || (isLive && pm.bibleLiveAnchor != nil) { presentSelection() }
+        if present || anchoredLive { presentSelection() }
     }
 
     var body: some View {
@@ -945,6 +969,9 @@ struct VerseSlideControlsBar: View {
             if libraryManager.isAutoFillActive { runAutoFill() }
             updateLiveOutput()
         }
+        .onChange(of: verseStyleKey) {
+            if libraryManager.isAutoFillActive { runAutoFill() }
+        }
         .onChange(of: pm.lineSpacing) {
             if libraryManager.isAutoFillActive { runAutoFill() }
             updateLiveOutput()
@@ -1017,11 +1044,20 @@ struct SplitClearButton: View {
     @State private var isHoveringMain = false
     @State private var isHoveringChevron = false
     @State private var showMenu = false
+    /// When a deep press last ran its action (see the Clear button).
+    @State private var forceTouchFiredAt: Date?
 
     var body: some View {
         HStack(spacing: 0) {
             // Main clear action (left side)
             Button {
+                // The deep press's own mouse-up still reaches this button, and
+                // its clearOutput() lifted the black screen or freeze that the
+                // deep press had just set.
+                if let fired = forceTouchFiredAt, Date.now.timeIntervalSince(fired) < 1.5 {
+                    forceTouchFiredAt = nil
+                    return
+                }
                 pm.clearOutput()
             } label: {
                 HStack(spacing: 4) {
@@ -1242,6 +1278,7 @@ struct SplitClearButton: View {
     }
 
     private func performForceTouchAction() {
+        forceTouchFiredAt = .now
         switch forceTouchAction {
         case "clearAll":
             pm.clearOutput()
@@ -1490,7 +1527,12 @@ struct StyleQuickSettings: View {
         static let allSet: Set<SettingsSection> = [.general, .output]
     }
 
-    @Environment(\.openSettings) private var openSettings
+    /// Settings live in the sidebar, reached by the same notification ⌘,
+    /// posts. SwiftUI's openSettings opens a Settings scene, which the app does
+    /// not declare, so these buttons did nothing.
+    private func openSettings() {
+        NotificationCenter.default.post(name: .openSettings, object: nil)
+    }
     @Environment(PresentationManager.self) private var pm
 
     @AppStorage("settingsExpanded_general") private var generalExpanded: Bool = false

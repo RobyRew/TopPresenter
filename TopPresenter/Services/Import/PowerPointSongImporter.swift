@@ -383,13 +383,25 @@ nonisolated final class PowerPointSongImporter: SongImporter {
         presentationTitle: String,
         slides: [(title: String, body: String)]
     ) -> sending SongImportResult {
+        // The file name first: decks are copied from a template or from last
+        // week's song, so the Title property (dc:title) is often stale or a
+        // default, and a folder of songs imported under one wrong title. It is
+        // used only when the file name says nothing.
+        let genericNames: Set<String> = ["presentation", "presentation1", "prezentare", "untitled",
+                                         "powerpoint presentation", "prezentare powerpoint"]
+        let decodedTitle = presentationTitle
+            .replacingOccurrences(of: "&amp;", with: "&").replacingOccurrences(of: "&lt;", with: "<")
+            .replacingOccurrences(of: "&gt;", with: ">").replacingOccurrences(of: "&quot;", with: "\"")
+            .replacingOccurrences(of: "&apos;", with: "'")
         let songTitle: String
-        if !presentationTitle.isEmpty {
-            songTitle = presentationTitle
-        } else if !fileName.isEmpty {
+        if !fileName.isEmpty, !genericNames.contains(fileName.lowercased()) {
             songTitle = fileName
+        } else if !decodedTitle.isEmpty, !genericNames.contains(decodedTitle.lowercased()) {
+            songTitle = decodedTitle
+        } else if let slideTitle = slides.first?.title, !slideTitle.isEmpty {
+            songTitle = slideTitle
         } else {
-            songTitle = slides.first?.title ?? "Untitled"
+            songTitle = fileName.isEmpty ? "Untitled" : fileName
         }
 
         // Collect non-empty slide units.
@@ -505,7 +517,7 @@ nonisolated final class PowerPointSongImporter: SongImporter {
 // MARK: - PPTX Slide XML Parser
 
 /// Parses a single PPTX slide XML to extract title and body text.
-nonisolated private class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
+nonisolated final class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
     private let xmlString: String
 
     // Parsing state
@@ -519,6 +531,8 @@ nonisolated private class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
     private var titleTexts: [String] = []
     private var bodyTexts: [String] = []
     private var allTextsInCurrentShape: [String] = []
+    /// The runs of the paragraph being read, joined as stored.
+    private var paragraphText = ""
     private var isCollectingShape = false
 
     init(xmlString: String) {
@@ -574,6 +588,10 @@ nonisolated private class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
             isInTextElement = true
             currentText = ""
 
+        case "br":
+            // A soft line break inside a paragraph.
+            if isCollectingShape { allTextsInCurrentShape.append(paragraphText); paragraphText = "" }
+
         default:
             break
         }
@@ -589,22 +607,32 @@ nonisolated private class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
 
         switch localName {
         case "t":
+            // Runs of one paragraph join exactly as stored: a word split by
+            // formatting ("Dum" + "nezeu") is one word, and the spaces are in
+            // the runs. Each run was trimmed and joined with a space.
             isInTextElement = false
-            let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !trimmed.isEmpty {
-                allTextsInCurrentShape.append(trimmed)
-            }
+            paragraphText += currentText
+
+        case "p":
+            // One paragraph is one line. A text box used to come in as a
+            // single line however many lines the slide showed.
+            if isCollectingShape { allTextsInCurrentShape.append(paragraphText); paragraphText = "" }
 
         case "sp":
-            // End of shape — decide whether it's title or body
-            if isCollectingShape && !allTextsInCurrentShape.isEmpty {
-                let combined = allTextsInCurrentShape.joined(separator: " ")
+            // End of shape — decide whether it's title or body. Slide numbers,
+            // dates and footers are not lyrics.
+            let lines = allTextsInCurrentShape
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                .filter { !$0.isEmpty }
+            let isChrome = ["sldNum", "dt", "ftr"].contains(currentPlaceholderType)
+            if isCollectingShape && !lines.isEmpty && !isChrome {
                 if isInTitleShape {
-                    titleTexts.append(combined)
+                    titleTexts.append(lines.joined(separator: " "))
                 } else {
-                    bodyTexts.append(combined)
+                    bodyTexts.append(lines.joined(separator: "\n"))
                 }
             }
+            paragraphText = ""
             isCollectingShape = false
             isInTitleShape = false
             currentPlaceholderType = ""

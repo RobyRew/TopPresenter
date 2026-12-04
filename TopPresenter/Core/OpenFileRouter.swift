@@ -56,9 +56,34 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
 
     private static func post(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
+        // Only the key window answers `.importFiles`. With none key (opened
+        // with `open -g`, or the operator clicked elsewhere during launch) the
+        // files were lost; they wait for the next window to become key.
+        guard NSApp.keyWindow != nil else {
+            pending.append(contentsOf: urls)
+            waitForKeyWindow()
+            return
+        }
         // Opened files go through the SAME sheet as a drop or a picked
         // selection — the operator sees what will happen before it happens,
         // and a file already in the library is recognised rather than doubled.
         NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["urls": urls])
+    }
+
+    private static var keyObserver: NSObjectProtocol?
+
+    private static func waitForKeyWindow() {
+        guard keyObserver == nil else { return }
+        keyObserver = NotificationCenter.default.addObserver(
+            forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main
+        ) { _ in
+            MainActor.assumeIsolated {
+                if let observer = keyObserver { NotificationCenter.default.removeObserver(observer) }
+                keyObserver = nil
+                let buffered = pending
+                pending = []
+                post(buffered)
+            }
+        }
     }
 }

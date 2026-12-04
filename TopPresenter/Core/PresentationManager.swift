@@ -873,28 +873,45 @@ final class PresentationManager {
     var activeProfileKey: String = "bible"
 
     // MARK: - Chord transpose / capo (display-only — NEVER mutates the stored song)
-    /// Semitones the live chord chart is transposed by (−11…11). Reset per song.
-    var chordTransposeSemitones: Int = 0
-    /// Capo fret for the chord chart (0…11): the fingered shapes drop by this much.
-    var chordCapo: Int = 0
-    /// The song key the transpose/capo currently apply to — switching songs resets them.
-    @ObservationIgnored private var chordTransposeSongKey: String = ""
+    /// Transpose (−11…11) and capo (0…11) of one song's chord chart.
+    struct ChordSetting: Equatable {
+        var semitones = 0
+        var capo = 0
+    }
+    /// Per song (by song key), for the session. There was ONE slot: preparing
+    /// the next song's transpose redrew the LIVE chart at the wrong key, and
+    /// the live song's own choice was reset on its next slide.
+    private var chordSettings: [String: ChordSetting] = [:]
+    /// The song key of the song on the output, set when it goes live.
+    private var liveChordSongKey = ""
+
+    func chordSetting(for songKey: String) -> ChordSetting { chordSettings[songKey] ?? ChordSetting() }
+
+    /// Semitones the live chord chart is transposed by.
+    var chordTransposeSemitones: Int { chordSetting(for: liveChordSongKey).semitones }
+    /// Capo fret of the live chord chart: the fingered shapes drop by this much.
+    var chordCapo: Int { chordSetting(for: liveChordSongKey).capo }
 
     /// Flat/sharp flavour for the live chart: the song key shifted by the current
     /// transpose, then spelled per the resulting key.
-    var chordPreferFlats: Bool {
-        let base = liveContent.songKey.isEmpty ? "C" : liveContent.songKey
-        let shifted = ChordTransposer.transpose(base, by: chordTransposeSemitones,
+    var chordPreferFlats: Bool { Self.preferFlats(musicalKey: liveContent.songKey, semitones: chordTransposeSemitones) }
+
+    private static func preferFlats(musicalKey: String, semitones: Int) -> Bool {
+        let base = musicalKey.isEmpty ? "C" : musicalKey
+        let shifted = ChordTransposer.transpose(base, by: semitones,
                                                  preferFlats: ChordTransposer.preferFlats(forKey: base))
         return ChordTransposer.preferFlats(forKey: shifted)
     }
 
-    /// Apply the current transpose + capo (capo lowers the fingered shapes) to any
-    /// chord lines — used for both the live output and not-yet-live previews.
-    func applyChordTranspose(to lines: [SongLine]) -> [SongLine] {
-        let net = chordTransposeSemitones - chordCapo
+    /// Apply a song's transpose + capo (capo lowers the fingered shapes) to
+    /// chord lines: the live song's by default, or the song a preview shows.
+    func applyChordTranspose(to lines: [SongLine], forSongKey songKey: String? = nil) -> [SongLine] {
+        let key = songKey ?? liveChordSongKey
+        let setting = chordSetting(for: key)
+        let net = setting.semitones - setting.capo
         guard net % 12 != 0 else { return lines }
-        let flats = chordPreferFlats
+        let flats = Self.preferFlats(musicalKey: key == liveChordSongKey ? liveContent.songKey : "",
+                                     semitones: setting.semitones)
         return lines.map { ChordTransposer.transpose(line: $0, by: net, preferFlats: flats) }
     }
 
@@ -904,8 +921,15 @@ final class PresentationManager {
     /// The chord chart already shows the lyrics, so when it's active the plain verse
     /// box is suppressed — otherwise two lyric blocks overlap at the verse position.
     /// `hasChartLines` = the chart will actually render content in this context.
+    ///
+    /// Only when the chord box will actually draw: it exists (deleting it only
+    /// marks it removed and leaves it "visible") and its Afișare scope covers
+    /// this slide. Checking visibility alone hid the lyrics of every song with
+    /// chords once the chord box was deleted or scoped to the first slide.
     func chordsReplaceVerse(in key: String, hasChartLines: Bool) -> Bool {
         key == "song" && hasChartLines && isSectionVisible(.chords, in: key)
+            && !isSectionRemoved(.chords, in: key)
+            && scopeMatchesLiveSlide(displayScope(for: .chords, in: key))
     }
 
     /// True when the live song slide carries at least one chord (the chart will draw).
@@ -919,23 +943,18 @@ final class PresentationManager {
                                          preferFlats: ChordTransposer.preferFlats(forKey: base))
     }
 
-    /// Reset transpose/capo whenever a different song goes live (per-song state).
+    /// The song going live: its own transpose/capo apply from now on.
     func syncChordTranspose(forSongKey key: String) {
-        guard key != chordTransposeSongKey else { return }
-        chordTransposeSongKey = key
-        chordTransposeSemitones = 0
-        chordCapo = 0
+        if liveChordSongKey != key { liveChordSongKey = key }
     }
 
-    /// Whether the current transpose/capo belong to this song (else it shows 0).
-    func chordTransposeApplies(to songKey: String) -> Bool { chordTransposeSongKey == songKey }
-
-    /// Set transpose/capo for a specific song and PIN it, so projecting that song
-    /// keeps the operator's choice instead of resetting it.
+    /// Set transpose/capo for one song. The live chart changes only when it is
+    /// that song.
     func setChordTranspose(semitones: Int? = nil, capo: Int? = nil, forSongKey key: String) {
-        chordTransposeSongKey = key
-        if let semitones { chordTransposeSemitones = max(-11, min(11, semitones)) }
-        if let capo { chordCapo = max(0, min(11, capo)) }
+        var setting = chordSetting(for: key)
+        if let semitones { setting.semitones = max(-11, min(11, semitones)) }
+        if let capo { setting.capo = max(0, min(11, capo)) }
+        chordSettings[key] = setting
     }
 
     private func resolvedKey(_ key: String?) -> String {
@@ -3292,14 +3311,19 @@ final class PresentationManager {
             name: archive.name,
             payloadDigest: Self.digest(of: archive.payload)
         )
-        let verdict = DuplicateResolver.verdict(for: incoming,
-                                                against: themes.map { Self.identity(of: $0, run: run) })
+        let identities = themes.map { Self.identity(of: $0, run: run) }
+        let verdict = DuplicateResolver.verdict(for: incoming, against: identities)
         if case .identical(let match) = verdict {
             return themes[match.existingIndex]
         }
+        // Replace only the theme with the SAME id. A match on the name alone
+        // counted too, so importing someone's "Default" overwrote the
+        // operator's own "Default" (and left its pins on an id that no longer
+        // existed).
         let replacingIndex: Int? = {
-            if case .sameIdentityDifferentContent(let match) = verdict { return match.existingIndex }
-            return nil
+            guard case .sameIdentityDifferentContent(let match) = verdict,
+                  !incoming.id.isEmpty, identities[match.existingIndex].id == incoming.id else { return nil }
+            return match.existingIndex
         }()
 
         // Keep the incoming id when there is one, so this theme stays the same
@@ -3322,6 +3346,10 @@ final class PresentationManager {
         for asset in archive.assets {
             let source = packageMedia.appendingPathComponent(asset.file)
             let destination = containerDir.appendingPathComponent(asset.file)
+            // A re-import of the same theme lands in the folder the first one
+            // filled; copyItem refuses an existing name, so every asset was
+            // skipped and the replacement had no backgrounds or logos.
+            if fm.fileExists(atPath: destination.path) { try? fm.removeItem(at: destination) }
             guard (try? fm.copyItem(at: source, to: destination)) != nil,
                   let bookmark = Self.makeBookmark(for: destination) else {
                 // A missing/corrupt asset used to be skipped in silence: the theme
@@ -3944,6 +3972,10 @@ final class PresentationManager {
         currentSessionKey = ""      // a clear ends the presentation session
         contentChangeKind = "clear"
         bibleLiveAnchor = nil       // the presented flow ended — ←/→ re-follow selection
+        liveSongID = nil
+        liveSongVersionID = nil
+        liveCustomSlideID = nil
+        clearDocument()
         // Resolve the exit duration BEFORE clearing (it needs the live profile).
         let exitDuration = resolvedTransitionDuration(phase: "clear", in: outputProfileKey)
         withAnimation(.easeInOut(duration: exitDuration)) {
@@ -4042,10 +4074,18 @@ final class PresentationManager {
     /// live flow; Show / double-click re-anchor. Ephemeral (not persisted).
     struct BibleLiveAnchor: Equatable {
         var translation: String
+        /// The module itself. The abbreviation alone can be empty, shared by two
+        /// imported Bibles, or left over from a deleted module, and stepping then
+        /// projected another translation's text or nothing.
+        var moduleID: UUID?
         var bookNumber: Int
         var chapter: Int
         var verseStart: Int
         var verseEnd: Int
+        /// Verses per step. Kept apart from the range: a short last block at a
+        /// chapter's end used to become the new size, so every later press
+        /// showed one verse instead of two.
+        var block: Int = 1
     }
     private(set) var bibleLiveAnchor: BibleLiveAnchor?
 
@@ -4062,12 +4102,15 @@ final class PresentationManager {
         // needs with its verses prefetched, and caches it by coordinate, so
         // stepping inside a chapter touches the store zero times.
         let nav = BibleNavigator.shared
-        guard let module = nav.module(abbreviation: anchor.translation, in: context) else { return false }
+        let byID = anchor.moduleID.flatMap { nav.module(id: $0, in: context) }
+        guard let module = byID ?? (anchor.moduleID == nil
+                                    ? nav.module(abbreviation: anchor.translation, in: context) : nil)
+        else { return false }
         let moduleID = module.id
         guard var here = nav.passage(moduleID: moduleID, bookNumber: anchor.bookNumber,
                                      chapter: anchor.chapter, in: context) else { return false }
 
-        let block = max(anchor.verseEnd - anchor.verseStart + 1, 1)
+        let block = max(anchor.block, 1)
         var verses = here.verses
         guard let startIdx = verses.firstIndex(where: { $0.verseNumber >= anchor.verseStart }) else { return false }
 
@@ -4101,8 +4144,12 @@ final class PresentationManager {
                 newStart = 0
             }
         default:
-            newStart = startIdx - block
-            if newStart < 0 {
+            // Back to the chapter's first verse before crossing: from a block
+            // starting at verse 3, ← used to jump to the previous chapter and
+            // verses 1-2 were never shown.
+            if startIdx > 0 {
+                newStart = max(startIdx - block, 0)
+            } else {
                 guard cross(-1) else { return false }
                 newStart = max(verses.count - block, 0)
             }
@@ -4159,8 +4206,96 @@ final class PresentationManager {
                        bookNumber: book.bookNumber, bookName: book.name,
                        chapter: targetChapter.chapterNumber,
                        verseStart: first.verseNumber, verseEnd: last.verseNumber,
-                       translation: module.abbreviation)
+                       translation: module.abbreviation, moduleID: module.id, block: block)
         return true
+    }
+
+    // MARK: - Handing the output over
+
+    /// The song (and version) on the output now; nil for anything else. Panels
+    /// follow a live song only when it is the one they show, and an edit to it
+    /// can refresh the projector.
+    private(set) var liveSongID: UUID?
+    private(set) var liveSongVersionID: UUID?
+    /// The Custom Slides slide on the output, when one is.
+    private(set) var liveCustomSlideID: UUID?
+
+    /// Bumped by every show and every clear (see presentContent). An async
+    /// presenter reads it before awaiting and drops its result when something
+    /// else took the output meanwhile.
+    var outputGeneration: Int { presentGeneration }
+
+    /// Present a custom slide through the token pipeline: templates resolve at
+    /// present time, and a result that arrives after something else went live
+    /// (or after a clear) is dropped; a remote token can take seconds. The
+    /// right panel used to project the raw {{…}} template, and the editor's
+    /// late result landed on top of whatever was live by then.
+    func presentCustomSlide(title: String, content: String, slideID: UUID? = nil,
+                            slideIndex: Int = 0, slideCount: Int = 1,
+                            context: SlideTokenContext) async {
+        guard SlideTemplate.containsTokens(title) || SlideTemplate.containsTokens(content) else {
+            showCustomText(text: content, title: title, slideIndex: slideIndex,
+                           slideCount: slideCount, slideID: slideID)
+            return
+        }
+        let generation = presentGeneration
+        let resolved = await SlideTokenResolver.resolveSlide(title: title, subtitle: "",
+                                                             content: content, context: context)
+        guard generation == presentGeneration else { return }
+        showCustomText(text: resolved.content, title: resolved.title, slideIndex: slideIndex,
+                       slideCount: slideCount, slideID: slideID)
+    }
+
+    /// Re-show the live song after an edit to it: the same slide by label and
+    /// position, clamped to the new slide count. The projector used to keep the
+    /// pre-edit text until the operator moved to another slide. Skipped while
+    /// black or frozen (showing would lift the black; a freeze is a freeze).
+    func refreshLiveSong(_ song: Song) {
+        guard liveContent.isLive, liveContent.contentType == .song, liveSongID == song.id,
+              !isBlackScreen, !isFrozen else { return }
+        let version = liveSongVersionID.flatMap { id in song.versions.first { $0.id == id } }
+            ?? song.activeVersion
+        let slides = SongSlideCache.slides(for: song, version: version)
+        guard !slides.isEmpty else { return }
+        let i = slides.firstIndex { $0.index == liveContent.slideIndex && $0.label == liveContent.subtitle }
+            ?? min(max(liveContent.slideIndex, 0), slides.count - 1)
+        let slide = slides[i]
+        guard slide.text != liveContent.mainText || slide.total != liveContent.slideCount
+                || song.title != liveContent.reference else { return }
+        showSongVerse(text: slide.text, title: song.title, verseLabel: slide.label,
+                      slideIndex: slide.index, slideCount: slide.total, song: song, version: version,
+                      sectionType: slide.type, lines: slide.lines)
+    }
+
+    /// What the next show puts on the output.
+    private enum Takeover { case bible(anchored: Bool), song, text, image, video, document }
+
+    /// Let go of live state that belongs to another kind of content, once, for
+    /// every show. Each of these used to outlive what replaced it: the Bible
+    /// anchor (the Bible panel's arrows, a verse tap or a font change put verses
+    /// back over a live song), a video (it kept playing, looping and audible,
+    /// under the next slide) and a PDF (the Media arrows paged it back over the
+    /// song).
+    private func releaseLiveState(for next: Takeover) {
+        if case .bible(true) = next {} else { bibleLiveAnchor = nil }
+        if case .song = next {} else { liveSongID = nil; liveSongVersionID = nil }
+        if case .text = next {} else { liveCustomSlideID = nil }
+        if case .document = next {} else { clearDocument() }
+        if case .video = next {} else { retireLiveVideo() }
+    }
+
+    /// Pause now, so the outgoing transition fades the last frame instead of
+    /// cutting to black, and stop once it has played, unless a video is live
+    /// again by then.
+    private func retireLiveVideo() {
+        guard let videoService, videoService.player != nil else { return }
+        videoService.pause()
+        let delay = resolvedTransitionDuration(phase: "change", in: outputProfileKey) + 0.15
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self,
+                  !(liveContent.contentType == .media && liveContent.mediaKind == "video") else { return }
+            videoService.stop()
+        }
     }
 
     // MARK: - Show* — everything that puts content on the output
@@ -4170,14 +4305,21 @@ final class PresentationManager {
                         gloss: String = "", strongs: String = "",
                         bookNumber: Int = 0, bookName: String = "", chapter: Int = 0,
                         verseStart: Int = 0, verseEnd: Int = 0, translation: String = "",
+                        moduleID: UUID? = nil, block: Int? = nil,
                         slideIndex: Int = 0, slideCount: Int = 1) {
         guard !isFrozen else { return }
         // Re-anchor the LIVE flow whenever a presenter supplies real coordinates
         // (Show button, double-click, session runner). Browsing never gets here.
-        if chapter > 0, verseStart > 0, !translation.isEmpty {
-            bibleLiveAnchor = BibleLiveAnchor(translation: translation, bookNumber: bookNumber,
+        // A passage WITHOUT coordinates drops the anchor: the old one used to
+        // survive, and ←/→ then stepped from an unrelated earlier passage.
+        let anchored = chapter > 0 && verseStart > 0 && (moduleID != nil || !translation.isEmpty)
+        releaseLiveState(for: .bible(anchored: anchored))
+        if anchored {
+            let end = max(verseEnd, verseStart)
+            bibleLiveAnchor = BibleLiveAnchor(translation: translation, moduleID: moduleID,
+                                              bookNumber: bookNumber,
                                               chapter: chapter, verseStart: verseStart,
-                                              verseEnd: max(verseEnd, verseStart))
+                                              verseEnd: end, block: block ?? (end - verseStart + 1))
         }
         beginHistory(HistoryItem(contentType: "bible", sessionKey: "\(translation):\(bookNumber):\(chapter)",
                                  translation: translation, translationName: translationName, bookName: bookName,
@@ -4201,6 +4343,9 @@ final class PresentationManager {
                        song: Song? = nil, version: SongVersion? = nil,
                        sectionType: String = "", lines: [SongLine] = []) {
         guard !isFrozen else { return }
+        releaseLiveState(for: .song)
+        liveSongID = song?.id
+        liveSongVersionID = version?.id
         let sKey = HistoryStore.songKey(ccli: song?.ccliNumber ?? "", title: song?.title ?? title,
                                         source: song?.collection?.sourceFormat ?? "")
         syncChordTranspose(forSongKey: sKey)
@@ -4236,8 +4381,11 @@ final class PresentationManager {
         }
     }
 
-    func showCustomText(text: String, title: String, slideIndex: Int = 0, slideCount: Int = 1) {
+    func showCustomText(text: String, title: String, slideIndex: Int = 0, slideCount: Int = 1,
+                        slideID: UUID? = nil) {
         guard !isFrozen else { return }
+        releaseLiveState(for: .text)
+        liveCustomSlideID = slideID
         beginHistory(HistoryItem(contentType: "custom", sessionKey: "custom:" + title,
                                  songTitle: title, slideIndex: slideIndex))
         presentContent { [self] in
@@ -4258,6 +4406,7 @@ final class PresentationManager {
     /// never re-opens the sandboxed file; video renders via the shared VideoPlayerService.
     func showMedia(kind: String, url: URL?) {
         guard !isFrozen else { return }
+        releaseLiveState(for: kind == "video" ? .video : .image)
         let image: NSImage? = (kind == "image") ? url.flatMap { NSImage(contentsOf: $0) } : nil
         presentContent { [self] in
             liveContent.setMedia(kind: kind, url: url, image: image)
@@ -4278,7 +4427,9 @@ final class PresentationManager {
     private(set) var documentPage = 0
     private(set) var documentPageCount = 0
 
-    var isPresentingDocument: Bool { documentURL != nil && liveContent.mediaKind == "document" }
+    var isPresentingDocument: Bool {
+        documentURL != nil && liveContent.contentType == .media && liveContent.mediaKind == "document"
+    }
 
     /// Show one page of a PDF.
     ///
@@ -4294,6 +4445,7 @@ final class PresentationManager {
         let clamped = min(max(page, 0), count - 1)
         guard let image = PDFPageRenderer.render(url: url, page: clamped) else { return }
 
+        releaseLiveState(for: .document)
         documentURL = url
         documentPageCount = count
         documentPage = clamped
@@ -4330,6 +4482,18 @@ final class PresentationManager {
     /// Sets the global background from any supported media: image, GIF, or video.
     func setBackgroundMedia(from url: URL) {
         registerLayoutUndo()
+        if let bookmark = Self.makeBookmark(for: url) {
+            defaults.set(bookmark, forKey: Self.backgroundBookmarkKey)
+            // Through the bookmark, so the background holds a security scope of
+            // its own. The caller's scope closes when it returns, and a video or
+            // GIF the output opened after that could not be read, so the
+            // background stayed empty until relaunch.
+            restoreBackgroundImage(from: bookmark)
+            if backgroundMediaURL != nil {
+                useBackgroundImage = true
+                return
+            }
+        }
         backgroundMediaTypeRaw = Self.mediaType(forExtension: url.pathExtension)
         backgroundMediaURL = url
         backgroundImage = backgroundMediaTypeRaw == "image" ? NSImage(contentsOf: url) : nil
@@ -4489,6 +4653,22 @@ final class PresentationManager {
         let fontName: String
         let lineSpacing: Int
         let padding: Int
+        let weight: Int
+        let tracking: Int
+    }
+
+    nonisolated static func nsWeight(_ weight: Font.Weight) -> NSFont.Weight {
+        switch weight {
+        case .ultraLight: return .ultraLight
+        case .thin: return .thin
+        case .light: return .light
+        case .medium: return .medium
+        case .semibold: return .semibold
+        case .bold: return .bold
+        case .heavy: return .heavy
+        case .black: return .black
+        default: return .regular
+        }
     }
 
     /// Granularity for the fit key. 1/4 pt for the cap and padding — far below what
@@ -4503,8 +4683,9 @@ final class PresentationManager {
 
     private static func fitKey(
         text: String, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat,
-        fontName: String, lineSpacing: Double
-    ) -> (key: FitCacheKey, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat, lineSpacing: Double) {
+        fontName: String, lineSpacing: Double, weight: Font.Weight = .regular, tracking: CGFloat = 0
+    ) -> (key: FitCacheKey, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat, lineSpacing: Double,
+          tracking: CGFloat) {
         let q = fitQuantum
         let bq = fitBoxQuantum
         // Down for the box and the cap, up for padding and spacing: every rounding
@@ -4514,14 +4695,17 @@ final class PresentationManager {
         let m = (Double(maxSize) / q).rounded(.down)
         let p = (Double(padding) / q).rounded(.up)
         let ls = (lineSpacing / 0.01).rounded(.up)
+        let t = (Double(tracking) / q).rounded(.up)
         return (
             FitCacheKey(text: text, boxWidth: Int(w), boxHeight: Int(h),
                         maxSize: Int(m), fontName: fontName,
-                        lineSpacing: Int(ls), padding: Int(p)),
+                        lineSpacing: Int(ls), padding: Int(p),
+                        weight: Int((nsWeight(weight).rawValue * 100).rounded()), tracking: Int(t)),
             CGSize(width: w * bq, height: h * bq),
             CGFloat(m * q),
             CGFloat(p * q),
-            ls * 0.01
+            ls * 0.01,
+            CGFloat(t * q)
         )
     }
 
@@ -4545,22 +4729,37 @@ final class PresentationManager {
     /// the given box. Pass `maxSize`/`padding` already scaled by the screen's font
     /// scale, and the style's fontName/lineSpacing, so the computation matches what
     /// gets rendered. Falls back to `maxSize` when autoFitVerseFont is off.
+    /// The size `text` must be set at to fit the box. The caller decides
+    /// whether fitting applies (the box style's auto-fit); this used to return
+    /// the unfitted size whenever the GLOBAL toggle was off, so a box set to
+    /// fit („Pornit") truncated instead.
+    ///
+    /// `text` is what is drawn (after the style's transform), and `weight` and
+    /// `tracking` (in the same units as `maxSize`) are measured too: regular
+    /// weight without letter spacing is narrower than bold, letter-spaced text,
+    /// which then overflowed the box it had been sized for.
     func fittedVerseFontSize(
         text: String, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat,
-        fontName: String, lineSpacing: Double
+        fontName: String, lineSpacing: Double,
+        weight: Font.Weight = .regular, tracking: CGFloat = 0
     ) -> CGFloat {
-        guard autoFitVerseFont, !text.isEmpty else { return maxSize }
+        guard !text.isEmpty else { return maxSize }
 
         // Quantise, then measure against the QUANTISED geometry, so one key always
         // yields one answer regardless of which real size asked for it first.
         let q = Self.fitKey(text: text, boxSize: boxSize, maxSize: maxSize,
-                            padding: padding, fontName: fontName, lineSpacing: lineSpacing)
+                            padding: padding, fontName: fontName, lineSpacing: lineSpacing,
+                            weight: weight, tracking: tracking)
         if let hit = fitCache[q.key] { return hit }
 
+        let measure = { (size: CGFloat) in
+            self.verseFits(text: text, size: size, boxSize: q.boxSize, padding: q.padding,
+                           fontName: fontName, lineSpacing: q.lineSpacing,
+                           weight: weight, tracking: q.tracking)
+        }
         let minSize: CGFloat = 10.0
         var result = q.maxSize
-        if !verseFits(text: text, size: q.maxSize, boxSize: q.boxSize, padding: q.padding,
-                      fontName: fontName, lineSpacing: q.lineSpacing) {
+        if !measure(q.maxSize) {
             var lo = minSize
             var hi = q.maxSize
             var best = minSize
@@ -4569,8 +4768,7 @@ final class PresentationManager {
             // a third of the measurements on every miss.
             while hi - lo > 0.125 {
                 let mid = (lo + hi) / 2.0
-                if verseFits(text: text, size: mid, boxSize: q.boxSize, padding: q.padding,
-                             fontName: fontName, lineSpacing: q.lineSpacing) {
+                if measure(mid) {
                     best = mid
                     lo = mid
                 } else {
@@ -4593,14 +4791,24 @@ final class PresentationManager {
 
     private func verseFits(
         text: String, size: CGFloat, boxSize: CGSize, padding: CGFloat,
-        fontName: String, lineSpacing: Double
+        fontName: String, lineSpacing: Double,
+        weight: Font.Weight = .regular, tracking: CGFloat = 0
     ) -> Bool {
         let availWidth = max(boxSize.width - padding * 2.0, 50.0)
         let availHeight = max(boxSize.height * 0.98, 20.0)
 
-        let nsFont: NSFont = (fontName == "System" || fontName.isEmpty)
-            ? NSFont.systemFont(ofSize: size)
-            : (NSFont(name: fontName, size: size) ?? NSFont.systemFont(ofSize: size))
+        let nsWeight = Self.nsWeight(weight)
+        let nsFont: NSFont
+        if fontName == "System" || fontName.isEmpty {
+            nsFont = NSFont.systemFont(ofSize: size, weight: nsWeight)
+        } else if let base = NSFont(name: fontName, size: size) {
+            // The same face SwiftUI picks for `.custom(name).weight(w)`.
+            let descriptor = base.fontDescriptor.addingAttributes(
+                [.traits: [NSFontDescriptor.TraitKey.weight: nsWeight.rawValue]])
+            nsFont = NSFont(descriptor: descriptor, size: size) ?? base
+        } else {
+            nsFont = NSFont.systemFont(ofSize: size, weight: nsWeight)
+        }
 
         let paraStyle = NSMutableParagraphStyle()
         paraStyle.lineSpacing = CGFloat(lineSpacing) * size * 0.1
@@ -4608,7 +4816,7 @@ final class PresentationManager {
         let textHeight = (text as NSString).boundingRect(
             with: CGSize(width: availWidth, height: .greatestFiniteMagnitude),
             options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: nsFont, .paragraphStyle: paraStyle]
+            attributes: [.font: nsFont, .paragraphStyle: paraStyle, .kern: tracking]
         ).height
 
         return textHeight <= availHeight

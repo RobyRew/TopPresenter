@@ -147,6 +147,14 @@ final class BibleNavigator {
         return found
     }
 
+    /// The module with this id. Not cached: one keyed fetch per call, and a
+    /// cached object could outlive a delete.
+    func module(id: UUID, in context: ModelContext) -> BibleModule? {
+        var d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
+        d.fetchLimit = 1
+        return (try? context.fetch(d))?.first
+    }
+
     // MARK: - Spine (the integers, never the objects)
 
     /// Book numbers present in a module, ascending.

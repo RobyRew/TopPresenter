@@ -218,7 +218,7 @@ struct CustomSlidesView: View {
     @ViewBuilder
     private func slideMenu(_ slide: PresentationSlide) -> some View {
         Button(String(localized: "Show on Screen", comment: "Context menu")) {
-            presentSlide(title: slide.title, content: slide.content)
+            presentSlide(title: slide.title, content: slide.content, slideID: slide.id)
         }
         Button(String(localized: "Export slide…", comment: "Context menu")) {
             exportSlides([slide])
@@ -293,7 +293,7 @@ struct CustomSlidesView: View {
                 .controlSize(.small)
 
                 Button {
-                    presentSlide(title: editingTitle, content: editingContent)
+                    presentSlide(title: editingTitle, content: editingContent, slideID: selectedSlide?.id)
                 } label: {
                     if isPresenting {
                         ProgressView().controlSize(.small).frame(minWidth: 60)
@@ -351,14 +351,13 @@ struct CustomSlidesView: View {
 
     /// Resolve fresh, THEN go live — a slide can never block the output
     /// (remote tokens are capped by RemoteContentService's hard timeout).
-    private func presentSlide(title: String, content: String) {
+    private func presentSlide(title: String, content: String, slideID: UUID?) {
         guard !isPresenting else { return }
         isPresenting = true
         let context = SlideTokenContext(index: searchIndex, modelContext: modelContext)
         Task {
-            let resolved = await SlideTokenResolver.resolveSlide(
-                title: title, subtitle: "", content: content, context: context)
-            presentationManager.showCustomText(text: resolved.content, title: resolved.title)
+            await presentationManager.presentCustomSlide(title: title, content: content,
+                                                         slideID: slideID, context: context)
             isPresenting = false
         }
     }

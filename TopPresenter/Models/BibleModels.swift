@@ -186,6 +186,25 @@ final class BibleBook {
         return name
     }
 
+    /// The book's place in the 66-book canon, told the same way `displayName`
+    /// names it: by name first, the file's number only when `testament` agrees
+    /// with it. nil when neither says. Switching translation matched books by
+    /// the raw number, so Ioan in an NT-only OSIS module (number 4) opened
+    /// Numeri in the next Bible.
+    var canonicalNumber: Int? {
+        if !nameEnglish.isEmpty, let n = BibleBookLocalization.canonicalNumber(forName: nameEnglish) { return n }
+        if let n = BibleBookLocalization.canonicalNumber(forName: name) {
+            // An edition naming books differently (Douay-Rheims "1 Kings" is
+            // 1 Samuel) in a file whose numbering we trust: the number wins.
+            return bookNumberIsCanonical && n != bookNumber ? bookNumber : n
+        }
+        return bookNumberIsCanonical ? bookNumber : nil
+    }
+
+    /// For grouping and colour: the canonical number when one can be told,
+    /// else the file's.
+    var canonOrder: Int { canonicalNumber ?? bookNumber }
+
     /// This book named in the TRANSLATION's language — the reference the LIVE
     /// OUTPUT shows, because the congregation is reading this edition.
     ///

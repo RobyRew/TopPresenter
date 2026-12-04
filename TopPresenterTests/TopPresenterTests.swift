@@ -883,16 +883,19 @@ import SwiftData
     @Test func importsPPTXWithoutSpawningProcesses() async throws {
         // A real (minimal) pptx: deflated slide XMLs + core metadata
         let zip = makeZip(entries: [
-            ("docProps/core.xml", Data("<cp><dc:title>Cântec Test</dc:title></cp>".utf8), true),
+            // A Title property left over from the template the deck was copied
+            // from: the file name names the song.
+            ("docProps/core.xml", Data("<cp><dc:title>Model săptămâna trecută</dc:title></cp>".utf8), true),
             ("ppt/slides/slide1.xml", Data(slideXML(title: "Chorus", body: "La la la").utf8), true),
             ("ppt/slides/slide2.xml", Data(slideXML(title: nil, body: "Strofa a doua").utf8), false),
             ("ppt/slides/_rels/slide1.xml.rels", Data("<rels/>".utf8), false),
         ])
 
-        let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("test-\(UUID().uuidString).pptx")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = dir.appendingPathComponent("Cântec Test.pptx")
         try zip.write(to: url)
-        defer { try? FileManager.default.removeItem(at: url) }
+        defer { try? FileManager.default.removeItem(at: dir) }
 
         let result = try await PowerPointSongImporter().parse(fileURL: url)
         #expect(result.title == "Cântec Test")
@@ -3322,19 +3325,32 @@ struct SessionTests {
                                                 displayReference: "Ioan 3:16-17", snapshotText: "x"),
                                          to: schedule, context: context)
 
-        guard case let .bible(text, reference, translationName) = SessionService.resolve(item, context: context) else {
+        guard case let .bible(text, reference, translationName, _) = SessionService.resolve(item, context: context) else {
             Issue.record("bible did not resolve"); return
         }
         #expect(text.contains("iubit") && text.contains("judece"))
         #expect(reference == "Ioan 3:16-17")
         #expect(translationName == "TB1")
 
-        // Unknown translation → missing.
+        // Unknown translation → the text saved with the item (a session from
+        // another Mac whose translation is not installed here), no anchor.
         let bad = SessionService.append(.bible(translation: "NOPE", bookNumber: 43, bookName: "Ioan",
                                                chapter: 3, verseStart: 16, verseEnd: 16,
                                                displayReference: "Ioan 3:16", snapshotText: "x"),
                                         to: schedule, context: context)
-        #expect(SessionService.resolve(bad, context: context).isMissing)
+        guard case let .bible(savedText, savedReference, _, module) = SessionService.resolve(bad, context: context) else {
+            Issue.record("the saved text was not used"); return
+        }
+        #expect(savedText == "x")
+        #expect(savedReference == "Ioan 3:16")
+        #expect(module == nil)
+
+        // …and with nothing saved either → missing.
+        let empty = SessionService.append(.bible(translation: "NOPE", bookNumber: 43, bookName: "Ioan",
+                                                 chapter: 3, verseStart: 16, verseEnd: 16,
+                                                 displayReference: "Ioan 3:16", snapshotText: ""),
+                                          to: schedule, context: context)
+        #expect(SessionService.resolve(empty, context: context).isMissing)
     }
 
     // MARK: Runner navigation
@@ -3425,7 +3441,7 @@ struct SessionArchiveTests {
 
         // Import into a FRESH library.
         let dest = try makeInMemoryContext()
-        let (imported, unresolved) = try SessionArchiveService.importSession(data, context: dest)
+        let (imported, unresolved, _) = try SessionArchiveService.importSession(data, context: dest)
         #expect(imported.name == "Duminică dimineața")
         #expect(imported.notes == "Cu botez")
         #expect(unresolved.isEmpty)
@@ -3455,7 +3471,7 @@ struct SessionArchiveTests {
         dest.insert(localIntro)
         try dest.save()
 
-        let (imported, unresolved) = try SessionArchiveService.importSession(data, context: dest)
+        let (imported, unresolved, _) = try SessionArchiveService.importSession(data, context: dest)
         #expect(unresolved == ["ghost.jpg"])
         let payload = SessionService.payload(for: imported.sortedItems[0])
         #expect(payload.mediaID == localIntro.id.uuidString)   // re-linked by name
@@ -3468,7 +3484,7 @@ struct SessionArchiveTests {
         let dest = try makeInMemoryContext()
         // Older/minimal archive (missing keys everywhere) still imports.
         let minimal = #"{"format":"TopPresenter Session","items":[{"itemType":"blank"}]}"#
-        let (imported, _) = try SessionArchiveService.importSession(Data(minimal.utf8), context: dest)
+        let (imported, _, _) = try SessionArchiveService.importSession(Data(minimal.utf8), context: dest)
         #expect(imported.sortedItems.count == 1)
         #expect(imported.sortedItems[0].itemType == "blank")
 
@@ -6344,10 +6360,13 @@ struct RemoteExtractionTests {
         #expect(fit(pm, w: 3000, h: 2000, max: 40) == 40)
     }
 
-    @Test func autoFitOffIsAPassthrough() {
+    /// Whether a box fits is the caller's decision (its resolved style); the
+    /// global switch is only the default for boxes that do not say. A box set
+    /// to fit must shrink with the global switch off.
+    @Test func theGlobalSwitchDoesNotOverrideABoxSetToFit() {
         let pm = makeTestManager()
         pm.autoFitVerseFont = false
-        #expect(fit(pm, w: 100, h: 20, max: 72) == 72)
+        #expect(fit(pm, w: 100, h: 20, max: 72) < 72)
     }
 
     @Test func aHotEntrySurvivesAFloodOfNewOnes() {
@@ -9031,7 +9050,8 @@ struct BibleVerseSnapshot: Equatable {
 
         SessionService.append(.bible(translation: "EDC100", bookNumber: 43, bookName: "Ioan",
                                      chapter: 3, verseStart: 16, verseEnd: 17,
-                                     displayReference: "Ioan 3:16-17", snapshotText: "Fiindcă atât de mult…"),
+                                     displayReference: "Ioan 3:16-17", snapshotText: "Fiindcă atât de mult…",
+                                     moduleID: UUID(uuidString: "6A1D3B9E-2F4C-4E8A-9B1D-3C5E7F9A0B2C")),
                               to: schedule, context: ctx)
 
         // A song item, which nothing has ever round-tripped.

@@ -340,11 +340,22 @@ struct AnimatedGIFView: NSViewRepresentable {
         view.animates = true
         view.imageScaling = .scaleProportionallyUpOrDown
         view.image = NSImage(contentsOf: url)
+        context.coordinator.url = url
         return view
     }
 
+    /// A new file in the same place: the view is reused (nothing changes its
+    /// identity), so the old GIF kept playing until the image is swapped here.
     func updateNSView(_ nsView: NSImageView, context: Context) {
-        // URL changes are handled by SwiftUI identity (task(id:) re-creates the view)
+        guard context.coordinator.url != url else { return }
+        context.coordinator.url = url
+        nsView.image = NSImage(contentsOf: url)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    final class Coordinator {
+        var url: URL?
     }
 }
 
@@ -364,17 +375,30 @@ struct MediaBoxVideoView: NSViewRepresentable {
         // Live Text than the projector does.
         view.allowsVideoFrameAnalysis = false
 
-        let item = AVPlayerItem(url: url)
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        context.coordinator.looper = AVPlayerLooper(player: player, templateItem: item)
-        view.player = player
-        player.play()
+        load(url, into: view, coordinator: context.coordinator)
         return view
     }
 
+    /// A new file in the same place (another background, a replaced media
+    /// box file): the view is reused, so the old clip kept looping until the
+    /// player is rebuilt here.
     func updateNSView(_ nsView: AVPlayerView, context: Context) {
         nsView.videoGravity = fills ? .resizeAspectFill : .resizeAspect
+        if context.coordinator.url != url {
+            nsView.player?.pause()
+            context.coordinator.looper = nil
+            load(url, into: nsView, coordinator: context.coordinator)
+        }
+    }
+
+    private func load(_ url: URL, into view: AVPlayerView, coordinator: Coordinator) {
+        let item = AVPlayerItem(url: url)
+        let player = AVQueuePlayer()
+        player.isMuted = true
+        coordinator.looper = AVPlayerLooper(player: player, templateItem: item)
+        coordinator.url = url
+        view.player = player
+        player.play()
     }
 
     static func dismantleNSView(_ nsView: AVPlayerView, coordinator: Coordinator) {
@@ -387,5 +411,6 @@ struct MediaBoxVideoView: NSViewRepresentable {
 
     final class Coordinator {
         var looper: AVPlayerLooper?
+        var url: URL?
     }
 }

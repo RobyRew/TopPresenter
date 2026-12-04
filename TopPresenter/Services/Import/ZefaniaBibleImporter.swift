@@ -61,6 +61,7 @@ private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
 
     private var currentBookNumber = 0
     private var currentBookSname = ""
+    private var currentBookName = ""
     private var currentChapterNumber = 0
     private var currentVerseNumber = 0
 
@@ -117,11 +118,13 @@ private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
         case "biblebook":
             currentBookNumber = Int(attr("bnumber") ?? "") ?? 0
             currentBookSname = attr("bsname") ?? ""
+            currentBookName = (attr("bname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             chapters = []
         case "chapter":
             currentChapterNumber = Int(attr("cnumber") ?? "") ?? 0
             verses = []
             pendingHeadings = []
+            currentVerseNumber = 0      // a caption before verse 1 belongs to verse 1
         case "vers":
             currentVerseNumber = Int(attr("vnumber") ?? "") ?? 0
             inVerse = true
@@ -228,12 +231,16 @@ private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
             }
         case "biblebook":
             if !chapters.isEmpty {
-                let testament = currentBookNumber <= 39 ? "OT" : "NT"
+                // The file's own book name (bname) — it was discarded, so every
+                // book took the English name for its number and the books past
+                // 66 became "Book 67".
+                let canonical = bookNameForNumber(currentBookNumber)
                 books.append(BibleImportBook(
-                    name: bookNameForNumber(currentBookNumber),
+                    name: currentBookName.isEmpty ? canonical : currentBookName,
                     bookNumber: currentBookNumber,
-                    testament: testament,
+                    testament: canonTestament(forBookNumber: currentBookNumber),
                     chapters: chapters,
+                    nameEnglish: (1...66).contains(currentBookNumber) ? canonical : "",
                     abbreviation: currentBookSname
                 ))
                 chapters = []
@@ -247,6 +254,6 @@ private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
     private func bookNameForNumber(_ number: Int) -> String {
         let allBooks = BibleBookNames.all
         if number >= 1 && number <= allBooks.count { return allBooks[number - 1] }
-        return "Book \(number)"
+        return DeuterocanonicalBooks.book(number: number)?.name ?? "Book \(number)"
     }
 }

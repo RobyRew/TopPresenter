@@ -8,6 +8,12 @@
 import Foundation
 import SwiftData
 import SwiftUI
+import Synchronization
+
+/// Bookmark → resolved URL. Resolving a security-scoped bookmark touches the
+/// file system, and the media grid and panels read `resolvedURL` per tile and
+/// several times per render.
+nonisolated private let resolvedMediaURLs = Mutex<[Data: URL]>([:])
 
 // MARK: - Presentation Slide
 @Model
@@ -64,6 +70,11 @@ final class MediaItem {
     /// Falls back to the stored filePath if bookmark resolution fails.
     var resolvedURL: URL? {
         if let data = bookmarkData {
+            // Remembered while the file is still where it was resolved to.
+            if let hit = resolvedMediaURLs.withLock({ $0[data] }),
+               FileManager.default.fileExists(atPath: hit.path) {
+                return hit
+            }
             var isStale = false
             if let url = try? URL(
                 resolvingBookmarkData: data,
@@ -75,6 +86,7 @@ final class MediaItem {
                     // Bookmark is stale — try to refresh it
                     refreshBookmark(from: url)
                 }
+                resolvedMediaURLs.withLock { $0[bookmarkData ?? data] = url }
                 return url
             }
         }

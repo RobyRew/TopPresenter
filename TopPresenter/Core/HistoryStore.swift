@@ -121,7 +121,12 @@ struct VerseTally: Identifiable, Hashable {
 }
 
 struct BibleHistorySummary: Identifiable, Hashable {
-    var id: String { translation + "|" + String(bookNumber) + "|" + String(chapter) + "|" + String(verseStart) }
+    /// Keyed like the grouping, end verse included: 3:16 and 3:16-18 are two
+    /// rows, and with one id between them the table showed one twice.
+    var id: String {
+        translation + "|" + String(bookNumber) + "|" + String(chapter) + "|" + String(verseStart)
+            + "-" + String(verseEnd)
+    }
     let translation: String
     let translationName: String
     let bookNumber: Int

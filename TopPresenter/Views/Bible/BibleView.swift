@@ -319,7 +319,8 @@ func projectBibleVerse(_ verse: BibleVerse, libraryManager: LibraryManager,
         bookName: verse.chapter?.book?.name ?? "",
         chapter: verse.chapter?.chapterNumber ?? 0,
         verseStart: verse.verseNumber, verseEnd: verse.verseNumber,
-        translation: libraryManager.selectedBibleModule?.abbreviation ?? ""
+        translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
+        moduleID: libraryManager.selectedBibleModule?.id
     )
 }
 
@@ -344,9 +345,9 @@ struct BibleBooksGridPane: View {
     var body: some View {
         ScrollView {
             if let module = libraryManager.selectedBibleModule {
-                let otBooks = module.books.filter { $0.bookNumber <= 39 }.sorted { $0.bookNumber < $1.bookNumber }
-                let ntBooks = module.books.filter { $0.bookNumber >= 40 && $0.bookNumber <= 66 }.sorted { $0.bookNumber < $1.bookNumber }
-                let dcBooks = module.books.filter { $0.bookNumber > 66 }.sorted { $0.bookNumber < $1.bookNumber }
+                let otBooks = module.books.filter { $0.canonOrder <= 39 }.sorted { $0.bookNumber < $1.bookNumber }
+                let ntBooks = module.books.filter { $0.canonOrder >= 40 && $0.canonOrder <= 66 }.sorted { $0.bookNumber < $1.bookNumber }
+                let dcBooks = module.books.filter { $0.canonOrder > 66 }.sorted { $0.bookNumber < $1.bookNumber }
 
                 VStack(alignment: .leading, spacing: 10) {
                     if !otBooks.isEmpty {
@@ -387,7 +388,7 @@ struct BibleBooksGridPane: View {
     }
 
     private func bookCell(_ book: BibleBook) -> some View {
-        let category = BibleBookCategory.from(bookNumber: book.bookNumber)
+        let category = BibleBookCategory.from(bookNumber: book.canonOrder)
         let isSelected = libraryManager.selectedBook?.id == book.id
         return Button {
             selectBookOpeningFirstChapter(book, in: libraryManager)
@@ -433,9 +434,9 @@ struct BibleNavigationPanel: View {
             if let module = libraryManager.selectedBibleModule {
                 // Split by canonical book number so deuterocanonical books
                 // (67–83, e.g. BVB's Vulgata) are never hidden.
-                let otBooks = module.books.filter { $0.bookNumber <= 39 }.sorted { $0.bookNumber < $1.bookNumber }
-                let ntBooks = module.books.filter { $0.bookNumber >= 40 && $0.bookNumber <= 66 }.sorted { $0.bookNumber < $1.bookNumber }
-                let dcBooks = module.books.filter { $0.bookNumber > 66 }.sorted { $0.bookNumber < $1.bookNumber }
+                let otBooks = module.books.filter { $0.canonOrder <= 39 }.sorted { $0.bookNumber < $1.bookNumber }
+                let ntBooks = module.books.filter { $0.canonOrder >= 40 && $0.canonOrder <= 66 }.sorted { $0.bookNumber < $1.bookNumber }
+                let dcBooks = module.books.filter { $0.canonOrder > 66 }.sorted { $0.bookNumber < $1.bookNumber }
 
                 List(selection: Binding(
                     get: { libraryManager.selectedBook?.id },
@@ -502,7 +503,7 @@ struct BibleNavigationPanel: View {
     }
 
     private func bookRowContent(_ book: BibleBook, chapters: Int, label: String, showsCategoryLabel: Bool) -> some View {
-        let category = BibleBookCategory.from(bookNumber: book.bookNumber)
+        let category = BibleBookCategory.from(bookNumber: book.canonOrder)
         return HStack(spacing: 8) {
             // Color indicator dot (conditional)
             if showBookCategoryColors {
@@ -637,6 +638,7 @@ struct BibleChaptersPanel: View {
 struct BibleContentPanel: View {
     @Environment(LibraryManager.self) private var libraryManager
     @Environment(PresentationManager.self) private var presentationManager
+    @Environment(\.modelContext) private var modelContext
     @AppStorage("bibleShowHeadings") private var showHeadings: Bool = true
     @AppStorage("bibleShowFootnotes") private var showFootnotes: Bool = false
     @AppStorage("bibleShowCrossRefs") private var showCrossRefs: Bool = false
@@ -681,6 +683,20 @@ struct BibleContentPanel: View {
         libraryManager.selectChapter(chapter)
     }
 
+    /// ←/→ step the LIVE passage while one is on the projector, as the
+    /// panel's arrows do; otherwise they step chapters. A clicked verse focuses
+    /// this list, and it used to take ←/→ for chapters even mid-reading, so the
+    /// live passage stopped following the keys.
+    private func arrow(_ delta: Int) -> KeyPress.Result {
+        let pm = presentationManager
+        if pm.liveContent.isLive, pm.liveContent.contentType == .bible, pm.bibleLiveAnchor != nil {
+            _ = pm.stepBibleAnchor(direction: delta, context: modelContext)
+        } else {
+            stepChapter(delta)
+        }
+        return .handled
+    }
+
     // MARK: Keyboard selection
 
     private func moveVerseSelection(_ delta: Int) -> KeyPress.Result {
@@ -716,7 +732,8 @@ struct BibleContentPanel: View {
             bookName: libraryManager.selectedBook?.name ?? "",
             chapter: libraryManager.selectedChapter?.chapterNumber ?? 0,
             verseStart: numbers.first ?? 0, verseEnd: numbers.last ?? 0,
-            translation: libraryManager.selectedBibleModule?.abbreviation ?? "")
+            translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
+            moduleID: libraryManager.selectedBibleModule?.id)
     }
 
     // MARK: Header pieces
@@ -845,8 +862,8 @@ struct BibleContentPanel: View {
             .focusEffectDisabled()
             .onKeyPress(.upArrow) { moveVerseSelection(-1) }
             .onKeyPress(.downArrow) { moveVerseSelection(+1) }
-            .onKeyPress(.leftArrow) { stepChapter(-1); return .handled }
-            .onKeyPress(.rightArrow) { stepChapter(+1); return .handled }
+            .onKeyPress(.leftArrow) { arrow(-1) }
+            .onKeyPress(.rightArrow) { arrow(+1) }
             .onKeyPress(.return) { presentSelection(); return .handled }
         }
     }
@@ -1046,6 +1063,6 @@ struct BibleVerseRow: View {
         return .bible(translation: module.abbreviation, bookNumber: book.bookNumber,
                       bookName: book.name, chapter: chapter.chapterNumber,
                       verseStart: first, verseEnd: last,
-                      displayReference: reference, snapshotText: text)
+                      displayReference: reference, snapshotText: text, moduleID: module.id)
     }
 }

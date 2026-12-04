@@ -11,18 +11,59 @@ import SwiftData
 /// Right-side panel for Custom Slides: preview, slide navigation, presentation controls, basic style settings.
 struct CustomSlidesPreviewPanel: View {
     @Environment(PresentationManager.self) private var pm
+    @Environment(SearchIndex.self) private var searchIndex
+    @Environment(\.modelContext) private var modelContext
 
     @Query(sort: \PresentationSlide.order) private var slides: [PresentationSlide]
 
-    @State private var currentSlideIndex: Int = 0
+    /// The slide the editor selected, by id. A stored position went stale
+    /// after a delete or an insert, so the panel previewed and projected a
+    /// different slide than the editor showed; with nothing selected it
+    /// showed slide 1.
+    @State private var currentSlideID: UUID?
 
-    private var currentSlide: PresentationSlide? {
-        guard currentSlideIndex >= 0, currentSlideIndex < slides.count else { return nil }
-        return slides[currentSlideIndex]
+    private var currentSlideIndex: Int {
+        guard let currentSlideID else { return -1 }
+        return slides.firstIndex { $0.id == currentSlideID } ?? -1
     }
 
-    private var isLive: Bool {
-        pm.liveContent.isLive && !pm.isBlackScreen
+    private var currentSlide: PresentationSlide? {
+        let i = currentSlideIndex
+        return i >= 0 ? slides[i] : nil
+    }
+
+    /// One of these slides is on the output.
+    private var deckIsLive: Bool {
+        guard pm.liveContent.isLive, !pm.isBlackScreen, pm.liveContent.contentType == .text,
+              let id = pm.liveCustomSlideID else { return false }
+        return slides.contains { $0.id == id }
+    }
+
+    /// The selected slide is the one on the output. Show used to turn into
+    /// Hide whenever ANYTHING was live, so advancing a live deck blanked it.
+    private var isLive: Bool { deckIsLive && pm.liveCustomSlideID == currentSlideID }
+
+    /// Select the neighbouring slide; while the deck is live, it follows.
+    private func step(_ delta: Int) {
+        let i = currentSlideIndex
+        let next = i < 0 ? 0 : i + delta
+        guard slides.indices.contains(next) else { return }
+        let following = deckIsLive
+        currentSlideID = slides[next].id
+        if following { present(at: next) }
+    }
+
+    /// Through the token pipeline, as the editor presents: the panel used to
+    /// project the raw {{…}} template.
+    private func present(at index: Int) {
+        guard slides.indices.contains(index) else { return }
+        let slide = slides[index]
+        let title = slide.title, content = slide.content, id = slide.id, count = slides.count
+        let context = SlideTokenContext(index: searchIndex, modelContext: modelContext)
+        Task {
+            await pm.presentCustomSlide(title: title, content: content, slideID: id,
+                                        slideIndex: index, slideCount: count, context: context)
+        }
     }
 
     var body: some View {
@@ -63,10 +104,9 @@ struct CustomSlidesPreviewPanel: View {
         }
         .background(.background)
         .onKeyWindowNotification(.slideSelected) { notification in
-            if let slideID = notification.object as? UUID,
-               let idx = slides.firstIndex(where: { $0.id == slideID }) {
-                currentSlideIndex = idx
-            }
+            // Kept even when the @Query does not hold the row yet (a slide
+            // just added): the index is looked up on every render.
+            currentSlideID = notification.object as? UUID
         }
     }
 
@@ -95,9 +135,7 @@ struct CustomSlidesPreviewPanel: View {
             // Nav + Show
             HStack(spacing: 8) {
                 Button {
-                    if currentSlideIndex > 0 {
-                        currentSlideIndex -= 1
-                    }
+                    step(-1)
                 } label: {
                     Image(systemName: "chevron.left")
                         .font(.body.weight(.semibold))
@@ -110,11 +148,8 @@ struct CustomSlidesPreviewPanel: View {
                 Button {
                     if isLive {
                         pm.clearOutput()
-                    } else if let slide = currentSlide {
-                        pm.showCustomText(
-                            text: slide.content, title: slide.title,
-                            slideIndex: currentSlideIndex, slideCount: slides.count
-                        )
+                    } else if currentSlideIndex >= 0 {
+                        present(at: currentSlideIndex)
                     }
                 } label: {
                     Label(
@@ -133,9 +168,7 @@ struct CustomSlidesPreviewPanel: View {
                 .disabled(currentSlide == nil)
 
                 Button {
-                    if currentSlideIndex < slides.count - 1 {
-                        currentSlideIndex += 1
-                    }
+                    step(1)
                 } label: {
                     Image(systemName: "chevron.right")
                         .font(.body.weight(.semibold))

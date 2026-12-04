@@ -389,7 +389,7 @@ struct ScheduleView: View {
 
     private func refreshMissing(in schedule: ServiceSchedule) {
         missingItemIDs = Set(schedule.sortedItems
-            .filter { SessionService.resolve($0, context: modelContext).isMissing }
+            .filter { SessionService.isMissing($0, context: modelContext) }
             .map(\.id))
     }
 }
@@ -829,7 +829,8 @@ struct ScheduleContentPicker: View {
             .bible(translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
                    bookNumber: first.bookNumber, bookName: first.bookName,
                    chapter: first.chapter, verseStart: first.verse, verseEnd: last.verse,
-                   displayReference: reference, snapshotText: snapshot),
+                   displayReference: reference, snapshotText: snapshot,
+                   moduleID: libraryManager.selectedBibleModule?.id),
             to: schedule, context: modelContext
         )
         noteAdded(reference)

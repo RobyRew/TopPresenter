@@ -214,7 +214,7 @@ nonisolated enum BibleBookLocalization {
         3: ["lev", "lv"], 4: ["num", "nm", "nu"], 5: ["deut", "dt", "deu"],
         6: ["ios", "jos", "josh"], 7: ["jud", "jdg", "judec", "jue"],
         8: ["rut", "rt"], 9: ["1sam", "1sa", "1s"], 10: ["2sam", "2sa", "2s"],
-        11: ["1imp", "1reg", "1ki", "1re", "1rey"], 12: ["2imp", "2reg", "2ki", "2re", "2rey"],
+        11: ["1imp", "1reg", "1ki", "1re", "1rey", "1kgs"], 12: ["2imp", "2reg", "2ki", "2re", "2rey", "2kgs"],
         13: ["1cron", "1cro", "1ch"], 14: ["2cron", "2cro", "2ch"],
         15: ["ezr", "esd"], 16: ["neem", "neh", "ne"], 17: ["est"],
         18: ["iov", "job", "jb"], 19: ["ps", "psa", "psalm", "salm"],
@@ -226,15 +226,15 @@ nonisolated enum BibleBookLocalization {
         33: ["mica", "mic", "miq"], 34: ["naum", "nah", "nam"], 35: ["hab", "hba", "habac"],
         36: ["tef", "sof", "zep", "zef"], 37: ["hag", "agg", "hga"],
         38: ["zah", "zac", "zec", "sach"], 39: ["mal", "maleahi"],
-        40: ["mat", "mt", "matei", "mate"], 41: ["mc", "mrk", "marcu", "marc"],
-        42: ["lc", "luk", "luca", "luc"], 43: ["in", "jhn", "ioan", "juan"],
+        40: ["mat", "mt", "matei", "mate"], 41: ["mc", "mrk", "marcu", "marc", "mk"],
+        42: ["lc", "luk", "luca", "luc", "lk"], 43: ["in", "jhn", "ioan", "juan", "jn"],
         44: ["fa", "fap", "act", "hch"], 45: ["rom", "rm"],
         46: ["1cor", "1co", "1c"], 47: ["2cor", "2co", "2c"],
         48: ["gal", "ga", "gl"], 49: ["ef", "efes", "eph"],
-        50: ["fil", "flp", "php", "filip"], 51: ["col", "cl", "colos"],
+        50: ["fil", "flp", "php", "filip", "phil"], 51: ["col", "cl", "colos"],
         52: ["1tes", "1th", "1ts"], 53: ["2tes", "2th", "2ts"],
         54: ["1tim", "1ti", "1tm"], 55: ["2tim", "2ti", "2tm"],
-        56: ["tit", "tt"], 57: ["filim", "phm", "flm", "filem"],
+        56: ["tit", "tt"], 57: ["filim", "phm", "flm", "filem", "phlm"],
         58: ["evr", "heb", "hb", "hebr"], 59: ["iac", "jas", "jac", "sant"],
         60: ["1pet", "1pe", "1p", "1petr"], 61: ["2pet", "2pe", "2p", "2petr"],
         62: ["1in", "1jn", "1ioan", "1juan"], 63: ["2in", "2jn", "2ioan", "2juan"],
@@ -242,7 +242,7 @@ nonisolated enum BibleBookLocalization {
         // No "jud" here — that is Judges (7). Ambiguous shortcuts belong to the
         // book an operator is far likelier to mean.
         65: ["iuda", "jd", "jude"],
-        66: ["apoc", "ap", "rev", "apo", "off"]
+        66: ["apoc", "ap", "rev", "apo", "off", "rv"]
     ]
 
     /// Language code → the 66 names, so `name(number:language:)` is one lookup.

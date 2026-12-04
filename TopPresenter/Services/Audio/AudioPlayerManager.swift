@@ -44,20 +44,33 @@ final class AudioPlayerManager {
 
     // MARK: - Playback Controls
 
-    func loadAudio(url: URL) {
+    /// Load a file for playback. Returns false when it cannot be opened.
+    @discardableResult
+    func loadAudio(url: URL) -> Bool {
         stop()
 
         do {
-            audioPlayer = try AVAudioPlayer(contentsOf: url)
-            audioPlayer?.prepareToPlay()
-            audioPlayer?.volume = isMuted ? 0 : volume
-            audioPlayer?.enableRate = true
-            audioPlayer?.rate = playbackSpeed
-            duration = audioPlayer?.duration ?? 0
+            let player = try AVAudioPlayer(contentsOf: url)
+            // enableRate has to be set BEFORE prepareToPlay; set after it, the
+            // rate is ignored and the Speed control did nothing.
+            player.enableRate = true
+            player.prepareToPlay()
+            player.volume = isMuted ? 0 : volume
+            player.rate = playbackSpeed
+            audioPlayer = player
+            duration = player.duration
             currentTime = 0
             currentFileName = url.lastPathComponent
+            return true
         } catch {
+            // Drop the previous track as well: it used to survive the failed
+            // load, so the play() that followed restarted the last song.
+            audioPlayer = nil
+            duration = 0
+            currentTime = 0
+            currentFileName = ""
             print("Error loading audio: \(error.localizedDescription)")
+            return false
         }
     }
 

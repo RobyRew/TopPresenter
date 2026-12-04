@@ -15,8 +15,15 @@ final class LibraryManager {
     var selectedBibleModule: BibleModule?
     var selectedBook: BibleBook?
     var selectedChapter: BibleChapter? {
-        didSet { refreshCachedVerses() }
+        didSet {
+            if selectedChapter?.id != oldValue?.id { autoFillPageStarts.removeAll() }
+            refreshCachedVerses()
+        }
     }
+    /// First verses of the auto-fill pages stepped forward from in this
+    /// chapter, so ← returns to the page that was shown. Stepping back by the
+    /// CURRENT page's size refilled a page that had never been shown.
+    @ObservationIgnored private var autoFillPageStarts: [UUID] = []
     var selectedVerses: [BibleVerse] = [] {
         didSet { selectedVerseIDs = Set(selectedVerses.map(\.id)) }
     }
@@ -122,6 +129,9 @@ final class LibraryManager {
     /// Nil whenever there is nothing auditioning.
     var mediaScrubFrame: NSImage?
 
+    /// The collection the Songs list shows (nil = all of them).
+    var songCollectionFilter: UUID?
+
     // MARK: - Schedule State
     /// The session highlighted in the Schedule view — drives the tab title.
     var selectedSchedule: ServiceSchedule?
@@ -132,6 +142,7 @@ final class LibraryManager {
     /// first book, first verse. Missing pieces in the new module are dropped.
     func selectModule(_ module: BibleModule) {
         let wantBook = selectedBook?.bookNumber
+        let wantCanon = selectedBook?.canonicalNumber
         let wantChapter = selectedChapter?.chapterNumber
         let wantVerses = selectedVerses.map { $0.verseNumber }
 
@@ -143,9 +154,13 @@ final class LibraryManager {
             selectedBook = nil; selectedChapter = nil; selectedVerses = []
             return
         }
-        // Same book number if present, else the first book.
-        let book = books.first { $0.bookNumber == wantBook } ?? books[0]
-        let keptBook = (book.bookNumber == wantBook)
+        // The same BOOK, identified by name (see BibleBook.canonicalNumber);
+        // the raw number only when the book cannot be identified. Else the
+        // first book.
+        let match = wantCanon.map { canon in books.first { $0.canonicalNumber == canon } }
+            ?? books.first { $0.bookNumber == wantBook }
+        let book = match ?? books[0]
+        let keptBook = match != nil
         selectedBook = book
 
         let chapters = book.sortedChapters
@@ -237,17 +252,24 @@ final class LibraryManager {
             guard let firstVerse = selectedVerses.first,
                   let startIdx = sorted.firstIndex(where: { $0.id == firstVerse.id }) else { return }
 
-            let newStart = startIdx + (direction > 0 ? blockSize : -blockSize)
-
-            if newStart >= sorted.count {
+            let newStart: Int
+            if direction > 0 {
+                newStart = startIdx + blockSize
                 // Past end of chapter — caller should handle cross-chapter via
                 // canAdvanceToNextChapter / advanceToNextChapter
-                return
-            }
-            if newStart < 0 {
+                if newStart >= sorted.count { return }
+                autoFillPageStarts.append(sorted[startIdx].id)
+            } else {
                 // Before start of chapter — caller should handle via
-                // canReturnToPreviousChapter / returnToPreviousChapter
-                return
+                // canReturnToPreviousChapter / returnToPreviousChapter. Only
+                // from the FIRST verse: a page starting at verse 3 used to
+                // cross into the previous chapter, and 1-2 could not be reached.
+                guard startIdx > 0 else { return }
+                var previous: Int?
+                while let id = autoFillPageStarts.popLast() {
+                    if let i = sorted.firstIndex(where: { $0.id == id }), i < startIdx { previous = i; break }
+                }
+                newStart = previous ?? max(startIdx - blockSize, 0)
             }
             selectedVerses = [sorted[newStart]]
             // Don't clear isAutoFillActive — the view re-runs autoFill after this
@@ -278,8 +300,7 @@ final class LibraryManager {
             let blockSize = max(selectedVerses.count, 1)
             guard let firstVerse = selectedVerses.first,
                   let startIdx = sorted.firstIndex(where: { $0.id == firstVerse.id }) else { return false }
-            let newStart = startIdx + (direction > 0 ? blockSize : -blockSize)
-            return newStart >= 0 && newStart < sorted.count
+            return direction > 0 ? startIdx + blockSize < sorted.count : startIdx > 0
         }
 
         let anchor = direction > 0 ? selectedVerses.last : selectedVerses.first
@@ -346,10 +367,17 @@ final class LibraryManager {
         guard let chapter = selectedChapter, let book = chapter.book else { return }
         let chapters = book.sortedChapters
 
+        // The last PAGE, not the last verse alone: auto-fill refills forward
+        // from the selection, so starting at the last verse showed one verse.
+        let block = max(selectedVerses.count, 1)
+        func selectLastPage() {
+            let verses = cachedSortedVerses
+            selectedVerses = verses.isEmpty ? [] : [verses[max(verses.count - block, 0)]]
+        }
         if let idx = chapters.firstIndex(where: { $0.id == chapter.id }), idx - 1 >= 0 {
             let prev = chapters[idx - 1]
             selectedChapter = prev
-            selectedVerses = cachedSortedVerses.last.map { [$0] } ?? []
+            selectLastPage()
             return
         }
         // Previous book's last chapter
@@ -361,7 +389,7 @@ final class LibraryManager {
                 selectedBook = prevBook
                 if let lastChapter = prevBook.sortedChapters.last {
                     selectedChapter = lastChapter
-                    selectedVerses = cachedSortedVerses.last.map { [$0] } ?? []
+                    selectLastPage()
                 }
             }
         }

@@ -48,7 +48,10 @@ nonisolated enum ImportScanner {
         /// the one that keeps a stray tree cheap. Raised with the rest: a
         /// corpus of extensionless OpenSong files is a real thing, and 400
         /// silently skipped everything past the first few hundred.
-        var maxProbes = 20_000
+        /// As many as candidates: each probe already reads at most
+        /// `maxProbeBytes`, and an OpenSong library of 40 000 files stopped at
+        /// 20 000 with nothing said.
+        var maxProbes = 100_000
         /// An OpenSong file is a few KB of XML. Anything past this is not one,
         /// and reading it would be pure cost.
         var maxProbeBytes = 2 * 1024 * 1024
@@ -86,6 +89,7 @@ nonisolated enum ImportScanner {
         case depth(Int)
         case candidates(Int)
         case entries(Int)
+        case probes(Int)
         case cancelled
 
         var message: String {
@@ -95,6 +99,9 @@ nonisolated enum ImportScanner {
                               comment: "Import scan truncation")
             case .candidates(let limit):
                 return String(localized: "More than \(limit) files were found; the rest were skipped.",
+                              comment: "Import scan truncation")
+            case .probes(let limit):
+                return String(localized: "More than \(limit) files without an extension were checked; the rest were skipped.",
                               comment: "Import scan truncation")
             case .entries(let limit):
                 return String(localized: "More than \(limit) entries were examined; the scan stopped there.",
@@ -159,7 +166,10 @@ nonisolated enum ImportScanner {
         /// package got opened. Three cheap refusals come before the read, and
         /// the read itself is a mapped prefix, not the file.
         func extensionlessFileIsImportable(_ url: URL) -> Bool {
-            guard probesUsed < budget.maxProbes else { return false }
+            guard probesUsed < budget.maxProbes else {
+                note(.probes(budget.maxProbes))
+                return false
+            }
             guard !Self.neverProbedNames.contains(url.lastPathComponent.lowercased()) else { return false }
             let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
             guard size > 0, size <= budget.maxProbeBytes else { return false }

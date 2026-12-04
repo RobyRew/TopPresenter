@@ -22,6 +22,10 @@ struct SessionItemPayload: Codable, Equatable {
     var chapter = 0
     var verseStart = 0
     var verseEnd = 0
+    /// The module the passage was added from. Resolved before the
+    /// abbreviation, which two installed editions can share. "" for items made
+    /// before this existed, and for items from another library.
+    var moduleID = ""
 
     // Song — HistoryStore.songKey + display title; optional specific arrangement.
     var songKey = ""
@@ -48,6 +52,7 @@ struct SessionItemPayload: Codable, Equatable {
         chapter = try c.decodeIfPresent(Int.self, forKey: .chapter) ?? 0
         verseStart = try c.decodeIfPresent(Int.self, forKey: .verseStart) ?? 0
         verseEnd = try c.decodeIfPresent(Int.self, forKey: .verseEnd) ?? 0
+        moduleID = try c.decodeIfPresent(String.self, forKey: .moduleID) ?? ""
         songKey = try c.decodeIfPresent(String.self, forKey: .songKey) ?? ""
         songTitle = try c.decodeIfPresent(String.self, forKey: .songTitle) ?? ""
         songID = try c.decodeIfPresent(String.self, forKey: .songID) ?? ""
@@ -79,7 +84,7 @@ struct SessionItemPayload: Codable, Equatable {
 enum SessionItemDraft {
     case bible(translation: String, bookNumber: Int, bookName: String,
                chapter: Int, verseStart: Int, verseEnd: Int,
-               displayReference: String, snapshotText: String)
+               displayReference: String, snapshotText: String, moduleID: UUID? = nil)
     /// Whole song + optional specific arrangement; slides derive at present time.
     case song(Song, version: SongVersion?)
     case media(MediaItem)
@@ -90,7 +95,7 @@ enum SessionItemDraft {
 // MARK: - Present-time resolution result
 
 enum SessionResolution {
-    case bible(text: String, reference: String, translationName: String)
+    case bible(text: String, reference: String, translationName: String, moduleID: UUID?)
     case song(Song, version: SongVersion?)
     case media(MediaItem)
     case text(title: String, content: String)

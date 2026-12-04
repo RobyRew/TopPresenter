@@ -137,7 +137,7 @@ struct MainControlView: View {
                 .sheet(isPresented: $showBatchExport) {
                     BatchExportSheet()
                 }
-                .sheet(isPresented: $showLayoutEditor) {
+                .sheet(isPresented: $showLayoutEditor, onDismiss: syncEditedProfile) {
                     LayoutEditorSheet()
                 }
                 .onKeyWindowNotification(.openLayoutEditor) { _ in
@@ -200,9 +200,14 @@ struct MainControlView: View {
         // The module you're in decides which layout profile the right bar,
         // preview Edit Mode and Editor de Teme operate on.
         .onChange(of: appState.selectedSidebarItem, initial: true) {
-            if let key = appState.selectedSidebarItem.layoutProfileKey {
-                presentationManager.activeProfileKey = key
-            }
+            syncEditedProfile()
+        }
+        // The profile is app-wide, and each window has its own module: the
+        // window that becomes key takes it back. Opening a tab while in Songs
+        // set it to the new tab's Bible, and the Songs window's right bar then
+        // edited the Bible profile.
+        .onKeyWindowNotification(NSWindow.didBecomeKeyNotification) { _ in
+            syncEditedProfile()
         }
         // Keep the ⌘K verse full-text index pointed at the ACTIVE translation.
         .onChange(of: libraryManager.selectedBibleModule?.id, initial: true) { _, id in
@@ -446,6 +451,14 @@ struct MainControlView: View {
         .allowsHitTesting(false)
     }
 
+    /// The profile the right bar, preview Edit Mode and Editor de Teme operate
+    /// on follows the module this window shows.
+    private func syncEditedProfile() {
+        if let key = appState.selectedSidebarItem.layoutProfileKey {
+            presentationManager.activeProfileKey = key
+        }
+    }
+
     private func handleDrop(providers: [NSItemProvider]) {
         // Provider callbacks arrive on arbitrary threads — collect behind a lock.
         let collected = OSAllocatedUnfairLock(initialState: [URL]())
@@ -471,7 +484,11 @@ struct MainControlView: View {
             // went to a different sheet, and unknown files raised a third
             // dialog — three outcomes from one gesture, none of which showed
             // what was about to happen.
-            NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["urls": urls])
+            //
+            // Straight into THIS window's sheet: the broadcast was heard only
+            // by the key window, and a drag from Finder leaves Finder key, so
+            // the drop was accepted and then nothing opened.
+            importRequest = ImportRequest(urls: urls)
         }
     }
 
@@ -825,13 +842,12 @@ struct MainControlView: View {
     private var songCollectionPicker: some View {
         Picker(
             String(localized: "Collection", comment: "Toolbar picker label"),
+            // The filter the song list itself uses (nil = all). This picker set
+            // the selected collection instead: the list did not change, the
+            // selected song was cleared and "All Collections" did nothing.
             selection: Binding(
-                get: { libraryManager.selectedSongCollection?.id },
-                set: { newID in
-                    if let id = newID, let coll = songCollections.first(where: { $0.id == id }) {
-                        libraryManager.selectCollection(coll)
-                    }
-                }
+                get: { libraryManager.songCollectionFilter },
+                set: { libraryManager.songCollectionFilter = $0 }
             )
         ) {
             Text(String(localized: "All Collections", comment: "Picker option"))

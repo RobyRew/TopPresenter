@@ -19,21 +19,26 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw SongImportError.emptyFile }
-        // Windows-1250 before Latin-1: Latin-1 decodes ANY bytes, so a Romanian
-        // text saved on Windows came in with ș and ț as other characters.
-        guard let content = String(data: data, encoding: .utf8)
-                ?? String(data: data, encoding: .windowsCP1250)
-                ?? String(data: data, encoding: .isoLatin1) else {
+        guard let content = TextFileDecoding.decode(data) else {
             throw SongImportError.parsingFailed("Unreadable text encoding")
         }
         return Self.parse(content: content, fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
     }
 
     static func parse(content: String, fallbackTitle: String) -> SongImportResult {
-        let normalized = content.replacingOccurrences(of: "\r\n", with: "\n")
-        let blocks = normalized.components(separatedBy: "\n\n")
-            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-            .filter { !$0.isEmpty }
+        // Stanzas are separated by a blank line, and a line holding only
+        // spaces or tabs is blank too: such lines used to merge two stanzas.
+        let lines = TextFileDecoding.lines(content)
+        var blocks: [String] = []
+        var current: [String] = []
+        for line in lines {
+            if line.trimmingCharacters(in: .whitespaces).isEmpty {
+                if !current.isEmpty { blocks.append(Self.block(current)); current = [] }
+            } else {
+                current.append(line)
+            }
+        }
+        if !current.isEmpty { blocks.append(Self.block(current)) }
 
         var sections: [SongImportSection] = []
         var counters: [String: Int] = [:]
@@ -67,6 +72,10 @@ nonisolated final class PlainTextSongImporter: SongImporter {
             title: title, author: "", copyright: "", ccliNumber: "", key: "", tempo: "",
             songNumber: "", tags: "", verses: [], versions: [version]
         )
+    }
+
+    private static func block(_ lines: [String]) -> String {
+        lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     private static func detectLabel(_ raw: String) -> (type: String, label: String)? {

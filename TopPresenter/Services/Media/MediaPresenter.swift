@@ -13,15 +13,28 @@ import AVFoundation
 
 enum MediaPresenter {
     /// Present a media item on the live output (image/video) or play it (audio).
+    /// `page`: for a PDF, the zero-based page to show (a session steps them).
     static func present(_ item: MediaItem,
                         pm: PresentationManager,
                         video: VideoPlayerService,
-                        audio: AudioPlayerManager) {
+                        audio: AudioPlayerManager,
+                        page: Int = 0) {
+        let kind = MediaKind(rawValue: item.mediaType) ?? .image
+        // A freeze holds the output as it is. A video used to be loaded and
+        // played before showMedia's freeze check, which swapped a frozen clip
+        // for the new one, or played its sound under a frozen slide. Audio
+        // never takes the output, so it still plays.
+        if pm.isFrozen, kind != .audio { return }
         guard let url = item.resolvedURL else { return }
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
-        switch MediaKind(rawValue: item.mediaType) ?? .image {
+        // Another file starts at 100%, centred: the zoom and pan set for the
+        // previous photo carried over (and survived relaunch). Re-presenting
+        // the same file keeps its framing.
+        if kind != .audio, pm.liveContent.mediaURL != url { pm.resetMediaFraming() }
+
+        switch kind {
         case .image:
             pm.showMedia(kind: "image", url: url)
         case .video:
@@ -30,10 +43,9 @@ enum MediaPresenter {
             video.play()
             pm.showMedia(kind: "video", url: url)
         case .audio:
-            audio.loadAudio(url: url)
-            audio.play()
+            if audio.loadAudio(url: url) { audio.play() }
         case .document:
-            pm.showDocument(url: url, page: 0)
+            pm.showDocument(url: url, page: page)
         }
         backfillDurationIfNeeded(item, url: url)
     }

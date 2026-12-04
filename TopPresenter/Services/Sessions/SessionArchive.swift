@@ -80,6 +80,9 @@ struct SessionArchive: Codable {
 
 // MARK: - Export / Import service
 
+/// What importing one session file did.
+enum SessionImportOutcome: Equatable { case imported, replaced, skipped }
+
 enum SessionArchiveService {
     /// nonisolated: an immutable constant that `ImportCatalog` derives its
     /// session entry from, so the extension is written down exactly once.
@@ -115,13 +118,23 @@ enum SessionArchiveService {
 
     /// The identity of a session already in the library.
     static func identity(of schedule: ServiceSchedule) -> SessionIdentity {
-        SessionIdentity(
+        let items = schedule.sortedItems
+        return SessionIdentity(
             sessionID: schedule.portableID,
             name: schedule.name,
             dateISO: ISO8601DateFormatter().string(from: schedule.date),
-            itemCount: schedule.items.count,
-            itemTypes: schedule.sortedItems.map(\.itemType)
+            itemCount: items.count,
+            itemTypes: items.map(\.itemType),
+            itemsDigest: itemsDigest(items.map { ($0.itemType, $0.title, $0.subtitle, $0.content) })
         )
+    }
+
+    /// What a session's items say, in order. Payloads are left out: a media
+    /// payload is re-linked to the local library on import, so it never
+    /// matches the sender's.
+    static func itemsDigest(_ items: [(type: String, title: String, subtitle: String, content: String)]) -> String {
+        items.map { [$0.type, $0.title, $0.subtitle, $0.content].joined(separator: "\u{1F}") }
+            .joined(separator: "\u{1E}")
     }
 
     /// Import a .tpschedule: recreates the session + items, re-linking media
@@ -129,9 +142,14 @@ enum SessionArchiveService {
     /// session and the media names that did NOT resolve (for the user alert).
     /// - Parameter run: shared caches for a BATCH. Without one this reads every
     ///   session AND the entire media library per file — see `ImportRun`.
+    /// - Parameter policy: what to do with a session that is already here
+    ///   with other items: `.replace` rewrites its items, `.skip` keeps it,
+    ///   `.keepBoth` adds a separate copy. The import sheet's choice used to be
+    ///   ignored.
     @discardableResult
-    static func importSession(_ data: Data, context: ModelContext, run: ImportRun? = nil)
-        throws -> (schedule: ServiceSchedule, unresolvedMedia: [String]) {
+    static func importSession(_ data: Data, context: ModelContext, run: ImportRun? = nil,
+                              policy: DuplicatePolicy = .replace)
+        throws -> (schedule: ServiceSchedule, unresolvedMedia: [String], outcome: SessionImportOutcome) {
         // Identity check FIRST, strictly: the resilient archive decoder defaults
         // missing keys, so it would happily "decode" foreign JSON. The format
         // marker must actually be present (same keying as the Bible/Song imports).
@@ -166,28 +184,56 @@ enum SessionArchiveService {
             existing = (try? context.fetch(FetchDescriptor<ServiceSchedule>())) ?? []
             existingIdentities = existing.map(identity(of:))
         }
+        let ordered = archive.items.sorted { $0.order < $1.order }
         let incoming = SessionIdentity(
             sessionID: archive.sessionID,
             name: archive.name,
             dateISO: archive.dateISO,
             itemCount: archive.items.count,
-            itemTypes: archive.items.sorted { $0.order < $1.order }.map(\.itemType)
+            itemTypes: ordered.map(\.itemType),
+            itemsDigest: itemsDigest(ordered.map { ($0.itemType, $0.title, $0.subtitle, $0.content) })
         )
         let verdict = DuplicateResolver.verdict(for: incoming, against: existingIdentities)
-        if case .identical(let match) = verdict {
-            return (existing[match.existingIndex], [])
+        var replacing: ServiceSchedule?
+        var keepingBoth = false
+        switch verdict {
+        case .identical(let match):
+            return (existing[match.existingIndex], [], .skipped)
+        case .sameIdentityDifferentContent(let match):
+            switch policy {
+            case .skip, .ask: return (existing[match.existingIndex], [], .skipped)
+            case .keepBoth: keepingBoth = true
+            case .replace, .merge, .addAsVersion: replacing = existing[match.existingIndex]
+            }
+        case .unique, .probable:
+            break
         }
 
-        let schedule = ServiceSchedule(
-            name: archive.name.isEmpty
-                ? String(localized: "Sesiune importată", comment: "Default imported session name")
-                : archive.name,
-            date: date, notes: archive.notes,
-            // Carry the sender's identity, so this session stays ONE session no
-            // matter how many libraries it passes through.
-            sourceSessionID: archive.sessionID
-        )
-        context.insert(schedule)
+        let name = archive.name.isEmpty
+            ? String(localized: "Sesiune importată", comment: "Default imported session name")
+            : archive.name
+        let schedule: ServiceSchedule
+        if let target = replacing {
+            // Same session, new running order: its items are rewritten in
+            // place, so it keeps its id and its place in the list.
+            let old = target.items
+            target.items.removeAll()
+            for item in old { context.delete(item) }
+            target.name = name
+            target.date = date
+            target.notes = archive.notes
+            schedule = target
+        } else {
+            schedule = ServiceSchedule(
+                name: name, date: date, notes: archive.notes,
+                // Carry the sender's identity, so this session stays ONE session
+                // no matter how many libraries it passes through. A copy kept
+                // beside the original takes its own, or later imports would
+                // match whichever of the two was fetched first.
+                sourceSessionID: keepingBoth ? "" : archive.sessionID
+            )
+            context.insert(schedule)
+        }
 
         if let run, run.localMedia == nil {
             run.localMedia = (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
@@ -225,11 +271,16 @@ enum SessionArchiveService {
         // identity has to be taken HERE, after the items are attached: it counts
         // them and lists their types.
         if let run {
-            run.knownSessions?.append(schedule)
-            run.knownSessionIdentities.append(identity(of: schedule))
+            if replacing != nil, let i = run.knownSessions?.firstIndex(where: { $0.id == schedule.id }),
+               i < run.knownSessionIdentities.count {
+                run.knownSessionIdentities[i] = identity(of: schedule)
+            } else {
+                run.knownSessions?.append(schedule)
+                run.knownSessionIdentities.append(identity(of: schedule))
+            }
         }
 
         try context.save()
-        return (schedule, unresolved)
+        return (schedule, unresolved, replacing == nil ? .imported : .replaced)
     }
 }

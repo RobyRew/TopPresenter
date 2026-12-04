@@ -13,6 +13,7 @@ import UniformTypeIdentifiers
 /// slide filmstrip (right).
 struct SongsView: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(LibraryTaskRunner.self) private var libraryTasks
     @Environment(LibraryManager.self) private var libraryManager
     @Environment(PresentationManager.self) private var presentationManager
     @Environment(AppState.self) private var appState
@@ -117,15 +118,20 @@ struct SongsView: View {
         .padding()
     }
 
+    /// Through the library task runner, off the main thread, like the
+    /// collection menu's delete. This cascaded on the main context: every
+    /// song, version, section and verse of the collection faulted in and saved
+    /// in one transaction, which froze the window for minutes on a scraped
+    /// collection of thousands of songs.
     private func deleteCollection(_ collection: SongCollection) {
-        if libraryManager.selectedSongCollection?.id == collection.id {
-            libraryManager.selectedSongCollection = nil
-            libraryManager.selectedSong = nil
-            libraryManager.selectedSongVerse = nil
+        if libraryTasks.isBusy {
+            appState.showError(
+                String(localized: "Collection not deleted", comment: "Alert title"),
+                message: String(localized: "Another library task is still running. Try again when it finishes.",
+                                comment: "Alert message"))
+            return
         }
-        modelContext.delete(collection)
-        try? modelContext.save()
-        Notification.Name.postLibraryChange(.song)
+        libraryTasks.deleteSongCollections([collection], clearing: libraryManager)
     }
 }
 
@@ -199,7 +205,12 @@ struct SongListPanel: View {
     }
     @State private var sortKey: SongSortKey = .title
     @State private var languageFilter = ""        // "" = all
-    @State private var collectionFilter: UUID?    // nil = all
+    /// nil = all. On the library manager, so the toolbar's collection picker
+    /// and this list filter by the same value.
+    private var collectionFilter: UUID? {
+        get { libraryManager.songCollectionFilter }
+        nonmutating set { libraryManager.songCollectionFilter = newValue }
+    }
     @State private var onlyWithMedia = false
     @State private var onlyVerified = false
     /// Grid cell under the pointer — reveals its pin toggle on hover.
@@ -1106,7 +1117,8 @@ func buildSongSlides(version: SongVersion, maxLines: Int, bilingual: Bool, langu
     // from the section KIND in the app's language instead, and verses say where
     // they are in the song („2/4").
     let displayLabels = songSectionLabelsInAppLanguage
-        ? SongSectionLabeling.labels(forTypes: arranged.map(\.type))
+        ? SongSectionLabeling.labels(forTypes: arranged.map(\.type), keys: arranged.map(\.sectionKey),
+                                     storedLabels: arranged.map(\.label))
         : arranged.map(\.label)
     let sections = zip(arranged, displayLabels).map { section, displayLabel -> (key: String, label: String, type: String, lines: [String], richLines: [SongLine]) in
         let source = section.lines
@@ -1421,6 +1433,7 @@ struct SongSlideFilmstrip: View {
         if libraryManager.songSlideText == slide.text { libraryManager.selectSongSlide(text: "", label: "", index: 0, count: 0) }
         try? modelContext.save()
         Notification.Name.postSongChange([song.id])
+        presentationManager.refreshLiveSong(song)
     }
 
     private func select(_ slide: SongSlide) {
@@ -1633,7 +1646,28 @@ func resolveRepeat(versionStyle: String, globalBracket: String, globalCount: Str
     }
 }
 
+/// Song editors pause autosave on the shared main context while open, so
+/// Cancel can undo exactly. Counted: with an editor open in two windows, the
+/// second one to close restored the "off" it had captured from the first, and
+/// autosave stayed off for the rest of the session.
+@MainActor enum EditorAutosavePause {
+    private static var depth = 0
+    private static var saved = true
+
+    static func begin(_ context: ModelContext) {
+        if depth == 0 { saved = context.autosaveEnabled }
+        depth += 1
+        context.autosaveEnabled = false
+    }
+
+    static func end(_ context: ModelContext) {
+        depth = max(depth - 1, 0)
+        if depth == 0 { context.autosaveEnabled = saved }
+    }
+}
+
 struct SongEditorSheet: View {
+    @Environment(PresentationManager.self) private var presentationManager
     @Bindable var song: Song
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
@@ -1657,7 +1691,6 @@ struct SongEditorSheet: View {
     /// plain rollback would no longer land on the opening state.
     @State private var savedElsewhere = false
     @State private var isSavingHere = false
-    @State private var autosaveBefore = true
     /// Shown instead of closing when „Gata" could not save.
     @State private var saveError: String?
     /// „Gata" saved or „Renunță" reverted. A sheet closed any other way (its
@@ -1694,15 +1727,14 @@ struct SongEditorSheet: View {
             // nothing has to be torn down and rebuilt to undo it. Saving first
             // makes that baseline the current state of everything else.
             try? modelContext.save()
-            autosaveBefore = modelContext.autosaveEnabled
-            modelContext.autosaveEnabled = false
+            EditorAutosavePause.begin(modelContext)
             openTitle = song.title
             ensureVersion()
             if openSnapshot.isEmpty { openSnapshot = (try? ExportService.exportSongToTopPresenterJSON(song)) ?? "" }
         }
         .onDisappear {
-            if !finished, modelContext.hasChanges { modelContext.rollback() }
-            modelContext.autosaveEnabled = autosaveBefore
+            if !finished, modelContext.hasChanges { undoEdits() }
+            EditorAutosavePause.end(modelContext)
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
             guard !isSavingHere, (note.object as? ModelContext) === modelContext else { return }
@@ -2409,6 +2441,7 @@ struct SongEditorSheet: View {
         // happens to rebuild the index. Named, so ONE entry is re-projected
         // rather than the whole library.
         Notification.Name.postSongChange([song.id])
+        presentationManager.refreshLiveSong(song)
         return true
     }
 
@@ -2454,15 +2487,44 @@ struct SongEditorSheet: View {
             return
         }
         let selectedVersion = libraryManager.selectedSongVersion?.id
-        if savedElsewhere, let result = TopPresenterSongImporter.result(fromJSON: openSnapshot) {
+        undoEdits()
+        resyncSelection(keeping: selectedVersion)
+        Notification.Name.postSongChange([song.id])
+    }
+
+    /// Back to the song as it was when the sheet opened. A rollback is exact,
+    /// but it is a rollback of the SHARED main context: it is used only while
+    /// every unsaved change there is this song's, or it would also discard
+    /// what another window has not saved yet (custom-slide text typed with
+    /// autosave paused). Otherwise the song is rebuilt from the snapshot taken
+    /// at open, and saved with the rest.
+    private func undoEdits() {
+        if !savedElsewhere, onlyThisSongIsUnsaved {
+            modelContext.rollback()
+        } else if let result = TopPresenterSongImporter.result(fromJSON: openSnapshot) {
             ImportService.applyResult(result, to: song, modelContext: modelContext,
                                       preservesTimestamps: true, preservingVersionIDs: true)
             try? modelContext.save()
-        } else {
-            modelContext.rollback()
         }
-        resyncSelection(keeping: selectedVersion)
-        Notification.Name.postSongChange([song.id])
+    }
+
+    private var onlyThisSongIsUnsaved: Bool {
+        let pending = modelContext.insertedModelsArray + modelContext.changedModelsArray
+            + modelContext.deletedModelsArray
+        let id = song.id
+        return pending.allSatisfy { model in
+            switch model {
+            case let s as Song: return s.id == id
+            // Detached before deletion by the editor, so no parent = this song's.
+            case let v as SongVersion: return v.song == nil || v.song?.id == id
+            case let s as SongSection: return s.version == nil || s.version?.song == nil || s.version?.song?.id == id
+            case let v as SongVerse: return v.song == nil || v.song?.id == id
+            // Touched through the song's own relationships (a new songbook, a
+            // collection's inverse array).
+            case is Songbook, is SongCollection: return true
+            default: return false
+            }
+        }
     }
 
     /// Point the library's selection back at live objects of this song: the

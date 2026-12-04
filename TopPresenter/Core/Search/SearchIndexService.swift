@@ -1192,6 +1192,11 @@ final class SearchIndex {
     private(set) var verses: [VerseIndexEntry] = []
     private(set) var verseTokens: TokenIndex = .empty
     private(set) var activeVerseModuleID: UUID?
+    /// The module `verses`, `books` and `verseTokens` belong to. It lags
+    /// `activeVerseModuleID` while a switch decodes or walks the new module, and
+    /// readers check it: the palette used to serve the previous translation's
+    /// verses labelled with the new one.
+    private(set) var publishedVerseModuleID: UUID?
     private(set) var isBuilding = false
     private(set) var isIndexingVerses = false
     /// songKey → distinct presentation sessions — palette popularity ranking.
@@ -1334,6 +1339,8 @@ final class SearchIndex {
                                              from: current.entries, except: ids))
                 }.value
                 publishSongs(next, ranks: ranks, rules: rules)
+                pushSpotlightSongChanges(Array(fresh.values),
+                                         removed: ids.filter { fresh[$0] == nil })
             } else {
                 let next = await builder.buildSongState()
                 let ranks = await Task.detached(priority: .userInitiated) {
@@ -1355,9 +1362,10 @@ final class SearchIndex {
         if batch.touchesBibles {
             revalidateVerseCaches()
         }
-        // Spotlight mirrors the projections. Songs only after a FULL rebuild:
-        // re-pushing 40 000 items for one edit is the work the incremental
-        // path exists to avoid, and a media change has nothing to do with songs.
+        // Spotlight mirrors the projections. All songs only after a FULL
+        // rebuild: re-pushing 40 000 items for one edit is the work the
+        // incremental path exists to avoid (it pushes just the songs it
+        // rebuilt), and a media change has nothing to do with songs.
         if songsRebuiltFully || batch.touchesSessions {
             pushSpotlight(songs: songsRebuiltFully ? songs : nil,
                           sessions: batch.touchesSessions || songsRebuiltFully ? sessions : nil)
@@ -1417,12 +1425,29 @@ final class SearchIndex {
         }
     }
 
+    /// The songs one incremental apply rebuilt or removed. The push in flight
+    /// is NOT cancelled: a full push stopped between batches leaves the domain
+    /// half-filled, so this small one queues behind it.
+    private func pushSpotlightSongChanges(_ changed: [SongIndexEntry], removed: [UUID]) {
+        guard !changed.isEmpty || !removed.isEmpty else { return }
+        let previous = spotlightTask
+        spotlightTask = Task.detached(priority: .utility) {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            await SpotlightIndexer.update(songs: changed, removing: removed)
+        }
+    }
+
     /// O(1) capture for the palette's detached query.
-    func snapshot() -> PaletteSnapshot {
+    /// `verseModule`: the translation the caller shows. When the published
+    /// verses belong to another module (a switch still decoding), the snapshot
+    /// carries none, rather than another translation's text.
+    func snapshot(verseModule wanted: UUID?) -> PaletteSnapshot {
         let rules = SongPriorityStore.shared.rules
+        let current = wanted != nil && wanted == publishedVerseModuleID
         return PaletteSnapshot(songs: songs, songTokens: songTokens,
-                               verses: verses, verseTokens: verseTokens,
-                               media: media, sessions: sessions, books: books,
+                               verses: current ? verses : [], verseTokens: current ? verseTokens : .empty,
+                               media: media, sessions: sessions, books: current ? books : [],
                                presentCounts: presentCounts,
                                priority: rules, ranks: rankTable(for: rules))
     }
@@ -1514,6 +1539,7 @@ final class SearchIndex {
         books = cache.books
         verses = cache.verses
         verseTokens = cache.tokens
+        publishedVerseModuleID = cache.moduleID
         isIndexingVerses = false
         versesGeneration += 1
         generation += 1
@@ -1528,6 +1554,7 @@ final class SearchIndex {
         verseTask?.cancel()
         verseWork?.cancel()
         activeVerseModuleID = nil
+        publishedVerseModuleID = nil
         books = []
         verses = []
         verseTokens = .empty

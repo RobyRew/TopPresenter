@@ -370,7 +370,7 @@ struct QuickSearchPalette: View {
             // next letter supersedes it.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let snapshot = index.snapshot()
+            let snapshot = index.snapshot(verseModule: libraryManager.selectedBibleModule?.id)
             let result = await Task.detached(priority: .userInitiated) {
                 PaletteSearch.run(trimmed, in: snapshot)
             }.value
@@ -384,6 +384,17 @@ struct QuickSearchPalette: View {
         .onKeyPress(.downArrow) { moveSelection(+1); return .handled }
         .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
         .onKeyPress(keys: [.return], phases: .down) { press in
+            // The results still belong to an earlier query (the debounce or
+            // the detached search has not caught up): search what was typed,
+            // now. A quick ⌘↩ after „ioan 3:16" projected 3:1, the previous
+            // query's top row.
+            if isSearching {
+                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+                hits = PaletteSearch.run(trimmed,
+                                         in: index.snapshot(verseModule: libraryManager.selectedBibleModule?.id))
+                selectedIndex = 0
+                expandedSections = []
+            }
             guard let result = selectedResult else { return .ignored }
             if press.modifiers.contains(.option) {
                 addToSession(result, schedule: nil)
@@ -718,7 +729,10 @@ struct QuickSearchPalette: View {
     }
 
     private func referenceVerses(_ r: BibleReferenceMatch) -> [VerseIndexEntry] {
-        index.verses.filter {
+        // Only the translation this window shows (see SearchIndex.snapshot).
+        guard let wanted = libraryManager.selectedBibleModule?.id,
+              index.publishedVerseModuleID == wanted else { return [] }
+        return index.verses.filter {
             $0.bookNumber == r.bookNumber && $0.chapter == r.chapter
                 && (r.verseStart == nil || ($0.verse >= r.verseStart! && $0.verse <= (r.verseEnd ?? r.verseStart!)))
         }
@@ -743,7 +757,8 @@ struct QuickSearchPalette: View {
         case .verse(let v):
             navigateBible(bookNumber: v.bookNumber, chapter: v.chapter, verse: v.verse)
         case .reference(let r):
-            navigateBible(bookNumber: r.bookNumber, chapter: r.chapter, verse: r.verseStart)
+            navigateBible(bookNumber: r.bookNumber, chapter: r.chapter, verse: r.verseStart,
+                          through: r.verseEnd)
         case .media(let m):
             appState.selectedSidebarItem = .media
             withModel(MediaItem.self, id: m.id) { libraryManager.selectedMediaItem = $0 }
@@ -767,6 +782,9 @@ struct QuickSearchPalette: View {
         case .verse(let v):
             presentVerses([v], bookName: v.bookName, chapter: v.chapter)
         case .reference(let r):
+            // A book or a whole chapter is somewhere to go, not one slide:
+            // ⌘↩ on „Ps 119" put 176 verses on screen at once.
+            guard r.verseStart != nil else { open(result); return }
             let verses = referenceVerses(r)
             guard !verses.isEmpty else { return }
             presentVerses(verses, bookName: r.bookName, chapter: r.chapter)
@@ -822,18 +840,28 @@ struct QuickSearchPalette: View {
         pm.showBibleVerse(text: text, reference: "\(projected) \(chapter):\(range)",
                           translationName: abbrev,
                           bookNumber: first.bookNumber, bookName: bookName, chapter: chapter,
-                          verseStart: first.verse, verseEnd: last.verse, translation: abbrev)
+                          verseStart: first.verse, verseEnd: last.verse, translation: abbrev,
+                          moduleID: module?.id)
     }
 
     /// Navigate the Bible browser to a book/chapter(/verse) in the active module.
-    private func navigateBible(bookNumber: Int, chapter: Int, verse: Int?) {
+    private func navigateBible(bookNumber: Int, chapter: Int, verse: Int?, through end: Int? = nil) {
         appState.selectedSidebarItem = .bible
         guard let module = libraryManager.selectedBibleModule,
               let book = module.books.first(where: { $0.bookNumber == bookNumber }) else { return }
         libraryManager.selectBook(book)
         guard let chap = book.chapters.first(where: { $0.chapterNumber == chapter }) else { return }
         libraryManager.selectChapter(chap)
-        if let verse, let v = chap.verses.first(where: { $0.verseNumber == verse }) {
+        guard let verse else { return }
+        // The whole range, so the next Show projects what was asked for; it
+        // used to select only the first verse of „1 Cor 13:4-7".
+        let last = max(end ?? verse, verse)
+        let range = chap.verses.filter { $0.verseNumber >= verse && $0.verseNumber <= last }
+            .sorted { $0.verseNumber < $1.verseNumber }
+        if range.count > 1 {
+            libraryManager.selectVerse(range[0])
+            libraryManager.selectedVerses = range
+        } else if let v = range.first {
             libraryManager.selectVerse(v)
         }
     }
@@ -886,7 +914,8 @@ struct QuickSearchPalette: View {
             withModel(ServiceSchedule.self, id: id) { libraryManager.selectedSchedule = $0 }
         case "verse", "reference":
             navigateBible(bookNumber: r.bookNumber, chapter: r.chapter,
-                          verse: r.verseStart > 0 ? r.verseStart : nil)
+                          verse: r.verseStart > 0 ? r.verseStart : nil,
+                          through: r.verseEnd > 0 ? r.verseEnd : nil)
         default:
             return
         }
@@ -1042,7 +1071,8 @@ struct QuickSearchPalette: View {
         return .bible(translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
                       bookNumber: first.bookNumber, bookName: first.bookName,
                       chapter: first.chapter, verseStart: first.verse, verseEnd: last.verse,
-                      displayReference: reference, snapshotText: snapshot)
+                      displayReference: reference, snapshotText: snapshot,
+                      moduleID: libraryManager.selectedBibleModule?.id)
     }
 
     private func recentSchedules(limit: Int = 8) -> [ServiceSchedule] {

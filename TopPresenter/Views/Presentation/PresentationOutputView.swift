@@ -243,12 +243,14 @@ struct PresentationOutputView: View {
     ) -> CGFloat? {
         guard style.autoFit else { return nil }
         return pm.fittedVerseFontSize(
-            text: text,
+            text: style.display(text),
             boxSize: rect.size,
             maxSize: CGFloat(style.fontSize) * fontScale,
             padding: CGFloat(style.padding) * fontScale,
             fontName: style.fontName,
-            lineSpacing: style.lineSpacing
+            lineSpacing: style.lineSpacing,
+            weight: style.weight,
+            tracking: CGFloat(style.tracking) * fontScale
         )
     }
 
@@ -313,7 +315,9 @@ struct PresentationOutputView: View {
             .font(style.font(at: size))
             .multilineTextAlignment(style.hAlign)
             .lineSpacing(style.lineSpacing * size * 0.1)
-            .minimumScaleFactor(fittedSize == nil ? 0.3 : 1.0)
+            // A little slack under a fitted size: AppKit's measurement and
+            // SwiftUI's layout can differ by a line, and cutting it off is worse.
+            .minimumScaleFactor(fittedSize == nil ? 0.3 : 0.9)
             .shadow(
                 color: style.shadowEnabled ? style.shadowColor : .clear,
                 radius: style.shadowEnabled ? style.shadowRadius * fontScale : 0,

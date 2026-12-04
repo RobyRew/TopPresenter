@@ -217,6 +217,25 @@ struct MainWindowRoot: View {
             let d = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.id == id })
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSchedule = nil }
         }
+        // The version, media item and collection too: other windows kept
+        // reading deleted objects through them.
+        if let version = libraryManager.selectedSongVersion {
+            let id = version.id
+            let d = FetchDescriptor<SongVersion>(predicate: #Predicate { $0.id == id })
+            let gone = (try? modelContext.fetchCount(d)) == 0
+            let foreign = libraryManager.selectedSong.map { song in !song.versions.contains { $0.id == id } } ?? false
+            if gone || foreign { libraryManager.selectedSongVersion = libraryManager.selectedSong?.activeVersion }
+        }
+        if let item = libraryManager.selectedMediaItem {
+            let id = item.id
+            let d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedMediaItem = nil }
+        }
+        if let collection = libraryManager.selectedSongCollection {
+            let id = collection.id
+            let d = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSongCollection = nil }
+        }
     }
 
     private func openFromSpotlight(kind: String, id: UUID) {

@@ -98,7 +98,18 @@ nonisolated final class USFMBibleImporter: BibleImporter {
     private func parseUSFMContent(_ content: String) -> ParsedUSFM {
         var result = ParsedUSFM()
 
-        let lines = content.components(separatedBy: .newlines)
+        // A verse may begin mid-line („\q1 \v 1 Ferice…", „\p … \v 5 …"): each
+        // `\v N` starts a line of its own. Verses were recognised only at the
+        // start of a line, so such a verse was dropped or glued onto the one
+        // before it.
+        let midLineVerse = try? NSRegularExpression(pattern: #"(?<=\S)\s*(?=\\v\s+\d)"#)
+        let lines = content.components(separatedBy: .newlines).flatMap { line -> [String] in
+            guard line.contains("\\v "), let midLineVerse else { return [line] }
+            let marked = midLineVerse.stringByReplacingMatches(
+                in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "\n")
+            return marked.components(separatedBy: "\n")
+        }
+        var skippingBook = false
 
         var currentBookID = ""
         var currentBookName = ""
@@ -121,6 +132,17 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                 let crossRefs = USFMNotes.crossRefs(currentVerseRaw)
                 if rich.woc { anyWoc = true }
                 if rich.runs?.contains(where: { $0.strong != nil }) == true { anyStrong = true }
+                if let last = verses.last, last.verseNumber == currentVerseNum {
+                    // Lettered parts ("2a", "2b") are one verse.
+                    let runs: [VerseRun]? = (last.runs == nil && rich.runs == nil)
+                        ? nil : (last.runs ?? [VerseRun(text: last.text)]) + [VerseRun(text: " ")]
+                            + (rich.runs ?? [VerseRun(text: text)])
+                    verses[verses.count - 1] = BibleImportVerse(
+                        verseNumber: currentVerseNum, text: last.text + " " + text, runs: runs,
+                        footnotes: ((last.footnotes ?? []) + footnotes).nilIfEmpty,
+                        crossReferences: ((last.crossReferences ?? []) + crossRefs).nilIfEmpty,
+                        hasWordsOfChrist: last.hasWordsOfChrist || rich.woc)
+                } else {
                 verses.append(BibleImportVerse(
                     verseNumber: currentVerseNum, text: text,
                     runs: rich.runs,
@@ -128,6 +150,7 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                     crossReferences: crossRefs.isEmpty ? nil : crossRefs,
                     hasWordsOfChrist: rich.woc
                 ))
+                }
             }
             currentVerseText = ""
             currentVerseRaw = ""
@@ -148,12 +171,11 @@ nonisolated final class USFMBibleImporter: BibleImporter {
 
         func finishBook() {
             finishChapter()
-            if !currentBookID.isEmpty && !chapters.isEmpty {
-                let testament = currentBookNumber <= 39 ? "OT" : "NT"
+            if !currentBookID.isEmpty && !chapters.isEmpty && !skippingBook {
                 result.books.append(BibleImportBook(
                     name: currentBookName,
                     bookNumber: currentBookNumber,
-                    testament: testament,
+                    testament: canonTestament(forBookNumber: currentBookNumber),
                     chapters: chapters
                 ))
             }
@@ -177,12 +199,23 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                 let bookCode = String(parts[0]).uppercased()
                 currentBookID = bookCode
 
+                // Front and back matter, glossaries and the like are not
+                // scripture and do not become books.
+                let nonScripture: Set<String> = ["FRT", "BAK", "OTH", "INT", "GLO", "CNC", "TDX", "NDX",
+                                                 "XXA", "XXB", "XXC", "XXD", "XXE", "XXF", "XXG"]
+                skippingBook = nonScripture.contains(bookCode)
                 if let info = USFMBookIDs.mapping[bookCode] {
                     currentBookName = info.name
                     currentBookNumber = info.number
+                } else if let extra = DeuterocanonicalBooks.book(usfm: bookCode) {
+                    currentBookName = extra.name
+                    currentBookNumber = extra.number
                 } else {
+                    // An unknown code goes after every known book. It took
+                    // `books.count + 1`, which is 1 in a one-book file: listed
+                    // and projected as Genesis.
                     currentBookName = bookCode
-                    currentBookNumber = result.books.count + 1
+                    currentBookNumber = 200 + result.books.count
                 }
 
                 // Sometimes the rest contains the translation name
@@ -227,7 +260,8 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                 let parts = rest.split(separator: " ", maxSplits: 1)
                 if let firstPart = parts.first {
                     let verseNumStr = String(firstPart).replacingOccurrences(of: "-.*", with: "", options: .regularExpression)
-                    currentVerseNum = Int(verseNumStr) ?? 0
+                    // "2a" is verse 2 (a lettered part), not a verse to drop.
+                    currentVerseNum = Int(verseNumStr.prefix { $0.isNumber }) ?? 0
                 }
 
                 // Text after the verse number
@@ -263,6 +297,13 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                         currentVerseRaw += " " + value
                     }
                     continue
+                }
+                // Any other marker inside a verse (\q4, \li3, \pi3, \w at the
+                // start of a line, alignment milestones…) carries verse text;
+                // such lines used to fall through and their words were lost.
+                if currentVerseNum > 0 {
+                    currentVerseText += " " + stripUSFMInlineMarkers(trimmed)
+                    currentVerseRaw += " " + trimmed
                 }
 
             } else {
@@ -309,6 +350,21 @@ nonisolated final class USFMBibleImporter: BibleImporter {
     private func stripUSFMInlineMarkers(_ text: String) -> String {
         var result = text
 
+        // Notes FIRST, whole: \f … \f*, \fe … \fe*, \x … \x*. These ran after
+        // the closing markers had been stripped, so they never matched, and the
+        // caller, the reference and the note's text stayed in the verse.
+        for note in [#"\\\+?f\s.*?\\\+?f\*"#, #"\\\+?fe\s.*?\\\+?fe\*"#, #"\\\+?x\s.*?\\\+?x\*"#] {
+            if let regex = try? NSRegularExpression(pattern: note, options: .dotMatchesLineSeparators) {
+                result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
+            }
+        }
+        // A word's attribute list, whole, up to its closing marker:
+        // \w grace|lemma="x" strong="G5485"\w*. Stopping at the first space
+        // left ` strong="G5485"` in the text.
+        if let regex = try? NSRegularExpression(pattern: #"\|[^\\]*"#) {
+            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
+        }
+
         // Remove character markers and their closing counterparts: \add ...\add*  → content kept
         // Pattern: \marker text\marker* — remove the markers, keep text
         let closingPattern = "\\\\\\+?[a-z]+\\d?\\*"
@@ -335,8 +391,9 @@ nonisolated final class USFMBibleImporter: BibleImporter {
             result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
         }
 
-        // Remove remaining backslash markers that weren't caught
-        let remainingPattern = "\\\\[a-z]+\\d?\\*?"
+        // Remove remaining backslash markers that weren't caught, milestones
+        // (\zaln-s, \qt1-s) and bare closers (\*) included.
+        let remainingPattern = "\\\\[a-z][a-z0-9-]*\\*?|\\\\\\*"
         if let regex = try? NSRegularExpression(pattern: remainingPattern) {
             result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
         }
@@ -568,4 +625,8 @@ nonisolated enum USFMNotes {
         return r.replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
             .trimmingCharacters(in: .whitespacesAndNewlines)
     }
+}
+
+private extension Array {
+    nonisolated var nilIfEmpty: [Element]? { isEmpty ? nil : self }
 }

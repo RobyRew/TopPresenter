@@ -111,7 +111,10 @@ nonisolated final class OpenLyricsImporter: SongImporter {
 
     private func classify(_ name: String, index: Int) -> (key: String, label: String, type: String) {
         let lower = name.lowercased()
-        let num = name.filter { $0.isNumber }
+        // Number AND part letter ("v1a", "v1b"): they are different verses.
+        // Only the digits were kept, so v1a and v1b shared key "v1" and one
+        // of them was never projected.
+        let num = String(lower.dropFirst()).filter { $0.isNumber || $0.isLetter }
         if lower.hasPrefix("c") {
             return (num.isEmpty ? "c" : "c\(num)", "Chorus\(num.isEmpty ? "" : " \(num)")", "chorus")
         } else if lower.hasPrefix("b") {
@@ -275,8 +278,14 @@ nonisolated private final class OpenLyricsParserDelegate: NSObject, XMLParserDel
 
     private func finalizeLine() {
         let text = currentLineText.trimmingCharacters(in: .whitespacesAndNewlines)
-        if !text.isEmpty || !currentLineChords.isEmpty {
-            currentLines.append(SongLine(text: text, chords: currentLineChords))
+        // Chord positions were counted in the untrimmed text, indentation
+        // included; shift them by what the trim removed.
+        let leading = currentLineText.prefix { $0.isWhitespace || $0.isNewline }.count
+        let chords = currentLineChords.map {
+            SongChord(sym: $0.sym, pos: min(max($0.pos - leading, 0), text.count))
+        }
+        if !text.isEmpty || !chords.isEmpty {
+            currentLines.append(SongLine(text: text, chords: chords))
         }
         currentLineText = ""
         currentLineChords = []
@@ -287,7 +296,9 @@ nonisolated private final class OpenLyricsParserDelegate: NSObject, XMLParserDel
         let lang = currentVerseLang
         if let existing = verseIndexByName[currentVerseName] {
             if orderedVerses[existing].primaryLang.isEmpty { orderedVerses[existing].primaryLang = lang }
-            orderedVerses[existing].lines[lang] = currentLines
+            // Several <lines> in one verse are its slides, in order: each used
+            // to replace the one before.
+            orderedVerses[existing].lines[lang, default: []] += currentLines
         } else {
             var group = VerseGroup(name: currentVerseName, primaryLang: lang)
             group.lines[lang] = currentLines

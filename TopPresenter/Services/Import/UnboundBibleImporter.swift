@@ -74,7 +74,7 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
                 // Use column mapping from header
                 guard columns.count > max(mapping.bookIndex, mapping.chapterIndex, mapping.verseIndex, mapping.textIndex) else { continue }
 
-                let bookNum = Int(columns[mapping.bookIndex].trimmingCharacters(in: .whitespaces)) ?? 0
+                let bookNum = Self.bookNumber(from: columns[mapping.bookIndex])
                 let chapter = Int(columns[mapping.chapterIndex].trimmingCharacters(in: .whitespaces)) ?? 0
                 let verse = Int(columns[mapping.verseIndex].trimmingCharacters(in: .whitespaces)) ?? 0
                 let text = columns[mapping.textIndex].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -94,12 +94,17 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
             throw BibleImportError.invalidFormat("No verses found in Unbound Bible file")
         }
 
-        // Group into books
+        // Group into books. Rows that share a verse number are its sub-verses
+        // (orig_subverse): one verse, their texts joined, not duplicates.
         var bookDict: [Int: [Int: [BibleImportVerse]]] = [:]
         for rv in rawVerses {
-            bookDict[rv.bookNum, default: [:]][rv.chapter, default: []].append(
-                BibleImportVerse(verseNumber: rv.verse, text: rv.text)
-            )
+            var list = bookDict[rv.bookNum, default: [:]][rv.chapter, default: []]
+            if let i = list.lastIndex(where: { $0.verseNumber == rv.verse }) {
+                list[i] = BibleImportVerse(verseNumber: rv.verse, text: list[i].text + " " + rv.text)
+            } else {
+                list.append(BibleImportVerse(verseNumber: rv.verse, text: rv.text))
+            }
+            bookDict[rv.bookNum, default: [:]][rv.chapter] = list
         }
 
         var books: [BibleImportBook] = []
@@ -114,7 +119,7 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
 
             let bookInfo = BibleBookNumbers.mapping[bookNum]
             let name = bookInfo?.name ?? "Book \(bookNum)"
-            let testament = bookInfo?.testament ?? (bookNum <= 39 ? "OT" : "NT")
+            let testament = bookInfo?.testament ?? canonTestament(forBookNumber: bookNum)
 
             books.append(BibleImportBook(
                 name: name,
@@ -184,6 +189,14 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
         let text: String
     }
 
+    /// "01O", "40N", "67A" → 1, 40, 67: Unbound writes two digits and a
+    /// testament letter (A = the books outside the 66, in the order of
+    /// `DeuterocanonicalBooks`). Int("01O") is nil, so every row of a real
+    /// Unbound file was skipped and the import failed with "No verses found".
+    static func bookNumber(from raw: String) -> Int {
+        Int(raw.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }) ?? 0
+    }
+
     private func parseDataLine(_ columns: [String]) -> RawVerse? {
         // Common layouts:
         // 6 columns: book chapter verse subverse order text
@@ -191,7 +204,7 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
         // 3 columns: book chapter:verse text (less common)
 
         if columns.count >= 6 {
-            let bookNum = Int(columns[0].trimmingCharacters(in: .whitespaces)) ?? 0
+            let bookNum = Self.bookNumber(from: columns[0])
             let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
             let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
             let text = columns[5].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -202,7 +215,7 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
         }
 
         if columns.count >= 4 && columns.count < 6 {
-            let bookNum = Int(columns[0].trimmingCharacters(in: .whitespaces)) ?? 0
+            let bookNum = Self.bookNumber(from: columns[0])
             let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
             let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
             let text = columns[3].trimmingCharacters(in: .whitespacesAndNewlines)
@@ -214,7 +227,7 @@ nonisolated final class UnboundBibleImporter: BibleImporter {
 
         if columns.count == 5 {
             // 5 columns: book chapter verse subverse text
-            let bookNum = Int(columns[0].trimmingCharacters(in: .whitespaces)) ?? 0
+            let bookNum = Self.bookNumber(from: columns[0])
             let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
             let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
             let text = columns[4].trimmingCharacters(in: .whitespacesAndNewlines)

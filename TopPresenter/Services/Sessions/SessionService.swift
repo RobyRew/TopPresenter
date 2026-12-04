@@ -35,6 +35,46 @@ enum SessionService {
         SessionItemPayload.decode(fromJSON: item.payloadJSON)
     }
 
+    // MARK: Per-row memo
+    //
+    // Every render of the session panel resolved every row, and a song that
+    // was no longer in the library fell through to a lookup per row per render.
+    // What a row resolves to is remembered here, checked against the row's
+    // payload, and forgotten on every library change.
+
+    private static var songMatches: [UUID: (payload: String, songID: UUID?)] = [:]
+    private static var missingVerdicts: [UUID: (payload: String, missing: Bool)] = [:]
+    private static let memoReset: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: .libraryDidChange, object: nil, queue: .main
+    ) { _ in
+        MainActor.assumeIsolated {
+            songMatches.removeAll()
+            missingVerdicts.removeAll()
+        }
+    }
+
+    /// The song a row resolved to before (`.some(nil)` = it was missing), or
+    /// nil when the row has not been resolved since the last library change.
+    static func rememberedSong(for item: ScheduleItem) -> UUID?? {
+        _ = memoReset
+        guard let hit = songMatches[item.id], hit.payload == item.payloadJSON else { return nil }
+        return .some(hit.songID)
+    }
+
+    static func rememberSong(_ id: UUID?, for item: ScheduleItem) {
+        _ = memoReset
+        songMatches[item.id] = (item.payloadJSON, id)
+    }
+
+    /// Whether a row has nothing to present, remembered until the library changes.
+    static func isMissing(_ item: ScheduleItem, context: ModelContext) -> Bool {
+        _ = memoReset
+        if let hit = missingVerdicts[item.id], hit.payload == item.payloadJSON { return hit.missing }
+        let missing = resolve(item, context: context).isMissing
+        missingVerdicts[item.id] = (item.payloadJSON, missing)
+        return missing
+    }
+
     /// Resolve an item's stable reference back to presentable library content.
     static func resolve(_ item: ScheduleItem, context: ModelContext) -> SessionResolution {
         guard let resolver = resolvers[item.itemType] else {
@@ -69,8 +109,9 @@ enum SessionService {
 
         switch draft {
         case let .bible(translation, bookNumber, bookName, chapter, verseStart, verseEnd,
-                        displayReference, snapshotText):
+                        displayReference, snapshotText, moduleID):
             payload.translation = translation
+            payload.moduleID = moduleID?.uuidString ?? ""
             payload.bookNumber = bookNumber
             payload.bookName = bookName
             payload.chapter = chapter
@@ -122,13 +163,21 @@ private struct BibleItemResolver: SessionItemResolving {
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
         // Legacy free-form bible items (no payload) → present the snapshot.
         guard !p.translation.isEmpty, p.bookNumber > 0, p.chapter > 0 else {
-            if !item.content.isEmpty { return .bible(text: item.content, reference: item.subtitle, translationName: "") }
+            if !item.content.isEmpty { return .bible(text: item.content, reference: item.subtitle, translationName: "", moduleID: nil) }
             return .missing(String(localized: "Referință biblică incompletă", comment: "Missing session item reason"))
         }
-        let wanted = p.translation.lowercased()
-        let modules = (try? context.fetch(FetchDescriptor<BibleModule>())) ?? []
-        guard let module = modules.first(where: { $0.abbreviation.lowercased() == wanted }) else {
-            return .missing(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
+        // What was saved with the item, for when the library cannot give the
+        // passage: a session from another Mac whose translation is not
+        // installed here was skipped although every reading carried its text.
+        func snapshot(_ reason: String) -> SessionResolution {
+            item.content.isEmpty
+                ? .missing(reason)
+                : .bible(text: item.content, reference: item.subtitle, translationName: p.translation, moduleID: nil)
+        }
+        let nav = BibleNavigator.shared
+        let byID = UUID(uuidString: p.moduleID).flatMap { nav.module(id: $0, in: context) }
+        guard let module = byID ?? nav.module(abbreviation: p.translation, in: context) else {
+            return snapshot(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
         }
         // Targeted fetches, ONE relationship hop each (a predicate may not
         // traverse two). Walking `module.books` → `book.chapters` →
@@ -139,14 +188,14 @@ private struct BibleItemResolver: SessionItemResolving {
             predicate: #Predicate { $0.module?.id == moduleID && $0.bookNumber == bookNumber })
         bookQuery.fetchLimit = 1
         guard let book = (try? context.fetch(bookQuery))?.first else {
-            return .missing(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
+            return snapshot(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
         }
         let bookID = book.id
         var chapterQuery = FetchDescriptor<BibleChapter>(
             predicate: #Predicate { $0.book?.id == bookID && $0.chapterNumber == chapterNumber })
         chapterQuery.fetchLimit = 1
         guard let chapter = (try? context.fetch(chapterQuery))?.first else {
-            return .missing(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
+            return snapshot(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
         }
         let end = max(p.verseEnd, p.verseStart)
         let chapterID = chapter.id, start = p.verseStart
@@ -155,13 +204,13 @@ private struct BibleItemResolver: SessionItemResolving {
             sortBy: [SortDescriptor(\.verseNumber)])
         let verses = (try? context.fetch(verseQuery)) ?? []
         guard !verses.isEmpty else {
-            return .missing(String(localized: "Versetele \(p.verseStart)-\(end) lipsesc", comment: "Missing session item reason"))
+            return snapshot(String(localized: "Versetele \(p.verseStart)-\(end) lipsesc", comment: "Missing session item reason"))
         }
         let text = verses.map(\.text).joined(separator: " ")
         let range = p.verseStart == end ? "\(p.verseStart)" : "\(p.verseStart)-\(end)"
         // The translation's language — this is projected, not read by the operator.
         let reference = "\(book.presentationName) \(p.chapter):\(range)"
-        return .bible(text: text, reference: reference, translationName: module.abbreviation)
+        return .bible(text: text, reference: reference, translationName: module.abbreviation, moduleID: module.id)
     }
 }
 
@@ -174,41 +223,12 @@ private struct SongItemResolver: SessionItemResolving {
             if !item.content.isEmpty { return .text(title: item.title, content: item.content) }
             return .missing(String(localized: "Cântec fără referință", comment: "Missing session item reason"))
         }
-        // The song's own id first — indexed, one row, and it survives renames.
-        var song: Song?
-        if let id = UUID(uuidString: p.songID) {
-            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
-            d.fetchLimit = 1
-            song = (try? context.fetch(d))?.first
-        }
-        func matchesKey(_ s: Song) -> Bool {
-            HistoryStore.songKey(ccli: s.ccliNumber, title: s.title,
-                                 source: s.collection?.sourceFormat ?? "") == p.songKey
-        }
-        // FAST PATH: "ccli:NNN" keys resolve via an indexed predicate — a 60k-song
-        // library must never be fetched wholesale just to find one song.
-        if song != nil {
-            // found by id
-        } else if p.songKey.hasPrefix("ccli:") {
-            let ccli = String(p.songKey.dropFirst(5))
-            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli })
-            d.fetchLimit = 8
-            song = ((try? context.fetch(d)) ?? []).first {
-                HistoryStore.songKey(ccli: $0.ccliNumber, title: $0.title,
-                                     source: $0.collection?.sourceFormat ?? "") == p.songKey
-            }
+        let song: Song?
+        if let remembered = SessionService.rememberedSong(for: item) {
+            song = remembered.flatMap { Self.song(id: $0, in: context) }
         } else {
-            // The stored title, exactly — `title` is indexed. The session panel
-            // resolves every row on every render, and this used to fetch the
-            // WHOLE library (40 000 songs, a regular expression each) per row.
-            let title = p.songTitle
-            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.title == title })
-            d.fetchLimit = 16
-            song = ((try? context.fetch(d)) ?? []).first(where: matchesKey)
-            if song == nil {
-                // Last resort, for a title that changed since: the normalized scan.
-                song = ((try? context.fetch(FetchDescriptor<Song>())) ?? []).first(where: matchesKey)
-            }
+            song = Self.find(p, in: context)
+            SessionService.rememberSong(song?.id, for: item)
         }
         guard let song else {
             return .missing(String(localized: "„\(p.songTitle)” nu mai e în bibliotecă", comment: "Missing session item reason"))
@@ -218,6 +238,49 @@ private struct SongItemResolver: SessionItemResolving {
         if !p.versionID.isEmpty { version = song.versions.first { $0.id.uuidString == p.versionID } }
         if version == nil, !p.versionName.isEmpty { version = song.versions.first { $0.name == p.versionName } }
         return .song(song, version: version ?? song.activeVersion)
+    }
+
+    private static func song(id: UUID, in context: ModelContext) -> Song? {
+        var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
+        d.fetchLimit = 1
+        return (try? context.fetch(d))?.first
+    }
+
+    /// The song a row names: its id, then its CCLI number, then its title,
+    /// exactly and then normalized. The stored key also carries the collection's
+    /// source format, which differs from library to library ("mixed",
+    /// "openlyrics", "manual"), so a session imported from another Mac marked
+    /// songs this library HAS as missing. A key match is preferred; any song
+    /// with the title is accepted.
+    private static func find(_ p: SessionItemPayload, in context: ModelContext) -> Song? {
+        if let id = UUID(uuidString: p.songID), let byID = song(id: id, in: context) { return byID }
+        func matchesKey(_ s: Song) -> Bool {
+            HistoryStore.songKey(ccli: s.ccliNumber, title: s.title,
+                                 source: s.collection?.sourceFormat ?? "") == p.songKey
+        }
+        if p.songKey.hasPrefix("ccli:") {
+            let ccli = String(p.songKey.dropFirst(5))
+            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli })
+            d.fetchLimit = 8
+            if let byCCLI = ((try? context.fetch(d)) ?? []).first { return byCCLI }
+        }
+        let title = p.songTitle
+        guard !title.isEmpty else { return nil }
+        var exact = FetchDescriptor<Song>(predicate: #Predicate { $0.title == title })
+        exact.fetchLimit = 16
+        let sameTitle = (try? context.fetch(exact)) ?? []
+        if let hit = sameTitle.first(where: matchesKey) ?? sameTitle.first { return hit }
+        // A title that changed since (case, diacritics, punctuation): narrowed
+        // in the store by its longest word, compared normalized here. This was
+        // a fetch of every song in the library, with a regular expression each.
+        let normalized = HistoryStore.songKey(ccli: "", title: title, source: "")
+        let words = title.components(separatedBy: CharacterSet.alphanumerics.inverted)
+        guard let word = words.max(by: { $0.count < $1.count }), word.count >= 3 else { return nil }
+        var narrowed = FetchDescriptor<Song>(predicate: #Predicate { $0.title.localizedStandardContains(word) })
+        narrowed.fetchLimit = 500
+        return ((try? context.fetch(narrowed)) ?? []).first {
+            HistoryStore.songKey(ccli: "", title: $0.title, source: "") == normalized
+        }
     }
 }
 

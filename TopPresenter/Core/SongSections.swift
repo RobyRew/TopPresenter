@@ -111,6 +111,27 @@ enum SongSectionLabeling {
         }
     }
 
+    /// The same, for an ARRANGEMENT, where one section can be sung several
+    /// times: each distinct key is numbered once and its repeats reuse that
+    /// label. Numbering every occurrence labelled the one chorus of
+    /// "v1 c v2 c v3 c" „Refren 1", „Refren 2", „Refren 3", and a reprise of
+    /// verse 1 read „3/3". A section of kind `other` keeps the label it was
+    /// given (an Intro part, a custom tag) instead of „Altul".
+    static func labels(forTypes types: [String], keys: [String], storedLabels: [String]) -> [String] {
+        guard keys.count == types.count else { return labels(forTypes: types) }
+        let kinds = types.map(SongSectionKind.classify)
+        var position: [String: Int] = [:]
+        var totals: [SongSectionKind: Int] = [:]
+        for (i, kind) in kinds.enumerated() where position[keys[i]] == nil {
+            totals[kind, default: 0] += 1
+            position[keys[i]] = totals[kind]
+        }
+        return kinds.enumerated().map { i, kind in
+            if kind == .other, i < storedLabels.count, !storedLabels[i].isEmpty { return storedLabels[i] }
+            return label(kind: kind, position: position[keys[i]] ?? 1, total: totals[kind] ?? 1)
+        }
+    }
+
     /// One section's label. Verses read as a position in the song („2/4"), which
     /// is what an operator glancing at the projector needs; other kinds read as
     /// their name, numbered only when the song has more than one of them.

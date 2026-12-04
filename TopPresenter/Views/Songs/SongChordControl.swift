@@ -35,9 +35,8 @@ struct SongChordControl: View {
         if let k = version?.key, !k.isEmpty { return k }
         return song.key
     }
-    private var applies: Bool { pm.chordTransposeApplies(to: songKey) }
-    private var semitones: Int { applies ? pm.chordTransposeSemitones : 0 }
-    private var capo: Int { applies ? pm.chordCapo : 0 }
+    private var semitones: Int { pm.chordSetting(for: songKey).semitones }
+    private var capo: Int { pm.chordSetting(for: songKey).capo }
 
     private var soundingKey: String {
         guard !originalKey.isEmpty else { return "" }

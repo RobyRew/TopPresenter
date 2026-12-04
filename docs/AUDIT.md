@@ -1,0 +1,196 @@
+# Audit log
+
+What each audit pass found and what was changed for it. One line per finding; the
+detail is in the commit that carries the change. "Changed" means code was written for
+the finding and the unit suite ran after it. It is not a statement that the behaviour
+was checked by hand in the running app, on a projector, or on a library of real size.
+
+States: **changed**, **partly changed** (with what is left), **open**, **not a defect**.
+
+## Pass 1 — 2026-11-29 (commits 71997c3, 650e304)
+
+Saving, editing, the search index, import and export at 40 000 songs and 70 Bibles.
+About ninety findings in eight areas; the commit messages list the changes by cause.
+Left open from that pass:
+
+| Finding | State |
+|---|---|
+| Live output keeps the pre-edit text after a live song is edited | changed in pass 2 (`refreshLiveSong`) |
+| Spotlight sees a song edit only at the next full rebuild | changed in pass 2 (`SpotlightIndexer.update`) |
+| A Bible import cannot be stopped in the middle of a file | open |
+| Version and section `_extensions` are dropped on song import | open: needs two new model fields |
+| Folder tags are lost on batch import | open |
+| Bible content panel re-sorts on every render | open |
+| Per-module toolbar is rebuilt on every module switch | kept on purpose |
+
+## Pass 2 — 2026-11-30
+
+Ten areas the first pass did not cover. 117 findings; high and critical ones were
+re-checked by a second reader, which refuted one.
+
+### Projector output engine
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| PE1 | high | Bible live anchor outlives the Bible slide: Bible-panel arrows, a verse-strip click or a font change replace a live song or slide with a Bible passage | changed |
+| PE2 | high | A live video keeps playing (audible, looping by default) after any other content replaces it | changed |
+| PE3 | high | Theme import overwrites an unrelated theme that only shares its name, and a same-id re-import loses all its media | changed |
+| PE4 | medium | PDF live state is never cleared: after a song or verse replaces a PDF, the Media arrows put PDF pages back over the live content | changed |
+| PE5 | medium | Disconnect actions park a full-screen top-level output (black or live) on the operator's only display, and it stays there after the projector returns | open: needs a real projector to check |
+| PE6 | medium | Default 'ask' mode: when the same projector reconnects, the parked output is neither re-shown nor prompted for | open: needs a real projector to check |
+| PE7 | medium | Transpose and capo are one global slot applied to the live chord chart, whatever song they were set for | changed |
+| PE8 | medium | Auto-fit sizes text it never measured correctly: per-box 'Pornit' is ignored, and caps, bold or letter-spacing overflow and get truncated | partly changed: see SL2 and SL3 |
+| PE9 | medium | The live anchor names the translation by abbreviation, so stepping or re-presenting can switch to another Bible's text | changed |
+| PE10 | low | Live verse stepping skips the first verses of a chapter going backward, and shrinks the block size at a chapter's end | changed |
+| PE11 | low | Security-scoped access is opened on every bookmark resolution and never closed (sandbox resource leak) | open |
+| PE12 | low | Every PDF page turn re-opens the document and rasterises a 2400-px page on the main actor | open |
+
+### Slide layout and theme editor
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| SL1 | high | Deleting or slide-scoping the Acorduri box removes the lyrics of every song that has chords | changed |
+| SL2 | high | Per-box Auto-fit 'Pornit' stops text from shrinking at all while the global auto-fit toggle is off (the default) | changed |
+| SL3 | high | Auto-fit measures regular-weight text with no letter spacing and no transform, so bold, MAJUSCULE or letter-spaced verses are cut off | changed |
+| SL4 | high | Background and media-box videos and GIFs keep playing the old file after the file changes | changed |
+| SL5 | medium | Theme hover preview replaces the real look, so 'Actualizează din aspectul curent' saves the previewed theme instead of your edits | open |
+| SL6 | medium | The second 'Format:' picker on date/time boxes wipes the configured time zone | open |
+| SL7 | medium | Remote slide tokens are fetched one at a time, so each unreachable url/rss token adds a 6 s wait before the slide shows | open |
+| SL8 | medium | The chord chart draws chords on top of each other on chord-only lines and past the end of a lyric | open |
+| SL9 | medium | The interlinear grid never shrinks to its box and runs off the screen on long verses | open |
+| SL10 | medium | Freeze leaves custom text boxes and chord letters live, so global text edits change them on the projector | open |
+| SL11 | medium | Closing the Theme Editor leaves its last-selected presenter active, so the module's controls act on the wrong presenter | changed |
+| SL12 | low | Right-to-left Bibles: the interlinear grid lays Hebrew/Arabic words out left to right, so the verse reads backwards | open |
+
+### Main window and right panels
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| MW1 | critical | Bible panel puts Bible content back on screen over a live song, media item or slide when font, theme or verse-box settings change | changed |
+| MW2 | high | Stale bibleLiveAnchor: ←/→ and verse-strip taps in the Bible panel put Bible verses on screen over a live song | changed |
+| MW3 | high | Songs panel: browsing slides puts them live whenever anything is live, not only when this song is | changed |
+| MW4 | high | Custom Slides panel Show/Return projects raw {{…}} templates instead of resolved content | changed |
+| MW5 | high | Schedule panel resolves every running-order row on every render, and a missing song triggers a whole-library scan per row | changed |
+| MW6 | medium | Clicking a running-order row before the session starts first presents item 1, and its video or audio keeps playing | changed |
+| MW7 | medium | Custom Slides panel tracks the slide by position: wrong slide after delete, new or filter, slide 1 when nothing is selected, and Return hides instead of advancing | partly changed: tracked by id, resolves templates, follows a live deck; still steps slides the editor's filter hides |
+| MW8 | medium | Toolbar song-collection picker does not filter the list, deselects the song, and 'All Collections' does nothing | changed |
+| MW9 | medium | Auto-fill and the 'only N fit' warning measure with the global font settings and ignore the verse box's own size, including the panel's 'Mărime text' slider | changed |
+| MW10 | medium | 'Toate setările de proiecție…' and 'Mai multe setări…' buttons do nothing (openSettings with no Settings scene) | changed |
+| MW11 | medium | Force Touch 'Ecran Negru' / 'Îngheață' on Clear are undone by the same click's clearOutput() | changed |
+| MW12 | low | While a live Bible passage is stepped, the reference row and verse strip keep showing the browse selection, not what is live or next | open |
+
+### Song file formats
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| SF1 | high | PPTX import flattens each text box to one line and splits words at run boundaries | changed |
+| SF2 | high | .ppt import puts all placeholder text, plus master and notes text, into one section | open |
+| SF3 | high | OpenLyrics: a later <lines> block overwrites earlier ones, v1a/v1b merge, and chords shift by the indentation | changed |
+| SF4 | high | OpenSong presentation order drops second choruses/bridges and every custom-tag section | changed |
+| SF5 | high | ChordPro files with CRLF line endings import one line per section | changed |
+| SF6 | medium | Folder scan silently stops picking up extensionless OpenSong files after 20 000 | changed |
+| SF7 | medium | Section labels number repeats of the same section as if they were different sections | changed |
+| SF8 | medium | PPTX songs take their title from docProps dc:title (often a stale template title, and entities are not decoded) | changed |
+| SF9 | medium | ChordPro and plain-text decoding garble Romanian ANSI, UTF-8-with-BOM and UTF-16 files | changed |
+| SF10 | medium | ChordPro: {chorus} repeats are dropped, and tab/grid blocks and # comments are imported as lyrics | changed |
+| SF11 | medium | OpenSong multi-verse lines and break markers are imported as literal text | changed |
+| SF12 | low | Plain-text stanzas separated by whitespace-only lines are merged into one section | changed |
+
+### Media
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| ME1 | high | Live video keeps playing (looping, with sound) after other content replaces it | changed |
+| ME2 | high | After a song or verse replaces a live PDF, the Media tab still treats the PDF as live, and ←/→ push its pages over the song | changed |
+| ME3 | high | Presenting a video while the output is frozen plays it anyway and breaks the freeze | changed |
+| ME4 | medium | An audio file that fails to load restarts the previous track, and the Speed control never applies | changed |
+| ME5 | medium | Media zoom/pan is never reset on a new present and survives relaunch; zooming out leaves the image shifted off-screen | changed |
+| ME6 | medium | Missing or unplayable media fails silently; in a session the runner advances while the old item stays on screen | open |
+| ME7 | medium | PDFs in a session show only page 1 (→ skips to the next item), and every page turn re-opens and renders the PDF on the main thread | partly changed: PDF pages step in sessions; each page still rasterised on the main thread |
+| ME8 | medium | Import thumbnails are decoded on the main thread at full resolution, stretched to 16:10 and stored as uncompressed TIFF | open |
+| ME9 | medium | MediaItem.resolvedURL resolves a security-scoped bookmark on every read, and views read it per tile and several times per render | changed |
+| ME10 | medium | 'Use as background' on a library video or GIF releases file access before the output opens it, so the background stays empty until relaunch | changed |
+| ME11 | medium | Auditioning an audio file in the Media tab keeps playing after that file is presented, so two copies play | changed |
+| ME12 | low | The duplicate check misses moved files, and the Layout Editor's 'also import to library' skips it entirely | open |
+
+### Bible view and references
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| BV1 | high | Verse list swallows ←/→ and Return, so live stepping stops after any verse click | changed |
+| BV2 | high | Live anchor identifies the translation only by abbreviation, which can be empty, shared, or belong to a deleted module | changed |
+| BV3 | high | 'Phil 4:13' and 'Fil 4:13' resolve to Philemon or to nothing, because the shortest-name tie-break ignores the chapter | changed |
+| BV4 | high | Switching translation maps the passage by raw book and chapter numbers: wrong book for OSIS modules, wrong psalm across versifications | partly changed: books matched by name; no psalm renumbering between versifications |
+| BV5 | medium | Roman-numeral references open the wrong book ('II Timothy 3:16' → 1 Timothy, 'I John 4:8' → John) | changed |
+| BV6 | medium | Common abbreviations never resolve: '1 Jn', '1 In', '1 Kgs', 'Jn', 'Mk', 'Lk' | changed |
+| BV7 | medium | Parser rejects valid references: comma and dot separators, en-dash and cross-chapter ranges, one-chapter books, partial modules | changed |
+| BV8 | medium | Backward paging skips the chapter's first verses and lands on pages never shown (auto-fill and live anchor) | changed |
+| BV9 | low | Presenting a range from the verse list leaves the heading, footnote and cross-ref boxes empty, and 'Show on Screen' ignores the range | open |
+| BV10 | low | Deleting a Bible module silently does nothing while any library job runs | open |
+| BV11 | low | Derived book abbreviations collide (Phil/Phil, Fili/Fili, Iere/Iere), and the chapters header uses the file's raw name | open |
+| BV12 | low | Cross-reference chips do nothing for OSIS and MySword targets, and match books by unordered prefix | open |
+
+### Commands, ⌘K and settings
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| CS1 | high | ⌘K Enter / ⌘Enter act on stale results while the search for the latest keystrokes is still pending | changed |
+| CS2 | high | ⌘K projects verse text from the previously indexed translation, labelled with the newly selected translation | changed |
+| CS3 | medium | The edited presenter profile (activeProfileKey) goes stale after the Theme Editor or a tab switch, so the right bar edits another profile | changed |
+| CS4 | medium | Dropped or Finder-opened files are discarded unless the receiving window is the key window at that moment | partly changed: drops go to the receiving window, opened files wait for a key window |
+| CS5 | medium | Reference rows ignore the reference's extent: Enter on a range opens one verse, and book or chapter rows put the whole chapter on one slide | changed |
+| CS6 | medium | Several Settings and Account controls are saved but never read | open |
+| CS7 | low | ⌘N New Schedule and ⌘L Focus Search do nothing in most contexts | open |
+| CS8 | low | The Advanced delete-alls do nothing while a library job runs, yet the Bible one still deletes every verse cache and reports that it is deleting | open |
+| CS9 | low | Versions ▸ Reinstalează never reinstalls, and BETA rows cannot be installed on the Stable channel | open |
+| CS10 | low | Songs settings re-scan all 40 000 songs on the main thread for every open value list on each band edit | open |
+| CS11 | low | The language picker always shows „restart needed” after choosing System | open |
+| CS12 | low | ⌘K recents never offer „Fixează sus” for a recent song | open |
+
+### Sessions, custom slides, history
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| SH1 | high | Session panels re-resolve every item on every render; one missing non-CCLI song fetches all 40 000 songs each time | changed |
+| SH2 | high | Custom Slides right-panel Show projects the raw {{…}} template | changed |
+| SH3 | high | Session Bible items go live without coordinates: the live anchor goes stale and history entries collapse | changed |
+| SH4 | high | Re-importing an edited session is silently skipped, and the import sheet's session duplicate policy is ignored | partly changed: sessions done; the slide-deck duplicate policy is still not read |
+| SH5 | high | Imported sessions mark songs the library already has as missing, because the song key includes the CCLI number or the collection source | changed |
+| SH6 | medium | Media items in a session: PDFs stop at page 1, and a video keeps playing after Next | changed |
+| SH7 | medium | Clicking a running-order row while the session is stopped presents item 1 first | changed |
+| SH8 | medium | Custom slide Show puts a late remote resolution on top of whatever is live | changed |
+| SH9 | medium | Session Bible items ignore their saved text and choose the translation by abbreviation alone | changed |
+| SH10 | medium | Custom Slides panel tracks the slide by position, so after a delete it previews and projects the wrong slide | changed |
+| SH11 | low | Sessions cannot be renamed or re-dated, and text items cannot be edited | open |
+| SH12 | low | History ▸ Bible rows collide: the row id omits verseEnd but the grouping includes it | changed |
+
+### Bible file formats
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| BF1 | high | USFM footnote and cross-reference bodies end up in the projected verse text | changed |
+| BF2 | high | USFM verse markers that do not start a line are lost or merged into the previous verse | changed |
+| BF3 | high | OSIS files that use verse milestones import zero verses ('No books found') | changed |
+| BF4 | high | Unbound Bible files never import: book index '01O'/'40N' fails Int() and every row is skipped | changed |
+| BF5 | high | Any closing </div> in OSIS ends the current book, splitting it into many books with the same number | changed |
+| BF6 | high | USFM deuterocanonical books get bookNumber 1 and are listed and projected as 'Genesis' | changed |
+| BF7 | medium | Module language comes out wrong: USFM/OSIS fall back to 'en', file codes are not normalised, Cyrillic is forced to 'ru' | open |
+| BF8 | medium | OSIS numbers books by file position, so deuterocanonical books are renamed to unrelated canonical books | changed |
+| BF9 | medium | Zefania book names (bname) are discarded and deuterocanonical books become 'Book 67' | changed |
+| BF10 | medium | OSIS red-letter runs drop the spaces between tagged words, so the projected verse is glued together | changed |
+| BF11 | medium | OSIS and Zefania chapter-start headings are numbered from the previous chapter's last verse | changed |
+| BF12 | low | Bridged and lettered verse numbers lose verses (USFM keeps the first number, OSIS the last) | partly changed: lettered USFM verses merged; bridged OSIS ids keep the last number |
+
+### Persistence
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| PS-1 | high | Live Bible stepping looks the translation up by abbreviation, so it can project a different Bible or jump back to an old passage | changed |
+| PS-2 | high | Song editor reacts to ModelContext.didSave from background contexts on their own thread (Swift 6 isolation trap while a library job runs) | not a defect (refuted on review) |
+| PS-3 | high | A deleted or replaced song leaves session items pointing at it, and resolving them fetches the whole library on every render | changed |
+| PS-4 | medium | The song editor pauses autosave and rolls back the app-wide main context, which other tabs share | changed |
+| PS-5 | medium | Toolbar 'Delete collection' cascades on the main context instead of using the batch-delete actor | changed |
+| PS-6 | medium | Media import saves the main context once per file, with an uncompressed TIFF thumbnail decoded on the main actor | open |
+| PS-7 | medium | Selection check after deletes ignores the selected version and media item, so other tabs keep deleted models | changed |
+| PS-8 | low | Song history and popularity key includes the collection's sourceFormat, so moving a song resets its history | open: changing the key would orphan existing history |
+| PS-9 | low | Layout editor's 'also import to library' inserts MediaItems outside MediaImportService | open |

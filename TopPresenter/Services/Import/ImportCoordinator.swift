@@ -284,17 +284,18 @@ final class ImportCoordinator {
                         // Was a session actually added, or recognised as one we
                         // already had? Counted off the run's own cache rather
                         // than two more full fetches per file.
-                        let before = run.knownSessions?.count
-                            ?? (try? modelContext.fetch(FetchDescriptor<ServiceSchedule>()))?.count ?? 0
                         let data = try Data(contentsOf: file.url)
-                        let result = try SessionArchiveService.importSession(data, context: modelContext, run: run)
-                        let after = run.knownSessions?.count
-                            ?? (try? modelContext.fetch(FetchDescriptor<ServiceSchedule>()))?.count ?? 0
-                        if after == before {
+                        let result = try SessionArchiveService.importSession(
+                            data, context: modelContext, run: run,
+                            policy: policies[.session] ?? DuplicatePolicy.batchDefault(for: .session))
+                        switch result.outcome {
+                        case .skipped:
                             summary.results.append(.skippedDuplicate(
                                 name: result.schedule.name,
                                 matchedOn: String(localized: "the same session", comment: "Duplicate match reason")))
-                        } else {
+                        case .replaced:
+                            summary.results.append(.replaced(result.schedule.name))
+                        case .imported:
                             summary.results.append(.imported(result.schedule.name))
                         }
                         // Media that did not resolve is named, not swallowed:

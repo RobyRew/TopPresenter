@@ -106,6 +106,11 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
     private var crossRefs: [BibleCrossRef] = []
 
     private var bookCounter = 0
+    private var currentBookNumber = 0
+    /// Types of the open <div> elements, innermost last.
+    private var divStack: [String] = []
+    /// Whether each open <verse> element is a milestone.
+    private var verseIsMilestone: [Bool] = []
 
     private func currentStyle() -> RunStyle {
         var kind = styleStack.last?.kind ?? "plain"
@@ -118,7 +123,13 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
     /// Flush the active run buffer into `currentRuns` with the current style.
     private func flushRun() {
         let t = runBuf.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-        if !t.trimmingCharacters(in: .whitespaces).isEmpty {
+        if t.trimmingCharacters(in: .whitespaces).isEmpty {
+            // The space between two tagged words belongs to the text: dropping
+            // it glued them together wherever the runs are drawn (red letter).
+            if !t.isEmpty, let last = currentRuns.indices.last, !currentRuns[last].text.hasSuffix(" ") {
+                currentRuns[last].text += " "
+            }
+        } else {
             let st = currentStyle()
             currentRuns.append(VerseRun(text: t, kind: st.kind, strong: st.strong, morph: st.morph))
             if st.kind == "woc" { hasWoc = true; hasAnyWoc = true }
@@ -191,16 +202,32 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
             currentText = ""
 
         case "div":
-            if let type = attributeDict["type"], type == "book" {
-                if let osisID = attributeDict["osisID"] {
-                    currentBookOSISID = osisID
-                    currentBookName = OSISBookIDs.mapping[osisID] ?? osisID
-                    bookCounter += 1
-                    chapters = []
-                }
+            let type = attributeDict["type"] ?? ""
+            divStack.append(type)
+            if type == "book", let osisID = attributeDict["osisID"] {
+                if !chapters.isEmpty || !verses.isEmpty { finishCurrentBook() }
+                currentBookOSISID = osisID
+                bookCounter += 1
+                // The canonical number for the id; the running counter only
+                // for an id we do not know (placed after every known book).
+                // Numbering by position made an NT-only file's Matthew book 1,
+                // and an interleaved deuterocanon shifted every later book.
+                currentBookNumber = OSISCanon.number(of: osisID) ?? (100 + bookCounter)
+                currentBookName = OSISBookIDs.mapping[osisID]
+                    ?? DeuterocanonicalBooks.book(osisID: osisID)?.name ?? osisID
+                chapters = []
             }
 
         case "chapter":
+            // A chapter that was never closed (milestone files) ends here,
+            // under its own number, before the new one is taken.
+            if attributeDict["osisID"] != nil || attributeDict["sID"] != nil {
+                finishCurrentVerse()
+                finishCurrentChapter()
+                // A heading before verse 1 is numbered from here; it took the
+                // previous chapter's last verse + 1.
+                currentVerseNumber = 0
+            }
             if let osisID = attributeDict["osisID"] {
                 let parts = osisID.split(separator: ".")
                 if parts.count >= 2, let num = Int(parts.last ?? "0") {
@@ -218,7 +245,10 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
             }
 
         case "verse":
-            if let osisID = attributeDict["osisID"] {
+            // A milestone verse (`<verse sID…/>` … `<verse eID…/>`) is an empty
+            // element: its own end arrives at once and must not finish it.
+            verseIsMilestone.append(attributeDict["sID"] != nil || attributeDict["eID"] != nil)
+            if let osisID = attributeDict["osisID"], attributeDict["sID"] == nil {
                 let parts = osisID.split(separator: ".")
                 if parts.count >= 3, let num = Int(parts.last ?? "0") {
                     currentVerseNumber = num
@@ -300,15 +330,18 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
     }
 
     private func startVerse() {
+        // With milestone verses the previous verse ends where the next begins.
+        finishCurrentVerse()
         isInVerse = true
         currentText = ""
         runBuf = ""
         currentRuns = []
-        hasWoc = false
-        wocDepth = 0
+        // Words of Christ marked with milestone <q sID…/> … <q eID…/> run
+        // across verses; resetting the depth here dropped the red letters
+        // after the first verse.
+        hasWoc = wocDepth > 0
         styleStack = []
         styledElements = []
-        qStack = []
         footnotes = []
         crossRefs = []
     }
@@ -386,24 +419,19 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
             currentText = ""
 
         case "div":
-            if !chapters.isEmpty || !verses.isEmpty {
-                finishCurrentChapter()
-                let testament = bookCounter <= 39 ? "OT" : "NT"
-                let book = BibleImportBook(
-                    name: currentBookName,
-                    bookNumber: bookCounter,
-                    testament: testament,
-                    chapters: chapters
-                )
-                books.append(book)
-                chapters = []
+            // Only the end of the BOOK div ends a book. Any </div> did, so
+            // every section or paragraph end split the book into another book
+            // with the same number.
+            if divStack.popLast() == "book", !chapters.isEmpty || !verses.isEmpty {
+                finishCurrentBook()
             }
 
         case "chapter":
+            finishCurrentVerse()
             finishCurrentChapter()
 
         case "verse":
-            finishCurrentVerse()
+            if verseIsMilestone.popLast() != true { finishCurrentVerse() }
 
         case "q":
             if let wasContainer = qStack.popLast(), wasContainer {
@@ -482,13 +510,30 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
             currentRuns = []
             runBuf = ""
             hasWoc = false
-            wocDepth = 0
             styleStack = []
             styledElements = []
-            qStack = []
             footnotes = []
             crossRefs = []
         }
+    }
+
+    private func finishCurrentBook() {
+        finishCurrentVerse()
+        finishCurrentChapter()
+        guard !chapters.isEmpty else { return }
+        books.append(BibleImportBook(
+            name: currentBookName,
+            bookNumber: currentBookNumber,
+            testament: canonTestament(forBookNumber: currentBookNumber),
+            chapters: chapters
+        ))
+        chapters = []
+    }
+
+    func parserDidEndDocument(_ parser: XMLParser) {
+        // A file whose books are milestones, or whose last book is not closed
+        // by a div, still has a book pending here.
+        finishCurrentBook()
     }
 
     private func finishCurrentChapter() {

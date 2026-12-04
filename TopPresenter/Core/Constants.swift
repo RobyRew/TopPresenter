@@ -116,6 +116,70 @@ nonisolated enum USFMBookIDs {
     ]
 }
 
+// MARK: - Books outside the 66
+
+/// Deuterocanonical and other books outside the 66-book canon, numbered from
+/// 67 in ONE order, so OSIS, USFM, Unbound and MySword imports file the same
+/// book under the same number (testament "DC"). Before, USFM gave every one
+/// of them number 1 (listed and projected as „Genesis"), OSIS numbered them by
+/// file position, and Unbound skipped them.
+nonisolated enum DeuterocanonicalBooks {
+    struct Book: Sendable {
+        let number: Int
+        let osisIDs: [String]
+        let usfm: [String]
+        let name: String
+    }
+
+    static let all: [Book] = [
+        Book(number: 67, osisIDs: ["Tob"], usfm: ["TOB"], name: "Tobit"),
+        Book(number: 68, osisIDs: ["Jdt"], usfm: ["JDT"], name: "Judith"),
+        Book(number: 69, osisIDs: ["AddEsth", "EsthGr"], usfm: ["ESG", "ADE"], name: "Esther (Greek)"),
+        Book(number: 70, osisIDs: ["Wis"], usfm: ["WIS"], name: "Wisdom of Solomon"),
+        Book(number: 71, osisIDs: ["Sir"], usfm: ["SIR"], name: "Sirach"),
+        Book(number: 72, osisIDs: ["Bar"], usfm: ["BAR"], name: "Baruch"),
+        Book(number: 73, osisIDs: ["EpJer"], usfm: ["LJE"], name: "Letter of Jeremiah"),
+        Book(number: 74, osisIDs: ["PrAzar"], usfm: ["S3Y"], name: "Prayer of Azariah"),
+        Book(number: 75, osisIDs: ["Sus"], usfm: ["SUS"], name: "Susanna"),
+        Book(number: 76, osisIDs: ["Bel"], usfm: ["BEL"], name: "Bel and the Dragon"),
+        Book(number: 77, osisIDs: ["1Macc"], usfm: ["1MA"], name: "1 Maccabees"),
+        Book(number: 78, osisIDs: ["2Macc"], usfm: ["2MA"], name: "2 Maccabees"),
+        Book(number: 79, osisIDs: ["3Macc"], usfm: ["3MA"], name: "3 Maccabees"),
+        Book(number: 80, osisIDs: ["4Macc"], usfm: ["4MA"], name: "4 Maccabees"),
+        Book(number: 81, osisIDs: ["1Esd"], usfm: ["1ES"], name: "1 Esdras"),
+        Book(number: 82, osisIDs: ["2Esd"], usfm: ["2ES"], name: "2 Esdras"),
+        Book(number: 83, osisIDs: ["PrMan"], usfm: ["MAN"], name: "Prayer of Manasseh"),
+        Book(number: 84, osisIDs: ["AddPs", "Ps151"], usfm: ["PS2"], name: "Psalm 151"),
+        Book(number: 85, osisIDs: ["DanGr", "AddDan"], usfm: ["DAG"], name: "Daniel (Greek)"),
+    ]
+
+    static func book(osisID: String) -> Book? { all.first { $0.osisIDs.contains(osisID) } }
+    static func book(usfm code: String) -> Book? { all.first { $0.usfm.contains(code.uppercased()) } }
+    static func book(number: Int) -> Book? { all.first { $0.number == number } }
+}
+
+/// OSIS book ids in canon order: the position is the book number.
+nonisolated enum OSISCanon {
+    static let order = ["Gen", "Exod", "Lev", "Num", "Deut", "Josh", "Judg", "Ruth", "1Sam", "2Sam",
+                        "1Kgs", "2Kgs", "1Chr", "2Chr", "Ezra", "Neh", "Esth", "Job", "Ps", "Prov",
+                        "Eccl", "Song", "Isa", "Jer", "Lam", "Ezek", "Dan", "Hos", "Joel", "Amos",
+                        "Obad", "Jonah", "Mic", "Nah", "Hab", "Zeph", "Hag", "Zech", "Mal",
+                        "Matt", "Mark", "Luke", "John", "Acts", "Rom", "1Cor", "2Cor", "Gal", "Eph",
+                        "Phil", "Col", "1Thess", "2Thess", "1Tim", "2Tim", "Titus", "Phlm", "Heb",
+                        "Jas", "1Pet", "2Pet", "1John", "2John", "3John", "Jude", "Rev"]
+
+    /// 1…66 for the canon, 67+ for the books above; nil for an unknown id.
+    static func number(of osisID: String) -> Int? {
+        if let i = order.firstIndex(of: osisID) { return i + 1 }
+        return DeuterocanonicalBooks.book(osisID: osisID)?.number
+    }
+}
+
+/// "OT" 1…39, "NT" 40…66, "DC" beyond.
+nonisolated func canonTestament(forBookNumber n: Int) -> String {
+    n <= 39 ? "OT" : (n <= 66 ? "NT" : "DC")
+}
+
 // MARK: - MySword/Unbound Book Number Mapping
 nonisolated enum BibleBookNumbers {
     /// Maps 1-based book number to (name, testament)
@@ -126,6 +190,9 @@ nonisolated enum BibleBookNumbers {
         }
         for (i, name) in BibleBookNames.newTestament.enumerated() {
             map[i + 40] = (name, "NT")
+        }
+        for book in DeuterocanonicalBooks.all {
+            map[book.number] = (book.name, "DC")
         }
         return map
     }()

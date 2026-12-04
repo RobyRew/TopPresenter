@@ -65,7 +65,8 @@ struct EditorCanvasBox: View {
             ChordChartText(lines: lines, lyricStyle: style,
                            chordStyle: pm.resolvedChordRowStyle(), rect: rect, fontScale: fontScale)
         } else if section != .chords, pm.isSectionVisible(section),
-                  !(section == .verseContent && pm.activeProfileKey == "song" && pm.isSectionVisible(.chords)) {
+                  !(section == .verseContent && pm.activeProfileKey == "song" && pm.isSectionVisible(.chords)
+                    && !pm.isSectionRemoved(.chords)) {
             let text = pm.sectionText(
                 section,
                 main: fields.main, reference: fields.reference,
@@ -79,12 +80,14 @@ struct EditorCanvasBox: View {
                 let style = pm.resolvedStyle(for: section)
                 let fitted: CGFloat? = style.autoFit
                     ? pm.fittedVerseFontSize(
-                        text: text,
+                        text: style.display(text),
                         boxSize: frame.rect(in: referenceSize).size,
                         maxSize: CGFloat(style.fontSize) * targetScale,
                         padding: CGFloat(style.padding) * targetScale,
                         fontName: style.fontName,
-                        lineSpacing: style.lineSpacing
+                        lineSpacing: style.lineSpacing,
+                        weight: style.weight,
+                        tracking: CGFloat(style.tracking) * targetScale
                       ) * canvasScale
                     : nil
                 let ilOpts = pm.contentOptions(for: pm.activeProfileKey)

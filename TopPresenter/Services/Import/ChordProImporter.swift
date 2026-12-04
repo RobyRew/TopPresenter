@@ -19,7 +19,7 @@ nonisolated final class ChordProImporter: SongImporter {
         }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw SongImportError.emptyFile }
-        guard let content = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .isoLatin1) else {
+        guard let content = TextFileDecoding.decode(data) else {
             throw SongImportError.parsingFailed("Unreadable text encoding")
         }
         return Self.parse(content: content, fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
@@ -47,6 +47,13 @@ nonisolated final class ChordProImporter: SongImporter {
         var curLabel = ""
         var inExplicitSection = false
         var counters: [String: Int] = [:]
+        // Keys in the order the song is sung: {chorus} repeats the last chorus
+        // there. The directive was ignored, so a chorus sung three times was
+        // imported once, at the top.
+        var sungOrder: [String] = []
+        var repeatsChorus = false
+        // Tab and grid blocks are instrument notation, not lyrics.
+        var inNotation = false
 
         func nextKey(_ type: String) -> (key: String, label: String, order: Int) {
             let n = (counters[type] ?? 0) + 1
@@ -69,13 +76,20 @@ nonisolated final class ChordProImporter: SongImporter {
             let meta = nextKey(curType)
             let label = curLabel.isEmpty ? meta.label : curLabel
             sections.append(SongImportSection(sectionKey: meta.key, type: curType, label: label, order: meta.order, lines: curLines))
+            sungOrder.append(meta.key)
             curLines = []
             curLabel = ""
         }
 
-        for rawLine in content.components(separatedBy: .newlines) {
-            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+        for line in TextFileDecoding.lines(content) {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if inNotation {
+                if let dir = directive(trimmed),
+                   ["end_of_tab", "eot", "end_of_grid", "eog"].contains(dir.key) { inNotation = false }
+                continue
+            }
+            // A line starting with '#' is a comment in ChordPro.
+            if trimmed.hasPrefix("#") { continue }
 
             if let dir = directive(trimmed) {
                 switch dir.key {
@@ -104,6 +118,14 @@ nonisolated final class ChordProImporter: SongImporter {
                     flush(); curType = "other"; curLabel = dir.value; inExplicitSection = true
                 case "end_of_verse", "eov", "end_of_chorus", "eoc", "end_of_bridge", "eob", "end_of_part", "eop":
                     flush(); curType = "verse"; inExplicitSection = false
+                case "chorus":
+                    flush()
+                    if let last = sections.last(where: { $0.type == "chorus" }) {
+                        sungOrder.append(last.sectionKey)
+                        repeatsChorus = true
+                    }
+                case "start_of_tab", "sot", "start_of_grid", "sog":
+                    flush(); inNotation = true
                 default:
                     break
                 }
@@ -143,6 +165,7 @@ nonisolated final class ChordProImporter: SongImporter {
             tempo: tempo,
             timeSignature: timeSignature,
             source: "ChordPro",
+            arrangement: repeatsChorus ? sungOrder : [],
             sections: sections
         )
 

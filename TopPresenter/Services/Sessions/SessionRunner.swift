@@ -41,13 +41,21 @@ final class SessionRunner {
 
     // MARK: Lifecycle
 
-    func start(_ schedule: ServiceSchedule, context: ModelContext) {
+    /// Start a session; `index` starts it AT that item (a click on a row of
+    /// a stopped session). The click used to start at item 1 and then jump, so
+    /// item 1 went live first and its video or audio kept playing.
+    func start(_ schedule: ServiceSchedule, at index: Int? = nil, context: ModelContext) {
         activeScheduleID = schedule.id
-        itemIndex = 0
         slideIndex = 0
-        // Land on the first presentable item.
-        if slideCount(at: 0, in: schedule, context: context) == 0 {
-            _ = advanceItem(direction: +1, in: schedule, context: context)
+        let count = schedule.sortedItems.count
+        if let index, count > 0 {
+            itemIndex = min(max(index, 0), count - 1)
+        } else {
+            itemIndex = 0
+            // Land on the first presentable item.
+            if slideCount(at: 0, in: schedule, context: context) == 0 {
+                _ = advanceItem(direction: +1, in: schedule, context: context)
+            }
         }
         presentCurrent(context: context)
     }
@@ -149,7 +157,11 @@ final class SessionRunner {
         switch SessionService.resolve(item, context: context) {
         case .song(let song, let version):
             return max(songSlides(song: song, version: version).count, 1)
-        case .bible, .media, .text, .blank:
+        case .media(let media):
+            // A PDF's pages are its slides: a session showed page 1 and → went
+            // to the next item.
+            return MediaKind(rawValue: media.mediaType) == .document ? max(pageCount(of: media), 1) : 1
+        case .bible, .text, .blank:
             return 1
         case .missing:
             return 0
@@ -157,6 +169,20 @@ final class SessionRunner {
     }
 
     // MARK: - Internals
+
+    /// PDF page counts by media id, so counting slides does not open the
+    /// file on every render.
+    @ObservationIgnored private var pageCounts: [UUID: Int] = [:]
+
+    private func pageCount(of media: MediaItem) -> Int {
+        if let known = pageCounts[media.id] { return known }
+        guard let url = media.resolvedURL else { return 1 }
+        let accessing = url.startAccessingSecurityScopedResource()
+        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+        let count = PDFPageRenderer.pageCount(of: url)
+        pageCounts[media.id] = count
+        return count
+    }
 
     private func activeSchedule(_ context: ModelContext) -> ServiceSchedule? {
         guard let id = activeScheduleID else { return nil }
@@ -201,8 +227,15 @@ final class SessionRunner {
         isResolvingSlide = false
 
         switch SessionService.resolve(item, context: context) {
-        case let .bible(text, reference, translationName):
-            pm.showBibleVerse(text: text, reference: reference, translationName: translationName)
+        case let .bible(text, reference, translationName, moduleID):
+            // With its coordinates, so the live anchor follows the session's
+            // passage: without them, ←/→ stepped from whatever Bible passage
+            // was shown before, and every session reading was one history row.
+            let p = SessionService.payload(for: item)
+            pm.showBibleVerse(text: text, reference: reference, translationName: translationName,
+                              bookNumber: p.bookNumber, bookName: p.bookName, chapter: p.chapter,
+                              verseStart: p.verseStart, verseEnd: max(p.verseEnd, p.verseStart),
+                              translation: moduleID == nil ? "" : translationName, moduleID: moduleID)
 
         case let .song(song, version):
             let slides = songSlides(song: song, version: version)
@@ -217,7 +250,7 @@ final class SessionRunner {
 
         case let .media(mediaItem):
             guard let video, let audio else { return }
-            MediaPresenter.present(mediaItem, pm: pm, video: video, audio: audio)
+            MediaPresenter.present(mediaItem, pm: pm, video: video, audio: audio, page: slide)
 
         case let .text(title, content):
             // Session text items are dynamic slides too: templates resolve at

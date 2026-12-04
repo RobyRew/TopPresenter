@@ -95,8 +95,13 @@ struct SongVerseControlsBar: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(LibraryManager.self) private var libraryManager
 
+    /// The output shows THIS song (and version). Browsing another song's
+    /// slides used to put them live whenever anything at all was live.
     private var isLive: Bool {
-        pm.liveContent.isLive && !pm.isBlackScreen
+        guard pm.liveContent.isLive, !pm.isBlackScreen, pm.liveContent.contentType == .song,
+              let song = currentSong, pm.liveSongID == song.id else { return false }
+        let version = libraryManager.selectedSongVersion ?? song.activeVersion
+        return pm.liveSongVersionID == nil || pm.liveSongVersionID == version?.id
     }
 
     private var currentSong: Song? { libraryManager.selectedSong }

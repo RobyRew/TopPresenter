@@ -129,7 +129,9 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         case .bible: return [.skip, .replace, .merge, .keepBoth]
         case .song: return [.skip, .replace, .addAsVersion, .keepBoth]
         case .media: return [.skip, .keepBoth]
-        case .session: return [.ask, .skip, .replace, .keepBoth]
+        // No `.ask` for sessions either: nothing asked, and the choice was
+        // never read.
+        case .session: return [.replace, .skip, .keepBoth]
         case .theme: return [.ask, .skip, .replace, .keepBoth]
         case .slides: return [.skip, .keepBoth]
         }
@@ -426,6 +428,10 @@ nonisolated struct SessionIdentity: DuplicateComparable, Equatable {
     var dateISO = ""
     var itemCount = 0
     var itemTypes: [String] = []
+    /// Every item's type, title, subtitle and display text, in order. Count and
+    /// types alone made a session with one song swapped for another, or an
+    /// edited passage, "identical", so re-importing it changed nothing.
+    var itemsDigest = ""
 
     func identityMatch(with other: Self) -> (matchedOn: String, confidence: DuplicateConfidence)? {
         if !sessionID.isEmpty, sessionID == other.sessionID {
@@ -445,6 +451,8 @@ nonisolated struct SessionIdentity: DuplicateComparable, Equatable {
         } else if itemTypes != other.itemTypes {
             out.append(String(localized: "the same number of items, in a different order",
                               comment: "Duplicate difference"))
+        } else if itemsDigest != other.itemsDigest {
+            out.append(String(localized: "the items differ", comment: "Duplicate difference"))
         }
         return out
     }

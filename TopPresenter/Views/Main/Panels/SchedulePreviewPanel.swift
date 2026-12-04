@@ -234,15 +234,14 @@ struct SchedulePreviewPanel: View {
     @ViewBuilder
     private func runningOrderRow(index: Int, item: ScheduleItem) -> some View {
         let isCurrent = index == currentIndex && runningThis
-        let isMissing = SessionService.resolve(item, context: modelContext).isMissing
+        let isMissing = SessionService.isMissing(item, context: modelContext)
 
         Button {
             if runningThis {
                 runner.jump(toItem: index, context: modelContext)
             } else if let schedule {
                 // Not running yet — clicking an item starts the session THERE.
-                runner.start(schedule, context: modelContext)
-                runner.jump(toItem: index, context: modelContext)
+                runner.start(schedule, at: index, context: modelContext)
             }
         } label: {
             HStack(spacing: 8) {
@@ -299,7 +298,7 @@ struct SchedulePreviewPanel: View {
     private var pendingPreviewContent: PresentationPreviewCard.PendingContent? {
         guard let item = currentItem else { return nil }
         switch SessionService.resolve(item, context: modelContext) {
-        case let .bible(text, reference, _):
+        case let .bible(text, reference, _, _):
             return .init(text: text, reference: reference)
         case let .song(song, version):
             // First slide's text as the preview — built with the SAME current

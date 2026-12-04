@@ -103,11 +103,43 @@ nonisolated final class OpenSongImporter: SongImporter {
         var curLines: [SongLine] = []
         var pendingChords: [SongChord] = []
         var started = false
+        // Multi-verse sections: a lyric line starting with a digit N is a
+        // line of verse N ("1Amazing grace…", "2'Twas grace…"). The digit
+        // used to be imported as part of the lyric. Only when a section has
+        // at least two verse numbers: a hand-written line such as „3 zile"
+        // stays a lyric.
+        var numbered: [(n: Int, raw: String, chords: [SongChord])] = []
 
         func flush() {
-            guard !curLines.isEmpty else { return }
-            sections.append(SongImportSection(sectionKey: curKey, type: curType, label: curLabel, order: sections.count, lines: curLines))
-            curLines = []
+            let multi = Set(numbered.map(\.n)).count >= 2
+            if !multi {
+                for line in numbered { curLines += lyric(line.raw, chords: line.chords) }
+            }
+            if !curLines.isEmpty {
+                sections.append(SongImportSection(sectionKey: curKey, type: curType, label: curLabel, order: sections.count, lines: curLines))
+                curLines = []
+            }
+            if multi {
+                for n in Set(numbered.map(\.n)).sorted() {
+                    let key = curType == "verse" ? "v\(n)" : "\(curKey)\(n)"
+                    let label = curType == "verse" ? "Verse \(n)" : "\(curLabel) \(n)"
+                    let lines = numbered.filter { $0.n == n }
+                        .flatMap { lyric(String($0.raw.dropFirst()), chords: $0.chords) }
+                    sections.append(SongImportSection(sectionKey: key, type: curType, label: label,
+                                                      order: sections.count, lines: lines))
+                }
+            }
+            numbered = []
+        }
+
+        /// One lyric line: `|` and `||` break it, `_` is dropped.
+        func lyric(_ text: String, chords: [SongChord]) -> [SongLine] {
+            let parts = text.replacingOccurrences(of: "_", with: "")
+                .components(separatedBy: "|")
+                .map { $0.trimmingCharacters(in: .whitespaces) }
+                .filter { !$0.isEmpty }
+            guard parts.count > 1 else { return [makeLine(text: parts.first ?? "", chords: chords)] }
+            return parts.map { SongLine(text: $0) }
         }
 
         for line in rawLines {
@@ -126,12 +158,17 @@ nonisolated final class OpenSongImporter: SongImporter {
                 pendingChords = parseChordLine(line)
             } else if line.hasPrefix(";") {
                 continue  // comment
+            } else if line.hasPrefix("---") || line.hasPrefix("-!!") {
+                continue  // page / column break markers, not lyrics
+            } else if let digit = line.first, digit.isNumber, let n = Int(String(digit)),
+                      line.dropFirst().first?.isNumber != true {
+                // The chord line above applies to every numbered line of the group.
+                numbered.append((n, line, pendingChords))
             } else if line.hasPrefix(" ") {
-                let text = String(line.dropFirst())
-                curLines.append(makeLine(text: text, chords: pendingChords))
+                curLines += lyric(String(line.dropFirst()), chords: pendingChords)
                 pendingChords = []
             } else if !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                curLines.append(makeLine(text: line, chords: pendingChords))
+                curLines += lyric(line, chords: pendingChords)
                 pendingChords = []
             }
         }
@@ -177,20 +214,28 @@ nonisolated final class OpenSongImporter: SongImporter {
             return n
         }
 
-        if upper.hasPrefix("V") {
+        // A section kind is a one-letter tag (V, C2, B…) or its word. Any tag
+        // starting with C used to be a chorus, so a custom [Coda] became a
+        // second "c" and its own key never existed.
+        let short = tag.range(of: #"^[A-Za-z]\d*$"#, options: .regularExpression) != nil
+        let word = upper.folding(options: .diacriticInsensitive, locale: nil).filter(\.isLetter)
+        func kind(_ letter: String, _ words: [String]) -> Bool {
+            (short && upper.hasPrefix(letter)) || words.contains { word.hasPrefix($0) }
+        }
+        if kind("V", ["VERSE", "VERS", "STROFA"]) {
             let n = num.isEmpty ? "\(nextKey("v"))" : num
             return ("v\(n)", "Verse \(n)", "verse")
-        } else if upper.hasPrefix("C") {
+        } else if kind("C", ["CHORUS", "REFREN"]) {
             let n = num.isEmpty ? nextKey("c") : (Int(num) ?? 1)
             return (n == 1 ? "c" : "c\(n)", n == 1 ? "Chorus" : "Chorus \(n)", "chorus")
-        } else if upper.hasPrefix("B") {
+        } else if kind("B", ["BRIDGE", "PUNTE"]) {
             let n = num.isEmpty ? nextKey("b") : (Int(num) ?? 1)
             return ("b\(n)", n == 1 ? "Bridge" : "Bridge \(n)", "bridge")
-        } else if upper.hasPrefix("P") {
+        } else if kind("P", ["PRECHORUS", "PREREFREN"]) {
             return ("p\(nextKey("p"))", "Pre-Chorus", "prechorus")
-        } else if upper.hasPrefix("T") {
+        } else if kind("T", ["TAG"]) {
             return ("t\(nextKey("t"))", "Tag", "tag")
-        } else if upper.hasPrefix("E") {
+        } else if kind("E", ["ENDING", "FINAL"]) {
             return ("e", "Ending", "ending")
         } else {
             return (tag.isEmpty ? "s\(counters.count)" : tag, tag, "other")
@@ -201,21 +246,35 @@ nonisolated final class OpenSongImporter: SongImporter {
     private func mapPresentation(_ presentation: String, sections: [SongImportSection]) -> [String] {
         let tokens = presentation.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
         guard !tokens.isEmpty else { return [] }
+        // A token names the section with the key its [tag] got: "C2" is c2,
+        // "B2" b2, a custom tag its own key. The number was ignored for
+        // everything but verses (C2 played the first chorus again) and custom
+        // tags never matched, so those sections were never projected.
         var keys: [String] = []
         for token in tokens {
-            let upper = token.uppercased()
-            let num = token.filter { $0.isNumber }
-            let match = sections.first { sec in
-                let label = sec.label.uppercased()
-                if upper.hasPrefix("V") { return sec.type == "verse" && (num.isEmpty || label.contains(num)) }
-                if upper.hasPrefix("C") { return sec.type == "chorus" }
-                if upper.hasPrefix("B") { return sec.type == "bridge" }
-                if upper.hasPrefix("P") { return sec.type == "prechorus" }
-                if upper.hasPrefix("T") { return sec.type == "tag" }
-                if upper.hasPrefix("E") { return sec.type == "ending" }
-                return false
+            if let exact = sections.first(where: { $0.sectionKey.caseInsensitiveCompare(token) == .orderedSame }) {
+                keys.append(exact.sectionKey)
+                continue
             }
-            if let match { keys.append(match.sectionKey) }
+            let upper = token.uppercased()
+            let num = Int(token.filter { $0.isNumber })
+            let (type, expected): (String, String?) = {
+                switch upper.first {
+                case "V": return ("verse", num.map { "v\($0)" })
+                case "C": return ("chorus", num.map { $0 == 1 ? "c" : "c\($0)" } ?? "c")
+                case "B": return ("bridge", "b\(num ?? 1)")
+                case "P": return ("prechorus", "p\(num ?? 1)")
+                case "T": return ("tag", "t\(num ?? 1)")
+                case "E": return ("ending", "e")
+                default: return ("", nil)
+                }
+            }()
+            guard !type.isEmpty else { continue }
+            if let expected, let hit = sections.first(where: { $0.sectionKey == expected }) {
+                keys.append(hit.sectionKey)
+            } else if let first = sections.first(where: { $0.type == type }) {
+                keys.append(first.sectionKey)
+            }
         }
         return keys
     }

@@ -554,6 +554,11 @@ struct MediaDetailPane: View {
                 await loadPreview(item: item, kind: kind)
                 await trackPreviewTime(item: item, kind: kind)
             }
+            // Live playback (this file presented from the grid, the panel or a
+            // session) stops the local audition; it used to keep playing, so
+            // two copies played at once.
+            .onChange(of: audioPlayerManager.isPlaying) { _, playing in if playing { pausePreview() } }
+            .onChange(of: videoPlayerService.isPlaying) { _, playing in if playing { pausePreview() } }
             .onDisappear(perform: teardownPreview)
         } else {
             ContentUnavailableView {
@@ -911,6 +916,11 @@ struct MediaDetailPane: View {
             previewPlayer.play()
         }
         isPreviewPlaying.toggle()
+    }
+
+    private func pausePreview() {
+        previewPlayer?.pause()
+        isPreviewPlaying = false
     }
 
     private func teardownPreview() {

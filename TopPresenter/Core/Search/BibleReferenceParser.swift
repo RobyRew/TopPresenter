@@ -33,15 +33,19 @@ nonisolated enum BibleReferenceParser {
     /// Parse a query against a book list. Returns nil when the query doesn't
     /// look like a reference (and isn't a bare book name).
     static func parse(_ query: String, books: [BookIndexEntry]) -> BibleReferenceMatch? {
-        let folded = searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines))
+        let folded = normalize(searchFold(query.trimmingCharacters(in: .whitespacesAndNewlines)))
         guard !folded.isEmpty, !books.isEmpty else { return nil }
 
         // "1 cor 13:4-7" → book part may START with a digit ("1 cor", "2 imp"),
-        // then chapter, optional verse (":" or space), optional "-end".
+        // then chapter, optional verse, optional "-end".
         // The `\.?` after the leading digit is for German ordinals — "1. Mose 1",
         // "2. Korinther 5:17" — which otherwise fell through to the bare-book
         // path and matched nothing.
-        let pattern = #"^(\d?\s*\.?\s*[\p{L}][\p{L}\s.]*?)\s+(\d+)(?:[:\s]+(\d+)(?:\s*-\s*(\d+))?)?$"#
+        // Chapter and verse are separated by ':', ',' or '.' ("Juan 3,16",
+        // "Joh 3.16") or a space; a range may end in another chapter
+        // ("Matei 5:1-7:29", read up to the end of chapter 5). Groups: 1 book,
+        // 2 chapter, 3 verse, 4 end chapter, 5 end verse.
+        let pattern = #"^(\d?\s*\.?\s*[\p{L}][\p{L}\s.]*?)\s+(\d+)(?:(?:\s*[:,.]\s*|\s+)(\d+))?(?:\s*-\s*(?:(\d+)\s*[:,.]\s*)?(\d+))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: folded, range: NSRange(folded.startIndex..., in: folded)),
               let bookRange = Range(match.range(at: 1), in: folded),
@@ -55,22 +59,36 @@ nonisolated enum BibleReferenceParser {
             .trimmingCharacters(in: .whitespaces)
             .replacingOccurrences(of: ".", with: "")
             .replacingOccurrences(of: "  ", with: " ")
-        let chapter = Int(folded[chapterRange]) ?? 0
-        guard chapter > 0, !bookQuery.isEmpty else { return nil }
+        let typedChapter = Int(folded[chapterRange]) ?? 0
+        guard typedChapter > 0, !bookQuery.isEmpty else { return nil }
 
-        var verseStart: Int? = nil
-        var verseEnd: Int? = nil
-        if let vs = Range(match.range(at: 3), in: folded) {
-            verseStart = Int(folded[vs])
-            if let ve = Range(match.range(at: 4), in: folded) {
-                verseEnd = Int(folded[ve])
-            } else {
-                verseEnd = verseStart
-            }
+        func number(_ group: Int) -> Int? {
+            Range(match.range(at: group), in: folded).flatMap { Int(folded[$0]) }
         }
+        var chapterNumber = typedChapter
+        var verseStart = number(3)
+        let endChapter = number(4)
+        var verseEnd = number(5) ?? verseStart
 
-        guard let book = bestBook(for: bookQuery, in: books) else { return nil }
-        guard chapter <= max(book.chapterCount, 1) || book.chapterCount == 0 else { return nil }
+        // Only books that HAVE this chapter compete. The shortest-name
+        // tie-break used to run first: „Phil 4:13" became Philemon (one
+        // chapter) and then nothing. A one-chapter book also answers to
+        // „Iuda 3" (chapter 1, verse 3).
+        let fitting = books.filter { book in
+            Self.hasChapter(book, typedChapter) || (verseStart == nil && Self.isOneChapter(book))
+        }
+        guard let book = bestBook(for: bookQuery, in: fitting) else { return nil }
+        if !Self.hasChapter(book, chapterNumber) {
+            // „Iuda 3-5" → 1:3-5.
+            verseStart = chapterNumber
+            verseEnd = number(5) ?? chapterNumber
+            chapterNumber = 1
+        } else if verseStart == nil {
+            verseEnd = nil          // „Ioan 3-4": a chapter range opens chapter 3
+        } else if let endChapter, endChapter > chapterNumber {
+            verseEnd = book.verseCounts[chapterNumber] ?? verseEnd
+        }
+        let chapter = chapterNumber
 
         // Verse sanity against the indexed counts: "Apocalipsa 22:420" must not
         // offer a verse that doesn't exist — an impossible START drops to a
@@ -86,6 +104,40 @@ nonisolated enum BibleReferenceParser {
 
         return BibleReferenceMatch(bookNumber: book.bookNumber, bookName: book.name,
                                    chapter: chapter, verseStart: verseStart, verseEnd: verseEnd)
+    }
+
+    /// Roman and spelled-out ordinals become digits („II Timotei" → „2
+    /// timotei", "first john" → "1 john"); en and em dashes become '-'. „II
+    /// Timothy 3:16" used to open 1 Timothy, and a pasted „3:16–18" matched
+    /// nothing.
+    static func normalize(_ folded: String) -> String {
+        var s = folded.replacingOccurrences(of: "–", with: "-")
+            .replacingOccurrences(of: "—", with: "-")
+        let ordinals = [("iii ", "3 "), ("ii ", "2 "), ("i ", "1 "),
+                        ("third ", "3 "), ("second ", "2 "), ("first ", "1 ")]
+        for (word, digit) in ordinals where s.hasPrefix(word) {
+            s = digit + s.dropFirst(word.count)
+            break
+        }
+        return s
+    }
+
+    /// The book has this chapter NUMBER. The per-chapter verse counts are
+    /// keyed by real numbers; comparing with the chapter COUNT rejected
+    /// „Dan 8:1" in a module whose Daniel holds only chapters 6 and 8.
+    static func hasChapter(_ book: BookIndexEntry, _ chapter: Int) -> Bool {
+        if !book.verseCounts.isEmpty { return book.verseCounts[chapter] != nil }
+        return book.chapterCount == 0 || chapter <= book.chapterCount
+    }
+
+    static func isOneChapter(_ book: BookIndexEntry) -> Bool {
+        book.verseCounts.isEmpty ? book.chapterCount == 1 : Set(book.verseCounts.keys) == [1]
+    }
+
+    /// "1 jn" and "1jn" are the same key: digit-led keys are compared without
+    /// spaces, since the table stores "1jn" and people type "1 Jn".
+    static func compact(_ key: String) -> String {
+        key.first?.isNumber == true ? key.replacingOccurrences(of: " ", with: "") : key
     }
 
     /// A query that is ONLY a book name (or a ≥3-char prefix / exact abbrev):
@@ -117,14 +169,15 @@ nonisolated enum BibleReferenceParser {
     /// Matthew at 1 and matching "genesis" against the number would open it.
     /// Shortest matching key wins, the same tie-break the name paths use.
     static func aliasBook(_ foldedQuery: String, in books: [BookIndexEntry],
-                          minLength: Int) -> BookIndexEntry? {
-        let q = BibleBookLocalization.matchKey(foldedQuery)
+                          minLength: Int, exactOnly: Bool = false) -> BookIndexEntry? {
+        let q = compact(BibleBookLocalization.matchKey(foldedQuery))
         guard q.count >= minLength, !q.isEmpty else { return nil }
         var best: (book: BookIndexEntry, keyLength: Int)?
         for book in books {
             guard let number = BibleBookLocalization.canonicalNumber(forName: book.name) else { continue }
-            for key in BibleBookLocalization.searchKeys(number: number) {
-                guard key == q || (q.count >= 3 && key.hasPrefix(q)) else { continue }
+            for raw in BibleBookLocalization.searchKeys(number: number) {
+                let key = compact(raw)
+                guard key == q || (!exactOnly && q.count >= 3 && key.hasPrefix(q)) else { continue }
                 if best == nil || key.count < best!.keyLength { best = (book, key.count) }
             }
         }
@@ -139,6 +192,10 @@ nonisolated enum BibleReferenceParser {
         if let exact = books.first(where: { $0.folded == q || $0.abbreviationFolded == q }) {
             return exact
         }
+        // A standard abbreviation typed in full beats a name that merely
+        // starts with it: "phil" is Philippians, "jud" Judges, not the
+        // shorter-named Philemon and Jude.
+        if let curated = aliasBook(q, in: books, minLength: 2, exactOnly: true) { return curated }
         let namePrefix = books.filter { $0.folded.hasPrefix(q) }
         if !namePrefix.isEmpty {
             return namePrefix.min { $0.folded.count < $1.folded.count }
