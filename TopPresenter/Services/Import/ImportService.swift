@@ -232,6 +232,7 @@ final class ImportService {
         format: SupportedBibleFormat,
         container: ModelContainer,
         resolution: BibleConflictResolution = .keepBoth,
+        isCancelled: (@MainActor @Sendable () -> Bool)? = nil,
         progressHandler: (@MainActor @Sendable (Double, String) -> Void)? = nil
     ) async throws -> BibleImportSummary {
         try await Task.detached(priority: .userInitiated) {
@@ -240,6 +241,7 @@ final class ImportService {
             let outcome = try await importBible(fileURL: fileURL, format: format,
                                                 modelContext: context,
                                                 resolution: resolution,
+                                                isCancelled: isCancelled,
                                                 progressHandler: progressHandler)
             return BibleImportSummary(moduleName: outcome.module.name, action: outcome.action)
         }.value
@@ -250,6 +252,7 @@ final class ImportService {
         format: SupportedBibleFormat,
         modelContext: ModelContext,
         resolution: BibleConflictResolution = .keepBoth,
+        isCancelled: (@MainActor @Sendable () -> Bool)? = nil,
         progressHandler: (@MainActor @Sendable (Double, String) -> Void)? = nil
     ) async throws -> BibleImportOutcome {
         guard let importer = makeBibleImporter(for: format) else {
@@ -267,6 +270,12 @@ final class ImportService {
         }
 
         var result = try await importer.parse(fileURL: fileURL)
+        // Stop asked for while the file was being read: leave here, where
+        // nothing has been written yet. This is the ONE place a file can be
+        // abandoned part-way: further down a `.replace` has already deleted the
+        // edition it replaces, and stopping between that and the write would
+        // lose it.
+        if let isCancelled, await isCancelled() { throw CancellationError() }
         // A file that declares no language (USFM has no field for it; many
         // OSIS files leave it out) takes the language its book names are in,
         // and every declared code is put in the app's own codes. Done here,
@@ -896,8 +905,12 @@ final class ImportService {
     /// `normalizedSongKey`, `upsertSongbook`, the importer factory. That is the
     /// refactor, and it is worth it: thousands of inserts on the context that
     /// draws the window is what made the app unusable while songs imported.
+    /// `folderTagged`: files in `urls` that a caller found by walking a folder
+    /// itself. They are tagged with their folder's name, as the files of a
+    /// folder passed here directly are.
     nonisolated static func importSongItems(
         urls: [URL],
+        folderTagged: Set<URL> = [],
         collectionName: String,
         modelContext: ModelContext,
         duplicateResolution: SongDuplicateResolution = .addAsVersion,
@@ -934,7 +947,7 @@ final class ImportService {
                 }
                 for f in files { fileURLs.append((f, f.deletingLastPathComponent())) }
             } else {
-                fileURLs.append((url, nil))
+                fileURLs.append((url, folderTagged.contains(url) ? url.deletingLastPathComponent() : nil))
             }
         }
 
@@ -1026,6 +1039,8 @@ final class ImportService {
         }
 
         var saveFailed = false
+        /// Index of the first file whose songs are not all in a saved chunk.
+        var firstUnsavedFile = 0
         // At most one progress report per 0.1 %: one per FILE was a main-actor
         // hop and a progress-bar redraw for each of 40 000 songs.
         var lastPermille = -1
@@ -1057,7 +1072,10 @@ final class ImportService {
                 let col = collection()
                 for var parsed in parsedSongs {
                     // Checked per SONG: one bundle can hold thousands.
-                    if isCancelled() { result.wasCancelled = true; break fileLoop }
+                    // This file was reached; the ones after it were not. With
+                    // no count the caller ticked every file in the batch as
+                    // imported.
+                    if isCancelled() { result.wasCancelled = true; result.reachedCount = offset + 1; break fileLoop }
                     if parsed.sourceFile.isEmpty { parsed.sourceFile = name }
                     let incoming = songIdentity(of: parsed)
                     var candidates = byTitle[incoming.normalizedTitle] ?? []
@@ -1101,9 +1119,16 @@ final class ImportService {
                         }
                     }
                     writtenSinceSave += 1
-                    if writtenSinceSave >= chunkSize, !flush() {
-                        saveFailed = true
-                        break fileLoop
+                    if writtenSinceSave >= chunkSize {
+                        if flush() {
+                            firstUnsavedFile = offset
+                        } else {
+                            // The files from the last save on were rolled
+                            // back: not reached, as far as the caller's rows go.
+                            saveFailed = true
+                            result.reachedCount = firstUnsavedFile
+                            break fileLoop
+                        }
                     }
                 }
             } catch {
@@ -1111,7 +1136,7 @@ final class ImportService {
             }
         }
 
-        if !saveFailed { _ = flush() }
+        if !saveFailed, !flush() { result.reachedCount = firstUnsavedFile }
         if wroteAnything {
             Notification.Name.postLibraryChange(.song)
         }

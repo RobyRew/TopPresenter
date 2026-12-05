@@ -114,3 +114,58 @@ struct SessionMissingMediaTests {
                 "the runner stepped onto an item it could not show")
     }
 }
+
+@MainActor
+@Suite("Batch song import — folder names become tags")
+struct FolderTagBatchTests {
+    @Test func aFileFoundInAFolderIsTaggedAndAChosenFileIsNot() async throws {
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let folder = FileManager.default.temporaryDirectory.appending(path: "Paste-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let inFolder = folder.appending(path: "Hristos a inviat.txt")
+        let chosen = folder.appending(path: "Cantare aleasa.txt")
+        try "Hristos a înviat\nDin morți".write(to: inFolder, atomically: true, encoding: .utf8)
+        try "O cântare aleasă\nDe mâna mea".write(to: chosen, atomically: true, encoding: .utf8)
+
+        _ = await ImportService.importSongItems(
+            urls: [inFolder, chosen], folderTagged: [inFolder],
+            collectionName: "Test", modelContext: context)
+        try context.save()
+
+        let songs = try context.fetch(FetchDescriptor<Song>())
+        #expect(songs.count == 2)
+        #expect(songs.filter { $0.tags == folder.lastPathComponent }.count == 1,
+                "the import sheet walked the folder and the tag was lost")
+        #expect(songs.filter { $0.tags.isEmpty }.count == 1, "a file chosen by itself is not tagged")
+    }
+}
+
+@MainActor
+@Suite("Versions list — release page of an appcast item")
+struct AppcastReleasePageTests {
+    @Test func aGitHubDownloadLeadsToItsTagPage() {
+        var item = AppcastItem()
+        item.url = "https://github.com/RobyRew/TopPresenter/releases/download/v1.0.0/TopPresenter-1.0.0.zip"
+        #expect(item.releasePage?.absoluteString == "https://github.com/RobyRew/TopPresenter/releases/tag/v1.0.0")
+        item.url = "https://example.org/files/TopPresenter.zip"
+        #expect(item.releasePage?.absoluteString == "https://example.org/files/TopPresenter.zip")
+    }
+}
+
+@MainActor
+@Suite("Interlinear — reading direction")
+struct InterlinearDirectionTests {
+    private func columns(_ words: [String]) -> [InterlinearColumn] {
+        words.map { InterlinearColumn(word: $0, kind: "plain", gloss: nil, strong: nil, morph: nil) }
+    }
+
+    @Test func hebrewAndArabicFlowFromTheRight() {
+        #expect(interlinearIsRightToLeft(columns(["בְּרֵאשִׁית", "בָּרָא", "אֱלֹהִים"])))
+        #expect(interlinearIsRightToLeft(columns(["فِي", "ٱلْبَدْءِ", "1:1"])))
+        #expect(!interlinearIsRightToLeft(columns(["La", "început", "ἐν", "ἀρχῇ"])))
+        #expect(!interlinearIsRightToLeft(columns(["1", "2"])), "no letters: left to right")
+    }
+}

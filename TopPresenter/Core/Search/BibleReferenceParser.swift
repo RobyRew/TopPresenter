@@ -79,6 +79,11 @@ nonisolated enum BibleReferenceParser {
         }
         guard let book = bestBook(for: bookQuery, in: fitting) else { return nil }
         if !Self.hasChapter(book, chapterNumber) {
+            // A one-chapter book answers only when it is the book the name
+            // means among ALL books. „Ioan 22" names John, which has no
+            // chapter 22 and so was not in `fitting`; the loose word match
+            // then found „2 Ioan" there and opened it.
+            guard bestBook(for: bookQuery, in: books)?.bookNumber == book.bookNumber else { return nil }
             // „Iuda 3-5" → 1:3-5.
             verseStart = chapterNumber
             verseEnd = number(5) ?? chapterNumber

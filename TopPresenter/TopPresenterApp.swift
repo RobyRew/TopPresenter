@@ -42,6 +42,7 @@ struct TopPresenterApp: App {
         // Enumerating the installed font families costs ~268 ms on first call.
         // Pay it in the background now so no UI ever blocks on it.
         FontFamilies.warm()
+        DeleteConfirmationSetting.dropValuesFromBuildsThatIgnoredIt()
         let video = VideoPlayerService()
         let history = HistoryStore()
         let pm = PresentationManager()
@@ -246,7 +247,7 @@ struct MainWindowRoot: View {
             guard let song = (try? modelContext.fetch(d))?.first else { return }
             appState.selectedSidebarItem = .songs
             if let col = song.collection { libraryManager.selectCollection(col) }
-            libraryManager.selectSong(song)
+            libraryManager.openSong(song)
         case "session":
             var d = FetchDescriptor<ServiceSchedule>(predicate: ServiceSchedule.predicate(forID: id))
             d.fetchLimit = 1

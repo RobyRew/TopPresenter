@@ -184,7 +184,14 @@ enum SessionArchiveService {
             existing = (try? context.fetch(FetchDescriptor<ServiceSchedule>())) ?? []
             existingIdentities = existing.map(identity(of:))
         }
-        let ordered = archive.items.sorted { $0.order < $1.order }
+        // By `order`, the file's own sequence breaking ties. A file whose
+        // items share an `order` (or have none: it decodes as 0) was imported
+        // with those values, and equal items are then sorted by their new
+        // random ids: the running order came out shuffled, and the same file
+        // imported again never matched itself.
+        let ordered = archive.items.enumerated()
+            .sorted { ($0.element.order, $0.offset) < ($1.element.order, $1.offset) }
+            .map(\.element)
         let incoming = SessionIdentity(
             sessionID: archive.sessionID,
             name: archive.name,
@@ -241,10 +248,10 @@ enum SessionArchiveService {
         let localMedia = run?.localMedia ?? (try? context.fetch(FetchDescriptor<MediaItem>())) ?? []
         var unresolved: [String] = []
 
-        for archived in archive.items.sorted(by: { $0.order < $1.order }) {
+        for (position, archived) in ordered.enumerated() {
             let item = ScheduleItem(title: archived.title, itemType: archived.itemType,
                                     content: archived.content, subtitle: archived.subtitle,
-                                    order: archived.order)
+                                    order: position)
             var payload = archived.payload
 
             // Re-link media to THIS library: exact id, else name match.

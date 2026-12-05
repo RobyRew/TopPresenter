@@ -23,6 +23,14 @@ final class SessionRunner {
     private(set) var slideIndex = 0
     var isRunning: Bool { activeScheduleID != nil }
 
+    /// The live item was deleted: the runner stands in the gap BEFORE the item
+    /// at `itemIndex`, which has not been shown. → shows that item from its
+    /// first slide and ← the last slide of the one before it. Without this
+    /// the item that moved into the deleted one's place counted as current, so
+    /// → went past it (or past its first slide) while the projector still
+    /// showed the deleted item.
+    private(set) var isBetweenItems = false
+
     // Wired once in TopPresenterApp.init — weak where the object also owns us.
     @ObservationIgnored weak var pm: PresentationManager?
     @ObservationIgnored weak var video: VideoPlayerService?
@@ -47,6 +55,7 @@ final class SessionRunner {
     func start(_ schedule: ServiceSchedule, at index: Int? = nil, context: ModelContext) {
         activeScheduleID = schedule.id
         slideIndex = 0
+        isBetweenItems = false
         let count = schedule.sortedItems.count
         if let index, count > 0 {
             itemIndex = min(max(index, 0), count - 1)
@@ -68,13 +77,20 @@ final class SessionRunner {
         activeScheduleID = nil
         itemIndex = 0
         slideIndex = 0
+        isBetweenItems = false
     }
 
     // MARK: Navigation
 
     func next(context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }
-        if slideIndex + 1 < slideCount(at: itemIndex, in: schedule, context: context) {
+        if isBetweenItems {
+            itemIndex -= 1
+            guard advanceItem(direction: +1, in: schedule, context: context) else {
+                itemIndex += 1   // nothing after the gap: stay in it
+                return
+            }
+        } else if slideIndex + 1 < slideCount(at: itemIndex, in: schedule, context: context) {
             slideIndex += 1
         } else if !advanceItem(direction: +1, in: schedule, context: context) {
             return   // already at the end
@@ -84,6 +100,7 @@ final class SessionRunner {
 
     func previous(context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }
+        if isBetweenItems { slideIndex = 0 }
         if slideIndex > 0 {
             slideIndex -= 1
         } else if advanceItem(direction: -1, in: schedule, context: context) {
@@ -100,22 +117,25 @@ final class SessionRunner {
     func currentItemID(context: ModelContext) -> UUID? {
         guard let schedule = activeSchedule(context) else { return nil }
         let items = schedule.sortedItems
-        return items.indices.contains(itemIndex) ? items[itemIndex].id : nil
+        return !isBetweenItems && items.indices.contains(itemIndex) ? items[itemIndex].id : nil
     }
 
     /// Put the runner back on `itemID` after the running order changed under
     /// it. The runner kept only a position, so deleting or moving an item
     /// silently made a DIFFERENT item current. When the item itself is gone,
-    /// the runner stays at the same position (clamped).
+    /// the runner stands in the gap it left (`isBetweenItems`).
     func reanchor(to itemID: UUID?, context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }
         let items = schedule.sortedItems
         guard !items.isEmpty else { stop(); return }
         if let itemID, let idx = items.firstIndex(where: { $0.id == itemID }) {
             itemIndex = idx
-        } else {
-            itemIndex = min(itemIndex, items.count - 1)
+        } else if !isBetweenItems {
+            itemIndex = min(itemIndex, items.count)
             slideIndex = 0
+            isBetweenItems = true
+        } else {
+            itemIndex = min(itemIndex, items.count)
         }
     }
 
@@ -135,6 +155,7 @@ final class SessionRunner {
         guard let schedule = activeSchedule(context) else { return }
         let items = schedule.sortedItems
         guard itemIndex >= 0, itemIndex < items.count else { return }
+        isBetweenItems = false
         present(item: items[itemIndex], slide: slideIndex, context: context)
     }
 

@@ -523,7 +523,6 @@ nonisolated final class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
     // Parsing state
     private var isInTextElement = false  // inside <a:t>
     private var isInTitleShape = false
-    private var isInPlaceholder = false
     private var currentPlaceholderType = ""
     private var currentText = ""
 
@@ -572,6 +571,7 @@ nonisolated final class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
             // Start of a shape
             isCollectingShape = true
             allTextsInCurrentShape = []
+            paragraphText = ""
             isInTitleShape = false
             currentPlaceholderType = ""
 
@@ -611,7 +611,10 @@ nonisolated final class PPTXSlideXMLParser: NSObject, XMLParserDelegate {
             // formatting ("Dum" + "nezeu") is one word, and the spaces are in
             // the runs. Each run was trimmed and joined with a space.
             isInTextElement = false
-            paragraphText += currentText
+            // Only inside a shape: a table before the lyrics box (a graphic
+            // frame, not a shape) left its text here, and it was glued to
+            // the front of the first lyric line.
+            if isCollectingShape { paragraphText += currentText }
 
         case "p":
             // One paragraph is one line. A text box used to come in as a

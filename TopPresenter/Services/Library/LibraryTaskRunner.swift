@@ -288,14 +288,23 @@ final class LibraryTaskRunner {
             guard let self else { return }
             let outcome = await makeMaintenance().exportSongs(
                 collectionIDs: ids, toFolder: folder,
+                // "All songs" does not know its collections until the actor
+                // has listed them: the total stayed 1, so the strip read
+                // 1/1 with a full bar from the second collection on.
+                onPlanned: { [weak self] in self?.progress.setTotal($0) },
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
                 onItemProgress: { [weak self] in self?.progress.setItemFraction($0) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
-            lastNote = outcome.failures.isEmpty
+            var note = outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) songs exported.", comment: "Export result")
                 : String(localized: "\(outcome.exported) songs exported, \(outcome.failures.count) failed.",
                          comment: "Export result") + "\n" + outcome.failures.prefix(20).joined(separator: "\n")
+            // A stopped export read as a finished one.
+            if outcome.wasCancelled {
+                note = String(localized: "Cancelled — \(note)", comment: "Import summary when stopped part-way")
+            }
+            lastNote = note
             progress.end()
         }
         return true

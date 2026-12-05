@@ -93,6 +93,20 @@ nonisolated struct SongPriorityRules: Codable, Sendable, Equatable {
         return (active.count, 0)
     }
 
+    /// True when `other` ranks every song as this does: the same switch and
+    /// the same enabled bands, whatever they are called. The rank table is
+    /// rebuilt on a difference, and a band's NAME is part of `==`, so every
+    /// letter typed into a band's name re-ranked the whole library on the
+    /// main thread.
+    func ranksLike(_ other: SongPriorityRules) -> Bool {
+        guard isEnabled == other.isEnabled else { return false }
+        guard isEnabled else { return true }
+        func shape(_ rules: SongPriorityRules) -> [[String]] {
+            rules.bands.filter(\.isEnabled).map { [$0.facet.rawValue, $0.restrictedToValues ? "1" : "0"] + $0.values }
+        }
+        return shape(self) == shape(other)
+    }
+
     /// One `Int32` that orders the way `(band, position)` does — band in the
     /// high half, position clamped into the low half. The rank table stores
     /// these, and the ranker compares them with a single integer comparison.

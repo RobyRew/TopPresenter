@@ -37,17 +37,20 @@ struct KeyboardShortcutsSheet: View {
 
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
+                    // Every row that is also a menu item carries the MENU's
+                    // name (the same catalog key as AppCommands), so what the
+                    // operator reads here is what they look for in the menu.
                     // File shortcuts
                     ShortcutSection(
                         title: String(localized: "File", comment: "Shortcut section"),
                         icon: "doc",
                         shortcuts: [
                             ShortcutItem(keys: "⌘ N", description: String(localized: "New Schedule", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ T", description: String(localized: "Filă nouă (tab nou de prezentare)", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ I", description: String(localized: "Import Bible Module", comment: "Shortcut")),
-                            ShortcutItem(keys: "⇧ ⌘ I", description: String(localized: "Import Songs", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ E", description: String(localized: "Export Bible Module", comment: "Shortcut")),
-                            ShortcutItem(keys: "⇧ ⌘ E", description: String(localized: "Batch Export", comment: "Shortcut")),
+                            ShortcutItem(keys: "⌘ T", description: String(localized: "Filă Nouă", comment: "Menu item — new tab")),
+                            ShortcutItem(keys: "⌘ I", description: String(localized: "Import Bible...", comment: "Menu item")),
+                            ShortcutItem(keys: "⇧ ⌘ I", description: String(localized: "Import Songs...", comment: "Menu item")),
+                            ShortcutItem(keys: "⌘ E", description: String(localized: "Export Bible Module...", comment: "Menu item")),
+                            ShortcutItem(keys: "⇧ ⌘ E", description: String(localized: "Batch Export...", comment: "Menu item")),
                             ShortcutItem(keys: "⌘ ,", description: String(localized: "Settings", comment: "Shortcut")),
                             ShortcutItem(keys: "Drag & Drop", description: String(localized: "Drop files onto the window to batch import", comment: "Shortcut")),
                         ]
@@ -64,8 +67,8 @@ struct KeyboardShortcutsSheet: View {
                             ShortcutItem(keys: "⌘ 4", description: String(localized: "Schedule", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ 5", description: String(localized: "Custom Slides", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ Y", description: String(localized: "Presentation History", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ L", description: String(localized: "Focus Search Field", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ K", description: String(localized: "Quick Search (everything)", comment: "Shortcut")),
+                            ShortcutItem(keys: "⌘ L", description: String(localized: "Focus Search", comment: "Menu item")),
+                            ShortcutItem(keys: "⌘ K", description: String(localized: "Quick Search", comment: "Menu item")),
                         ]
                     )
 
@@ -74,11 +77,11 @@ struct KeyboardShortcutsSheet: View {
                         title: String(localized: "Presentation", comment: "Shortcut section"),
                         icon: "play.rectangle",
                         shortcuts: [
-                            ShortcutItem(keys: "⇧ ⌘ P", description: String(localized: "Start / Show Presentation", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ B", description: String(localized: "Toggle Black Screen", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ F", description: String(localized: "Toggle Freeze", comment: "Shortcut")),
+                            ShortcutItem(keys: "⇧ ⌘ P", description: String(localized: "Start Presentation", comment: "Menu item")),
+                            ShortcutItem(keys: "⌘ B", description: String(localized: "Black Screen", comment: "Menu item")),
+                            ShortcutItem(keys: "⌘ F", description: String(localized: "Freeze/Unfreeze", comment: "Menu item")),
                             ShortcutItem(keys: "Esc", description: String(localized: "Clear Output", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ Esc", description: String(localized: "Ascunde ieșirea imediat (îți dă ecranul înapoi)", comment: "Shortcut")),
+                            ShortcutItem(keys: "⌘ Esc", description: String(localized: "Ascunde Ieșirea", comment: "Menu item")),
                         ]
                     )
 

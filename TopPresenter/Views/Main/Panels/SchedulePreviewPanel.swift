@@ -110,7 +110,8 @@ struct SchedulePreviewPanel: View {
                     if runningThis, let item = currentItem {
                         let slides = runner.slideCount(of: item, context: modelContext)
                         if slides > 1 {
-                            Text(verbatim: "slide \(runner.slideIndex + 1)/\(slides) · ")
+                            Text(String(localized: "slide \(runner.slideIndex + 1)/\(slides)",
+                                        comment: "Session panel: which slide of the current item is live") + " · ")
                                 .font(.caption2.monospacedDigit())
                                 .foregroundStyle(.secondary)
                         }

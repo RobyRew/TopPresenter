@@ -4,7 +4,7 @@
 //
 //  Settings ▸ Actualizări — the user-facing controls for Sparkle: opt out of
 //  automatic checks, pick the cadence, allow silent install, join the beta channel,
-//  check now, and open the full Versions list (install / roll back to any release).
+//  check now, and open the full Versions list (install, reinstall; older ones open their release page).
 //
 
 import SwiftUI

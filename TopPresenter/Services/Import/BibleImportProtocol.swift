@@ -97,7 +97,7 @@ nonisolated struct BibleImportResult {
 
 nonisolated struct BibleImportBook {
     let name: String
-    let bookNumber: Int
+    var bookNumber: Int
     let testament: String // "OT" | "NT" | "DC"
     let chapters: [BibleImportChapter]
     var introduction: String? = nil

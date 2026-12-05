@@ -571,6 +571,7 @@ struct SongListPanel: View {
             }
             .listStyle(.inset)
             .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
+            .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, with: proxy, asked: true) }
             .onChange(of: sweepSerial) { revealPending(with: proxy) }
         }
     }
@@ -609,6 +610,7 @@ struct SongListPanel: View {
             .padding(8)
         }
         .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
+        .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, with: proxy, asked: true) }
         .onChange(of: sweepSerial) { revealPending(with: proxy) }
         }
     }
@@ -620,10 +622,13 @@ struct SongListPanel: View {
     /// out of sight, so opening a search hit looked like nothing had happened.
     private var revealTarget: UUID? { libraryManager.selectedSong?.id }
 
-    private func reveal(_ id: UUID?, with proxy: ScrollViewProxy) {
+    /// `asked`: an opener outside the list (`LibraryManager.openSong`) asked
+    /// for it, so it scrolls even to a row that was last selected by a click
+    /// here and has since been scrolled away from.
+    private func reveal(_ id: UUID?, with proxy: ScrollViewProxy, asked: Bool = false) {
         guard let id else { return }
         // Selected by clicking a row in THIS list — it is already on screen.
-        guard id != locallySelected else { return }
+        guard asked || id != locallySelected else { return }
         locallySelected = nil   // the selection moved on; a later return to that row reveals again
         // A song the current filter hides cannot be scrolled to. Clearing the
         // browser's own query is the only way to show it, and is what the
@@ -639,8 +644,11 @@ struct SongListPanel: View {
     }
 
     private func revealPending(with proxy: ScrollViewProxy) {
-        guard let id = pendingReveal,
-              groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) else { return }
+        guard let id = pendingReveal else { return }
+        // The selection moved on while the song was still hidden by a filter:
+        // the list used to jump to it later, away from the song now selected.
+        guard id == libraryManager.selectedSong?.id else { pendingReveal = nil; return }
+        guard groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) else { return }
         pendingReveal = nil
         withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
     }
@@ -1495,7 +1503,7 @@ struct SongSlideThumbnail: View {
                     Button(action: onShow) { Image(systemName: "play.fill") }
                         .help(String(localized: "Arată pe ecran", comment: "Tooltip"))
                     Button(action: onPreview) {
-                        Text(verbatim: "PREVIEW").font(.system(size: 8, weight: .heavy))
+                        Text(String(localized: "PREVIEW", comment: "Preview card badge")).font(.system(size: 8, weight: .heavy))
                     }
                     .help(String(localized: "Previzualizează", comment: "Tooltip"))
                     Button(action: onEdit) { Image(systemName: "pencil") }
@@ -2427,12 +2435,18 @@ struct SongEditorSheet: View {
     private func save() -> Bool {
         mirrorOriginalToSong()
         song.rebuildFlattenedCache(in: modelContext)
+        // `recordEditLog` moves `openSnapshot` to the edited song. When the
+        // save then fails the sheet stays open, and Renunță restores from
+        // that snapshot: it wrote the edits it was meant to discard. The
+        // baseline goes back to what it was until the save has gone through.
+        let baseline = openSnapshot
         recordEditLog()
         isSavingHere = true
         defer { isSavingHere = false }
         do {
             try modelContext.save()
         } catch {
+            openSnapshot = baseline
             saveError = error.localizedDescription
             return false
         }

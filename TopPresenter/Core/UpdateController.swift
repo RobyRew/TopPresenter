@@ -115,12 +115,29 @@ final class UpdateController: ObservableObject {
         }
     }
 
-    /// Install a SPECIFIC version (reinstall / downgrade): force Sparkle to pick that
-    /// appcast item, verify its EdDSA signature, install + relaunch. The delegate
-    /// resets itself when the check cycle finishes.
-    func install(versionString: String) {
-        delegate.targetVersion = versionString
+    /// Install a SPECIFIC appcast item (the same build again, or a newer one
+    /// from any channel): Sparkle is made to pick that item, verifies its EdDSA
+    /// signature, installs and relaunches. The delegate resets itself when the
+    /// check cycle finishes.
+    ///
+    /// `channel` is the item's own channel: a beta row asked for on the stable
+    /// channel was filtered out by `allowedChannels` before the comparator ever
+    /// saw it, so the check ended in "up to date".
+    ///
+    /// Not for an OLDER build: Sparkle's installer refuses to replace an app
+    /// with a lower CFBundleVersion ("updates that downgrade … are not
+    /// allowed"), after the download. `VersionsView` sends those to the
+    /// release page instead.
+    func install(versionString: String, channel: String = "") {
+        delegate.setTarget(version: versionString, channel: channel)
         controller.updater.checkForUpdates()
+    }
+
+    /// How an appcast build number stands against the running one.
+    static func compareToRunning(build: String) -> ComparisonResult {
+        let running = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        guard !running.isEmpty, !build.isEmpty else { return .orderedSame }
+        return SUStandardVersionComparator.default.compareVersion(running, toVersion: build)
     }
 }
 
@@ -135,18 +152,28 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
     /// Seeded from UserDefaults so the choice survives a relaunch.
     private var _channel: UpdateChannel = UpdateChannel.load()
     private var _targetVersion: String?
+    private var _targetChannel: String?
 
     var channel: UpdateChannel {
         get { lock.withLock { _channel } }
         set { lock.withLock { _channel = newValue } }
     }
-    var targetVersion: String? {
-        get { lock.withLock { _targetVersion } }
-        set { lock.withLock { _targetVersion = newValue } }
+    var targetVersion: String? { lock.withLock { _targetVersion } }
+
+    func setTarget(version: String?, channel: String?) {
+        lock.withLock {
+            _targetVersion = version
+            _targetChannel = (channel?.isEmpty ?? true) ? nil : channel
+        }
     }
 
+    /// The chosen channel, plus the channel of an item asked for by version.
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
-        channel.sparkleChannels
+        lock.withLock {
+            var channels = _channel.sparkleChannels
+            if let extra = _targetChannel { channels.insert(extra) }
+            return channels
+        }
     }
 
     func versionComparator(for updater: SPUUpdater) -> (any SUVersionComparison)? {
@@ -155,18 +182,24 @@ private final class UpdaterDelegate: NSObject, SPUUpdaterDelegate {
     }
 
     func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: Error?) {
-        targetVersion = nil
+        setTarget(version: nil, channel: nil)
     }
 }
 
 /// A comparator that ranks one specific version as the newest, so Sparkle selects
-/// (and installs) exactly that appcast item — used for explicit reinstall/downgrade.
+/// (and installs) exactly that appcast item — used for an explicit install or reinstall.
 private final class TargetVersionComparator: NSObject, SUVersionComparison {
     let target: String
     private let standard = SUStandardVersionComparator()
     init(target: String) { self.target = target }
 
+    /// Sparkle asks `compare(host, item) == .orderedAscending` to decide whether
+    /// an item is an update. The target against itself answers ascending, so the
+    /// running build's own item counts as one (a reinstall); it used to fall
+    /// through to the standard comparison, which said "same" and ended the
+    /// check with "up to date".
     func compareVersion(_ versionA: String, toVersion versionB: String) -> ComparisonResult {
+        if versionA == target && versionB == target { return .orderedAscending }
         if versionA == target && versionB != target { return .orderedDescending }
         if versionB == target && versionA != target { return .orderedAscending }
         return standard.compareVersion(versionA, toVersion: versionB)

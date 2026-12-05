@@ -247,8 +247,14 @@ final class ImportPlanModel {
     /// runner outlives the sheet: close it and the progress strip in the main
     /// window carries on, with the same cancel button.
     func run(using runner: LibraryTaskRunner, presentationManager: PresentationManager? = nil) {
+        // The sheet walks the folders itself and hands over files, so the
+        // importer no longer sees which ones came out of a folder; it used to
+        // tag those songs with the folder's name, and through this sheet the
+        // tag was lost.
+        let chosen = Set(roots.map(\.standardizedFileURL))
         let selected = selectedRows.map {
-            PendingImportFile(url: $0.url, category: $0.category, id: $0.id)
+            PendingImportFile(url: $0.url, category: $0.category, id: $0.id,
+                              fromFolder: !chosen.contains($0.url.standardizedFileURL))
         }
         runSerial = runner.startImport(
             files: selected,

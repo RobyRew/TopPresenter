@@ -105,42 +105,77 @@ nonisolated final class OpenSongImporter: SongImporter {
         var started = false
         // Multi-verse sections: a lyric line starting with a digit N is a
         // line of verse N ("1Amazing grace…", "2'Twas grace…"). The digit
-        // used to be imported as part of the lyric. Only when a section has
-        // at least two verse numbers: a hand-written line such as „3 zile"
-        // stays a lyric.
-        var numbered: [(n: Int, raw: String, chords: [SongChord])] = []
+        // used to be imported as part of the lyric. Only when the numbers of
+        // a section are 1, 2, … k with k ≥ 2: a hand-written line such as
+        // „3 zile am plâns" stays a lyric, where it stands.
+        //
+        // Every line of the section in file order; `n` is set for a
+        // digit-led one. Digit-led lines were kept apart and appended after
+        // the others, so a stanza with one of them was projected as lines
+        // 1, 3, 2.
+        var entries: [(n: Int?, raw: String, chords: [SongChord])] = []
 
         func flush() {
-            let multi = Set(numbered.map(\.n)).count >= 2
-            if !multi {
-                for line in numbered { curLines += lyric(line.raw, chords: line.chords) }
+            let numbers = Set(entries.compactMap(\.n))
+            let multi = numbers.count >= 2 && numbers == Set(1...numbers.count)
+            for entry in entries where !multi || entry.n == nil {
+                curLines += lyric(entry.raw, chords: entry.chords)
             }
             if !curLines.isEmpty {
                 sections.append(SongImportSection(sectionKey: curKey, type: curType, label: curLabel, order: sections.count, lines: curLines))
                 curLines = []
             }
             if multi {
-                for n in Set(numbered.map(\.n)).sorted() {
+                for n in numbers.sorted() {
                     let key = curType == "verse" ? "v\(n)" : "\(curKey)\(n)"
                     let label = curType == "verse" ? "Verse \(n)" : "\(curLabel) \(n)"
-                    let lines = numbered.filter { $0.n == n }
+                    // The number takes the lyric's first column, like the
+                    // space of an ordinary line.
+                    let lines = entries.filter { $0.n == n }
                         .flatMap { lyric(String($0.raw.dropFirst()), chords: $0.chords) }
                     sections.append(SongImportSection(sectionKey: key, type: curType, label: label,
                                                       order: sections.count, lines: lines))
                 }
             }
-            numbered = []
+            entries = []
         }
 
-        /// One lyric line: `|` and `||` break it, `_` is dropped.
+        /// One lyric line: `|` and `||` break it, `_` is dropped, and the
+        /// chords follow their syllables through both. The columns of a chord
+        /// line count the lyric as typed, so with the `_` removed and the
+        /// indentation trimmed every chord after them sat too far right, and
+        /// a line with `|` lost its chords altogether.
         func lyric(_ text: String, chords: [SongChord]) -> [SongLine] {
-            let parts = text.replacingOccurrences(of: "_", with: "")
-                .components(separatedBy: "|")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-                .filter { !$0.isEmpty }
-            guard parts.count > 1 else { return [makeLine(text: parts.first ?? "", chords: chords)] }
-            return parts.map { SongLine(text: $0) }
+            // Each part: the characters kept, and the typed column of each.
+            var parts: [(chars: [Character], columns: [Int], start: Int)] = [([], [], 0)]
+            for (column, character) in text.enumerated() {
+                if character == "|" { parts.append(([], [], column + 1)); continue }
+                if character == "_" { continue }
+                parts[parts.count - 1].chars.append(character)
+                parts[parts.count - 1].columns.append(column)
+            }
+            var lines: [SongLine] = []
+            var carried: [SongChord] = []   // chords over a part that came out empty
+            for (index, part) in parts.enumerated() {
+                let end = index + 1 < parts.count ? parts[index + 1].start : Int.max
+                let leading = part.chars.prefix { $0 == " " || $0 == "\t" }.count
+                let trimmed = String(part.chars).trimmingCharacters(in: .whitespaces)
+                let own = chords.filter { $0.pos >= part.start && $0.pos < end }
+                guard !trimmed.isEmpty else { carried += own.map { SongChord(sym: $0.sym, pos: 0) }; continue }
+                let placed = own.map { chord in
+                    let before = part.columns.prefix { $0 < chord.pos }.count
+                    return SongChord(sym: chord.sym, pos: min(max(before - leading, 0), trimmed.count))
+                }
+                lines.append(makeLine(text: trimmed, chords: carried + placed))
+                carried = []
+            }
+            if lines.isEmpty { return [makeLine(text: "", chords: carried)] }
+            return lines
         }
+
+        /// A digit-led line just went by: the chord line above it belongs to
+        /// that group, not to the plain line after it too.
+        var chordsBelongToNumbered = false
 
         for line in rawLines {
             if line.hasPrefix("[") {
@@ -153,9 +188,11 @@ nonisolated final class OpenSongImporter: SongImporter {
                 curLabel = classified.label
                 curKey = classified.key
                 pendingChords = []
+                chordsBelongToNumbered = false
                 started = true
             } else if line.hasPrefix(".") {
                 pendingChords = parseChordLine(line)
+                chordsBelongToNumbered = false
             } else if line.hasPrefix(";") {
                 continue  // comment
             } else if line.hasPrefix("---") || line.hasPrefix("-!!") {
@@ -163,12 +200,15 @@ nonisolated final class OpenSongImporter: SongImporter {
             } else if let digit = line.first, digit.isNumber, let n = Int(String(digit)),
                       line.dropFirst().first?.isNumber != true {
                 // The chord line above applies to every numbered line of the group.
-                numbered.append((n, line, pendingChords))
+                entries.append((n, line, pendingChords))
+                chordsBelongToNumbered = true
             } else if line.hasPrefix(" ") {
-                curLines += lyric(String(line.dropFirst()), chords: pendingChords)
+                if chordsBelongToNumbered { pendingChords = [] }
+                entries.append((nil, String(line.dropFirst()), pendingChords))
                 pendingChords = []
             } else if !line.trimmingCharacters(in: .whitespaces).isEmpty {
-                curLines += lyric(line, chords: pendingChords)
+                if chordsBelongToNumbered { pendingChords = [] }
+                entries.append((nil, line, pendingChords))
                 pendingChords = []
             }
         }

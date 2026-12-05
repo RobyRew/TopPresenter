@@ -21,6 +21,20 @@ struct AppcastItem: Identifiable {
     var pubDate = ""
     var url = ""
     var id: String { version.isEmpty ? shortVersion + url : version }
+
+    /// The release's page, from a GitHub download URL
+    /// (`…/releases/download/<tag>/<file>` → `…/releases/tag/<tag>`); the
+    /// archive itself for any other host.
+    var releasePage: URL? {
+        guard let download = URL(string: url) else { return nil }
+        let parts = download.pathComponents
+        if let i = parts.firstIndex(of: "download"), i > 0, parts[i - 1] == "releases", i + 1 < parts.count,
+           var page = URLComponents(url: download, resolvingAgainstBaseURL: false) {
+            page.path = (parts[..<i] + ["tag", parts[i + 1]]).joined(separator: "/").replacingOccurrences(of: "//", with: "/")
+            return page.url
+        }
+        return download
+    }
 }
 
 /// Minimal, namespace-agnostic appcast parser (element names arrive qualified, e.g.
@@ -121,6 +135,7 @@ struct VersionsView: View {
     private func row(_ item: AppcastItem) -> some View {
         let display = item.shortVersion.isEmpty ? item.version : item.shortVersion
         let isCurrent = !currentShort.isEmpty && item.shortVersion == currentShort
+            && UpdateController.compareToRunning(build: item.version) == .orderedSame
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
@@ -136,12 +151,28 @@ struct VersionsView: View {
                 }
             }
             Spacer()
-            Button(isCurrent ? String(localized: "Reinstalează", comment: "Reinstall")
-                             : String(localized: "Instalează", comment: "Install")) {
-                updater.install(versionString: item.version)
-                dismiss()
+            switch UpdateController.compareToRunning(build: item.version) {
+            case .orderedDescending:
+                // Older than the running build: the updater would download it
+                // and then refuse to install it.
+                Button(String(localized: "Download…", comment: "Versions list: open the release page of an older version")) {
+                    if let page = item.releasePage { NSWorkspace.shared.open(page) }
+                }
+                .disabled(item.releasePage == nil)
+                .help(String(localized: "Opens the release page. The updater does not install an older version over a newer one.", comment: "Versions list: tooltip of Download…"))
+            case .orderedSame:
+                Button(String(localized: "Reinstalează", comment: "Reinstall")) {
+                    updater.install(versionString: item.version, channel: item.channel)
+                    dismiss()
+                }
+                .disabled(item.version.isEmpty)
+            case .orderedAscending:
+                Button(String(localized: "Instalează", comment: "Install")) {
+                    updater.install(versionString: item.version, channel: item.channel)
+                    dismiss()
+                }
+                .disabled(item.version.isEmpty)
             }
-            .disabled(item.version.isEmpty)
         }
         .padding(.vertical, 3)
     }

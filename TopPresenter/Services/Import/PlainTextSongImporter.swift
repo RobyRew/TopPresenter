@@ -89,12 +89,18 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         // became a pre-chorus marker and „Coroana vieții" a chorus marker, and
         // the line itself was dropped.
         let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        let labelPattern = /(refren|chorus|cor|punte|bridge|pre-?refren|pre-?chorus|strofa|verse|vers|v\.?|final|ending)\s*\.?\s*(\d+)?/
+        //
+        // After the word and its number a repeat marker may follow („Refren x2",
+        // „Chorus (bis)", „Verse 1 (2x)") and a full stop or colon. Requiring
+        // the bare word left those headings in the stanza as its first lyric
+        // line, on the projector, and typed the stanza as a verse.
+        let labelPattern = /(refren|chorus|cor|punte|bridge|pre[- ]?refren|pre[- ]?chorus|strofa|verse|vers|v\.?|final|ending)\s*\.?\s*(\d+)?\s*[.:]?\s*(\(?\s*(x\s*\d+|\d+\s*x|bis)\s*\)?)?\s*[.:]?/
         guard let match = folded.wholeMatch(of: labelPattern) else { return nil }
-        switch String(match.1) {
+        let word = String(match.1)
+        if word.hasPrefix("pre") { return ("prechorus", "Pre-Chorus") }
+        switch word {
         case "refren", "chorus", "cor": return ("chorus", "Chorus")
         case "punte", "bridge": return ("bridge", "Bridge")
-        case "pre-refren", "prerefren", "pre-chorus", "prechorus": return ("prechorus", "Pre-Chorus")
         case "final", "ending": return ("ending", "Ending")
         default: return ("verse", s)
         }

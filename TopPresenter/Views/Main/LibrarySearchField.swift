@@ -21,8 +21,13 @@ struct LibrarySearchField: View {
     /// Swapped for a book glyph where the field takes a Bible reference rather
     /// than a search term — the Schedule composer does this.
     var icon: String = "magnifyingglass"
+    /// Whether ⌘L (View ▸ Focus Search) lands here. One field per module: with
+    /// the Schedule composer open two fields answered at once, and which of
+    /// them got the keyboard was down to chance.
+    var answersFocusCommand = true
 
     @FocusState private var isFocused: Bool
+    @Environment(\.isQuickSearchOpen) private var isQuickSearchOpen
 
     var body: some View {
         HStack(spacing: 5) {
@@ -60,6 +65,15 @@ struct LibrarySearchField: View {
         .contentShape(Capsule())
         .onTapGesture { isFocused = true }
         // ⌘L (View ▸ Focus Search). The command was posted and nothing listened.
-        .onKeyWindowNotification(.focusSearch) { _ in isFocused = true }
+        // Not while ⌘K is open: it took the keyboard into this field, behind
+        // the palette, which stayed on screen.
+        .onKeyWindowNotification(.focusSearch) { _ in
+            if answersFocusCommand, !isQuickSearchOpen { isFocused = true }
+        }
     }
+}
+
+extension EnvironmentValues {
+    /// True under a main window whose ⌘K palette is showing.
+    @Entry var isQuickSearchOpen = false
 }

@@ -93,7 +93,6 @@ enum ChordTransposer {
         var rootPC: Int
         var quality: String      // e.g. "m7", "sus4", "maj7", "" for a plain major
         var bassPC: Int?
-        var hadBass: Bool { bassPC != nil }
     }
 
     /// Parse a chord symbol. Returns nil when the leading token isn't a note

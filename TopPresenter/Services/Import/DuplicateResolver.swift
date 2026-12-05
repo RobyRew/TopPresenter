@@ -69,7 +69,6 @@ nonisolated enum DuplicateVerdict: Sendable, Equatable {
     }
 
     var existingIndex: Int? { match?.existingIndex }
-    var isDuplicate: Bool { match != nil }
 
     /// The same verdict pointing at a different index.
     ///

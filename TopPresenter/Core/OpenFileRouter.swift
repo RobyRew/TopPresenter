@@ -59,7 +59,14 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
         // Only the key window answers `.importFiles`. With none key (opened
         // with `open -g`, or the operator clicked elsewhere during launch) the
         // files were lost; they wait for the next window to become key.
-        guard NSApp.keyWindow != nil else {
+        //
+        // And only a main window with no sheet or alert over it: the listener
+        // does not answer under a sheet, so a file opened from Finder while
+        // the song editor, the shortcuts sheet or an alert was up was taken
+        // out of `pending`, posted to nobody and lost. It waits until the
+        // window is key again, which is what closing the sheet does.
+        guard let key = NSApp.keyWindow, key.sheetParent == nil, key.attachedSheet == nil,
+              key.identifier?.rawValue.hasPrefix(WindowIdentifiers.main) == true else {
             pending.append(contentsOf: urls)
             waitForKeyWindow()
             return

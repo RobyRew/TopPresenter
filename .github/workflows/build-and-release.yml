@@ -33,9 +33,14 @@ on:
 
 # One run per ref at a time. Two quick pushes to `beta` would otherwise race
 # for the same beta number.
+#
+# A run that PUBLISHES (the beta branch, a version tag) is never cancelled by
+# the next push: it waits its turn instead. Cancelled between "create the tag"
+# and the feed deploy, a beta was left as a tag and a GitHub pre-release that
+# the appcast never listed, and the next run took the following number.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.ref != 'refs/heads/beta' && !startsWith(github.ref, 'refs/tags/') }}
 
 env:
   SCHEME: TopPresenter
@@ -219,12 +224,21 @@ jobs:
           # with the SAME identity, inside-out.
           APP="build/Build/Products/Release/$PRODUCT_NAME.app"
           SPK="$APP/Contents/Frameworks/Sparkle.framework"
+          if [ -n "$MACOS_CERTIFICATE_P12" ] && [ -z "$MACOS_SIGNING_IDENTITY" ]; then
+            # A certificate with no identity used to fall through to ad-hoc
+            # signing, and the notarise step (gated on the certificate alone)
+            # then submitted an ad-hoc build and failed the release there.
+            echo "::error::MACOS_CERTIFICATE_P12 is set but MACOS_SIGNING_IDENTITY is not. Set both, or neither for an ad-hoc build."
+            exit 1
+          fi
           if [ -n "$MACOS_CERTIFICATE_P12" ] && [ -n "$MACOS_SIGNING_IDENTITY" ]; then
             IDENTITY="$MACOS_SIGNING_IDENTITY"
             # Hardened runtime + timestamp are what notarisation requires. With a
             # team-ful identity on every nested binary, library validation passes.
             OPTS=(--options runtime --timestamp)
             echo "signing with: $IDENTITY"
+            # What the notarise step is gated on: this build, signed this way.
+            echo "DEVELOPER_ID_SIGNED=1" >> "$GITHUB_ENV"
           else
             IDENTITY="-"
             # No --options runtime for ad-hoc: hardened runtime + team-less
@@ -325,12 +339,16 @@ jobs:
           hdiutil detach "$MOUNT"
 
       - name: Notarise and staple
-        if: ${{ env.MACOS_CERTIFICATE_P12 != '' }}
+        if: ${{ env.DEVELOPER_ID_SIGNED == '1' }}
         env:
           APPLE_ID: ${{ secrets.APPLE_ID }}
           APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: |
+          if [ -z "$APPLE_ID" ] || [ -z "$APPLE_TEAM_ID" ] || [ -z "$APPLE_APP_PASSWORD" ]; then
+            echo "::error::Developer ID signing is configured but APPLE_ID, APPLE_TEAM_ID or APPLE_APP_PASSWORD (an app-specific password) is missing."
+            exit 1
+          fi
           # The zip is what Sparkle installs and the DMG is what people
           # download; both are submitted, the app inside is stapled, and the
           # zip is rebuilt from the stapled app so the ticket travels with it.

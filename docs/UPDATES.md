@@ -11,8 +11,10 @@ same setup to reuse for every future macOS app (see *Reuse* below).
 - **Quiet prompt** → *Install & Relaunch* (or fully silent if they enable auto-download).
 - **Opt out / cadence / beta channel / “Check now”** in **Settings ▸ Actualizări**.
 - **Menu**: *TopPresenter ▸ Caută actualizări…* (beside About).
-- **Roll back / reinstall any version**: Settings ▸ Actualizări ▸ **Toate versiunile…** (reads the
-  appcast, installs a chosen release through Sparkle — signature-verified).
+- **All versions**: Settings ▸ Actualizări ▸ **Toate versiunile…** reads the appcast. The running
+  version can be reinstalled and a newer one installed from either channel, through Sparkle
+  (signature-verified). An OLDER version opens its release page for a manual download: Sparkle's
+  installer refuses to replace an app with a lower build number.
 
 ## ✅ Status for THIS repo (TopPresenter) — already configured
 The one-time setup below is **done**: EdDSA keys generated, `SUPublicEDKey` set in `Info.plist`,
@@ -52,12 +54,20 @@ Apple certificates**. Updates install correctly, but macOS Gatekeeper still show
 developer” on first open of each version (right-click → Open, or `xattr -cr TopPresenter.app`).
 
 ### Later: Developer ID + notarization (silent, Gatekeeper-clean) — drop-in, no app-code change
-You already have an Apple team (`FJHAUWNNBH`). When ready:
-- Export your **Developer ID Application** cert (`.p12`) + create an **App Store Connect API key**;
-  add both as repo secrets.
-- In CI: import the cert into a temp keychain; change the build's `CODE_SIGN_IDENTITY` to
-  `"Developer ID Application"` with `--options runtime`; after packaging run
-  `xcrun notarytool submit … --wait` then `xcrun stapler staple`.
+You already have an Apple team (`FJHAUWNNBH`). The workflow has this mode built in; it turns on
+when these six repository secrets exist (all of them — a certificate without its identity
+stops the build with an error):
+- `MACOS_CERTIFICATE_P12` — the **Developer ID Application** certificate, exported as `.p12`, base64.
+- `MACOS_CERTIFICATE_PASSWORD` — the password of that `.p12`.
+- `MACOS_SIGNING_IDENTITY` — `Developer ID Application: Name (TEAMID)`.
+- `APPLE_ID`, `APPLE_TEAM_ID`, `APPLE_APP_PASSWORD` — the Apple ID, the team and an
+  **app-specific password** for `notarytool` (not an App Store Connect API key: the workflow
+  does not read one).
+
+What CI then does: the build itself stays ad-hoc (`CODE_SIGN_IDENTITY="-"`, so the entitlements
+apply); the "Sign uniformly" step re-signs every nested binary and the app with the Developer ID
+and the hardened runtime; after packaging, "Notarise and staple" submits the zip and the DMG and
+staples the app and the DMG.
 - Nothing else changes — the appcast/Sparkle flow is identical.
 
 ## Reuse for future macOS apps
@@ -74,5 +84,5 @@ Copy, then redo steps 1–5 with that app's own keys/repo:
 1. Set the secret + public key + Pages, push the `beta` branch twice (two different `github.run_number`s).
 2. `https://<owner>.github.io/<repo>/appcast.xml` lists items with `sparkle:edSignature`.
 3. Run an older build → within a few seconds it offers the update → Install & Relaunch → new version.
-4. Settings ▸ Actualizări: toggle auto-checks off (no prompts); *Toate versiunile…* → install/downgrade.
+4. Settings ▸ Actualizări: toggle auto-checks off (no prompts); *Toate versiunile…* → install or reinstall; an older row opens its release page.
 5. Tamper with a zip → Sparkle refuses it (signature check works).

@@ -1208,8 +1208,6 @@ final class SearchIndex {
     /// two used to be one counter, so every Bible switch threw away the song
     /// ranks and the Songs list re-swept 40 000 entries on its next render.
     private(set) var songsGeneration = 0
-    /// Bumps only when the published verse index changes.
-    private(set) var versesGeneration = 0
 
     /// Published together with `songs`, never separately — see `SongIndexState`.
     @ObservationIgnored private var songOrders: [SongSortKey: [Int32]] = [:]
@@ -1330,7 +1328,7 @@ final class SearchIndex {
                 let current = SongIndexState(entries: songs, tokens: songTokens, orders: songOrders,
                                              languages: availableLanguages, collectionCounts: collectionCounts)
                 let previousRanks = rankCache.flatMap {
-                    $0.generation == songsGeneration && $0.rules == rules && $0.table.count == songs.count
+                    $0.generation == songsGeneration && $0.rules.ranksLike(rules) && $0.table.count == songs.count
                         ? $0.table : nil
                 }
                 let (next, ranks) = await Task.detached(priority: .userInitiated) {
@@ -1356,9 +1354,11 @@ final class SearchIndex {
             sessions = extra.sessions
             generation += 1
         }
-        if songsRebuiltFully || batch.touchesSongs {
-            refreshPresentCounts()
-        }
+        // On every apply, not only a song one: presenting a song posts nothing,
+        // so with this limited to song changes the counts (and the ranking by
+        // popularity) stayed those of the last song edit or of launch through
+        // a whole service. It returns at once when nothing changed.
+        refreshPresentCounts()
         if batch.touchesBibles {
             revalidateVerseCaches()
         }
@@ -1415,7 +1415,13 @@ final class SearchIndex {
 
     private func pushSpotlight(songs: [SongIndexEntry]?, sessions: [SessionIndexEntry]?) {
         let previous = spotlightTask
-        previous?.cancel()
+        // Cancelled only by a push that replaces BOTH domains, which leaves
+        // nothing the cancelled one would have added. A sessions-only push
+        // (a song added to the running order) used to cancel a full song push
+        // between batches: the song domain had been emptied first, so
+        // Spotlight kept only the batches sent before the cancel until the
+        // next launch.
+        if songs != nil, sessions != nil { previous?.cancel() }
         // Each push waits for the one before it: two interleaved pushes could
         // delete the domain under each other and leave deleted songs behind.
         spotlightTask = Task.detached(priority: .utility) {
@@ -1456,8 +1462,8 @@ final class SearchIndex {
     /// Built off-main with each publish for the current rules; recomputed here
     /// only when the operator changes the rules.
     func rankTable(for rules: SongPriorityRules) -> [Int32] {
-        if let c = rankCache, c.generation == songsGeneration, c.rules == rules,
-           c.table.count == songs.count { return c.table }
+        if let c = rankCache, c.generation == songsGeneration, c.table.count == songs.count,
+           c.rules.ranksLike(rules) { return c.table }
         let table = songs.map { SongPriorityRules.pack(rules.rank($0)) }
         rankCache = (songsGeneration, rules, table)
         return table
@@ -1541,7 +1547,6 @@ final class SearchIndex {
         verseTokens = cache.tokens
         publishedVerseModuleID = cache.moduleID
         isIndexingVerses = false
-        versesGeneration += 1
         generation += 1
         versePayloadLRU.removeAll { $0.moduleID == cache.moduleID }
         versePayloadLRU.insert(cache, at: 0)
@@ -1559,7 +1564,6 @@ final class SearchIndex {
         verses = []
         verseTokens = .empty
         isIndexingVerses = false
-        versesGeneration += 1
         generation += 1
     }
 

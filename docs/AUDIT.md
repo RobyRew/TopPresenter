@@ -17,16 +17,16 @@ Left open from that pass:
 |---|---|
 | Live output keeps the pre-edit text after a live song is edited | changed in pass 2 (`refreshLiveSong`) |
 | Spotlight sees a song edit only at the next full rebuild | changed in pass 2 (`SpotlightIndexer.update`) |
-| A Bible import cannot be stopped in the middle of a file | open |
+| A Bible import cannot be stopped in the middle of a file | partly changed in pass 5: Stop takes effect once the file has been read, before anything is written; not during the write (a replace has deleted the old edition by then) |
 | Version and section `_extensions` are dropped on song import | open: needs two new model fields |
-| Folder tags are lost on batch import | open |
+| Folder tags are lost on batch import | changed in pass 5 (`folderTagged`) |
 | Bible content panel re-sorts on every render | changed in pass 4 (uses the cached order) |
 | Per-module toolbar is rebuilt on every module switch | kept on purpose |
 
-## Pass 2 — 2026-11-30 (commit d3d8fda, completed in passes 3 and 4)
+## Pass 2 — 2026-11-30 (commit d3d8fda, completed in passes 3 to 5)
 
 Ten areas the first pass did not cover. 117 findings; high and critical ones were
-re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
+re-checked by a second reader, which refuted one. 102 changed, 12 partly, 2 open.
 
 ### Projector output engine
 
@@ -42,8 +42,8 @@ re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
 | PE8 | medium | Auto-fit sizes text it never measured correctly: per-box 'Pornit' is ignored, and caps, bold or letter-spacing overflow and get truncated | partly changed: see SL2 and SL3 |
 | PE9 | medium | The live anchor names the translation by abbreviation, so stepping or re-presenting can switch to another Bible's text | changed |
 | PE10 | low | Live verse stepping skips the first verses of a chapter going backward, and shrinks the block size at a chapter's end | changed |
-| PE11 | low | Security-scoped access is opened on every bookmark resolution and never closed (sandbox resource leak) | open |
-| PE12 | low | Every PDF page turn re-opens the document and rasterises a 2400-px page on the main actor | partly changed: the live PDF stays open between page turns; the page is still rasterised on the main thread |
+| PE11 | low | Security-scoped access is opened on every bookmark resolution and never closed (sandbox resource leak) | changed in pass 5 (one scope per file, kept) |
+| PE12 | low | Every PDF page turn re-opens the document and rasterises a 2400-px page on the main actor | partly changed: the live PDF stays open between page turns and drawing is serialised; the page is still rasterised on the main thread |
 
 ### Slide layout and theme editor
 
@@ -60,7 +60,7 @@ re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
 | SL9 | medium | The interlinear grid never shrinks to its box and runs off the screen on long verses | changed |
 | SL10 | medium | Freeze leaves custom text boxes and chord letters live, so global text edits change them on the projector | changed |
 | SL11 | medium | Closing the Theme Editor leaves its last-selected presenter active, so the module's controls act on the wrong presenter | changed |
-| SL12 | low | Right-to-left Bibles: the interlinear grid lays Hebrew/Arabic words out left to right, so the verse reads backwards | open |
+| SL12 | low | Right-to-left Bibles: the interlinear grid lays Hebrew/Arabic words out left to right, so the verse reads backwards | changed in pass 5 (direction told from the words) |
 
 ### Main window and right panels
 
@@ -139,10 +139,10 @@ re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
 | CS3 | medium | The edited presenter profile (activeProfileKey) goes stale after the Theme Editor or a tab switch, so the right bar edits another profile | changed |
 | CS4 | medium | Dropped or Finder-opened files are discarded unless the receiving window is the key window at that moment | partly changed: drops go to the receiving window, opened files wait for a key window |
 | CS5 | medium | Reference rows ignore the reference's extent: Enter on a range opens one verse, and book or chapter rows put the whole chapter on one slide | changed |
-| CS6 | medium | Several Settings and Account controls are saved but never read | partly changed: start section and confirm-before-delete are read now, the export and auto-select controls are removed; the Account name, church and default-language fields are still read by nothing |
+| CS6 | medium | Several Settings and Account controls are saved but never read | changed: start section and confirm-before-delete are read, the export and auto-select controls and the Account name, church and default-language fields are removed |
 | CS7 | low | ⌘N New Schedule and ⌘L Focus Search do nothing in most contexts | changed |
 | CS8 | low | The Advanced delete-alls do nothing while a library job runs, yet the Bible one still deletes every verse cache and reports that it is deleting | changed |
-| CS9 | low | Versions ▸ Reinstalează never reinstalls, and BETA rows cannot be installed on the Stable channel | open |
+| CS9 | low | Versions ▸ Reinstalează never reinstalls, and BETA rows cannot be installed on the Stable channel | changed in pass 5: reinstall and cross-channel install go through Sparkle; an older build opens its release page, because Sparkle refuses to install a lower build number |
 | CS10 | low | Songs settings re-scan all 40 000 songs on the main thread for every open value list on each band edit | changed |
 | CS11 | low | The language picker always shows „restart needed” after choosing System | changed |
 | CS12 | low | ⌘K recents never offer „Fixează sus” for a recent song | changed |
@@ -195,10 +195,10 @@ re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
 | PS-8 | low | Song history and popularity key includes the collection's sourceFormat, so moving a song resets its history | open: changing the key would orphan existing history |
 | PS-9 | low | Layout editor's 'also import to library' inserts MediaItems outside MediaImportService | changed |
 
-## Pass 3 — 2026-12-04 (commit 2e13582, completed in pass 4)
+## Pass 3 — 2026-12-04 (commit 2e13582, completed in passes 4 and 5)
 
 The Songs view, the import and export sheets, menus and notifications, the docs against
-the code, and code that nothing uses any more. 50 findings: 39 changed, 10 partly, 1 open.
+the code, and code that nothing uses any more. 50 findings: 40 changed, 9 partly, 1 open.
 Two of the high findings were regressions from pass 2 (the profile resync on window
 focus, and shortcuts reaching the main window under a sheet).
 
@@ -208,7 +208,7 @@ focus, and shortcuts reaching the main window under a sheet).
 |---|---|---|---|
 | SV-1 | high · defect | Typing in a section's lyrics erases that section's translations (and, with the chord toggle off, its chords) | changed |
 | SV-2 | high · defect | Saving the editor overwrites the canonical library title with the original version's display title | changed |
-| SV-3 | medium · defect | Song list does not scroll to a song opened from Cmd-K / Spotlight in three cases | partly changed: scrolls after the list rebuilds and on first open; re-opening the song that is already selected still does not scroll |
+| SV-3 | medium · defect | Song list does not scroll to a song opened from Cmd-K / Spotlight in three cases | changed in pass 5 (`LibraryManager.openSong`) |
 | SV-4 | medium · defect | The detail pane's Editează button throws the pane back to the original version | changed |
 | SV-5 | medium · defect | Adding a version drops every section's repeat count; its 'Versiunea N' name can never be edited and can repeat | partly changed: repeat counts copied, unique default name, a name field for versions |
 | SV-6 | medium · defect | Collection menu: 'Șterge colecția' and 'Mută toate cântecele în' do nothing, silently, while a library task is running | changed |
@@ -277,7 +277,7 @@ focus, and shortcuts reaching the main window under a sheet).
 | LO-9 | low · unused | PresentationManager "compat" / legacy-name shims have no callers in the app | partly changed: shims with no caller removed; the ones only tests call stay |
 | LO-10 | low · unused | Assorted unreferenced leftovers: superseded search helpers, session helpers, and a `requiredMedia` manifest that is written but never read | partly changed: unused search, session and media helpers removed; requiredMedia is still written and not read |
 
-## Pass 4 — 2026-12-04
+## Pass 4 — 2026-12-04 (commit 9669db6)
 
 No new audit: the findings passes 2 and 3 left open. States above are current. Changed
 in this pass: media that cannot be opened is reported and counts as missing in a
@@ -289,6 +289,138 @@ off the main thread, downsampled and compressed; the live PDF stays open between
 turns; a display that reconnects gets the output back (or the prompt), and black on
 disconnect no longer covers the operator's display. The display changes were written
 from the code and have not been tried with a projector.
+
+## Pass 5 — 2026-12-05
+
+A review of everything changed since the last published beta (`v1.0.1-beta.1`), area by
+area, plus the release workflow, what an install updating from that beta carries over,
+UI text, and a second sweep for unused things. 50 findings, each re-read by a second
+reviewer, which refuted none: 43 changed, 6 partly, 1 open. "regression"
+marks a defect that passes 1 to 4 introduced; "upgrade" one that only an updating install
+meets.
+
+Also changed in this pass, from the rows earlier passes left open: Versions ▸ Reinstall,
+the security-scope leak, the right-to-left interlinear grid, the song list not scrolling
+to a song opened again from ⌘K, folder names as tags in the batch import, and stopping a
+Bible import after the file is read. Their rows above carry the new state.
+
+### Songs view and editor
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| songs-editor-1 | high · regression | Saving an edit to the live song can put a different section on the projector | changed |
+| songs-editor-2 | medium · regression | Hide button is disabled while another song or a non-song item is live | changed |
+| songs-editor-3 | low · logic | A stale pendingReveal later scrolls the list to a song that is no longer selected | changed |
+| songs-editor-4 | low · logic | An edit saved while the output is blacked shows the pre-edit text after un-black | changed |
+| songs-editor-5 | low · logic | Renunță after a failed Gata can keep the edits | changed |
+
+### Live output, freeze, displays
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| live-output-1 | medium · regression | With 'Do nothing' set, the output no longer goes back onto the projector after an HDMI blip | changed |
+| live-output-2 | medium · logic | The PDF cache keeps serving a file's old pages after the file is re-exported to the same path | changed |
+| live-output-3 | medium · logic | One cached PDFDocument is now drawn from a background thread and the main thread at the same time | changed |
+| live-output-4 | medium · ui | A live PDF shows nothing on a media profile without a visible live media box | changed |
+| live-output-5 | low · mismatch | A song's transposed chords are spelled differently in the preview than on the projector once it goes live | changed |
+| live-output-6 | low · logic | After 'Stop presentation' on a disconnect, reconnecting still asks to move the presentation and then shows an empty output window | changed |
+
+### Song import, import sheet, task strip
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| import-songs-1 | high · regression | Spanish/Catalan ANSI (Windows-1252) .txt/.cho songs now import with the wrong accented letters | changed |
+| import-songs-2 | medium · regression | Common section headings in .txt songs are now imported as lyric lines | changed |
+| import-songs-3 | medium · logic | Stopping inside a bundle file, or a failed chunk save, marks every file in the batch as imported | partly changed: files not reached or rolled back are no longer ticked as imported; the files of a failed chunk show as pending, not as failed |
+| import-songs-4 | medium · regression | OpenSong: an unindented lyric line starting with a digit is moved to the end of its section | changed |
+| import-songs-5 | low · regression | OpenSong chords shift off their syllables when the lyric has '_', extra indentation or '/' | changed |
+| import-songs-6 | low · logic | Stopping a Bible batch does not mark the summary as cancelled | changed |
+| import-songs-7 | low · ui | Export all songs shows 'Exporting 1/1' and a full bar after the first collection; Stop is not mentioned | changed |
+| import-songs-8 | low · regression | PPTX: text from a table (or any text outside a <p:sp>) is added to the next shape's first lyric line | changed |
+
+### Bible importers, references, Bible view
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| bible-1 | medium · regression | USFM acrostic headings (\qa) are now appended to the previous verse's text | changed |
+| bible-2 | medium · regression | Words-of-Christ depth now carries across verses, so an end milestone with no who="Jesus" leaves red letter on for the rest of the file | changed |
+| bible-3 | low · logic | USFM folder import gives every unknown book code the same number (200) | changed |
+| bible-4 | low · regression | A chapter past the end of the book now opens 2 John / 2 Ioan instead of matching nothing | changed |
+
+### Sessions and media
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| sessions-media-1 | medium · logic | Deleting the live item of a running session moves the cursor to the next item without showing it, so Next skips that item | changed |
+| sessions-media-2 | medium · mismatch | A .tpschedule with equal or missing `order` values imports in random order, and every re-import counts as 'different' and reshuffles it | changed |
+| sessions-media-3 | low · ui | The missing-item memo depends on whether a media file exists on disk but is only cleared on library changes, so the missing flags go stale | changed |
+| sessions-media-4 | low · logic | A replace-import leaves the runner and the ScheduleView missing-set pointing at the deleted items | partly changed: the missing marks follow the item ids; a running session whose items an import replaces keeps its position by index and is not shown again |
+| sessions-media-5 | low · ui | Saving an edit to a live session text item leaves the old text on the projector | changed |
+| sessions-media-6 | low · logic | A session rename is only saved and announced on Return, so ⌘K/Spotlight keep the old name after a click-away | changed |
+
+### Search index and library caches
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| search-index-1 | medium · logic | A session-only Spotlight push cancels an in-flight full song push and leaves the Spotlight song domain mostly empty | changed |
+| search-index-2 | medium · logic | Any priority-rule change recomputes the rank of every song on the main thread, on every keystroke in a band's name | partly changed: a band's name no longer re-ranks the library; a change to a band's values or order still re-ranks on the main thread |
+| search-index-3 | low · regression | The auto-fill back-stack survives a manual jump inside the chapter, so ← goes back to an old page instead of the previous one | changed |
+| search-index-4 | low · regression | Popularity counts now refresh only on song changes, so songs presented during a service do not rise in ranking | changed |
+| search-index-5 | low · unused | `versesGeneration` and several builder entry points are referenced by nothing in the app | partly changed: `versesGeneration` removed; the builder entry points that only tests call stay |
+
+### Main window, menus, settings
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| main-window-1 | medium · regression | A file opened from Finder while any sheet or alert is up in TopPresenter is silently dropped | changed |
+| main-window-2 | low · mismatch | ⌘L (Focus Search) does nothing in the Bible module and pulls focus out of an open ⌘K palette | changed |
+
+### Updating from 1.0.1-beta.1
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| upgrade-path-1 | medium · upgrade | A stale confirmBeforeDelete=false from the old build now turns off delete confirmation for songs, sessions, slides and media | changed |
+
+### Release workflow and updater
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| release-pipeline-1 | medium · logic | Notarise step runs whenever the .p12 secret exists, even when the job signed ad-hoc or has no notary credentials | changed |
+| release-pipeline-2 | low · mismatch | Signing docs describe a different Developer ID flow than the workflow implements, and the AGENTS.md CI snippet differs from CI | changed |
+| release-pipeline-3 | low · logic | A second beta push can cancel a beta run after its tag and pre-release exist but before the feed is deployed | changed |
+
+### UI text and translations
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| ui-text-1 | medium · logic | Store-recovery alert messages never match their catalog keys, so every language gets raw Romanian with long gaps | changed |
+| ui-text-2 | low · mismatch | Fit/Fill tooltip translations: a Romanian word in English and 'cassette' in de/fr/ru | changed |
+| ui-text-3 | low · unused | Catalog keys no Swift file references any more (the first 12 are not even marked stale) | partly changed: 88 keys removed; 11 whose wording still appears in the source in part were kept |
+| ui-text-4 | low · ui | Song slide 'PREVIEW' button and schedule 'slide n/m' counter skip localization | changed |
+| ui-text-5 | low · mismatch | Keyboard Shortcuts sheet names actions differently from the menu items it documents | changed |
+
+### Unused and outdated things
+
+| Id | Severity | Finding | State |
+|---|---|---|---|
+| leftovers-1 | medium · ui | Account screen: Presenter name, Church and Default language are saved but nothing reads them | changed |
+| leftovers-2 | medium · mismatch | AGENTS.md names APIs that were removed or renamed, and contradicts itself on the migration plan | changed |
+| leftovers-3 | low · unused | Declarations that nothing references, in the app or the tests | partly changed: removed, except `TopPresenterMigrationPlan`, which AGENTS.md documents as the place a future stage goes |
+| leftovers-4 | low · unused | App API that only tests call | open: the tests call these; left where they are |
+| leftovers-5 | low · mismatch | README roadmap lists Strong's and interlinear in the Bible reader as future work, but both ship | changed |
+
+### Removed in pass 5
+
+- Declarations with no reference: `builtInScreen`, `translationStyle`, `subtitleStyle`,
+  `MediaBox.showOnLabel`, `translationBoxFrame`, `subtitleBoxFrame`, `verseBoxVisible`,
+  `translationBoxVisible`, `subtitleBoxVisible`, `ParsedChord.hadBass`,
+  `SwiftDataModelBridge.matchesStore`, `horizontalAlignment`, `SongCollection.sortedSongs`,
+  `Song.verseLabels`, `AudioPlayerManager.formattedRemaining`, `DuplicateVerdict.isDuplicate`,
+  `PPTXSlideXMLParser.isInPlaceholder`, `PresentationPreviewCard.hasContent`,
+  `MediaKind.allExtensions`, `SearchIndex.versesGeneration`.
+- Account screen: the presenter name, church and default-language fields.
+- String catalog: 88 keys that no Swift file contains (old import and export
+  sheets, removed settings, the Account fields).
 
 ## Removed as unused in pass 3
 

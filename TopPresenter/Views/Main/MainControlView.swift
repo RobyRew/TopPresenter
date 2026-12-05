@@ -163,7 +163,9 @@ struct MainControlView: View {
                     showKeyboardShortcuts: $showKeyboardShortcuts,
                     openWindow: openWindow
                 ))
-                .modifier(QuickSearchCommandHandler(showQuickSearch: $showQuickSearch))
+                .modifier(QuickSearchCommandHandler(showQuickSearch: $showQuickSearch,
+                                                    opensForFocusSearch: appState.selectedSidebarItem == .bible))
+                .environment(\.isQuickSearchOpen, showQuickSearch)
                 .modifier(BatchExportCommandHandler(showBatchExport: $showBatchExport))
                 // Every import entry point — the menu items, each library's
                 // Import button, a window drop — arrives here. There is one
@@ -992,10 +994,17 @@ private struct NavigationCommandHandler: ViewModifier {
 
 private struct QuickSearchCommandHandler: ViewModifier {
     @Binding var showQuickSearch: Bool
+    /// The module has no search field of its own (Bible): ⌘L opens the
+    /// palette, which is where a reference is typed. It did nothing there.
+    var opensForFocusSearch = false
 
     func body(content: Content) -> some View {
         content
             .onKeyWindowNotification(.quickSearch) { _ in
+                withAnimation(QuickSearchPalette.showHideAnimation) { showQuickSearch = true }
+            }
+            .onKeyWindowNotification(.focusSearch) { _ in
+                guard opensForFocusSearch, !showQuickSearch else { return }
                 withAnimation(QuickSearchPalette.showHideAnimation) { showQuickSearch = true }
             }
     }

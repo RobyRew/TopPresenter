@@ -85,6 +85,12 @@ final class LibraryTaskProgress {
         itemStartedAt = Date()
     }
 
+    /// The job learned how many items it has after it started (an export of
+    /// every collection counts them off the main thread).
+    func setTotal(_ total: Int) {
+        self.total = max(total, completed, 1)
+    }
+
     /// How many of `total` the current item stands for. A song import is ONE
     /// call for N files; counted as one item, the bar sat at 1/N for the whole
     /// import and jumped at the end.

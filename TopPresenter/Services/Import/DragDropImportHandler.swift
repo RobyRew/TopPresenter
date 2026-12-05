@@ -59,12 +59,17 @@ struct PendingImportFile: Identifiable, Sendable {
     let url: URL
     let category: DroppedFileCategory
     var status: ImportFileStatus = .pending
+    /// Found by walking into a folder the operator chose, not chosen itself.
+    /// A song from such a file is tagged with its folder's name.
+    var fromFolder = false
 
-    nonisolated init(url: URL, category: DroppedFileCategory, status: ImportFileStatus = .pending, id: UUID = UUID()) {
+    nonisolated init(url: URL, category: DroppedFileCategory, status: ImportFileStatus = .pending,
+                     id: UUID = UUID(), fromFolder: Bool = false) {
         self.id = id
         self.url = url
         self.category = category
         self.status = status
+        self.fromFolder = fromFolder
     }
 
     /// nonisolated for the same reason as `category.kind`: the background

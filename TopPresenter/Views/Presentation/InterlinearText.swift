@@ -49,6 +49,26 @@ func interlinearColumns(from runs: [VerseRun]) -> [InterlinearColumn] {
     return cols
 }
 
+/// True when most of the verse's words are in a right-to-left script. Told from
+/// the words, not from the module's `direction`: few importers set it, and a
+/// Hebrew Old Testament with Strong's numbers was laid out from the left edge,
+/// so the verse read backwards.
+func interlinearIsRightToLeft(_ columns: [InterlinearColumn]) -> Bool {
+    func isRTL(_ scalar: Unicode.Scalar) -> Bool {
+        switch scalar.value {
+        case 0x0590...0x08FF, 0xFB1D...0xFDFF, 0xFE70...0xFEFF, 0x10800...0x10FFF, 0x1E800...0x1EFFF: return true
+        default: return false
+        }
+    }
+    var rtl = 0, lettered = 0
+    for column in columns {
+        guard let first = column.word.unicodeScalars.first(where: { $0.properties.isAlphabetic }) else { continue }
+        lettered += 1
+        if isRTL(first) { rtl += 1 }
+    }
+    return lettered > 0 && rtl * 2 > lettered
+}
+
 /// True when interlinear should actually engage for these runs (something to show).
 func interlinearHasContent(_ runs: [VerseRun], options: PresentationManager.ContentOptions) -> Bool {
     guard options.interlinearModeRaw != "off" else { return false }
@@ -119,7 +139,8 @@ struct InterlinearText: View {
         let unit = fontScale * scale
 
         return FlowLayout(hSpacing: CGFloat(options.interlinearColumnSpacing) * unit,
-                          vSpacing: CGFloat(options.interlinearRowSpacing) * unit * 6) {
+                          vSpacing: CGFloat(options.interlinearRowSpacing) * unit * 6,
+                          rightToLeft: interlinearIsRightToLeft(columns)) {
             ForEach(Array(columns.enumerated()), id: \.offset) { _, col in
                 VStack(spacing: CGFloat(options.interlinearRowSpacing) * unit) {
                     Text(style.display(col.word))
@@ -141,11 +162,13 @@ struct InterlinearText: View {
     }
 }
 
-/// A simple wrapping flow layout: lays children left-to-right, wrapping to the
-/// proposed width; each wrapped row is centered horizontally.
+/// A simple wrapping flow layout: lays children in reading order (from the
+/// right edge when `rightToLeft`), wrapping to the proposed width; each wrapped
+/// row is centered horizontally.
 struct FlowLayout: Layout {
     var hSpacing: CGFloat = 8
     var vSpacing: CGFloat = 6
+    var rightToLeft = false
 
     struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
@@ -179,11 +202,13 @@ struct FlowLayout: Layout {
         let rs = rows(maxWidth: bounds.width, sizes: sizes)
         var y = bounds.minY
         for row in rs {
-            var x = bounds.minX + max(0, (bounds.width - row.width) / 2)
+            let inset = max(0, (bounds.width - row.width) / 2)
+            var x = rightToLeft ? bounds.maxX - inset : bounds.minX + inset
             for idx in row.indices {
                 let size = sizes[idx]
-                subviews[idx].place(at: CGPoint(x: x, y: y), anchor: .topLeading, proposal: ProposedViewSize(size))
-                x += size.width + hSpacing
+                subviews[idx].place(at: CGPoint(x: x, y: y), anchor: rightToLeft ? .topTrailing : .topLeading,
+                                    proposal: ProposedViewSize(size))
+                x += (size.width + hSpacing) * (rightToLeft ? -1 : 1)
             }
             y += row.height + vSpacing
         }

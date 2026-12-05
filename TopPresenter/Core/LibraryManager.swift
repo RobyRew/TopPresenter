@@ -195,6 +195,7 @@ final class LibraryManager {
 
     func toggleVerseSelection(_ verse: BibleVerse) {
         isAutoFillActive = false
+        autoFillPageStarts.removeAll()
         if let index = selectedVerses.firstIndex(where: { $0.id == verse.id }) {
             selectedVerses.remove(at: index)
         } else {
@@ -204,13 +205,18 @@ final class LibraryManager {
         selectedVerses.sort { $0.verseNumber < $1.verseNumber }
     }
 
+    /// A selection made by hand ends the run of auto-fill pages: the page
+    /// starts remembered for ← belong to that run. Kept, a click on verse 20
+    /// followed by auto-fill and ← went back to a page from before the click.
     func selectVerse(_ verse: BibleVerse) {
         isAutoFillActive = false
+        autoFillPageStarts.removeAll()
         selectedVerses = [verse]
     }
 
     func clearVerseSelection() {
         isAutoFillActive = false
+        autoFillPageStarts.removeAll()
         selectedVerses = []
     }
 
@@ -621,6 +627,18 @@ final class LibraryManager {
     func selectCollection(_ collection: SongCollection) {
         selectedSongCollection = collection
         selectedSong = nil
+    }
+
+    /// Bumped by `openSong`: the Songs list scrolls to the selection on every
+    /// bump, including when the song opened is the one already selected (the
+    /// selection does not change then, so nothing else tells the list).
+    private(set) var songRevealSerial = 0
+
+    /// Select a song from OUTSIDE the Songs list (⌘K, Spotlight, a file) and
+    /// have the list bring it into view.
+    func openSong(_ song: Song) {
+        selectSong(song)
+        songRevealSerial &+= 1
     }
 
     func selectSong(_ song: Song) {

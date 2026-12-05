@@ -29,22 +29,40 @@ import PDFKit
 
 nonisolated enum PDFPageRenderer {
 
-    /// The document last asked for, kept open: a live PDF is paged through
+    /// The two documents last asked for, kept open: a live PDF is paged through
     /// one page at a time, and every turn used to open and parse the file again.
+    /// Two, so selecting another PDF in the library (its preview comes through
+    /// here) does not close the live one.
+    ///
+    /// The lock is held for the whole of `body`, drawing included: a
+    /// `PDFDocument` is not safe to draw from two threads at once, and the
+    /// media grid renders previews off the main thread while the live page is
+    /// rendered on it.
     private static let lock = NSLock()
-    nonisolated(unsafe) private static var open: (url: URL, document: PDFDocument)?
+    ///
+    /// Kept by path AND modification date: media is referenced in place, and a
+    /// deck exported again over the same file kept showing its old pages.
+    nonisolated(unsafe) private static var open: [(url: URL, modified: Date?, document: PDFDocument)] = []
 
-    private static func document(at url: URL) -> PDFDocument? {
+    private static func withDocument<T>(at url: URL, _ body: (PDFDocument) -> T?) -> T? {
         lock.lock(); defer { lock.unlock() }
-        if let open, open.url == url { return open.document }
+        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        if let hit = open.firstIndex(where: { $0.url == url }) {
+            let entry = open.remove(at: hit)
+            if entry.modified == modified {
+                open.insert(entry, at: 0)
+                return body(entry.document)
+            }
+        }
         guard let document = PDFDocument(url: url) else { return nil }
-        open = (url, document)
-        return document
+        open.insert((url, modified, document), at: 0)
+        if open.count > 2 { open.removeLast() }
+        return body(document)
     }
 
     /// How many pages, or 0 if the file will not open as a PDF.
     static func pageCount(of url: URL) -> Int {
-        document(at: url)?.pageCount ?? 0
+        withDocument(at: url) { $0.pageCount } ?? 0
     }
 
     /// Render one page, scaled so its LONG edge is `maxPixels`.
@@ -53,10 +71,11 @@ nonisolated enum PDFPageRenderer {
     /// - Returns: nil when the file is not a PDF, the page does not exist, or
     ///   the bitmap could not be allocated.
     static func render(url: URL, page index: Int, maxPixels: CGFloat = 2400) -> NSImage? {
-        guard let document = document(at: url),
-              index >= 0, index < document.pageCount,
-              let page = document.page(at: index) else { return nil }
-        return render(page: page, maxPixels: maxPixels)
+        withDocument(at: url) { document in
+            guard index >= 0, index < document.pageCount,
+                  let page = document.page(at: index) else { return nil }
+            return render(page: page, maxPixels: maxPixels)
+        }
     }
 
     static func render(page: PDFPage, maxPixels: CGFloat) -> NSImage? {
@@ -99,7 +118,11 @@ nonisolated enum PDFPageRenderer {
     }
 
     /// Grid-sized render of page one, for the library tile.
+    ///
+    /// On a document of its own: a grid of PDFs would otherwise take the kept
+    /// document away from the live one, tile after tile.
     static func thumbnail(url: URL) -> NSImage? {
-        render(url: url, page: 0, maxPixels: 640)
+        guard let page = PDFDocument(url: url)?.page(at: 0) else { return nil }
+        return render(page: page, maxPixels: 640)
     }
 }

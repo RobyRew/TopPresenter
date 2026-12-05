@@ -16,6 +16,24 @@
 
 import SwiftUI
 
+/// Values of the delete-confirmation switch written by builds that ignored it.
+enum DeleteConfirmationSetting {
+    /// Through 1.0.1-beta.1 the switch was saved and read by nothing: every
+    /// delete asked whatever it said, so an operator who had turned it off
+    /// saw no difference and left it off. Now that it is read, that forgotten
+    /// "off" would make every delete of a song, session, slide or media item
+    /// immediate, with nothing saying the behaviour had changed. The stored
+    /// values are dropped once, so an updated install starts at the default
+    /// (ask); a choice made afterwards is kept.
+    static func dropValuesFromBuildsThatIgnoredIt(in defaults: UserDefaults = .standard) {
+        let flag = "confirmBeforeDelete_readSince_1_0_1_beta_2"
+        guard !defaults.bool(forKey: flag) else { return }
+        defaults.removeObject(forKey: "confirmBeforeDelete")
+        defaults.removeObject(forKey: "profile_confirmBeforeDelete")
+        defaults.set(true, forKey: flag)
+    }
+}
+
 struct DestructiveConfirmation<Item>: ViewModifier {
     let title: String
     @Binding var item: Item?

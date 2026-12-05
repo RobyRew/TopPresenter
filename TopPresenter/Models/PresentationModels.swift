@@ -181,13 +181,6 @@ final class PresentationStyle {
         }
     }
 
-    var horizontalAlignment: HorizontalAlignment {
-        switch textAlignment {
-        case "leading": return .leading
-        case "trailing": return .trailing
-        default: return .center
-        }
-    }
 }
 
 // MARK: - Service Schedule

@@ -42,10 +42,6 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    static let allExtensions: Set<String> = allCases.reduce(into: Set<String>()) {
-        $0.formUnion($1.fileExtensions)
-    }
-
     /// Segmented-filter label (Toate is handled by the caller's "all" token).
     var filterLabel: String {
         switch self {

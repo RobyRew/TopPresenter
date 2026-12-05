@@ -54,7 +54,7 @@ struct PresentationOutputView: View {
             if pm.liveContent.isLive,
                pm.liveContent.contentType == .media,
                !pm.hasLiveMediaBox(in: pm.outputProfileKey),
-               pm.liveContent.mediaKind != "image",
+               !MediaKind.rendersAsStillImage(rawValue: pm.liveContent.mediaKind),
                let player = videoService.player {
                 GeometryReader { geo in
                     OutputVideoView(player: player, fills: pm.fullscreenVideoFillRaw == "fill")
@@ -74,7 +74,10 @@ struct PresentationOutputView: View {
             if pm.liveContent.isLive,
                pm.liveContent.contentType == .media,
                !pm.hasLiveMediaBox(in: pm.outputProfileKey),
-               pm.liveContent.mediaKind == "image",
+               // A PDF page arrives as an image too: with `== "image"` a
+               // profile without a live media box showed only the background
+               // while the panel said the page was live.
+               MediaKind.rendersAsStillImage(rawValue: pm.liveContent.mediaKind),
                let image = pm.liveContent.mediaImage {
                 GeometryReader { geo in
                     Image(nsImage: image)

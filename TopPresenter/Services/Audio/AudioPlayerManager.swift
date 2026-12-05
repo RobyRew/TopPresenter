@@ -38,10 +38,6 @@ final class AudioPlayerManager {
         formatTime(duration)
     }
 
-    var formattedRemaining: String {
-        formatTime(max(0, duration - currentTime))
-    }
-
     // MARK: - Playback Controls
 
     /// Load a file for playback. Returns false when it cannot be opened.

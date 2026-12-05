@@ -752,7 +752,7 @@ struct QuickSearchPalette: View {
             appState.selectedSidebarItem = .songs
             withModel(Song.self, id: e.id) { song in
                 if let col = song.collection { libraryManager.selectCollection(col) }
-                libraryManager.selectSong(song)
+                libraryManager.openSong(song)
             }
         case .verse(let v):
             navigateBible(bookNumber: v.bookNumber, chapter: v.chapter, verse: v.verse)
@@ -813,7 +813,7 @@ struct QuickSearchPalette: View {
                                          bilingual: false, language: nil,
                                          bracket: repeatBracket, countStyle: repeatCount)
             guard let first = slides.first else { return }
-            libraryManager.selectSong(song)
+            libraryManager.openSong(song)
             libraryManager.selectSongSlide(text: first.text, label: first.label, index: 0, count: first.total)
             pm.showSongVerse(text: first.text, title: song.title, verseLabel: first.label,
                              slideIndex: 0, slideCount: first.total,
@@ -902,7 +902,7 @@ struct QuickSearchPalette: View {
             appState.selectedSidebarItem = .songs
             withModel(Song.self, id: id) { song in
                 if let col = song.collection { libraryManager.selectCollection(col) }
-                libraryManager.selectSong(song)
+                libraryManager.openSong(song)
             }
         case "media":
             guard let id = r.uuid else { return }

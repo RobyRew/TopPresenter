@@ -65,6 +65,16 @@ nonisolated final class USFMBibleImporter: BibleImporter {
             throw BibleImportError.invalidFormat("No books found in USFM content")
         }
 
+        // A book code outside the tables takes 200 + its place in ITS file,
+        // which is 200 for every such book of a one-file-per-book folder:
+        // several books with one number, of which lookups by number reach one.
+        // Numbered here across the whole import, in the order read.
+        var nextUnknown = 200
+        for index in allBooks.indices where allBooks[index].bookNumber >= 200 {
+            allBooks[index].bookNumber = nextUnknown
+            nextUnknown += 1
+        }
+
         // Sort books by book number
         allBooks.sort { $0.bookNumber < $1.bookNumber }
 
@@ -282,7 +292,15 @@ nonisolated final class USFMBibleImporter: BibleImporter {
                                    "d", "cl", "cp", "cd", "ca", "va", "vp",
                                    "f", "fe", "x", "fig", "nb", "b", "ie", "imt",
                                    "is", "ip", "ipi", "im", "imi", "ili", "iot",
-                                   "io", "io1", "io2", "ior", "iex"]
+                                   "io", "io1", "io2", "ior", "iex",
+                                   // Headings and labels that sit between
+                                   // verses. The catch-all below took them
+                                   // for verse text: the acrostic letters of
+                                   // Psalm 119 (\qa BETH) ended up at the end
+                                   // of verses 8, 16, 24…
+                                   "qa", "qs", "qd", "s4", "sd", "sd1", "sd2", "sd3", "sd4",
+                                   "ms3", "mte", "mte1", "mte2", "mr", "lit", "rq", "periph",
+                                   "usfm", "toca1", "toca2", "toca3", "h1", "h2", "h3"]
                 if skipMarkers.contains(marker) { continue }
 
                 // Paragraph markers that may have text — treat as continuation

@@ -222,7 +222,10 @@ struct SongVerseControlsBar: View {
                 }
                 .buttonStyle(.bordered)
                 .tint(.orange)
-                .disabled(!isLive)
+                // Hide clears whatever is on the output, so it follows the
+                // output, not `isLive` (THIS song is live): with another song
+                // or a verse live it was greyed out and could not clear it.
+                .disabled(!(pm.liveContent.isLive && !pm.isBlackScreen))
 
                 Button {
                     navigate(direction: 1)

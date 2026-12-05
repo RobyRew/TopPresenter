@@ -174,7 +174,9 @@ struct PresentationPreviewCard: View {
         let key = libraryManager.selectedSong.map {
             HistoryStore.songKey(ccli: $0.ccliNumber, title: $0.title, source: $0.collection?.sourceFormat ?? "")
         }
-        return pm.applyChordTranspose(to: base, forSongKey: key)
+        let version = libraryManager.selectedSongVersion
+        let musicalKey = (version?.key.isEmpty == false ? version?.key : nil) ?? libraryManager.selectedSong?.key
+        return pm.applyChordTranspose(to: base, forSongKey: key, musicalKey: musicalKey)
     }
 
     private var previewReference: String {
@@ -251,8 +253,6 @@ struct PresentationPreviewCard: View {
         if pm.liveContent.isLive { return pm.liveContent.mediaKind }
         return pendingMedia?.kindRaw ?? mediaOverride?.kindRaw ?? ""
     }
-
-    private var hasContent: Bool { !previewText.isEmpty }
 
     private var isPreviewOnly: Bool {
         let hasPending = !pendingText.isEmpty || pendingMedia != nil

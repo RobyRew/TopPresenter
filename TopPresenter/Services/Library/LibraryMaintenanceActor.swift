@@ -228,6 +228,7 @@ actor LibraryMaintenanceActor {
     func exportSongs(
         collectionIDs: [UUID]?,
         toFolder folder: URL,
+        onPlanned: @escaping @MainActor @Sendable (Int) -> Void = { _ in },
         onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
         onItemProgress: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
         isCancelled: @escaping @MainActor @Sendable () -> Bool
@@ -243,6 +244,7 @@ actor LibraryMaintenanceActor {
             groups.append((nil, String(localized: "Fără colecție", comment: "Folder for songs in no collection")))
         }
 
+        await onPlanned(groups.count)
         var usedFolders = Set<String>()
         for (index, group) in groups.enumerated() {
             if await isCancelled() { outcome.wasCancelled = true; break }

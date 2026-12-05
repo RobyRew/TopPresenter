@@ -50,6 +50,28 @@ struct OSISFormatTests {
         #expect(verses.first?.text == "For God so loved the world")
     }
 
+    @Test func aQuoteEndWithoutWhoStillEndsTheWordsOfChrist() async throws {
+        let xml = """
+        <?xml version="1.0" encoding="UTF-8"?>
+        <osis xmlns="http://www.bibletechnologies.net/2003/OSIS/namespace">
+          <osisText osisIDWork="T" xml:lang="en">
+            <div type="book" osisID="Matt">
+              <chapter osisID="Matt.5" sID="Matt.5"/>
+              <p><verse osisID="Matt.5.3" sID="Matt.5.3"/><q who="Jesus" sID="q1"/>Blessed are the poor in spirit<q eID="q1"/><verse eID="Matt.5.3"/>
+              <verse osisID="Matt.5.4" sID="Matt.5.4"/>And seeing the multitudes<verse eID="Matt.5.4"/></p>
+              <chapter eID="Matt.5"/>
+            </div>
+          </osisText>
+        </osis>
+        """
+        let url = try write(xml, ext: "xml")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let result = try await OSISBibleImporter().parse(fileURL: url)
+        let verses = try #require(result.books.first?.chapters.first?.verses)
+        #expect(verses.first?.hasWordsOfChrist == true)
+        #expect(verses.last?.hasWordsOfChrist == false, "an end milestone with no who left red letter on")
+    }
+
     @Test func deuterocanonicalBooksKeepTheirOwnNumber() async throws {
         let xml = """
         <?xml version="1.0" encoding="UTF-8"?>
@@ -125,6 +147,18 @@ struct USFMFormatTests {
         #expect(verses.first?.verseNumber == 1)
         #expect(verses.first?.text == "Blessed is the man that walketh not")
         #expect(verses.contains { $0.verseNumber == 2 && $0.text.hasPrefix("But his delight") })
+    }
+
+    @Test func anAcrosticHeadingIsNotVerseText() async throws {
+        let result = try await parse("""
+        \\id PSA
+        \\c 119
+        \\v 8 I will keep thy statutes.
+        \\qa BETH
+        \\v 9 Wherewithal shall a young man cleanse his way
+        """)
+        let verses = try #require(result.books.first?.chapters.first?.verses)
+        #expect(verses.first?.text == "I will keep thy statutes.", "the stanza letter was appended to verse 8")
     }
 
     @Test func deuterocanonAndFrontMatter() async throws {

@@ -305,13 +305,4 @@ nonisolated extension SwiftDataModelBridge {
         return coordinator
     }
 
-    /// Whether the derived model still matches what created the store, without
-    /// opening anything. Exists for diagnostics and for the CI guard; the import
-    /// path just tries `coordinator(for:)` and falls back when it throws.
-    static func matchesStore(_ schema: Schema, at url: URL) throws -> Bool {
-        let metadata = try NSPersistentStoreCoordinator.metadataForPersistentStore(type: .sqlite, at: url)
-        let recorded = (metadata[NSStoreModelVersionHashesKey] as? [String: Data]) ?? [:]
-        let derived = try managedObjectModel(for: schema).entityVersionHashesByName
-        return recorded == derived
-    }
 }

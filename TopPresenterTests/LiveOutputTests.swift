@@ -161,6 +161,17 @@ struct ReferenceParserBookChoiceTests {
         #expect(parse("Jud 6:1")?.bookNumber == 7)
     }
 
+    @Test func aChapterPastTheEndDoesNotOpenAnotherBook() {
+        let books = [book(43, "Ioan", chapters: 21), book(63, "2 Ioan", chapters: 1, counts: [1: 13]),
+                     book(64, "3 Ioan", chapters: 1, counts: [1: 15]), book(65, "Iuda", chapters: 1, counts: [1: 25])]
+        #expect(BibleReferenceParser.parse("Ioan 22", books: books) == nil, "this opened 2 Ioan 1")
+        let jude = BibleReferenceParser.parse("Iuda 3", books: books)
+        #expect(jude?.bookNumber == 65)
+        #expect(jude?.chapter == 1)
+        #expect(jude?.verseStart == 3)
+        #expect(BibleReferenceParser.parse("2 Ioan 5", books: books)?.bookNumber == 63)
+    }
+
     @Test func ordinalsAsRomanNumeralsOrWords() {
         #expect(parse("II Timothy 3:16")?.bookNumber == 55, "this opened 1 Timothy")
         #expect(parse("I John 4:8")?.bookNumber == 62, "this opened the Gospel of John")

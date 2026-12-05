@@ -117,9 +117,6 @@ final class SongCollection {
         self.importDate = Date()
     }
 
-    var sortedSongs: [Song] {
-        songs.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    }
 }
 
 // MARK: - Song (conceptual work; owns one or more versions)
@@ -207,7 +204,6 @@ final class Song {
     }
 
     var sortedVerses: [SongVerse] { verses.sorted { $0.order < $1.order } }
-    var verseLabels: [String] { sortedVerses.map { $0.label } }
 
     // Decoded convenience accessors
     var titles: [String] {

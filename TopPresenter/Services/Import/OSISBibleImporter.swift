@@ -89,6 +89,7 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
     private var styledElements: [String] = []      // element names matching styleStack frames
     private var wocDepth = 0                        // `<q who="Jesus">` overlay
     private var qStack: [Bool] = []                 // true = container q that bumped wocDepth
+    private var openJesusQuotes: Set<String> = []   // sIDs of open `<q who="Jesus" sID>` milestones
     private var runBuf = ""
     private var currentRuns: [VerseRun] = []
     private var hasWoc = false
@@ -270,12 +271,22 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
 
         case "q":
             let isJesus = (attributeDict["who"]?.lowercased().contains("jesus")) ?? false
-            if isJesus {
-                if attributeDict["sID"] != nil {
+            // An end milestone pairs with its start by id and often carries
+            // no `who`. Told by `who` alone, such an end never closed the
+            // quote, and since the depth now carries across verses (a quote
+            // spans them) the rest of the file came out in red letter.
+            if let eID = attributeDict["eID"], openJesusQuotes.remove(eID) != nil {
+                if isInVerse { flushRun() }
+                wocDepth = max(0, wocDepth - 1)
+                qStack.append(false)   // milestone end
+            } else if isJesus {
+                if let sID = attributeDict["sID"] {
                     if isInVerse { flushRun() }
                     wocDepth += 1; hasWoc = true; hasAnyWoc = true
+                    openJesusQuotes.insert(sID)
                     qStack.append(false)   // milestone start — its own end must not pop
                 } else if attributeDict["eID"] != nil {
+                    // An end with no start seen (ids that do not match).
                     if isInVerse { flushRun() }
                     wocDepth = max(0, wocDepth - 1)
                     qStack.append(false)   // milestone end
@@ -532,6 +543,9 @@ private final class OSISParserDelegate: NSObject, XMLParserDelegate {
             chapters: chapters
         ))
         chapters = []
+        // No quote runs from one book into the next: an unclosed one stops here.
+        wocDepth = 0
+        openJesusQuotes = []
     }
 
     func parserDidEndDocument(_ parser: XMLParser) {

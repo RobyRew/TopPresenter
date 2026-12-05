@@ -175,11 +175,8 @@ struct ScheduleView: View {
                         // Editable in place. A session made from a context
                         // menu gets a dated default name, and nothing in the
                         // app could change its name or date afterwards.
-                        TextField(String(localized: "Session name", comment: "Field"),
-                                  text: Binding(get: { schedule.name }, set: { schedule.name = $0 }))
-                            .textFieldStyle(.plain)
-                            .font(.headline)
-                            .onSubmit { saveSessionDetails() }
+                        SessionNameField(schedule: schedule) { saveSessionDetails() }
+                            .id(schedule.id)
                         DatePicker("", selection: Binding(get: { schedule.date },
                                                           set: { schedule.date = $0; saveSessionDetails() }),
                                    displayedComponents: .date)
@@ -232,7 +229,7 @@ struct ScheduleView: View {
                             isMissing: missingItemIDs.contains(item.id),
                             isCurrent: runner.isRunning
                                 && runner.activeScheduleID == schedule.id
-                                && runner.itemIndex == index
+                                && runner.itemIndex == index && !runner.isBetweenItems
                         )
                         .onTapGesture(count: 2) {
                             presentItem(item, at: index, in: schedule)
@@ -326,6 +323,12 @@ struct ScheduleView: View {
                     item.content = editContent
                     try? modelContext.save()
                     Notification.Name.postLibraryChange(.session)
+                    // The item on the output right now: show the corrected
+                    // text, as an edit to a live song does. The old text
+                    // stayed up until the operator left the item and came back.
+                    if runner.isRunning, runner.currentItemID(context: modelContext) == item.id {
+                        runner.presentCurrent(context: modelContext)
+                    }
                 }
                 editingItem = nil
             }
@@ -429,14 +432,54 @@ struct ScheduleView: View {
     }
 
     /// Cheap identity for when the missing-check must re-run.
-    private func missingRefreshKey(_ schedule: ServiceSchedule) -> String {
-        "\(schedule.id.uuidString)-\(schedule.items.count)"
+    ///
+    /// The items' ids, not their count: importing a newer copy of the session
+    /// replaces every item, usually with as many as before, and the missing
+    /// marks then stayed those of the deleted ones.
+    private func missingRefreshKey(_ schedule: ServiceSchedule) -> Int {
+        var hasher = Hasher()
+        hasher.combine(schedule.id)
+        for id in schedule.items.map(\.id).sorted(by: { $0.uuidString < $1.uuidString }) { hasher.combine(id) }
+        return hasher.finalize()
     }
 
     private func refreshMissing(in schedule: ServiceSchedule) {
         missingItemIDs = Set(schedule.sortedItems
             .filter { SessionService.isMissing($0, context: modelContext) }
             .map(\.id))
+    }
+}
+
+// MARK: - Session name
+
+/// The session's name, typed as a draft and stored on Return or when the
+/// field loses focus. Bound straight to the model it changed the name in
+/// memory on every key, but saved and announced it only on Return: after a
+/// click elsewhere ⌘K and Spotlight kept the old name, and an emptied field
+/// stored a session with no name.
+private struct SessionNameField: View {
+    let schedule: ServiceSchedule
+    let onCommit: () -> Void
+    @State private var draft = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        TextField(String(localized: "Session name", comment: "Field"), text: $draft)
+            .textFieldStyle(.plain)
+            .font(.headline)
+            .focused($focused)
+            .onSubmit { commit() }
+            .onChange(of: focused) { _, isFocused in if !isFocused { commit() } }
+            .onChange(of: schedule.name, initial: true) { _, name in if !focused { draft = name } }
+            .onDisappear { commit() }
+    }
+
+    private func commit() {
+        let name = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { draft = schedule.name; return }
+        guard name != schedule.name else { return }
+        schedule.name = name
+        onCommit()
     }
 }
 
@@ -670,7 +713,8 @@ struct ScheduleContentPicker: View {
             placeholder: kind == "bible"
                 ? String(localized: "Referință: Ioan 3:16-18, Psalmi 23…", comment: "Composer bible placeholder")
                 : String(localized: "Caută în bibliotecă…", comment: "Composer search placeholder"),
-            icon: kind == "bible" ? "book.fill" : "magnifyingglass"
+            icon: kind == "bible" ? "book.fill" : "magnifyingglass",
+            answersFocusCommand: false
         )
     }
 

@@ -289,48 +289,6 @@
         }
       }
     },
-    "\"%@\" is already here — matched on %@. Nothing was imported." : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "\"%1$@\" is already here — matched on %2$@. Nothing was imported."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«%1$@» ya está aquí — coincidencia por %2$@. No se ha importado nada."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%1$@\" există deja — potrivire după %2$@. Nu s-a importat nimic."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "« %1$@ » est déjà là — correspondance sur %2$@. Rien n’a été importé."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%1$@“ ist bereits vorhanden — Übereinstimmung bei %2$@. Es wurde nichts importiert."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "«%1$@» уже здесь — совпадение по %2$@. Ничего не импортировано."
-          }
-        }
-      }
-    },
     "„%@” nu mai e în bibliotecă" : {
       "comment" : "Missing session item reason",
       "localizations" : {
@@ -779,48 +737,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "(×N)"
-          }
-        }
-      }
-    },
-    "(auto-detected)" : {
-      "comment" : "Label",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(automatisch erkannt)"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(auto-detected)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(detectado automáticamente)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(détecté automatiquement)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(detectat automat)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "(определено автоматически)"
           }
         }
       }
@@ -1769,48 +1685,6 @@
         }
       }
     },
-    "%lld elemente selectate" : {
-      "comment" : "Selection summary",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Elemente ausgewählt"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld items selected"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld elementos seleccionados"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld éléments sélectionnés"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld elemente selectate"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "выбрано %lld элементов"
-          }
-        }
-      }
-    },
     "%lld exported, %lld failed." : {
       "comment" : "Export result",
       "localizations" : {
@@ -1930,90 +1804,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld с ошибкой"
-          }
-        }
-      }
-    },
-    "%lld file(s) will be skipped" : {
-      "comment" : "Warning",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Datei(en) werden übersprungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld file(s) will be skipped"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se omitirán %lld archivo(s)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fichier(s) seront ignorés"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fișier(e) vor fi sărite"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld файл(ов) будет пропущено"
-          }
-        }
-      }
-    },
-    "%lld files detected" : {
-      "comment" : "Batch import subtitle",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Dateien erkannt"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld files detected"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld archivos detectados"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fichiers détectés"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fișiere detectate"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "обнаружено %lld файлов"
           }
         }
       }
@@ -2220,48 +2010,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld медиа"
-          }
-        }
-      }
-    },
-    "%lld media file(s) imported." : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Mediendatei(en) importiert."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld media file(s) imported."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld archivo(s) multimedia importados."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fichier(s) multimédias importés."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fișier(e) media importate."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировано медиафайлов: %lld."
           }
         }
       }
@@ -2713,48 +2461,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%lld сессий"
-          }
-        }
-      }
-    },
-    "%lld sesiuni importate." : {
-      "comment" : "Import result",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Sitzungen importiert."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld sessions imported."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld sesiones importadas."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld sessions importées."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld sesiuni importate."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировано сессий: %lld."
           }
         }
       }
@@ -4974,48 +4680,6 @@
         }
       }
     },
-    "Adaugă imagine, GIF sau video" : {
-      "comment" : "Tooltip",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Add an image, GIF or video"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Añadir una imagen, GIF o vídeo"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Adaugă imagine, GIF sau video"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajouter une image, un GIF ou une vidéo"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bild, GIF oder Video hinzufügen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Добавить изображение, GIF или видео"
-          }
-        }
-      }
-    },
     "Adaugă la sesiune" : {
       "comment" : "Context menu\nTooltip",
       "localizations" : {
@@ -5672,48 +5336,6 @@
         }
       }
     },
-    "Afișează / ascunde caseta" : {
-      "comment" : "Tooltip",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Show / hide the box"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mostrar / ocultar la caja"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afișează / ascunde caseta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Afficher / masquer la zone"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Feld ein-/ausblenden"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Показать / скрыть поле"
-          }
-        }
-      }
-    },
     "Afișează cu altă culoare cuvintele rostite de Isus (red-letter). Funcționează cu Biblii care marchează aceste cuvinte — ex. OSIS / USFM." : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -6083,90 +5705,6 @@
         }
       }
     },
-    "Alege cântece (fișiere sau directoare)" : {
-      "comment" : "Open panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose songs (files or folders)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir canciones (archivos o carpetas)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege cântece (fișiere sau directoare)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir des chants (fichiers ou dossiers)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lieder wählen (Dateien oder Ordner)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите песни (файлы или папки)"
-          }
-        }
-      }
-    },
-    "Alege fișiere și/sau directoare (subdirectoarele sunt incluse) — formatul fiecărui fișier este detectat automat." : {
-      "comment" : "Import sheet hint",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose files and/or folders (subfolders included) — each file's format is detected automatically."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige archivos y/o carpetas (subcarpetas incluidas); el formato de cada archivo se detecta automáticamente."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege fișiere și/sau directoare (subdirectoarele sunt incluse) — formatul fiecărui fișier este detectat automat."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez des fichiers et/ou des dossiers (sous-dossiers inclus) — le format de chaque fichier est détecté automatiquement."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen Sie Dateien und/oder Ordner (Unterordner inbegriffen) — das Format jeder Datei wird automatisch erkannt."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите файлы и/или папки (включая вложенные) — формат каждого файла определяется автоматически."
-          }
-        }
-      }
-    },
     "Alege imagine / video…" : {
       "comment" : "Button",
       "localizations" : {
@@ -6290,48 +5828,6 @@
         }
       }
     },
-    "Alege pachete .tptheme — sau un folder care le conține" : {
-      "comment" : "Import panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose .tptheme packages — or a folder containing them"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elige paquetes .tptheme, o una carpeta que los contenga"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege pachete .tptheme — sau un folder care le conține"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisissez des paquets .tptheme — ou un dossier qui en contient"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen Sie .tptheme-Pakete — oder einen Ordner, der sie enthält"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите пакеты .tptheme — или папку с ними"
-          }
-        }
-      }
-    },
     "Alege tonul…" : {
       "comment" : "Pick key",
       "localizations" : {
@@ -6414,48 +5910,6 @@
         }
       }
     },
-    "Alege un folder existent" : {
-      "comment" : "Tooltip",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vorhandenen Ordner wählen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose an existing folder"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir una carpeta existente"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir un dossier existant"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege un folder existent"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбрать существующую папку"
-          }
-        }
-      }
-    },
     "Alege un slide din stânga sau creează unul nou. Slide-urile pot trage date live: versete, cântece, dată, API-uri, RSS." : {
       "comment" : "Placeholder message",
       "localizations" : {
@@ -6493,48 +5947,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выберите слайд слева или создайте новый. Слайды могут получать данные в реальном времени: стихи, песни, даты, API, RSS."
-          }
-        }
-      }
-    },
-    "Alege…" : {
-      "comment" : "Button",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen…"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choose…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elegir…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Choisir…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбрать…"
           }
         }
       }
@@ -7986,7 +7398,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ocultar casilla"
+            "value" : "Ocultar cuadro"
           }
         },
         "ro" : {
@@ -8052,47 +7464,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скрыть вывод"
-          }
-        }
-      }
-    },
-    "Ascunde ieșirea imediat (îți dă ecranul înapoi)" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide the output immediately (gives you the screen back)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar la salida al instante (te devuelve la pantalla)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ascunde ieșirea imediat (îți dă ecranul înapoi)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer la sortie immédiatement (vous rend l’écran)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ausgabe sofort ausblenden (gibt Ihnen den Bildschirm zurück)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Немедленно скрыть вывод (вернуть экран)"
           }
         }
       }
@@ -8216,48 +7587,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Оформление"
-          }
-        }
-      }
-    },
-    "Au fost importate %lld cântece în \"%@\"." : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld songs were imported into \"%@\"."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se importaron %lld canciones en \"%@\"."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Au fost importate %lld cântece în \"%@\"."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld chants ont été importés dans « %@ »."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Lieder wurden in „%@“ importiert."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld песен импортировано в «%@»."
           }
         }
       }
@@ -8918,90 +8247,6 @@
         }
       }
     },
-    "Batch Export Complete" : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelexport abgeschlossen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Batch Export Complete"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exportación por lotes completa"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exportation par lots terminée"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export în masă complet"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пакетный экспорт завершён"
-          }
-        }
-      }
-    },
-    "Batch Export Finished" : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelexport beendet"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Batch Export Finished"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exportación por lotes finalizada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exportation par lots achevée"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Export în masă încheiat"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пакетный экспорт окончен"
-          }
-        }
-      }
-    },
     "Batch Export..." : {
       "comment" : "Menu item",
       "localizations" : {
@@ -9039,132 +8284,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пакетный экспорт…"
-          }
-        }
-      }
-    },
-    "Batch Import" : {
-      "comment" : "Sheet title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelimport"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Batch Import"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación por lotes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importation par lots"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import în masă"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пакетный импорт"
-          }
-        }
-      }
-    },
-    "Batch Import Complete" : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelimport abgeschlossen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Batch Import Complete"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación por lotes completa"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importation par lots terminée"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import în masă complet"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пакетный импорт завершён"
-          }
-        }
-      }
-    },
-    "Batch Import Finished" : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stapelimport beendet"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Batch Import Finished"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación por lotes finalizada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importation par lots achevée"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import în masă încheiat"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пакетный импорт окончен"
           }
         }
       }
@@ -9740,47 +8859,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "бис/тер"
-          }
-        }
-      }
-    },
-    "Biserică" : {
-      "comment" : "Field",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Church"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Iglesia"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Biserică"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Église"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gemeinde"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Церковь"
           }
         }
       }
@@ -11069,7 +10147,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La casilla está oculta — pulsa para mostrarla"
+            "value" : "El cuadro está oculto — pulsa para mostrarlo"
           }
         },
         "ro" : {
@@ -11110,7 +10188,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Casilla eliminada (%lld)"
+            "value" : "Cuadro eliminado (%lld)"
           }
         },
         "ro" : {
@@ -11186,7 +10264,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kassette für Modul-Medien"
+            "value" : "Feld für Modul-Medien"
           }
         },
         "en" : {
@@ -11198,13 +10276,13 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Casilla para los medios del módulo"
+            "value" : "Cuadro para los medios del módulo"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cassette pour les médias du module"
+            "value" : "Zone pour les médias du module"
           }
         },
         "ro" : {
@@ -11216,7 +10294,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Кассета для медиа модуля"
+            "value" : "Поле для медиа модуля"
           }
         }
       }
@@ -13066,48 +12144,6 @@
         }
       }
     },
-    "Click Import below, or drop another to replace." : {
-      "comment" : "Drop hint",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unten auf Importieren klicken oder eine andere Datei zum Ersetzen ablegen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Click Import below, or drop another to replace."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pulsa Importar abajo, o suelta otro para reemplazar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cliquez sur Importer ci-dessous, ou déposez-en un autre pour remplacer."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apasă Importă mai jos, sau trage altul pentru înlocuire."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нажмите «Импорт» ниже или перетащите другой файл для замены."
-          }
-        }
-      }
-    },
     "Click to browse, or drop files anywhere in this window" : {
       "comment" : "Drop zone tooltip",
       "localizations" : {
@@ -13395,48 +12431,6 @@
         }
       }
     },
-    "Combină (completează ce lipsește)" : {
-      "comment" : "Conflict action",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Merge (fill in what is missing)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Combinar (rellenar lo que falte)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Combină (completează ce lipsește)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fusionner (compléter ce qui manque)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zusammenführen (Fehlendes ergänzen)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Объединить (дополнить недостающее)"
-          }
-        }
-      }
-    },
     "Combină teme: alege ce temă îmbracă fiecare prezentator, apoi creează o temă nouă din ele" : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -13474,48 +12468,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Объединение тем: выберите, какая тема оформляет каждый презентатор, затем создайте из них новую тему"
-          }
-        }
-      }
-    },
-    "Comma-separated values: Book, Chapter, Verse, Text" : {
-      "comment" : "Export format description",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kommagetrennte Werte: Buch, Kapitel, Vers, Text"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comma-separated values: Book, Chapter, Verse, Text"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valores separados por comas: Libro, Capítulo, Versículo, Texto"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valeurs séparées par des virgules : Livre, Chapitre, Verset, Texte"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Valori separate prin virgulă: Carte, Capitol, Verset, Text"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Значения через запятую: книга, глава, стих, текст"
           }
         }
       }
@@ -14829,88 +13781,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Цвет тени этого поля — её непрозрачность задаёт силу"
-          }
-        }
-      }
-    },
-    "Cum se afișează data" : {
-      "comment" : "Tooltip",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How the date is shown"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cómo se muestra la fecha"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cum se afișează data"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comment la date est affichée"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie das Datum angezeigt wird"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Как отображается дата"
-          }
-        }
-      }
-    },
-    "Cum se afișează ora (se actualizează live pe ecran)" : {
-      "comment" : "Tooltip",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "How the time is shown (updates live on screen)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cómo se muestra la hora (se actualiza en vivo en pantalla)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cum se afișează ora (se actualizează live pe ecran)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comment l’heure est affichée (mise à jour en direct à l’écran)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wie die Uhrzeit angezeigt wird (aktualisiert live auf dem Bildschirm)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Как отображается время (обновляется на экране в реальном времени)"
           }
         }
       }
@@ -16555,48 +15425,6 @@
         }
       }
     },
-    "Detectare automată a formatului" : {
-      "comment" : "Setting label",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatic format detection"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detección automática de formato"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detectare automată a formatului"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Détection automatique du format"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Automatische Formaterkennung"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Автоопределение формата"
-          }
-        }
-      }
-    },
     "Deuterocanonical / Apocrypha" : {
       "comment" : "Section header",
       "localizations" : {
@@ -17458,6 +16286,47 @@
         }
       }
     },
+    "Download…" : {
+      "comment" : "Versions list: open the release page of an older version",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descargar…"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Descarcă…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Télécharger…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Herunterladen…"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скачать…"
+          }
+        }
+      }
+    },
     "Drop %@ here" : {
       "comment" : "Drop zone title, scoped",
       "extractionState" : "stale",
@@ -17496,48 +16365,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Перетащите %@ сюда"
-          }
-        }
-      }
-    },
-    "Drop Bible files or folders here" : {
-      "comment" : "Drop zone title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Drop Bible files or folders here"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suelta aquí archivos o carpetas de Biblias"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Trage aici fișiere sau foldere cu Biblii"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déposez ici des fichiers ou dossiers bibliques"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bibeldateien oder -ordner hier ablegen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перетащите сюда файлы или папки Библий"
           }
         }
       }
@@ -19302,48 +18129,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Размытие:"
-          }
-        }
-      }
-    },
-    "Eșuate: %@" : {
-      "comment" : "Import result — failures",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Failed: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fallidos: %@"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eșuate: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec : %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fehlgeschlagen: %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ошибка: %@"
           }
         }
       }
@@ -21234,47 +20019,6 @@
         }
       }
     },
-    "Filă nouă (tab nou de prezentare)" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New tab (new presentation tab)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pestaña nueva (nueva pestaña de presentación)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Filă nouă (tab nou de prezentare)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouvel onglet (nouvel onglet de présentation)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neuer Tab (neuer Präsentations-Tab)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новая вкладка (новая вкладка показа)"
-          }
-        }
-      }
-    },
     "File" : {
       "comment" : "Shortcut section",
       "localizations" : {
@@ -21685,48 +20429,6 @@
         }
       }
     },
-    "Fișiere media lipsă din pachet: %@. Fundalurile respective vor fi goale." : {
-      "comment" : "Import result — skipped assets",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media files missing from the package: %@. Those backgrounds will be empty."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Faltan archivos multimedia en el paquete: %@. Esos fondos quedarán vacíos."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fișiere media lipsă din pachet: %@. Fundalurile respective vor fi goale."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fichiers médias absents du paquet : %@. Ces arrière-plans seront vides."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Paket fehlende Mediendateien: %@. Diese Hintergründe bleiben leer."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В пакете отсутствуют медиафайлы: %@. Эти фоны будут пустыми."
-          }
-        }
-      }
-    },
     "Fișierul importat" : {
       "comment" : "Import file tooltip",
       "localizations" : {
@@ -22096,47 +20798,6 @@
         }
       }
     },
-    "Focus Search Field" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Focus Search Field"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ir al campo de búsqueda"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mergi la câmpul de căutare"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Activer le champ de recherche"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suchfeld fokussieren"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перейти в поле поиска"
-          }
-        }
-      }
-    },
     "folder" : {
       "comment" : "Format with no extension",
       "extractionState" : "stale",
@@ -22425,47 +21086,6 @@
         }
       }
     },
-    "Format export implicit:" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default export format:"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formato de exportación predeterminado:"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Format export implicit:"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Format d’export par défaut :"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Standard-Exportformat:"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Формат экспорта по умолчанию:"
-          }
-        }
-      }
-    },
     "Format necunoscut (acceptat: TopPresenter/OpenSong/OpenLyrics, ChordPro, TXT, PPTX, PPT)." : {
       "comment" : "Import error",
       "localizations" : {
@@ -22544,89 +21164,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Формат:"
-          }
-        }
-      }
-    },
-    "Formatare JSON (pretty-print)" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON formatting (pretty-print)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formateo JSON (pretty-print)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatare JSON (pretty-print)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mise en forme JSON (indentée)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON-Formatierung (lesbar)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Форматирование JSON (с отступами)"
-          }
-        }
-      }
-    },
-    "Formate de import suportate:" : {
-      "comment" : "Settings info",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supported import formats:"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos de importación admitidos:"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formate de import suportate:"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formats d’import pris en charge :"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterstützte Importformate:"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поддерживаемые форматы импорта:"
           }
         }
       }
@@ -25093,48 +23630,6 @@
         }
       }
     },
-    "Import All (%lld)" : {
-      "comment" : "Button",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import All (%lld)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importar todo (%lld)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importă tot (%lld)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Tout importer (%lld)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle importieren (%lld)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировать всё (%lld)"
-          }
-        }
-      }
-    },
     "Import another module" : {
       "comment" : "Button",
       "localizations" : {
@@ -25299,90 +23794,6 @@
         }
       }
     },
-    "Import complete" : {
-      "comment" : "Alert title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import complete"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación completada"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import finalizat"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import terminé"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import abgeschlossen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импорт завершён"
-          }
-        }
-      }
-    },
-    "Import Failed" : {
-      "comment" : "Alert title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import Failed"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La importación ha fallado"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importul a eșuat"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Échec de l’import"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import fehlgeschlagen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импорт не выполнен"
-          }
-        }
-      }
-    },
     "Import media files" : {
       "comment" : "Toolbar tooltip",
       "localizations" : {
@@ -25420,48 +23831,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Импортировать медиафайлы"
-          }
-        }
-      }
-    },
-    "Import Parțial" : {
-      "comment" : "Alert title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Partial Import"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación parcial"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import Parțial"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import partiel"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Teilweiser Import"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Частичный импорт"
           }
         }
       }
@@ -25672,48 +24041,6 @@
         }
       }
     },
-    "Import Successful" : {
-      "comment" : "Alert title",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import Successful"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importación correcta"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import reușit"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import réussi"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import erfolgreich"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импорт выполнен"
-          }
-        }
-      }
-    },
     "Importă imagini, audio sau video" : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -25915,48 +24242,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Импортировать темы (.tptheme)"
-          }
-        }
-      }
-    },
-    "Importate: %lld. Eșuate: %lld.\n%@" : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Imported: %lld. Failed: %lld.\n%@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importados: %lld. Fallidos: %lld.\n%@"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importate: %lld. Eșuate: %lld.\n%@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importés : %lld. Échecs : %lld.\n%@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Importiert: %lld. Fehlgeschlagen: %lld.\n%@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировано: %lld. Ошибок: %lld.\n%@"
           }
         }
       }
@@ -26624,25 +24909,25 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "„Einpassen“ zeigt die ganze Datei; „Ausfüllen“ deckt die Kassette ab und schneidet den Rest weg. Der Zoom darunter wirkt zusätzlich zu dieser Wahl."
+            "value" : "„Einpassen“ zeigt die ganze Datei; „Ausfüllen“ füllt das Feld und schneidet den Rest weg. Der Zoom darunter wirkt zusätzlich zu dieser Wahl."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fit shows the whole file; Fill covers the casetă and crops the rest. The zoom below applies on top of that choice."
+            "value" : "Fit shows the whole file; Fill covers the box and crops the rest. The zoom below applies on top of that choice."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encajar muestra el archivo entero; Rellenar cubre la casilla y recorta el resto. El zoom de abajo se aplica sobre esa elección."
+            "value" : "Encajar muestra el archivo entero; Rellenar cubre el cuadro y recorta el resto. El zoom de abajo se aplica sobre esa elección."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ajuster montre tout le fichier ; Remplir couvre la cassette et rogne le reste. Le zoom ci-dessous s’applique par-dessus ce choix."
+            "value" : "Ajuster montre tout le fichier ; Remplir couvre la zone et rogne le reste. Le zoom ci-dessous s’applique par-dessus ce choix."
           }
         },
         "ro" : {
@@ -26654,7 +24939,7 @@
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "«Вписать» показывает файл целиком; «Заполнить» закрывает кассету и обрезает лишнее. Масштаб ниже применяется поверх этого выбора."
+            "value" : "«Вписать» показывает файл целиком; «Заполнить» заполняет поле и обрезает лишнее. Масштаб ниже применяется поверх этого выбора."
           }
         }
       }
@@ -26737,88 +25022,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Закрыть редактор (изменения сохраняются автоматически)"
-          }
-        }
-      }
-    },
-    "Include metadata în exporturi" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Include metadata in exports"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incluir metadatos en las exportaciones"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Include metadata în exporturi"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inclure les métadonnées dans les exports"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Metadaten in Exporte einbeziehen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включать метаданные в экспорт"
-          }
-        }
-      }
-    },
-    "Include versiuni beta" : {
-      "comment" : "Setting",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Include beta versions"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Incluir versiones beta"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Include versiuni beta"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Inclure les versions bêta"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beta-Versionen einbeziehen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Включать бета-версии"
           }
         }
       }
@@ -27106,48 +25309,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ЗАМОРОЖЕНО"
-          }
-        }
-      }
-    },
-    "Înlocuiește complet" : {
-      "comment" : "Conflict action",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Replace completely"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sustituir por completo"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Înlocuiește complet"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remplacer complètement"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vollständig ersetzen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Заменить полностью"
           }
         }
       }
@@ -28382,48 +26543,6 @@
         }
       }
     },
-    "La nume existent" : {
-      "comment" : "Label",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "To an existing name"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A un nombre existente"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La nume existent"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vers un nom existant"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu einem vorhandenen Namen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "К существующему имени"
-          }
-        }
-      }
-    },
     "La sesiune" : {
       "comment" : "Palette key hint",
       "localizations" : {
@@ -28871,47 +26990,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Язык"
-          }
-        }
-      }
-    },
-    "Limbă implicită" : {
-      "comment" : "Field",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Default language"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Idioma predeterminado"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Limbă implicită"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Langue par défaut"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Standardsprache"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Язык по умолчанию"
           }
         }
       }
@@ -29404,47 +27482,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Длинный"
-          }
-        }
-      }
-    },
-    "Lung (11 iunie 2026)" : {
-      "comment" : "Date format",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Long (11 June 2026)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Larga (11 de junio de 2026)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lung (11 iunie 2026)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Long (11 juin 2026)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lang (11. Juni 2026)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Длинный (11 июня 2026)"
           }
         }
       }
@@ -30228,48 +28265,6 @@
         }
       }
     },
-    "Media Imported" : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Medien importiert"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media Imported"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Multimedia importada"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Médias importés"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media importată"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Медиа импортированы"
-          }
-        }
-      }
-    },
     "Media în direct" : {
       "comment" : "Add media menu section — live\nLive media box placeholder\nMedia box source",
       "localizations" : {
@@ -30307,48 +28302,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Медиа в эфире"
-          }
-        }
-      }
-    },
-    "Media lipsă din bibliotecă: %@. Importă fișierele în modulul Media pentru rezolvare automată." : {
-      "comment" : "Import result — missing media",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media missing from the library: %@. Import the files in the Media module to resolve them automatically."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Falta multimedia en la biblioteca: %@. Importa los archivos en el módulo Multimedia para resolverlo automáticamente."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Media lipsă din bibliotecă: %@. Importă fișierele în modulul Media pentru rezolvare automată."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Médias absents de la bibliothèque : %@. Importez les fichiers dans le module Média pour les résoudre automatiquement."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In der Bibliothek fehlende Medien: %@. Importieren Sie die Dateien im Medien-Modul, damit sie automatisch aufgelöst werden."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В библиотеке отсутствуют медиа: %@. Импортируйте файлы в модуль «Медиа», чтобы они разрешились автоматически."
           }
         }
       }
@@ -31788,48 +29741,6 @@
         }
       }
     },
-    "Native JSON with all metadata, cross-references, footnotes, and section headings" : {
-      "comment" : "Export format description",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Native JSON with all metadata, cross-references, footnotes, and section headings"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON nativo con todos los metadatos, referencias cruzadas, notas al pie y títulos de sección"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON nativ cu toate metadatele, referințe încrucișate, note de subsol și titluri de secțiuni"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "JSON natif avec toutes les métadonnées, références croisées, notes de bas de page et titres de section"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Natives JSON mit allen Metadaten, Querverweisen, Fußnoten und Abschnittsüberschriften"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Родной JSON со всеми метаданными, перекрёстными ссылками, сносками и заголовками разделов"
-          }
-        }
-      }
-    },
     "Navigation" : {
       "comment" : "Shortcut section",
       "localizations" : {
@@ -32031,48 +29942,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Без ограничений"
-          }
-        }
-      }
-    },
-    "Nesortate" : {
-      "comment" : "Default collection",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unsorted"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin ordenar"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nesortate"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Non trié"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unsortiert"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Без сортировки"
           }
         }
       }
@@ -32622,7 +30491,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sin objetivo definido: la casilla muestra 0:00."
+            "value" : "Sin objetivo definido: el cuadro muestra 0:00."
           }
         },
         "ro" : {
@@ -32852,48 +30721,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет импортёра для этого формата."
-          }
-        }
-      }
-    },
-    "Niciun pachet .tptheme valid în selecție." : {
-      "comment" : "Import result",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No valid .tptheme package in the selection."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ningún paquete .tptheme válido en la selección."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niciun pachet .tptheme valid în selecție."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun paquet .tptheme valide dans la sélection."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein gültiges .tptheme-Paket in der Auswahl."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В выборе нет корректного пакета .tptheme."
           }
         }
       }
@@ -33513,90 +31340,6 @@
         }
       }
     },
-    "No recognizable Bible files were found in the selection." : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No recognizable Bible files were found in the selection."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha encontrado ningún archivo bíblico reconocible en la selección."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nu s-a găsit niciun fișier biblic recunoscut în selecție."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun fichier biblique reconnaissable n’a été trouvé dans la sélection."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In der Auswahl wurden keine erkennbaren Bibeldateien gefunden."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В выборе не найдено распознаваемых файлов Библии."
-          }
-        }
-      }
-    },
-    "No recognizable Bible or song files were found in the selection." : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No recognizable Bible or song files were found in the selection."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha encontrado ningún archivo bíblico o de canciones reconocible en la selección."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nu s-a găsit niciun fișier biblic sau de cântece recunoscut în selecție."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun fichier biblique ou de chant reconnaissable n’a été trouvé dans la sélection."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "In der Auswahl wurden keine erkennbaren Bibel- oder Lieddateien gefunden."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "В выборе не найдено распознаваемых файлов Библии или песен."
-          }
-        }
-      }
-    },
     "No schedule selected" : {
       "comment" : "Placeholder",
       "localizations" : {
@@ -33757,48 +31500,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет"
-          }
-        }
-      }
-    },
-    "None of the dropped files were recognized. Supported: Bible modules (.json, .xml, .mybible, .usfm), Songs (.xml, .pptx, .ppt), Media (images, audio, video)." : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "None of the dropped files were recognized. Supported: Bible modules (.json, .xml, .mybible, .usfm), Songs (.xml, .pptx, .ppt), Media (images, audio, video)."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha reconocido ninguno de los archivos soltados. Admitidos: módulos bíblicos (.json, .xml, .mybible, .usfm), canciones (.xml, .pptx, .ppt), multimedia (imágenes, audio, vídeo)."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Niciunul dintre fișierele trase nu a fost recunoscut. Acceptate: module biblice (.json, .xml, .mybible, .usfm), cântece (.xml, .pptx, .ppt), media (imagini, audio, video)."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun des fichiers déposés n’a été reconnu. Pris en charge : modules bibliques (.json, .xml, .mybible, .usfm), chants (.xml, .pptx, .ppt), médias (images, audio, vidéo)."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keine der abgelegten Dateien wurde erkannt. Unterstützt: Bibelmodule (.json, .xml, .mybible, .usfm), Lieder (.xml, .pptx, .ppt), Medien (Bilder, Audio, Video)."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ни один из перетащенных файлов не распознан. Поддерживается: модули Библии (.json, .xml, .mybible, .usfm), песни (.xml, .pptx, .ppt), медиа (изображения, аудио, видео)."
           }
         }
       }
@@ -34295,48 +31996,6 @@
         }
       }
     },
-    "Nu a fost găsit niciun cântec." : {
-      "comment" : "Alert message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No song found."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No se ha encontrado ninguna canción."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nu a fost găsit niciun cântec."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aucun chant trouvé."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kein Lied gefunden."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Песня не найдена."
-          }
-        }
-      }
-    },
     "Nu face nimic" : {
       "comment" : "Disconnect option",
       "localizations" : {
@@ -34665,48 +32324,6 @@
         }
       }
     },
-    "Nume folder (gol = Nesortate)" : {
-      "comment" : "Text field placeholder",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Folder name (empty = Unsorted)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nombre de carpeta (vacío = Sin ordenar)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nume folder (gol = Nesortate)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom du dossier (vide = Non trié)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordnername (leer = Unsortiert)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Имя папки (пусто = Без сортировки)"
-          }
-        }
-      }
-    },
     "Nume prescurtate" : {
       "comment" : "Setting label",
       "localizations" : {
@@ -34744,47 +32361,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сокращённые названия"
-          }
-        }
-      }
-    },
-    "Nume prezentator" : {
-      "comment" : "Field",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Presenter name"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nombre del presentador"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nume prezentator"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nom du présentateur"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Name des Präsentators"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Имя презентатора"
           }
         }
       }
@@ -35240,48 +32816,6 @@
         }
       }
     },
-    "Only supported file types are read." : {
-      "comment" : "Import scanning detail",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only supported file types are read."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Solo se leen los tipos de archivo admitidos."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se citesc doar tipurile de fișier acceptate."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seuls les types de fichiers pris en charge sont lus."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nur unterstützte Dateitypen werden gelesen."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Читаются только поддерживаемые типы файлов."
-          }
-        }
-      }
-    },
     "Opacitate:" : {
       "comment" : "Setting label",
       "localizations" : {
@@ -35525,6 +33059,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenLyrics XML."
+          }
+        }
+      }
+    },
+    "Opens the release page. The updater does not install an older version over a newer one." : {
+      "comment" : "Versions list: tooltip of Download…",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the release page. The updater does not install an older version over a newer one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre la página de la versión. El actualizador no instala una versión anterior sobre una más reciente."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deschide pagina versiunii. Actualizatorul nu instalează o versiune mai veche peste una mai nouă."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvre la page de la version. Le programme de mise à jour n’installe pas une version plus ancienne sur une plus récente."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnet die Seite der Version. Die Aktualisierung installiert keine ältere Version über eine neuere."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открывает страницу версии. Программа обновления не устанавливает старую версию поверх новой."
           }
         }
       }
@@ -35812,172 +33387,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Настройки содержимого находятся в редакторе макета."
-          }
-        }
-      }
-    },
-    "or click to browse" : {
-      "comment" : "Drop zone subtitle",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "or click to browse"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "o haz clic para explorar"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sau dă click pentru a răsfoi"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ou cliquez pour parcourir"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "oder zum Durchsuchen klicken"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "или нажмите для обзора"
-          }
-        }
-      }
-    },
-    "or click to browse — subfolders are scanned" : {
-      "comment" : "Drop zone subtitle",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "or click to browse — subfolders are scanned"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "o haz clic para explorar — se recorren las subcarpetas"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "sau apasă pentru a răsfoi — subdosarele sunt parcurse"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ou cliquez pour parcourir — les sous-dossiers sont analysés"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "oder zum Durchsuchen klicken — Unterordner werden durchsucht"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "или нажмите для обзора — вложенные папки сканируются"
-          }
-        }
-      }
-    },
-    "Oră : Minute" : {
-      "comment" : "Time format",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hour : Minute"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hora : Minuto"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oră : Minute"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heure : Minute"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stunde : Minute"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Час : Минута"
-          }
-        }
-      }
-    },
-    "Oră : Minute : Secunde" : {
-      "comment" : "Time format",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hour : Minute : Second"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hora : Minuto : Segundo"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oră : Minute : Secunde"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Heure : Minute : Seconde"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stunde : Minute : Sekunde"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Час : Минута : Секунда"
           }
         }
       }
@@ -36310,48 +33719,6 @@
         }
       }
     },
-    "Override format manually" : {
-      "comment" : "Disclosure label",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Override format manually"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forzar el formato manualmente"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suprascrie formatul manual"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Forcer le format manuellement"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Format manuell festlegen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Задать формат вручную"
-          }
-        }
-      }
-    },
     "Pachetul de temă este invalid (lipsește theme.json)." : {
       "comment" : "Theme IO error",
       "localizations" : {
@@ -36553,48 +33920,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Отрывок %@ %lld отсутствует в %@"
-          }
-        }
-      }
-    },
-    "Păstrează ambele" : {
-      "comment" : "Conflict action",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Keep both"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Conservar ambas"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Păstrează ambele"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Garder les deux"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Beide behalten"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Оставить оба"
           }
         }
       }
@@ -38937,47 +36262,6 @@
         }
       }
     },
-    "Quick Search (everything)" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quick Search (everything)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Búsqueda rápida (todo)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Căutare rapidă (tot)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recherche rapide (tout)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schnellsuche (alles)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Быстрый поиск (везде)"
-          }
-        }
-      }
-    },
     "Rând nou" : {
       "comment" : "Multi-verse layout",
       "localizations" : {
@@ -39031,7 +36315,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Vuelve a añadir una casilla integrada eliminada — se conserva su diseño"
+            "value" : "Vuelve a añadir un cuadro integrado eliminado — se conserva su diseño"
           }
         },
         "ro" : {
@@ -41479,48 +38763,6 @@
         }
       }
     },
-    "S-au importat %lld teme." : {
-      "comment" : "Import result",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld themes imported."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld temas importados."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "S-au importat %lld teme."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld thèmes importés."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Themen importiert."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Импортировано тем: %lld."
-          }
-        }
-      }
-    },
     "Șablon" : {
       "comment" : "Custom multi-verse template",
       "localizations" : {
@@ -41726,6 +38968,47 @@
         }
       }
     },
+    "slide %lld/%lld" : {
+      "comment" : "Session panel: which slide of the current item is live",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "slide %lld/%lld"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "diapositiva %lld/%lld"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "slide %lld/%lld"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "diapo %lld/%lld"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Folie %lld/%lld"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "слайд %lld/%lld"
+          }
+        }
+      }
+    },
     "Săptămânal" : {
       "comment" : "Interval",
       "localizations" : {
@@ -41808,48 +39091,6 @@
         }
       }
     },
-    "Sări peste" : {
-      "comment" : "Option",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Skip"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Omitir"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sări peste"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ignorer"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Überspringen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Пропустить"
-          }
-        }
-      }
-    },
     "Save" : {
       "comment" : "Button",
       "localizations" : {
@@ -41928,89 +39169,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сохранение…"
-          }
-        }
-      }
-    },
-    "Scanning directory..." : {
-      "comment" : "Import progress",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanning directory..."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Escaneando la carpeta…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se scanează directorul…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Analyse du dossier…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verzeichnis wird durchsucht …"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Сканирование папки…"
-          }
-        }
-      }
-    },
-    "Scanning for Bible & song files…" : {
-      "comment" : "Import scanning",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scanning for Bible & song files…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Buscando archivos de Biblia y canciones…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se caută fișiere de Biblie și cântece…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recherche de fichiers bibliques et de chants…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Suche nach Bibel- und Lieddateien …"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поиск файлов Библий и песен…"
           }
         }
       }
@@ -42298,47 +39456,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Короткий"
-          }
-        }
-      }
-    },
-    "Scurt (11.06.2026)" : {
-      "comment" : "Date format",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Short (11/06/2026)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Corta (11/06/2026)"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scurt (11.06.2026)"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Court (11/06/2026)"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kurz (11.06.2026)"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Короткий (11.06.2026)"
           }
         }
       }
@@ -42795,48 +39912,6 @@
         }
       }
     },
-    "Select a folder containing USFM Bible files" : {
-      "comment" : "Open panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select a folder containing USFM Bible files"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecciona una carpeta con archivos USFM"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege un folder cu fișiere USFM"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionnez un dossier contenant des fichiers bibliques USFM"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen Sie einen Ordner mit USFM-Bibeldateien"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите папку с файлами Библии USFM"
-          }
-        }
-      }
-    },
     "Select a module" : {
       "comment" : "Placeholder",
       "localizations" : {
@@ -42960,90 +40035,6 @@
         }
       }
     },
-    "Select Bible file(s) to import" : {
-      "comment" : "Open panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select Bible file(s) to import"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecciona archivos de Biblia para importar"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege fișiere de Biblie pentru import"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionnez le ou les fichiers bibliques à importer"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zu importierende Bibeldatei(en) auswählen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите файл(ы) Библии для импорта"
-          }
-        }
-      }
-    },
-    "Select Bible files and/or folders — subfolders are scanned automatically" : {
-      "comment" : "Open panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select Bible files and/or folders — subfolders are scanned automatically"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecciona archivos y/o carpetas de Biblia; las subcarpetas se escanean automáticamente"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege fișiere și/sau foldere de Biblie — subfolderele sunt scanate automat"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionnez des fichiers et/ou dossiers bibliques — les sous-dossiers sont analysés automatiquement"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wählen Sie Bibeldateien und/oder -ordner — Unterordner werden automatisch durchsucht"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите файлы и/или папки Библий — вложенные папки сканируются автоматически"
-          }
-        }
-      }
-    },
     "Select files or folders to import" : {
       "comment" : "Open panel message",
       "localizations" : {
@@ -43085,48 +40076,6 @@
         }
       }
     },
-    "Select Folder" : {
-      "comment" : "Open panel button",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select Folder"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seleccionar carpeta"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alege folderul"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionner un dossier"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ordner auswählen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбрать папку"
-          }
-        }
-      }
-    },
     "Select folders to scan for importable files" : {
       "comment" : "Open panel message",
       "localizations" : {
@@ -43164,48 +40113,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выберите папки для поиска импортируемых файлов"
-          }
-        }
-      }
-    },
-    "Select media files or folders" : {
-      "comment" : "Open panel message",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select media files or folders"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selecciona archivos multimedia o carpetas"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selectează fișiere media sau dosare"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionnez des fichiers ou dossiers médias"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mediendateien oder -ordner auswählen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выберите медиафайлы или папки"
           }
         }
       }
@@ -43370,47 +40277,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выбрать несколько стихов"
-          }
-        }
-      }
-    },
-    "Selectează automat primul modul" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Select the first module automatically"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Seleccionar el primer módulo automáticamente"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Selectează automat primul modul"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sélectionner le premier module automatiquement"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erstes Modul automatisch auswählen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Выбирать первый модуль автоматически"
           }
         }
       }
@@ -44563,48 +41429,6 @@
         }
       }
     },
-    "Simple text file with book, chapter, and verse numbers" : {
-      "comment" : "Export format description",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Simple text file with book, chapter, and verse numbers"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archivo de texto simple con números de libro, capítulo y versículo"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fișier text simplu cu numere de carte, capitol și verset"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fichier texte simple avec les numéros de livre, de chapitre et de verset"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einfache Textdatei mit Buch-, Kapitel- und Versnummern"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Простой текстовый файл с номерами книги, главы и стиха"
-          }
-        }
-      }
-    },
     "Sistem" : {
       "comment" : "Accent option\nSidebar icon size option",
       "localizations" : {
@@ -45590,47 +42414,6 @@
         }
       }
     },
-    "Start / Show Presentation" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Start / Show Presentation"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Iniciar / mostrar la presentación"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pornește / arată prezentarea"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Démarrer / Afficher la présentation"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Präsentation starten / anzeigen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Начать / показать презентацию"
-          }
-        }
-      }
-    },
     "Start Presentation" : {
       "comment" : "Menu item",
       "localizations" : {
@@ -45709,48 +42492,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Запуск экспорта…"
-          }
-        }
-      }
-    },
-    "Starting import..." : {
-      "comment" : "Import progress",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Starting import..."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Iniciando la importación…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Începe importul…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Démarrage de l’import…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Import wird gestartet …"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Запуск импорта…"
           }
         }
       }
@@ -47312,90 +44053,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@» успешно импортирован с %lld книгами."
-          }
-        }
-      }
-    },
-    "Successfully imported %lld file(s)." : {
-      "comment" : "Alert",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Successfully imported %lld file(s)."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld archivo(s) importados."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fișier(e) importate."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fichier(s) importé(s) avec succès."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld Datei(en) erfolgreich importiert."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Успешно импортировано файлов: %lld."
-          }
-        }
-      }
-    },
-    "Supported formats" : {
-      "comment" : "Section header",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supported formats"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formatos admitidos"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formate acceptate"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Formats pris en charge"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unterstützte Formate"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поддерживаемые форматы"
           }
         }
       }
@@ -50680,48 +47337,6 @@
         }
       }
     },
-    "Toate Bibliile au fost șterse." : {
-      "comment" : "Advanced note",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All Bibles have been deleted."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se han eliminado todas las Biblias."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toate Bibliile au fost șterse."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toutes les Bibles ont été supprimées."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alle Bibeln wurden gelöscht."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Все Библии удалены."
-          }
-        }
-      }
-    },
     "Toate cântecele au fost șterse." : {
       "comment" : "Advanced note",
       "localizations" : {
@@ -51087,47 +47702,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Режим правки — показывает границы блоков"
-          }
-        }
-      }
-    },
-    "Toggle Freeze" : {
-      "comment" : "Shortcut",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toggle Freeze"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Alternar congelado"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Comută înghețarea"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Basculer le gel"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Einfrieren umschalten"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Переключить заморозку"
           }
         }
       }
@@ -53063,48 +49637,6 @@
         }
       }
     },
-    "Unrecognized Files" : {
-      "comment" : "Alert\nSection",
-      "extractionState" : "stale",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nicht erkannte Dateien"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Unrecognized Files"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Archivos no reconocidos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fichiers non reconnus"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fișiere nerecunoscute"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Нераспознанные файлы"
-          }
-        }
-      }
-    },
     "Unsupported format: %@" : {
       "comment" : "Import error",
       "localizations" : {
@@ -53966,48 +50498,6 @@
         }
       }
     },
-    "Versiune nouă" : {
-      "comment" : "Option",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New version"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Versión nueva"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Versiune nouă"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nouvelle version"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Neue Version"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Новая версия"
-          }
-        }
-      }
-    },
     "Versiunea originală (implicită)" : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -54537,48 +51027,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ш"
-          }
-        }
-      }
-    },
-    "What can I import?" : {
-      "comment" : "Disclosure",
-      "extractionState" : "stale",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "What can I import?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "¿Qué puedo importar?"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce pot importa?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Que puis-je importer ?"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Was kann ich importieren?"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Что можно импортировать?"
           }
         }
       }

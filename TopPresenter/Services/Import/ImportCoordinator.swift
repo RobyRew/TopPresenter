@@ -163,9 +163,14 @@ final class ImportCoordinator {
                         },
                         onItemProgress: { [progress] in progress?.setItemFraction($0) },
                         isCancelled: { [progress] in progress?.isCancelled ?? false })
+                    // Said here: the check at the top of the loop only runs
+                    // for the NEXT kind, so a stopped batch of Bibles alone
+                    // read as finished with files left pending.
+                    if progress?.isCancelled == true { summary.wasCancelled = true }
                     continue
                 }
                 for file in group {
+                    if progress?.isCancelled == true { summary.wasCancelled = true; break }
                     guard case .bible(let format) = file.category else { continue }
                     onUpdate(file.id, .importing)
                     do {
@@ -206,6 +211,7 @@ final class ImportCoordinator {
                 defer { progress?.finishItem() }
                 let resolution = songResolution(for: policies[.song] ?? DuplicatePolicy.batchDefault(for: .song))
                 let urls = group.map(\.url)
+                let folderTagged = Set(group.filter(\.fromFolder).map(\.url))
                 let batch: ImportService.SongImportSummary
                 if let background {
                     // On the actor's own context, like the Bibles. Parsing was
@@ -213,6 +219,7 @@ final class ImportCoordinator {
                     // the INSERTS off it too.
                     batch = await background.importSongs(
                         urls: urls,
+                        folderTagged: folderTagged,
                         collectionName: songCollectionName,
                         resolution: resolution,
                         onProgress: { [weak progress] fraction, _ in progress?.setItemFraction(fraction) },
@@ -226,6 +233,7 @@ final class ImportCoordinator {
                     // context): same work, caller's context.
                     batch = await ImportService.importSongItems(
                         urls: urls,
+                        folderTagged: folderTagged,
                         collectionName: songCollectionName,
                         modelContext: modelContext,
                         duplicateResolution: resolution

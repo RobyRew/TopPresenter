@@ -25,7 +25,7 @@
 
 Put scripture, lyrics, images, video and PDF slides on a projector, and control how all of it looks from one place.
 
-- **Read and project any Bible.** 70 translations available as a free download, in 17 languages — or bring your own from OSIS, Zefania, MySword, USFM and Unbound.
+- **Read and project any Bible.** 70 translations available as a free download, in 17 languages — or bring your own from OSIS, Zefania, MySword, USFM and Unbound. Modules that carry them show Strong's numbers in the reader and an interlinear grid on the output.
 - **Sing from a real song library.** Multiple versions per song, inline chords, live transpose, bilingual lines, and imports from OpenSong, OpenLyrics, ChordPro, plain text and PowerPoint.
 - **Design the look once.** A theme covers every presenter at once — Bible, Songs, Slides, Media — and travels between machines as a single file.
 - **Nothing freezes.** Importing seventy Bibles or deleting them runs in the background with a progress bar you can cancel, while you keep working.
@@ -252,7 +252,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1401 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1316 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|
@@ -278,7 +278,6 @@ The app updates itself. Settings ▸ Actualizări has a **Stable / Beta** channe
 
 - Stage display — next slide, clock, speaker notes
 - Remote control from a phone or tablet
-- Interlinear and Strong's in the Bible reader (the data is already stored)
 - NDI / Syphon output for video mixers
 - Cloud sync for themes and libraries
 

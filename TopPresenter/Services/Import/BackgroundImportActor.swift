@@ -58,7 +58,8 @@ actor BackgroundImportActor {
                     fileURL: file.url,
                     format: format,
                     container: modelContainer,
-                    resolution: resolution
+                    resolution: resolution,
+                    isCancelled: isCancelled
                 ) { fraction, _ in
                     // A whole Bible is minutes of work on its own, so the bar
                     // has to move WITHIN a file, not only between files.
@@ -79,6 +80,11 @@ actor BackgroundImportActor {
                     results.append(.imported(outcome.moduleName))
                     await onUpdate(file.id, .success(outcome.moduleName))
                 }
+            } catch is CancellationError {
+                // Stopped while this file was being read: nothing of it was
+                // written, and it goes back to waiting like the files after it.
+                await onUpdate(file.id, .pending)
+                break
             } catch is ImportService.BibleImportCancelled {
                 let reason = String(localized: "an edition already in the library", comment: "Duplicate match reason")
                 results.append(.skippedDuplicate(name: file.fileName, matchedOn: reason))
@@ -102,6 +108,7 @@ actor BackgroundImportActor {
     /// as the coordinator's own comment admitted.
     func importSongs(
         urls: [URL],
+        folderTagged: Set<URL> = [],
         collectionName: String,
         resolution: SongDuplicateResolution,
         onProgress: @escaping @MainActor @Sendable (Double, String) -> Void = { _, _ in },
@@ -111,6 +118,7 @@ actor BackgroundImportActor {
         modelContext.autosaveEnabled = false
         let batch = await ImportService.importSongItems(
             urls: urls,
+            folderTagged: folderTagged,
             collectionName: collectionName,
             modelContext: modelContext,
             duplicateResolution: resolution,

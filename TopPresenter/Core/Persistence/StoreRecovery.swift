@@ -79,22 +79,24 @@ nonisolated enum StoreRecovery {
 
         /// Says what happened and, above all, WHERE the old data is. Never
         /// reassuring: the operator has to know a rebuild may be needed.
+        ///
+        /// Each text is ONE line with single spaces, as its catalog key is.
+        /// They were multi-line literals whose joined lines kept their
+        /// indentation as runs of spaces, so no key matched and every language
+        /// got the Romanian text, gaps included.
         var message: String {
             switch self {
             case .opened:
                 return ""
             case .openedAfterMovingSidecars:
-                return String(localized: """
-                    Un fișier auxiliar rămas după o închidere bruscă a împiedicat deschiderea.                     A fost mutat deoparte și biblioteca s-a deschis. Ultimele modificări                     dinaintea închiderii ar putea lipsi.
-                    """, comment: "Store recovery message")
+                return String(localized: "Un fișier auxiliar rămas după o închidere bruscă a împiedicat deschiderea. A fost mutat deoparte și biblioteca s-a deschis. Ultimele modificări dinaintea închiderii ar putea lipsi.",
+                              comment: "Store recovery message")
             case .startedFreshAfterQuarantine:
-                return String(localized: """
-                    TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă —                     este păstrată intactă în dosarul de mai jos, iar importul o poate reface.
-                    """, comment: "Store recovery message")
+                return String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă — este păstrată intactă în dosarul de mai jos, iar importul o poate reface.",
+                              comment: "Store recovery message")
             case .inMemoryFallback(let reason):
-                return String(localized: """
-                    Biblioteca nu poate fi citită sau scrisă (\(reason)). TopPresenter                     funcționează, dar NIMIC din ce faci acum nu se salvează. Verifică spațiul                     liber pe disc și repornește.
-                    """, comment: "Store recovery message")
+                return String(localized: "Biblioteca nu poate fi citită sau scrisă (\(reason)). TopPresenter funcționează, dar NIMIC din ce faci acum nu se salvează. Verifică spațiul liber pe disc și repornește.",
+                              comment: "Store recovery message")
             }
         }
     }

@@ -67,11 +67,17 @@ enum SessionService {
     }
 
     /// Whether a row has nothing to present, remembered until the library changes.
+    ///
+    /// Not remembered for media: whether a media row can be shown depends on
+    /// its FILE being there, which no library change announces. A session
+    /// opened with the drive unplugged kept its rows marked missing after the
+    /// drive came back, and a file deleted later kept a normal-looking row.
     static func isMissing(_ item: ScheduleItem, context: ModelContext) -> Bool {
         _ = memoReset
-        if let hit = missingVerdicts[item.id], hit.payload == item.payloadJSON { return hit.missing }
+        let remembered = item.itemType != "media"
+        if remembered, let hit = missingVerdicts[item.id], hit.payload == item.payloadJSON { return hit.missing }
         let missing = resolve(item, context: context).isMissing
-        missingVerdicts[item.id] = (item.payloadJSON, missing)
+        if remembered { missingVerdicts[item.id] = (item.payloadJSON, missing) }
         return missing
     }
 

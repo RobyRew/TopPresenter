@@ -9,6 +9,7 @@ import SwiftUI
 import SwiftData
 import Observation
 import AppKit
+import Synchronization
 
 /// View modifier backing the blur-family transitions (blur, blurZoom, fall).
 struct BlurFadeModifier: ViewModifier {
@@ -174,7 +175,8 @@ final class PresentationManager {
     }
 
     /// Resolves a bookmark, trying security-scoped first, then plain.
-    /// Opens scoped access when applicable (kept open — media renders continuously).
+    /// Opens scoped access when applicable, once per file (`holdScope`), and
+    /// keeps it: media renders continuously.
     ///
     /// A stale bookmark still resolves *today* but is living on borrowed time: once
     /// it stops resolving, the background or media box silently renders nothing and
@@ -188,7 +190,7 @@ final class PresentationManager {
             relativeTo: nil,
             bookmarkDataIsStale: &isStale
         ) {
-            _ = url.startAccessingSecurityScopedResource()
+            holdScope(of: url)
             return BookmarkResolution(url: url, refreshed: isStale ? makeBookmark(for: url) : nil)
         }
         if let url = try? URL(
@@ -200,6 +202,24 @@ final class PresentationManager {
             return BookmarkResolution(url: url, refreshed: isStale ? makeBookmark(for: url) : nil)
         }
         return nil
+    }
+
+    /// Paths whose security scope this process holds open.
+    nonisolated private static let heldScopes = Mutex<Set<String>>([])
+
+    /// Opens the scope of a resolved bookmark once per file and keeps it.
+    /// Every resolution used to open another one that nothing closed: a theme
+    /// hover resolves up to five bookmarks per edge and a media box resolves on
+    /// every mount, so a long service leaked scopes without bound. One per
+    /// distinct file is bounded by the files in use.
+    nonisolated private static func holdScope(of url: URL) {
+        let path = url.standardizedFileURL.path
+        guard !heldScopes.withLock({ $0.contains(path) }) else { return }
+        if url.startAccessingSecurityScopedResource() {
+            let first = heldScopes.withLock { $0.insert(path).inserted }
+            // Two threads resolved the same file at once: give the second back.
+            if !first { url.stopAccessingSecurityScopedResource() }
+        }
     }
 
     /// Resolution for callers that don't own the bookmark's storage.
@@ -897,12 +917,18 @@ final class PresentationManager {
 
     /// Apply a song's transpose + capo (capo lowers the fingered shapes) to
     /// chord lines: the live song's by default, or the song a preview shows.
-    func applyChordTranspose(to lines: [SongLine], forSongKey songKey: String? = nil) -> [SongLine] {
+    ///
+    /// `musicalKey`: the previewed song's own key (D, F♯m…), which decides
+    /// flats or sharps. Without it a song that was not live was spelled as if
+    /// in C, so a song in D raised three semitones read A♯ in the preview and
+    /// B♭ on the projector once shown.
+    func applyChordTranspose(to lines: [SongLine], forSongKey songKey: String? = nil,
+                             musicalKey: String? = nil) -> [SongLine] {
         let key = songKey ?? liveChordSongKey
         let setting = chordSetting(for: key)
         let net = setting.semitones - setting.capo
         guard net % 12 != 0 else { return lines }
-        let flats = Self.preferFlats(musicalKey: key == liveChordSongKey ? liveContent.songKey : "",
+        let flats = Self.preferFlats(musicalKey: key == liveChordSongKey ? liveContent.songKey : (musicalKey ?? ""),
                                      semitones: setting.semitones)
         return lines.map { ChordTransposer.transpose(line: $0, by: net, preferFlats: flats) }
     }
@@ -1222,11 +1248,6 @@ final class PresentationManager {
         NSScreen.screens.count <= 1
     }
 
-    /// The built-in display (if available), otherwise main screen.
-    var builtInScreen: NSScreen? {
-        NSScreen.screens.first
-    }
-
     // MARK: - Operator Screen
 
     /// The `CGDirectDisplayID` behind a screen — NSScreen instances are recreated on
@@ -1392,7 +1413,10 @@ final class PresentationManager {
                 movePresentationWindow(to: availableScreens[parked.index])
                 if liveContent.isLive || isBlackScreen { showPresentationWindow() }
             case .doNothing:
-                break
+                // "Do nothing" left the window where it was and macOS moved it
+                // onto the remaining display; the refit at the end of this
+                // function is what put it back, and returning here skipped it.
+                movePresentationWindow(to: availableScreens[parked.index])
             }
             return
         }
@@ -1668,14 +1692,6 @@ final class PresentationManager {
     var refStyle: BoxTextStyle {
         get { boxStyle(for: .reference) }
         set { setBoxStyle(newValue, for: .reference) }
-    }
-    var translationStyle: BoxTextStyle {
-        get { boxStyle(for: .translationName) }
-        set { setBoxStyle(newValue, for: .translationName) }
-    }
-    var subtitleStyle: BoxTextStyle {
-        get { boxStyle(for: .subtitle) }
-        set { setBoxStyle(newValue, for: .subtitle) }
     }
 
     func boxStyle(for section: TextBoxSection, in key: String? = nil) -> BoxTextStyle {
@@ -2010,14 +2026,6 @@ final class PresentationManager {
             }
         }
 
-        var showOnLabel: String {
-            switch showOnRaw {
-            case "bible": return String(localized: "Doar Biblie", comment: "Media visibility option")
-            case "song": return String(localized: "Doar Cântece", comment: "Media visibility option")
-            case "text": return String(localized: "Doar Slide-uri", comment: "Media visibility option")
-            default: return String(localized: "Întotdeauna", comment: "Media visibility option")
-            }
-        }
     }
 
     // Compat: ACTIVE profile media boxes
@@ -2089,14 +2097,6 @@ final class PresentationManager {
     var refBoxFrame: TextBoxFrame {
         get { boxFrame(for: .reference) }
         set { setBoxFrame(newValue, for: .reference) }
-    }
-    var translationBoxFrame: TextBoxFrame {
-        get { boxFrame(for: .translationName) }
-        set { setBoxFrame(newValue, for: .translationName) }
-    }
-    var subtitleBoxFrame: TextBoxFrame {
-        get { boxFrame(for: .subtitle) }
-        set { setBoxFrame(newValue, for: .subtitle) }
     }
 
     // MARK: - Box Content Sources (stored in the profiles)
@@ -2430,21 +2430,9 @@ final class PresentationManager {
     }
 
     // MARK: - Per-Section Visibility (compat: ACTIVE profile)
-    var verseBoxVisible: Bool {
-        get { isSectionVisible(.verseContent) }
-        set { setSectionVisible(newValue, for: .verseContent) }
-    }
     var refBoxVisible: Bool {
         get { isSectionVisible(.reference) }
         set { setSectionVisible(newValue, for: .reference) }
-    }
-    var translationBoxVisible: Bool {
-        get { isSectionVisible(.translationName) }
-        set { setSectionVisible(newValue, for: .translationName) }
-    }
-    var subtitleBoxVisible: Bool {
-        get { isSectionVisible(.subtitle) }
-        set { setSectionVisible(newValue, for: .subtitle) }
     }
 
     /// Maps a horizontal TextAlignment + vertical raw value to a frame Alignment.
@@ -4030,6 +4018,10 @@ final class PresentationManager {
         liveSongVersionID = nil
         liveCustomSlideID = nil
         clearDocument()
+        // Nothing is presented any more, so a lost display coming back has
+        // nothing to take back: it raised the "move the presentation?" prompt
+        // and put an empty output window on the projector.
+        parkedTarget = nil
         // Resolve the exit duration BEFORE clearing (it needs the live profile).
         let exitDuration = resolvedTransitionDuration(phase: "clear", in: outputProfileKey)
         withAnimation(.easeInOut(duration: exitDuration)) {
@@ -4295,25 +4287,40 @@ final class PresentationManager {
                        slideCount: slideCount, slideID: slideID)
     }
 
-    /// Re-show the live song after an edit to it: the same slide by label and
-    /// position, clamped to the new slide count. The projector used to keep the
-    /// pre-edit text until the operator moved to another slide. Skipped while
-    /// black or frozen (showing would lift the black; a freeze is a freeze).
+    /// Re-show the live song after an edit to it. Skipped while frozen (a
+    /// freeze is a freeze). The projector used to keep the pre-edit text until
+    /// the operator moved to another slide.
+    ///
+    /// Which slide: the one with the live text when it still exists (an edit
+    /// elsewhere in the song only moved or renumbered it), else the one with
+    /// the live label, else the old position. Position alone came first once,
+    /// so a line added to verse 1 while the chorus was live pushed the chorus
+    /// one slide down and put the second half of verse 1 on the projector.
+    ///
+    /// While black the text is replaced underneath without lifting the black
+    /// or showing the window; it used to be left as it was, so un-blacking
+    /// showed the pre-edit text, or a section that had been deleted.
     func refreshLiveSong(_ song: Song) {
         guard liveContent.isLive, liveContent.contentType == .song, liveSongID == song.id,
-              !isBlackScreen, !isFrozen else { return }
+              !isFrozen else { return }
         let version = liveSongVersionID.flatMap { id in song.versions.first { $0.id == id } }
             ?? song.activeVersion
         let slides = SongSlideCache.slides(for: song, version: version)
         guard !slides.isEmpty else { return }
-        let i = slides.firstIndex { $0.index == liveContent.slideIndex && $0.label == liveContent.subtitle }
-            ?? min(max(liveContent.slideIndex, 0), slides.count - 1)
+        let old = liveContent.slideIndex
+        func nearest(_ matches: (SongSlide) -> Bool) -> Int? {
+            slides.indices.filter { matches(slides[$0]) }.min { abs($0 - old) < abs($1 - old) }
+        }
+        let i = nearest { $0.text == liveContent.mainText }
+            ?? nearest { $0.label == liveContent.subtitle }
+            ?? min(max(old, 0), slides.count - 1)
         let slide = slides[i]
         guard slide.text != liveContent.mainText || slide.total != liveContent.slideCount
+                || slide.index != liveContent.slideIndex || slide.label != liveContent.subtitle
                 || song.title != liveContent.reference else { return }
         showSongVerse(text: slide.text, title: song.title, verseLabel: slide.label,
                       slideIndex: slide.index, slideCount: slide.total, song: song, version: version,
-                      sectionType: slide.type, lines: slide.lines)
+                      sectionType: slide.type, lines: slide.lines, underBlack: isBlackScreen)
     }
 
     /// What the next show puts on the output.
@@ -4391,7 +4398,7 @@ final class PresentationManager {
     /// output falls back to guessing from the label.
     func showSongVerse(text: String, title: String, verseLabel: String, slideIndex: Int = 0, slideCount: Int = 1,
                        song: Song? = nil, version: SongVersion? = nil,
-                       sectionType: String = "", lines: [SongLine] = []) {
+                       sectionType: String = "", lines: [SongLine] = [], underBlack: Bool = false) {
         guard !isFrozen else { return }
         releaseLiveState(for: .song)
         liveSongID = song?.id
@@ -4399,9 +4406,12 @@ final class PresentationManager {
         let sKey = HistoryStore.songKey(ccli: song?.ccliNumber ?? "", title: song?.title ?? title,
                                         source: song?.collection?.sourceFormat ?? "")
         syncChordTranspose(forSongKey: sKey)
-        beginHistory(HistoryItem(contentType: "song", sessionKey: sKey, songKey: sKey,
-                                 songTitle: song?.title ?? title, versionName: version?.name ?? "",
-                                 verseLabel: verseLabel, slideIndex: slideIndex))
+        // `underBlack` (refreshLiveSong, while black): nothing new was shown.
+        if !underBlack {
+            beginHistory(HistoryItem(contentType: "song", sessionKey: sKey, songKey: sKey,
+                                     songTitle: song?.title ?? title, versionName: version?.name ?? "",
+                                     verseLabel: verseLabel, slideIndex: slideIndex))
+        }
         // A version uses its own metadata only when it overrides; otherwise it inherits the
         // original (first) version's. Song-level fields are the final fallback.
         let meta = (version?.overridesMetadata == true) ? version : (song?.activeVersion ?? version)
@@ -4409,7 +4419,7 @@ final class PresentationManager {
             if let v = versionValue, !v.isEmpty { return v }
             return songValue ?? ""
         }
-        presentContent { [self] in
+        let apply = { [self] in
             liveContent.setSongVerse(
                 text: text,
                 title: pick(meta?.displayTitle, title),
@@ -4427,7 +4437,16 @@ final class PresentationManager {
             )
             lastLiveProfileKey = "song"
             liveContent.isLive = true
-            isBlackScreen = false
+        }
+        if underBlack {
+            // Replaced where it is: the black stays, and the window is not
+            // shown (black after a lost display hides it).
+            apply()
+        } else {
+            presentContent { [self] in
+                apply()
+                isBlackScreen = false
+            }
         }
     }
 
