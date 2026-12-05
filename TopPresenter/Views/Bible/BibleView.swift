@@ -586,7 +586,7 @@ struct BibleChaptersPanel: View {
             // Each candidate keeps the count on ONE line and gives up detail
             // instead: full name → abbreviation → bare number.
             ViewThatFits(in: .horizontal) {
-                chaptersHeader(name: \.name, countStyle: .full)
+                chaptersHeader(name: \.displayName, countStyle: .full)   // as the book list names it, not the file's raw name
                 chaptersHeader(name: \.displayAbbreviation, countStyle: .full)
                 chaptersHeader(name: \.displayAbbreviation, countStyle: .numberOnly)
             }
@@ -811,7 +811,10 @@ struct BibleContentPanel: View {
 
             // Verses list — section headings (pericopes) interleaved before
             // the verse they precede when the Titluri toggle is on.
-            let verses = chapter.sortedVerses
+            // The manager's cached order for the open chapter (this IS that
+            // chapter). `chapter.sortedVerses` sorted the relationship again on
+            // every render, and a verse click re-renders the panel.
+            let verses = libraryManager.cachedSortedVerses
             let allHeadings = showHeadings ? chapter.headings : []
             // A heading attaches to the FIRST verse whose number is ≥ its
             // beforeVerse (robust to versification gaps) — mapped once here,
@@ -938,6 +941,23 @@ struct BibleVerseRow: View {
     /// Best-effort jump to a cross-reference like "Ioan 3:16" / "1 In 4:9".
     private func jump(to ref: String) {
         guard let module = libraryManager.selectedBibleModule else { return }
+        // OSIS ("Rom.8.28") and numeric ("45.8.28") targets, as OSIS and
+        // MySword files store them. Only "Name C:V" was read, so those chips
+        // did nothing.
+        let dotted = ref.split(separator: " ").first.map { $0.split(separator: ".") } ?? []
+        if dotted.count >= 2, !ref.contains(":"), let chap = Int(dotted[1]) {
+            let canon = Int(dotted[0]) ?? OSISCanon.number(of: String(dotted[0]))
+            if let canon, let book = module.books.first(where: { $0.canonOrder == canon }),
+               let chapter = book.sortedChapters.first(where: { $0.chapterNumber == chap }) {
+                libraryManager.selectBook(book)
+                libraryManager.selectChapter(chapter)
+                if dotted.count > 2, let number = Int(dotted[2].prefix(while: { $0.isNumber })),
+                   let verse = chapter.sortedVerses.first(where: { $0.verseNumber == number }) {
+                    libraryManager.selectVerse(verse)
+                }
+                return
+            }
+        }
         let segs = ref.split(separator: ":", maxSplits: 1)
         let left = segs.first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
         let tokens = left.split(separator: " ")
@@ -951,11 +971,15 @@ struct BibleVerseRow: View {
             book = module.books.first { $0.bookNumber == num }
         }
         if book == nil {
-            book = module.books.first {
-                $0.abbreviation.lowercased() == lname
-                    || $0.name.lowercased() == lname
-                    || $0.name.lowercased().hasPrefix(lname)
-            }
+            // In book order, exact matches first, then the book the name means
+            // in any language; a bare prefix over the unordered relationship
+            // could open Filimon for „Fil".
+            let ordered = module.books.sorted { $0.bookNumber < $1.bookNumber }
+            book = ordered.first { $0.abbreviation.lowercased() == lname || $0.name.lowercased() == lname }
+                ?? BibleBookLocalization.canonicalNumber(forName: name).flatMap { n in
+                    ordered.first { $0.canonicalNumber == n }
+                }
+                ?? ordered.first { $0.name.lowercased().hasPrefix(lname) }
         }
         guard let book, let chapter = book.sortedChapters.first(where: { $0.chapterNumber == chap }) else { return }
         libraryManager.selectBook(book)

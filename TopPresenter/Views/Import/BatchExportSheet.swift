@@ -12,16 +12,12 @@ import UniformTypeIdentifiers
 /// Sheet for exporting multiple Bible modules at once.
 struct BatchExportSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
     @Environment(AppState.self) private var appState
     @Environment(LibraryTaskRunner.self) private var libraryTasks
 
     @Query(sort: \BibleModule.name) private var modules: [BibleModule]
 
     @State private var selectedModuleIDs: Set<UUID> = []
-    @State private var selectedFormat: SupportedExportFormat = .topPresenter
-    @State private var isExporting = false
-    @State private var exportedCount = 0
 
     var body: some View {
         VStack(spacing: 16) {
@@ -73,30 +69,8 @@ struct BatchExportSheet: View {
 
             Divider()
 
-            // Format selector
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Export format:", comment: "Label"))
-                    .font(.subheadline.weight(.medium))
-
-                Picker(String(localized: "Format:", comment: "Picker"), selection: $selectedFormat) {
-                    ForEach(SupportedExportFormat.allCases) { format in
-                        Text(format.displayName).tag(format)
-                    }
-                }
-                .pickerStyle(.segmented)
-            }
-
-            // Progress
-            if isExporting {
-                ProgressView(
-                    value: Double(exportedCount),
-                    total: Double(max(selectedModuleIDs.count, 1))
-                ) {
-                    Text(String(localized: "Exporting \(exportedCount) of \(selectedModuleIDs.count)...", comment: "Export progress"))
-                        .font(.caption)
-                }
-                .progressViewStyle(.linear)
-            }
+            // There is one export format, so no format picker; progress is
+            // shown by the task strip in the main window, where the job runs.
 
             // Actions
             HStack {
@@ -116,7 +90,7 @@ struct BatchExportSheet: View {
                     )
                 }
                 .buttonStyle(.borderedProminent)
-                .disabled(selectedModuleIDs.isEmpty || isExporting)
+                .disabled(selectedModuleIDs.isEmpty)
                 .keyboardShortcut(.defaultAction)
             }
         }

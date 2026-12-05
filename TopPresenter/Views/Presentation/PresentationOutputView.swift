@@ -213,7 +213,7 @@ struct PresentationOutputView: View {
                 let text = box.resolvedText(live: live, now: now)
                 if !text.isEmpty {
                     let rect = box.frame.rect(in: canvasSize)
-                    let style = pm.resolvedCustomStyle(box, in: pm.outputProfileKey)
+                    let style = pm.outputCustomStyle(box)
                     boxText(text, style: style, rect: rect, fontScale: fontScale, fittedSize: fittedSize(text, style: style, rect: rect, fontScale: fontScale))
                         .id("\(token)|\(text)")
                         .transition(boxTransition)

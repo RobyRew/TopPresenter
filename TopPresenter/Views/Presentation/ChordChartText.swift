@@ -57,13 +57,15 @@ struct ChordChartText: View {
                     .frame(height: chordSize * chordBandFactor, alignment: .topLeading)
                     .clipped()
                     .overlay(alignment: .topLeading) {
+                        let placed = placedChords(line, lyricFont: lyricFont,
+                                                  chordFont: nsFont(chordStyle, size: chordSize))
                         ZStack(alignment: .topLeading) {
-                            ForEach(Array(line.chords.enumerated()), id: \.offset) { _, ch in
-                                Text(ch.sym)
+                            ForEach(Array(placed.enumerated()), id: \.offset) { _, chord in
+                                Text(chord.sym)
                                     .font(chordStyle.font(at: chordSize))
                                     .foregroundColor(chordStyle.color.opacity(chordStyle.opacity))
                                     .fixedSize()
-                                    .offset(x: prefixWidth(line.text, ch.pos, font: lyricFont), y: 0)
+                                    .offset(x: chord.x, y: 0)
                             }
                         }
                     }
@@ -91,10 +93,8 @@ struct ChordChartText: View {
         var widest: CGFloat = 1
         for line in lines {
             var w = (line.text as NSString).size(withAttributes: [.font: lyricFont]).width
-            for ch in line.chords {
-                let x = prefixWidth(line.text, ch.pos, font: lyricFont)
-                let cw = (ch.sym as NSString).size(withAttributes: [.font: chordFont]).width
-                w = max(w, x + cw)
+            if let last = placedChords(line, lyricFont: lyricFont, chordFont: chordFont).last {
+                w = max(w, last.x + last.width)
             }
             widest = max(widest, w)
         }
@@ -108,6 +108,25 @@ struct ChordChartText: View {
     }
 
     // MARK: Measuring helpers
+
+    /// The chords of a line, left to right, each at the width of the lyric
+    /// before it, but never on top of the chord before: a chord-only line
+    /// („[G] [D] [Em] [C]", lyric of three spaces) and chords past the end of
+    /// a short lyric were all drawn at nearly the same x.
+    private func placedChords(_ line: SongLine, lyricFont: NSFont,
+                              chordFont: NSFont) -> [(sym: String, x: CGFloat, width: CGFloat)] {
+        let gap = chordFont.pointSize * 0.35
+        var end: CGFloat = 0
+        var first = true
+        return line.chords.sorted { $0.pos < $1.pos }.map { chord in
+            let width = (chord.sym as NSString).size(withAttributes: [.font: chordFont]).width
+            let wanted = prefixWidth(line.text, chord.pos, font: lyricFont)
+            let x = first ? wanted : max(wanted, end + gap)
+            first = false
+            end = x + width
+            return (chord.sym, x, width)
+        }
+    }
 
     /// Width of `text`'s first `pos` characters in `font` — the chord's x offset.
     private func prefixWidth(_ text: String, _ pos: Int, font: NSFont) -> CGFloat {

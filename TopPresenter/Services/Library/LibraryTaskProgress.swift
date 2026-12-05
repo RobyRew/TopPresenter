@@ -78,14 +78,28 @@ final class LibraryTaskProgress {
         itemDurations = []
         isCancelled = false
         cancelFlag.withLock { $0 = false }
+        itemWeight = 1
+        itemIsOpen = false
         isRunning = true
         startedAt = Date()
         itemStartedAt = Date()
     }
 
-    func startItem(_ name: String) {
+    /// How many of `total` the current item stands for. A song import is ONE
+    /// call for N files; counted as one item, the bar sat at 1/N for the whole
+    /// import and jumped at the end.
+    private var itemWeight = 1
+    /// An item was started and not finished. Jobs that only report "starting
+    /// item k" (deletes, exports) never called `finishItem`, so their bar
+    /// never advanced; starting the next item finishes the open one.
+    private var itemIsOpen = false
+
+    func startItem(_ name: String, weight: Int = 1) {
+        if itemIsOpen { finishItem() }
         currentItem = name
         itemFraction = -1
+        itemWeight = max(weight, 1)
+        itemIsOpen = true
         itemStartedAt = Date()
     }
 
@@ -94,8 +108,14 @@ final class LibraryTaskProgress {
     }
 
     func finishItem() {
-        if let itemStartedAt { itemDurations.append(Date().timeIntervalSince(itemStartedAt)) }
-        completed = min(completed + 1, total)
+        itemIsOpen = false
+        if let itemStartedAt {
+            // Per unit of weight, so the remaining-time estimate stays per file.
+            let each = Date().timeIntervalSince(itemStartedAt) / Double(itemWeight)
+            itemDurations.append(contentsOf: Array(repeating: each, count: min(itemWeight, 50)))
+        }
+        completed = min(completed + itemWeight, total)
+        itemWeight = 1
         itemFraction = -1
         itemStartedAt = Date()
     }
@@ -116,7 +136,7 @@ final class LibraryTaskProgress {
     /// Overall 0…1, counting how far into the current item we are when it says.
     var fraction: Double {
         guard total > 0 else { return 0 }
-        let within = itemFraction >= 0 ? itemFraction : 0
+        let within = (itemFraction >= 0 ? itemFraction : 0) * Double(itemWeight)
         return min((Double(completed) + within) / Double(total), 1)
     }
 
@@ -156,7 +176,8 @@ final class LibraryTaskProgress {
 
     var statusLine: String {
         guard isRunning else { return "" }
-        var parts = ["\(kind.verb) \(completed + 1)/\(total)"]
+        let position = min(completed + 1 + Int((itemFraction >= 0 ? itemFraction : 0) * Double(itemWeight - 1)), total)
+        var parts = ["\(kind.verb) \(position)/\(total)"]
         if !currentItem.isEmpty { parts.append(currentItem) }
         return parts.joined(separator: " — ")
     }

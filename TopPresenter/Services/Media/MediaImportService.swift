@@ -70,6 +70,7 @@ enum MediaImportService {
             for item in library { batch.noteMedia(item) }
         }
 
+        var thumbnails: [Task<Void, Never>] = []
         for url in urls {
             guard let kind = MediaKind.classify(extension: url.pathExtension) else {
                 outcome.unsupported.append(url)
@@ -93,12 +94,17 @@ enum MediaImportService {
             modelContext.insert(item)
             item.createBookmark(from: url)
 
-            // Thumbnail and duration are probed asynchronously so a big import
-            // never blocks the UI; the grid fills in as they land.
-            Task { @MainActor in
-                item.thumbnailData = await MediaThumbnailFactory.thumbnailData(for: url, kind: kind)
-                try? modelContext.save()
-            }
+            // Thumbnails are built off the main thread, through the item's OWN
+            // bookmark (the caller's security scope may be gone by then), and
+            // the batch is saved once when they have all landed. Each used to
+            // be decoded on the main actor and followed by a save of its own.
+            let bookmark = item.bookmarkData
+            thumbnails.append(Task { @MainActor in
+                let data = await Task.detached(priority: .utility) {
+                    await thumbnailData(for: url, kind: kind, bookmark: bookmark)
+                }.value
+                item.thumbnailData = data
+            })
             MediaPresenter.backfillDurationIfNeeded(item, url: url)
 
             batch.noteMedia(incoming)
@@ -109,8 +115,26 @@ enum MediaImportService {
         if !outcome.imported.isEmpty {
             try? modelContext.save()
             Notification.Name.postLibraryChange(.media)
+            let pending = thumbnails
+            Task { @MainActor in
+                for task in pending { await task.value }
+                try? modelContext.save()
+            }
         }
         return outcome
+    }
+
+    /// The thumbnail for a file, read through its bookmark's own scope.
+    nonisolated private static func thumbnailData(for url: URL, kind: MediaKind, bookmark: Data?) async -> Data? {
+        var isStale = false
+        let scoped = bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: .withSecurityScope, relativeTo: nil,
+                     bookmarkDataIsStale: &isStale)
+        }
+        let source = scoped ?? url
+        let accessing = source.startAccessingSecurityScopedResource()
+        defer { if accessing { source.stopAccessingSecurityScopedResource() } }
+        return await MediaThumbnailFactory.thumbnailData(for: source, kind: kind)
     }
 
     // MARK: - Identity

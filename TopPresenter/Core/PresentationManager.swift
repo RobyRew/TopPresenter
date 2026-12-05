@@ -1373,6 +1373,30 @@ final class PresentationManager {
         }
         let screenAdded = availableScreens.count > oldScreens.count
 
+        // The display a disconnect took the output off is back (an HDMI blip,
+        // a projector switching inputs). The same index returning used to take
+        // the silent "refit" path with the window still hidden, or was not
+        // looked at at all, so the projector showed the desktop while the
+        // preview said the slide was live.
+        if screenAdded, let parked = parkedTarget, parked.index < availableScreens.count,
+           presentationScreenIndex == parked.indexAfterParking {
+            parkedTarget = nil
+            switch screenDisconnectAction {
+            case .ask:
+                pendingConnectedScreenIndex = parked.index
+                pendingScreenChange = .connected
+                showScreenDisconnectedAlert = true
+            case .goBlack, .moveToAvailable:
+                // The operator chose automatic handling: the output goes back.
+                presentationScreenIndex = parked.index
+                movePresentationWindow(to: availableScreens[parked.index])
+                if liveContent.isLive || isBlackScreen { showPresentationWindow() }
+            case .doNothing:
+                break
+            }
+            return
+        }
+
         guard isPresentationWindowOpen else {
             // Nothing is being output — just keep the (hidden) window on its screen.
             if let idx = presentationScreenIndex, idx < availableScreens.count {
@@ -1382,6 +1406,8 @@ final class PresentationManager {
         }
 
         if wasTargetLost {
+            let lostIndex = presentationScreenIndex ?? max(oldScreens.count - 1, 0)
+            defer { parkedTarget = (lostIndex, presentationScreenIndex) }
             // Target screen was disconnected — take action
             switch screenDisconnectAction {
             case .doNothing:
@@ -1389,11 +1415,12 @@ final class PresentationManager {
             case .moveToAvailable:
                 moveToNextAvailableScreen()
             case .goBlack:
+                // Black, and OFF the operator's display. This moved the black
+                // output window onto the built-in screen, at status-bar level:
+                // the whole laptop screen, menu bar included, went black over
+                // the app the operator needed to recover with.
                 isBlackScreen = true
-                if let builtIn = builtInScreen {
-                    presentationScreenIndex = 0
-                    movePresentationWindow(to: builtIn)
-                }
+                hidePresentationWindow()
             case .ask:
                 // Ask FIRST, act second. Nothing is being projected anywhere at this
                 // point, so the safe state is to show nothing until the operator
@@ -1425,6 +1452,12 @@ final class PresentationManager {
             movePresentationWindow(to: availableScreens[idx])
         }
     }
+
+    /// The display index a disconnect took the output off, and what
+    /// `presentationScreenIndex` was left at. A different index later means the
+    /// operator picked a screen since, and the return of the display is theirs
+    /// to handle.
+    @ObservationIgnored private var parkedTarget: (index: Int, indexAfterParking: Int?)?
 
     /// Accepts the "a new screen appeared" prompt: retargets the output at it.
     func movePresentationToPendingScreen() {
@@ -1771,7 +1804,17 @@ final class PresentationManager {
         setChordRowStyle(style, in: key)
     }
     /// Output-profile resolved chord style (mirrors `outputStyle(for:)`).
-    func outputChordRowStyle() -> ResolvedBoxStyle { resolvedChordRowStyle(in: outputProfileKey) }
+    func outputChordRowStyle() -> ResolvedBoxStyle {
+        (isFrozen ? frozenChordRowStyle : nil) ?? resolvedChordRowStyle(in: outputProfileKey)
+    }
+
+    /// A custom text box's style on the OUTPUT: the frozen one while frozen.
+    /// The output resolved it from the current globals on every render, so a
+    /// font or colour change during a freeze still reached the projector for
+    /// every box that inherits the global settings (church name, clock…).
+    func outputCustomStyle(_ box: CustomTextBox) -> ResolvedBoxStyle {
+        (isFrozen ? frozenCustomStyles[box.id] : nil) ?? resolvedCustomStyle(box, in: outputProfileKey)
+    }
 
     // MARK: - Custom Text Boxes
     /// A user-created text box — church name, CCLI line, a second reference, a
@@ -3558,6 +3601,9 @@ final class PresentationManager {
     // Boxes frozen
     private(set) var frozenFrames: [String: TextBoxFrame] = [:]
     private(set) var frozenStyles: [String: ResolvedBoxStyle] = [:]
+    /// Resolved at freeze time, like `frozenStyles`: custom boxes and the chord row.
+    @ObservationIgnored private var frozenCustomStyles: [UUID: ResolvedBoxStyle] = [:]
+    @ObservationIgnored private var frozenChordRowStyle: ResolvedBoxStyle?
     private(set) var frozenCustomBoxes: [CustomTextBox] = []
     private(set) var frozenMediaBoxes: [MediaBox] = []
 
@@ -3965,6 +4011,10 @@ final class PresentationManager {
         }
         frozenCustomBoxes = profile(key).customTextBoxes
         frozenMediaBoxes = profile(key).mediaBoxes
+        frozenCustomStyles = Dictionary(
+            frozenCustomBoxes.map { ($0.id, resolvedCustomStyle($0, in: key)) },
+            uniquingKeysWith: { first, _ in first })
+        frozenChordRowStyle = resolvedChordRowStyle(in: key)
     }
 
     func clearOutput() {

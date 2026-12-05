@@ -102,11 +102,21 @@ final class ImportPlanModel {
     var canImport: Bool { stage == .planning && !selectedRows.isEmpty }
 
     /// Total bytes of everything currently selected.
+    ///
+    /// Bibles and songs only: media is referenced in place, never read, and
+    /// its bytes made a folder of videos look like an hour of importing. Sizes
+    /// are remembered per row; the view reads this on every redraw, and it
+    /// used to stat every selected file each time.
     var selectedBytes: Int {
         selectedRows.reduce(0) { total, row in
-            total + ((try? row.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0)
+            guard row.kind == .bible || row.kind == .song else { return total }
+            if let known = byteSizes[row.id] { return total + known }
+            let size = (try? row.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
+            byteSizes[row.id] = size
+            return total + size
         }
     }
+    @ObservationIgnored private var byteSizes: [UUID: Int] = [:]
 
     /// Roughly how long this plan will take, BEFORE it starts.
     ///

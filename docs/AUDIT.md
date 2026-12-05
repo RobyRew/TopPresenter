@@ -20,13 +20,13 @@ Left open from that pass:
 | A Bible import cannot be stopped in the middle of a file | open |
 | Version and section `_extensions` are dropped on song import | open: needs two new model fields |
 | Folder tags are lost on batch import | open |
-| Bible content panel re-sorts on every render | open |
+| Bible content panel re-sorts on every render | changed in pass 4 (uses the cached order) |
 | Per-module toolbar is rebuilt on every module switch | kept on purpose |
 
-## Pass 2 — 2026-11-30 (commit d3d8fda, completed in pass 3)
+## Pass 2 — 2026-11-30 (commit d3d8fda, completed in passes 3 and 4)
 
 Ten areas the first pass did not cover. 117 findings; high and critical ones were
-re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
+re-checked by a second reader, which refuted one. 98 changed, 13 partly, 5 open.
 
 ### Projector output engine
 
@@ -36,14 +36,14 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | PE2 | high | A live video keeps playing (audible, looping by default) after any other content replaces it | changed |
 | PE3 | high | Theme import overwrites an unrelated theme that only shares its name, and a same-id re-import loses all its media | changed |
 | PE4 | medium | PDF live state is never cleared: after a song or verse replaces a PDF, the Media arrows put PDF pages back over the live content | changed |
-| PE5 | medium | Disconnect actions park a full-screen top-level output (black or live) on the operator's only display, and it stays there after the projector returns | open: needs a real projector to check |
-| PE6 | medium | Default 'ask' mode: when the same projector reconnects, the parked output is neither re-shown nor prompted for | open: needs a real projector to check |
+| PE5 | medium | Disconnect actions park a full-screen top-level output (black or live) on the operator's only display, and it stays there after the projector returns | partly changed: black on disconnect hides the output instead of covering the operator display, and the output returns to the display when it reconnects; not tried on a real projector |
+| PE6 | medium | Default 'ask' mode: when the same projector reconnects, the parked output is neither re-shown nor prompted for | partly changed: a returning display raises the prompt (ask) or takes the output back (automatic modes); not tried on a real projector |
 | PE7 | medium | Transpose and capo are one global slot applied to the live chord chart, whatever song they were set for | changed |
 | PE8 | medium | Auto-fit sizes text it never measured correctly: per-box 'Pornit' is ignored, and caps, bold or letter-spacing overflow and get truncated | partly changed: see SL2 and SL3 |
 | PE9 | medium | The live anchor names the translation by abbreviation, so stepping or re-presenting can switch to another Bible's text | changed |
 | PE10 | low | Live verse stepping skips the first verses of a chapter going backward, and shrinks the block size at a chapter's end | changed |
 | PE11 | low | Security-scoped access is opened on every bookmark resolution and never closed (sandbox resource leak) | open |
-| PE12 | low | Every PDF page turn re-opens the document and rasterises a 2400-px page on the main actor | open |
+| PE12 | low | Every PDF page turn re-opens the document and rasterises a 2400-px page on the main actor | partly changed: the live PDF stays open between page turns; the page is still rasterised on the main thread |
 
 ### Slide layout and theme editor
 
@@ -56,9 +56,9 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | SL5 | medium | Theme hover preview replaces the real look, so 'Actualizează din aspectul curent' saves the previewed theme instead of your edits | changed |
 | SL6 | medium | The second 'Format:' picker on date/time boxes wipes the configured time zone | changed |
 | SL7 | medium | Remote slide tokens are fetched one at a time, so each unreachable url/rss token adds a 6 s wait before the slide shows | changed |
-| SL8 | medium | The chord chart draws chords on top of each other on chord-only lines and past the end of a lyric | open |
-| SL9 | medium | The interlinear grid never shrinks to its box and runs off the screen on long verses | open |
-| SL10 | medium | Freeze leaves custom text boxes and chord letters live, so global text edits change them on the projector | open |
+| SL8 | medium | The chord chart draws chords on top of each other on chord-only lines and past the end of a lyric | changed |
+| SL9 | medium | The interlinear grid never shrinks to its box and runs off the screen on long verses | changed |
+| SL10 | medium | Freeze leaves custom text boxes and chord letters live, so global text edits change them on the projector | changed |
 | SL11 | medium | Closing the Theme Editor leaves its last-selected presenter active, so the module's controls act on the wrong presenter | changed |
 | SL12 | low | Right-to-left Bibles: the interlinear grid lays Hebrew/Arabic words out left to right, so the verse reads backwards | open |
 
@@ -77,7 +77,7 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | MW9 | medium | Auto-fill and the 'only N fit' warning measure with the global font settings and ignore the verse box's own size, including the panel's 'Mărime text' slider | changed |
 | MW10 | medium | 'Toate setările de proiecție…' and 'Mai multe setări…' buttons do nothing (openSettings with no Settings scene) | changed |
 | MW11 | medium | Force Touch 'Ecran Negru' / 'Îngheață' on Clear are undone by the same click's clearOutput() | changed |
-| MW12 | low | While a live Bible passage is stepped, the reference row and verse strip keep showing the browse selection, not what is live or next | open |
+| MW12 | low | While a live Bible passage is stepped, the reference row and verse strip keep showing the browse selection, not what is live or next | changed |
 
 ### Song file formats
 
@@ -105,9 +105,9 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | ME3 | high | Presenting a video while the output is frozen plays it anyway and breaks the freeze | changed |
 | ME4 | medium | An audio file that fails to load restarts the previous track, and the Speed control never applies | changed |
 | ME5 | medium | Media zoom/pan is never reset on a new present and survives relaunch; zooming out leaves the image shifted off-screen | changed |
-| ME6 | medium | Missing or unplayable media fails silently; in a session the runner advances while the old item stays on screen | open |
-| ME7 | medium | PDFs in a session show only page 1 (→ skips to the next item), and every page turn re-opens and renders the PDF on the main thread | partly changed: PDF pages step in sessions; each page still rasterised on the main thread |
-| ME8 | medium | Import thumbnails are decoded on the main thread at full resolution, stretched to 16:10 and stored as uncompressed TIFF | open |
+| ME6 | medium | Missing or unplayable media fails silently; in a session the runner advances while the old item stays on screen | changed |
+| ME7 | medium | PDFs in a session show only page 1 (→ skips to the next item), and every page turn re-opens and renders the PDF on the main thread | partly changed: PDF pages step in sessions and the document stays open; each page is still rasterised on the main thread |
+| ME8 | medium | Import thumbnails are decoded on the main thread at full resolution, stretched to 16:10 and stored as uncompressed TIFF | changed |
 | ME9 | medium | MediaItem.resolvedURL resolves a security-scoped bookmark on every read, and views read it per tile and several times per render | changed |
 | ME10 | medium | 'Use as background' on a library video or GIF releases file access before the output opens it, so the background stays empty until relaunch | changed |
 | ME11 | medium | Auditioning an audio file in the Media tab keeps playing after that file is presented, so two copies play | changed |
@@ -127,8 +127,8 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | BV8 | medium | Backward paging skips the chapter's first verses and lands on pages never shown (auto-fill and live anchor) | changed |
 | BV9 | low | Presenting a range from the verse list leaves the heading, footnote and cross-ref boxes empty, and 'Show on Screen' ignores the range | changed |
 | BV10 | low | Deleting a Bible module silently does nothing while any library job runs | changed |
-| BV11 | low | Derived book abbreviations collide (Phil/Phil, Fili/Fili, Iere/Iere), and the chapters header uses the file's raw name | open |
-| BV12 | low | Cross-reference chips do nothing for OSIS and MySword targets, and match books by unordered prefix | open |
+| BV11 | low | Derived book abbreviations collide (Phil/Phil, Fili/Fili, Iere/Iere), and the chapters header uses the file's raw name | partly changed: the chapters header uses the display name; derived abbreviations can still collide (Phil/Phil) |
+| BV12 | low | Cross-reference chips do nothing for OSIS and MySword targets, and match books by unordered prefix | changed |
 
 ### Commands, ⌘K and settings
 
@@ -143,8 +143,8 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | CS7 | low | ⌘N New Schedule and ⌘L Focus Search do nothing in most contexts | changed |
 | CS8 | low | The Advanced delete-alls do nothing while a library job runs, yet the Bible one still deletes every verse cache and reports that it is deleting | changed |
 | CS9 | low | Versions ▸ Reinstalează never reinstalls, and BETA rows cannot be installed on the Stable channel | open |
-| CS10 | low | Songs settings re-scan all 40 000 songs on the main thread for every open value list on each band edit | open |
-| CS11 | low | The language picker always shows „restart needed” after choosing System | open |
+| CS10 | low | Songs settings re-scan all 40 000 songs on the main thread for every open value list on each band edit | changed |
+| CS11 | low | The language picker always shows „restart needed” after choosing System | changed |
 | CS12 | low | ⌘K recents never offer „Fixează sus” for a recent song | changed |
 
 ### Sessions, custom slides, history
@@ -161,7 +161,7 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | SH8 | medium | Custom slide Show puts a late remote resolution on top of whatever is live | changed |
 | SH9 | medium | Session Bible items ignore their saved text and choose the translation by abbreviation alone | changed |
 | SH10 | medium | Custom Slides panel tracks the slide by position, so after a delete it previews and projects the wrong slide | changed |
-| SH11 | low | Sessions cannot be renamed or re-dated, and text items cannot be edited | open |
+| SH11 | low | Sessions cannot be renamed or re-dated, and text items cannot be edited | changed |
 | SH12 | low | History ▸ Bible rows collide: the row id omits verseEnd but the grouping includes it | changed |
 
 ### Bible file formats
@@ -190,15 +190,15 @@ re-checked by a second reader, which refuted one. 87 changed, 9 partly, 20 open.
 | PS-3 | high | A deleted or replaced song leaves session items pointing at it, and resolving them fetches the whole library on every render | changed |
 | PS-4 | medium | The song editor pauses autosave and rolls back the app-wide main context, which other tabs share | changed |
 | PS-5 | medium | Toolbar 'Delete collection' cascades on the main context instead of using the batch-delete actor | changed |
-| PS-6 | medium | Media import saves the main context once per file, with an uncompressed TIFF thumbnail decoded on the main actor | open |
+| PS-6 | medium | Media import saves the main context once per file, with an uncompressed TIFF thumbnail decoded on the main actor | changed |
 | PS-7 | medium | Selection check after deletes ignores the selected version and media item, so other tabs keep deleted models | changed |
 | PS-8 | low | Song history and popularity key includes the collection's sourceFormat, so moving a song resets its history | open: changing the key would orphan existing history |
 | PS-9 | low | Layout editor's 'also import to library' inserts MediaItems outside MediaImportService | changed |
 
-## Pass 3 — 2026-12-04
+## Pass 3 — 2026-12-04 (commit 2e13582, completed in pass 4)
 
 The Songs view, the import and export sheets, menus and notifications, the docs against
-the code, and code that nothing uses any more. 50 findings: 35 changed, 10 partly, 5 open.
+the code, and code that nothing uses any more. 50 findings: 39 changed, 10 partly, 1 open.
 Two of the high findings were regressions from pass 2 (the profile resync on window
 focus, and shortcuts reaching the main window under a sheet).
 
@@ -224,12 +224,12 @@ focus, and shortcuts reaching the main window under a sheet).
 | IE-1 | high · defect | Import pressed while another library job runs imports nothing, then shows the other job's progress and summary as its own | changed |
 | IE-2 | high · mismatch | Theme and slide duplicate pickers are never read; a theme is overwritten whatever is picked and reported as 'already in the library' | changed |
 | IE-3 | high · defect | Results of export, delete and move jobs are written to lastNote and never shown; failures are silent | changed |
-| IE-4 | medium · defect | Progress strip and sheet bar do not advance: songs count as one item out of N files, and delete/export never complete an item | open |
+| IE-4 | medium · defect | Progress strip and sheet bar do not advance: songs count as one item out of N files, and delete/export never complete an item | changed |
 | IE-5 | medium · defect | Stop only stops Bibles and songs; themes, slides and sessions still import and the summary does not say it was cancelled | partly changed: Stop covers every import kind; delete-all and move still cannot be stopped although Stop is offered |
 | IE-6 | medium · defect | Every song row is marked done unless its file name is in the failure list | changed |
 | IE-7 | medium · defect | Bible delete, collection delete and move are dropped without a word while another job runs | changed |
-| IE-8 | low · mismatch | Pre-flight time estimate counts media bytes at the Bible rate and stats every selected file on each redraw | open |
-| IE-9 | low · outdated | Export sheets still carry multi-format UI for an enum with one case, dead progress state, and a Cancel that does not cancel | open |
+| IE-8 | low · mismatch | Pre-flight time estimate counts media bytes at the Bible rate and stats every selected file on each redraw | changed |
+| IE-9 | low · outdated | Export sheets still carry multi-format UI for an enum with one case, dead progress state, and a Cancel that does not cancel | changed |
 | IE-10 | low · unused | Dead import code left from the older sheets | partly changed: the unused song import chain is removed; unused ImportCatalog summaries and test-only helpers stay |
 
 ### Menus, shortcuts, notifications
@@ -244,7 +244,7 @@ focus, and shortcuts reaching the main window under a sheet).
 | MN-6 | medium · outdated | AGENTS.md / README shortcut and toolbar rules contradict the code | changed |
 | MN-7 | low · outdated | Toolbar and panel buttons carry Cmd-B / Esc shortcuts that the Presentation menu already owns | changed |
 | MN-8 | low · mismatch | Keyboard Shortcuts sheet lists a dead shortcut, omits bound ones and renders multi-word entries as separate key caps | changed |
-| MN-9 | low · outdated | Schedule toolbar 'Add Item' does nothing in the default state | open |
+| MN-9 | low · outdated | Schedule toolbar 'Add Item' does nothing in the default state | changed |
 | MN-10 | low · unused | AppState keeps unreferenced import-progress state and an empty 'Menu-triggered Actions' section | changed |
 
 ### Docs against the code
@@ -276,6 +276,19 @@ focus, and shortcuts reaching the main window under a sheet).
 | LO-8 | low · unused | `LibraryManager.selectedSongVerse` and `songSlideCount` are write-only; the verse-navigation helpers that read them are gone | changed |
 | LO-9 | low · unused | PresentationManager "compat" / legacy-name shims have no callers in the app | partly changed: shims with no caller removed; the ones only tests call stay |
 | LO-10 | low · unused | Assorted unreferenced leftovers: superseded search helpers, session helpers, and a `requiredMedia` manifest that is written but never read | partly changed: unused search, session and media helpers removed; requiredMedia is still written and not read |
+
+## Pass 4 — 2026-12-04
+
+No new audit: the findings passes 2 and 3 left open. States above are current. Changed
+in this pass: media that cannot be opened is reported and counts as missing in a
+session; sessions can be renamed and re-dated and their text items edited; the Bible
+panel's strip and reference row follow the live passage; chords no longer overlap on
+the chord chart; the interlinear grid shrinks to its box; a freeze covers custom text
+boxes and the chord row; the progress strip counts files; media thumbnails are built
+off the main thread, downsampled and compressed; the live PDF stays open between page
+turns; a display that reconnects gets the output back (or the prompt), and black on
+disconnect no longer covers the operator's display. The display changes were written
+from the code and have not been tried with a projector.
 
 ## Removed as unused in pass 3
 

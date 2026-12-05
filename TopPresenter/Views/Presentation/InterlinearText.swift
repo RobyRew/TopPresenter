@@ -90,29 +90,16 @@ struct InterlinearText: View {
             : (Color(hex: options.interlinearMorphColorHex) ?? style.color)
     }
 
-    var body: some View {
-        let showGloss = options.interlinearShowGloss
-        let showStrong = isFull && options.interlinearShowStrong
-        let showMorph = isFull && options.interlinearShowMorph
+    /// Sizes tried, largest first. The grid was always laid out at full size,
+    /// so a long verse ran past its box and off the screen.
+    private static let scales: [CGFloat] = [1, 0.9, 0.8, 0.7, 0.6, 0.5, 0.42, 0.35, 0.28]
 
-        FlowLayout(hSpacing: CGFloat(options.interlinearColumnSpacing) * fontScale,
-                   vSpacing: CGFloat(options.interlinearRowSpacing) * fontScale * 6) {
-            ForEach(Array(columns.enumerated()), id: \.offset) { _, col in
-                VStack(spacing: CGFloat(options.interlinearRowSpacing) * fontScale) {
-                    Text(style.display(col.word))
-                        .font(style.font(at: baseSize))
-                        .foregroundColor((col.kind == "woc" ? wocColor : style.color).opacity(style.opacity))
-                    if showGloss, let g = col.gloss, !g.isEmpty {
-                        Text(g).font(style.font(at: baseSize * CGFloat(options.interlinearGlossScale))).foregroundColor(glossColor)
-                    }
-                    if showStrong, let s = col.strong, !s.isEmpty {
-                        Text(s).font(style.font(at: baseSize * CGFloat(options.interlinearStrongScale))).foregroundColor(strongColor)
-                    }
-                    if showMorph, let m = col.morph, !m.isEmpty {
-                        Text(m).font(style.font(at: baseSize * CGFloat(options.interlinearMorphScale))).foregroundColor(morphColor)
-                    }
-                }
-                .fixedSize()
+    var body: some View {
+        // The first size whose wrapped height fits the box; the smallest when
+        // none does, clipped to the box.
+        ViewThatFits(in: .vertical) {
+            ForEach(Self.scales, id: \.self) { scale in
+                grid(scale: scale)
             }
         }
         .shadow(color: style.shadowEnabled ? style.shadowColor : .clear,
@@ -120,7 +107,37 @@ struct InterlinearText: View {
                 x: 0, y: style.shadowEnabled ? 2 * fontScale : 0)
         .padding(.horizontal, CGFloat(style.padding) * fontScale)
         .frame(width: rect.width, height: rect.height, alignment: style.frameAlignment)
+        .clipped()
         .position(x: rect.midX, y: rect.midY)
+    }
+
+    private func grid(scale: CGFloat) -> some View {
+        let showGloss = options.interlinearShowGloss
+        let showStrong = isFull && options.interlinearShowStrong
+        let showMorph = isFull && options.interlinearShowMorph
+        let size = baseSize * scale
+        let unit = fontScale * scale
+
+        return FlowLayout(hSpacing: CGFloat(options.interlinearColumnSpacing) * unit,
+                          vSpacing: CGFloat(options.interlinearRowSpacing) * unit * 6) {
+            ForEach(Array(columns.enumerated()), id: \.offset) { _, col in
+                VStack(spacing: CGFloat(options.interlinearRowSpacing) * unit) {
+                    Text(style.display(col.word))
+                        .font(style.font(at: size))
+                        .foregroundColor((col.kind == "woc" ? wocColor : style.color).opacity(style.opacity))
+                    if showGloss, let g = col.gloss, !g.isEmpty {
+                        Text(g).font(style.font(at: size * CGFloat(options.interlinearGlossScale))).foregroundColor(glossColor)
+                    }
+                    if showStrong, let s = col.strong, !s.isEmpty {
+                        Text(s).font(style.font(at: size * CGFloat(options.interlinearStrongScale))).foregroundColor(strongColor)
+                    }
+                    if showMorph, let m = col.morph, !m.isEmpty {
+                        Text(m).font(style.font(at: size * CGFloat(options.interlinearMorphScale))).foregroundColor(morphColor)
+                    }
+                }
+                .fixedSize()
+            }
+        }
     }
 }
 

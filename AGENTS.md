@@ -886,6 +886,16 @@ Rules that came out of the second audit; each one replaced a way the projector s
 - **Settings that exist are read**: `startupSection` in `AppState.init`, `confirmBeforeDelete` in `DestructiveConfirmation` (also the Account toggle). A control nothing reads is removed, not kept.
 - **A Bible file's language**: `BibleLanguageDetection.normalize` folds declared codes into the app's own; an undeclared one is inferred from the book names (`BibleBookLocalization.language(ofBookNames:)`) before the duplicate check.
 
+### Media, freeze, displays and progress (2026-12-04, pass 4)
+
+- **`MediaPresenter.present` returns whether it presented.** A file that cannot be opened (moved, deleted, bookmark gone) returns false and the caller calls `MediaPresenter.reportUnavailable`. `MediaItemResolver` resolves a media row whose file cannot be opened to `.missing`, so a session shows it as missing before the service, not at the click.
+- **A freeze snapshots everything the output draws**: `snapshotForFreeze` also fills `frozenCustomStyles` and `frozenChordRowStyle`. The output reads custom boxes through `pm.outputCustomStyle(_:)` and the chord row through `outputChordRowStyle()`. A new styled element on the output needs a frozen copy and an `output*` accessor, or theme edits leak onto a frozen screen.
+- **A lost display is remembered** in `parkedTarget` (the lost index and where the output went). `.goBlack` on disconnect blanks and HIDES the output window (it used to stay, full screen, on the operator's display). When the parked display comes back, `.ask` raises the `.connected` prompt and the other two policies move the output back. Written from the code; not tried with a projector.
+- **Task progress is weighted**: `LibraryTaskProgress.startItem(_:weight:)` — a group of N files is one item of weight N, and starting an item closes the open one. Pass the group's file count; an unweighted group made the bar jump.
+- **Media thumbnails are built off the main thread** by `MediaThumbnailFactory` (ImageIO downsample to 640 px, JPEG or PNG) through the item's bookmark, with one save after all land. Never decode a full image on main to make a thumbnail.
+- **`PDFPageRenderer` keeps the live document open** between page turns (one cached `PDFDocument` behind a lock) instead of reopening the file per page.
+- **Chord rows are laid out by `ChordChartText.placedChords`**: a chord sits at its syllable or just after the previous chord, whichever is further right. `fitScale` measures the same placement.
+
 ### Building when iCloud holds the project (2026-11-30)
 
 The repo lives under iCloud-synced Documents. While `fileproviderd` is busy, `xcodebuild` blocks in `NSFileCoordinator` opening the project and prints nothing after its invocation line (0 % CPU). `sample <pid>` shows `_blockOnAccessClaim`. Either wait for the provider to settle or build from an `rsync` copy outside iCloud; the source stays where it is.

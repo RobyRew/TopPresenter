@@ -65,8 +65,14 @@ nonisolated enum AppLanguage: String, CaseIterable, Identifiable {
     @MainActor static func restartPending(for language: AppLanguage) -> Bool {
         guard let running = effectiveAtLaunch else { return false }
         if language == .system {
-            // Following macOS again: a restart is owed only if we were overriding.
-            return UserDefaults.standard.array(forKey: overrideKey) != nil
+            // Following macOS again: a restart is owed only when the language
+            // macOS would pick differs from the one running. With the override
+            // removed this key falls through to the SYSTEM list, which is
+            // always set, so "is it set" said "restart needed" every time.
+            let preferences = UserDefaults.standard.array(forKey: overrideKey) as? [String] ?? []
+            let resolved = Bundle.preferredLocalizations(from: Bundle.main.localizations,
+                                                         forPreferences: preferences).first ?? "en"
+            return resolved != running
         }
         return !running.hasPrefix(language.rawValue)
     }

@@ -8,6 +8,7 @@
 
 import Testing
 import Foundation
+import SwiftData
 @testable import TopPresenter
 
 @Suite("Song editor — a line keeps its translations and chords")
@@ -72,5 +73,44 @@ struct DuplicateChoiceTests {
             #expect(!DuplicatePolicy.allowed(for: kind).contains(.ask), "\(kind) still offers Ask")
         }
         #expect(DuplicatePolicy.batchDefault(for: .theme) == .replace)
+    }
+}
+
+@MainActor
+@Suite("Library task progress — weighted items")
+struct TaskProgressWeightTests {
+    @Test func aGroupOfFilesAdvancesByItsCount() {
+        let progress = LibraryTaskProgress()
+        progress.begin(.importing, total: 100)
+        progress.startItem("songs", weight: 80)
+        progress.setItemFraction(0.5)
+        #expect(abs(progress.fraction - 0.4) < 0.001, "eighty songs counted as one item of a hundred")
+        progress.finishItem()
+        #expect(abs(progress.fraction - 0.8) < 0.001)
+    }
+
+    @Test func startingTheNextItemFinishesTheOpenOne() {
+        let progress = LibraryTaskProgress()
+        progress.begin(.importing, total: 4)
+        progress.startItem("a")
+        progress.startItem("b")
+        progress.startItem("c")
+        #expect(abs(progress.fraction - 0.5) < 0.001, "jobs that only report item starts never advanced")
+    }
+}
+
+@MainActor
+@Suite("Session media — a file that is gone")
+struct SessionMissingMediaTests {
+    @Test func anItemWhoseFileIsGoneIsMissing() throws {
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let ctx = container.mainContext
+        let schedule = SessionService.createSession(name: "S", context: ctx)
+        let media = MediaItem(name: "gone.jpg", filePath: "/nowhere/gone.jpg", mediaType: "image")
+        ctx.insert(media)
+        let item = SessionService.append(.media(media), to: schedule, context: ctx)
+        #expect(SessionService.resolve(item, context: ctx).isMissing,
+                "the runner stepped onto an item it could not show")
     }
 }

@@ -27,6 +27,10 @@ struct ScheduleView: View {
     /// Set by the context menu; raises the delete confirmation.
     @State private var scheduleToDelete: ServiceSchedule?
     @State private var scheduleQuery = ""
+    /// The text item being edited, with the fields of its alert.
+    @State private var editingItem: ScheduleItem?
+    @State private var editTitle = ""
+    @State private var editContent = ""
     @AppStorage("scheduleViewMode") private var viewModeRaw: String = LibraryViewMode.list.rawValue
 
     private var viewMode: Binding<LibraryViewMode> {
@@ -51,6 +55,12 @@ struct ScheduleView: View {
         // Mirror into the per-window manager — drives the tab title and the
         // right panel (no notification round-trip).
         libraryManager.selectedSchedule = schedule
+    }
+
+    /// Persist a rename or a new date and tell the index (⌘K lists sessions).
+    private func saveSessionDetails() {
+        try? modelContext.save()
+        Notification.Name.postLibraryChange(.session)
     }
 
     @ViewBuilder
@@ -162,8 +172,20 @@ struct ScheduleView: View {
             if let schedule = selectedSchedule {
                 VStack(spacing: 0) {
                     HStack {
-                        Text(schedule.name)
+                        // Editable in place. A session made from a context
+                        // menu gets a dated default name, and nothing in the
+                        // app could change its name or date afterwards.
+                        TextField(String(localized: "Session name", comment: "Field"),
+                                  text: Binding(get: { schedule.name }, set: { schedule.name = $0 }))
+                            .textFieldStyle(.plain)
                             .font(.headline)
+                            .onSubmit { saveSessionDetails() }
+                        DatePicker("", selection: Binding(get: { schedule.date },
+                                                          set: { schedule.date = $0; saveSessionDetails() }),
+                                   displayedComponents: .date)
+                            .labelsHidden()
+                            .controlSize(.small)
+                            .fixedSize()
                         Spacer()
                         if runner.isRunning, runner.activeScheduleID == schedule.id {
                             Button {
@@ -226,6 +248,15 @@ struct ScheduleView: View {
                             Button(String(localized: "Show", comment: "Context menu")) {
                                 presentItem(item, at: index, in: schedule)
                             }
+                            if item.itemType == "text" {
+                                // A typo in a text item could only be fixed by
+                                // deleting it and adding it again.
+                                Button(String(localized: "Edit…", comment: "Context menu")) {
+                                    editTitle = item.title
+                                    editContent = item.content
+                                    editingItem = item
+                                }
+                            }
                             Divider()
                             Button {
                                 moveItem(item, direction: -1, in: schedule)
@@ -284,6 +315,21 @@ struct ScheduleView: View {
         }
         .onKeyWindowNotification(.newSchedule) { _ in
             showNewScheduleSheet = true
+        }
+        .alert(String(localized: "Edit text item", comment: "Alert title"),
+               isPresented: Binding(get: { editingItem != nil }, set: { if !$0 { editingItem = nil } })) {
+            TextField(String(localized: "Title", comment: "Field"), text: $editTitle)
+            TextField(String(localized: "Text", comment: "Field"), text: $editContent, axis: .vertical)
+            Button(String(localized: "Save", comment: "Button")) {
+                if let item = editingItem {
+                    item.title = editTitle
+                    item.content = editContent
+                    try? modelContext.save()
+                    Notification.Name.postLibraryChange(.session)
+                }
+                editingItem = nil
+            }
+            Button(String(localized: "Cancel", comment: "Alert button"), role: .cancel) { editingItem = nil }
         }
         .alert(
             archiveResultMessage ?? "",

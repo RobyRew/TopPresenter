@@ -102,6 +102,7 @@ struct MediaPreviewPanel: View {
 struct MediaControlsBar: View {
     let orderedItems: [MediaItem]
 
+    @Environment(AppState.self) private var appState
     @Environment(PresentationManager.self) private var pm
     @Environment(AudioPlayerManager.self) private var audioPlayerManager
     @Environment(VideoPlayerService.self) private var videoPlayerService
@@ -238,7 +239,9 @@ struct MediaControlsBar: View {
 
     private func presentSelected() {
         guard let item = selectedItem else { return }
-        MediaPresenter.present(item, pm: pm, video: videoPlayerService, audio: audioPlayerManager)
+        if !MediaPresenter.present(item, pm: pm, video: videoPlayerService, audio: audioPlayerManager) {
+            MediaPresenter.reportUnavailable(item, in: appState)
+        }
     }
 }
 

@@ -223,8 +223,10 @@ struct MediaView: View {
 
     private func present(_ item: MediaItem) {
         libraryManager.selectedMediaItem = item
-        MediaPresenter.present(item, pm: presentationManager,
-                               video: videoPlayerService, audio: audioPlayerManager)
+        if !MediaPresenter.present(item, pm: presentationManager,
+                                   video: videoPlayerService, audio: audioPlayerManager) {
+            MediaPresenter.reportUnavailable(item, in: appState)
+        }
     }
 
     /// Media imports through the ONE sheet, so a folder of photos, a mixed
@@ -423,22 +425,41 @@ private extension MediaKind {
 
 // MARK: - Thumbnails (import-time)
 
-enum MediaThumbnailFactory {
-    /// Import-time thumbnail: image → resized bitmap; video → first-second frame;
-    /// audio → embedded artwork if present. Returns nil when unavailable.
+/// `nonisolated`: thumbnails are built OFF the main thread. They were decoded
+/// on it at full resolution (a 24-megapixel photo per file), stretched to
+/// 16:10 and stored as uncompressed TIFF, about 190 KB each.
+nonisolated enum MediaThumbnailFactory {
+    /// Longest edge of a stored thumbnail, in pixels.
+    static let maxPixels = 640
+
+    /// Import-time thumbnail: image → downsampled bitmap (its own aspect ratio);
+    /// video → first-second frame; audio → embedded artwork if present.
+    /// Returns nil when unavailable.
     static func thumbnailData(for url: URL, kind: MediaKind) async -> Data? {
         switch kind {
         case .image:
-            guard let image = NSImage(contentsOf: url) else { return nil }
-            return image.resized(to: NSSize(width: 320, height: 200))?.tiffRepresentation
+            // ImageIO reads only as much of the file as the thumbnail needs.
+            let options: [CFString: Any] = [
+                kCGImageSourceCreateThumbnailFromImageAlways: true,
+                kCGImageSourceCreateThumbnailWithTransform: true,
+                kCGImageSourceThumbnailMaxPixelSize: maxPixels,
+            ]
+            if let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+               let cg = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) {
+                return encoded(cg)
+            }
+            // Formats ImageIO does not read (SVG): AppKit's renderer.
+            guard let image = NSImage(contentsOf: url),
+                  let cg = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            return encoded(cg)
         case .video:
             let asset = AVURLAsset(url: url)
             let generator = AVAssetImageGenerator(asset: asset)
             generator.appliesPreferredTrackTransform = true
-            generator.maximumSize = CGSize(width: 640, height: 400)
+            generator.maximumSize = CGSize(width: maxPixels, height: maxPixels)
             guard let cg = try? await generator.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
             else { return nil }
-            return NSImage(cgImage: cg, size: .zero).tiffRepresentation
+            return encoded(cg)
         case .audio:
             let asset = AVURLAsset(url: url)
             guard let metadata = try? await asset.load(.commonMetadata) else { return nil }
@@ -447,25 +468,21 @@ enum MediaThumbnailFactory {
             }
             return nil
         case .document:
-            return PDFPageRenderer.thumbnail(url: url)?.tiffRepresentation
+            guard let cg = PDFPageRenderer.thumbnail(url: url)?
+                .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            return encoded(cg)
         }
     }
-}
 
-// MARK: - NSImage Extension
-
-extension NSImage {
-    func resized(to targetSize: NSSize) -> NSImage? {
-        let newImage = NSImage(size: targetSize)
-        newImage.lockFocus()
-        self.draw(
-            in: NSRect(origin: .zero, size: targetSize),
-            from: NSRect(origin: .zero, size: self.size),
-            operation: .copy,
-            fraction: 1.0
-        )
-        newImage.unlockFocus()
-        return newImage
+    /// JPEG, or PNG when the image has transparency (a logo keeps its alpha).
+    static func encoded(_ image: CGImage) -> Data? {
+        let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
+        let type = (opaque ? UTType.jpeg : UTType.png).identifier as CFString
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(data, type, 1, nil) else { return nil }
+        CGImageDestinationAddImage(destination, image,
+                                   [kCGImageDestinationLossyCompressionQuality: 0.8] as CFDictionary)
+        return CGImageDestinationFinalize(destination) ? data as Data : nil
     }
 }
 

@@ -14,18 +14,22 @@ import AVFoundation
 enum MediaPresenter {
     /// Present a media item on the live output (image/video) or play it (audio).
     /// `page`: for a PDF, the zero-based page to show (a session steps them).
+    /// Returns false when the file cannot be opened (moved, deleted, not
+    /// playable). It used to return nothing, and a missing file did nothing
+    /// at all: no message, and the old item stayed on the output.
+    @discardableResult
     static func present(_ item: MediaItem,
                         pm: PresentationManager,
                         video: VideoPlayerService,
                         audio: AudioPlayerManager,
-                        page: Int = 0) {
+                        page: Int = 0) -> Bool {
         let kind = MediaKind(rawValue: item.mediaType) ?? .image
         // A freeze holds the output as it is. A video used to be loaded and
         // played before showMedia's freeze check, which swapped a frozen clip
         // for the new one, or played its sound under a frozen slide. Audio
         // never takes the output, so it still plays.
-        if pm.isFrozen, kind != .audio { return }
-        guard let url = item.resolvedURL else { return }
+        if pm.isFrozen, kind != .audio { return true }
+        guard let url = item.resolvedURL else { return false }
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
@@ -43,11 +47,21 @@ enum MediaPresenter {
             video.play()
             pm.showMedia(kind: "video", url: url)
         case .audio:
-            if audio.loadAudio(url: url) { audio.play() }
+            guard audio.loadAudio(url: url) else { return false }
+            audio.play()
         case .document:
             pm.showDocument(url: url, page: page)
         }
         backfillDurationIfNeeded(item, url: url)
+        return true
+    }
+
+    /// The alert for a file that could not be presented.
+    static func reportUnavailable(_ item: MediaItem, in appState: AppState) {
+        appState.showError(
+            String(localized: "Media file not available", comment: "Alert title"),
+            message: String(localized: "“\(item.name)” could not be opened. The file may have been moved or deleted.",
+                            comment: "Alert message"))
     }
 
     /// Use an image (or GIF/video) as the global output background.

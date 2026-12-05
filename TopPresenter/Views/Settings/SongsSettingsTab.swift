@@ -207,14 +207,39 @@ struct SongsSettingsTab: View {
     ///
     /// Read off the search projections, so it costs no SwiftData work and shows
     /// exactly the strings ranking will compare against.
+    ///
+    /// Counted once per facet per index generation. Every open value list
+    /// used to walk all 40 000 songs again on each keystroke in a band's name.
     private func suggestions(for facet: SongFacet, excluding taken: Set<String>) -> [String] {
-        var counts: [String: Int] = [:]
-        for entry in index.songs {
-            let value = facet.value(of: entry)
-            guard !value.isEmpty, !taken.contains(searchFold(value)) else { continue }
-            counts[value, default: 0] += 1
+        if suggestionCache.generation != index.songsGeneration {
+            suggestionCache.generation = index.songsGeneration
+            suggestionCache.ranked = [:]
         }
-        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-            .prefix(40).map(\.key)
+        let ranked: [(value: String, folded: String)]
+        if let hit = suggestionCache.ranked[facet.rawValue] {
+            ranked = hit
+        } else {
+            var counts: [String: Int] = [:]
+            for entry in index.songs {
+                let value = facet.value(of: entry)
+                if !value.isEmpty { counts[value, default: 0] += 1 }
+            }
+            ranked = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
+                .map { ($0.key, searchFold($0.key)) }
+            suggestionCache.ranked[facet.rawValue] = ranked
+        }
+        var out: [String] = []
+        for item in ranked where !taken.contains(item.folded) {
+            out.append(item.value)
+            if out.count == 40 { break }
+        }
+        return out
     }
+
+    /// Not observed: filling it must not re-render the tab.
+    private final class SuggestionCache {
+        var generation = -1
+        var ranked: [String: [(value: String, folded: String)]] = [:]
+    }
+    @State private var suggestionCache = SuggestionCache()
 }

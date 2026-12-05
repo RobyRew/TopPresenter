@@ -29,9 +29,22 @@ import PDFKit
 
 nonisolated enum PDFPageRenderer {
 
+    /// The document last asked for, kept open: a live PDF is paged through
+    /// one page at a time, and every turn used to open and parse the file again.
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var open: (url: URL, document: PDFDocument)?
+
+    private static func document(at url: URL) -> PDFDocument? {
+        lock.lock(); defer { lock.unlock() }
+        if let open, open.url == url { return open.document }
+        guard let document = PDFDocument(url: url) else { return nil }
+        open = (url, document)
+        return document
+    }
+
     /// How many pages, or 0 if the file will not open as a PDF.
     static func pageCount(of url: URL) -> Int {
-        PDFDocument(url: url)?.pageCount ?? 0
+        document(at: url)?.pageCount ?? 0
     }
 
     /// Render one page, scaled so its LONG edge is `maxPixels`.
@@ -40,7 +53,7 @@ nonisolated enum PDFPageRenderer {
     /// - Returns: nil when the file is not a PDF, the page does not exist, or
     ///   the bitmap could not be allocated.
     static func render(url: URL, page index: Int, maxPixels: CGFloat = 2400) -> NSImage? {
-        guard let document = PDFDocument(url: url),
+        guard let document = document(at: url),
               index >= 0, index < document.pageCount,
               let page = document.page(at: index) else { return nil }
         return render(page: page, maxPixels: maxPixels)

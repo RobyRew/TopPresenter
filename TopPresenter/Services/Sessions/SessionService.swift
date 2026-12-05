@@ -288,15 +288,22 @@ private struct MediaItemResolver: SessionItemResolving {
     let itemType = "media"
 
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
+        let name = p.mediaName.isEmpty ? item.title : p.mediaName
+        var found: MediaItem?
         if let id = UUID(uuidString: p.mediaID) {
             var d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
             d.fetchLimit = 1
-            if let byID = (try? context.fetch(d))?.first { return .media(byID) }
+            found = (try? context.fetch(d))?.first
         }
-        let name = p.mediaName.isEmpty ? item.title : p.mediaName
-        var byNameQuery = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.name == name })
-        byNameQuery.fetchLimit = 1
-        if let byName = (try? context.fetch(byNameQuery))?.first { return .media(byName) }
+        if found == nil {
+            var byNameQuery = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.name == name })
+            byNameQuery.fetchLimit = 1
+            found = (try? context.fetch(byNameQuery))?.first
+        }
+        // In the library AND its file still there: an item whose file had been
+        // moved or deleted resolved, so the runner stepped onto it, nothing
+        // showed, and the previous item stayed on the output.
+        if let found, found.resolvedURL != nil { return .media(found) }
         return .missing(String(localized: "Fișierul media „\(name)” lipsește", comment: "Missing session item reason"))
     }
 }

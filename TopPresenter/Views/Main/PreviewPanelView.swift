@@ -786,7 +786,18 @@ struct VerseSlideControlsBar: View {
     }
 
     /// Index of the FIRST selected verse — a multi-verse block marks its start.
+    ///
+    /// While the live passage is being stepped, the strip follows IT (when it
+    /// is in the open chapter): the arrows move the anchor and leave the
+    /// selection alone, so the strip stayed on the verse first shown.
     private var galleryIndex: Int {
+        if anchoredLive, let anchor = pm.bibleLiveAnchor {
+            guard anchor.chapter == libraryManager.selectedChapter?.chapterNumber,
+                  anchor.bookNumber == libraryManager.selectedBook?.bookNumber,
+                  anchor.moduleID == nil || anchor.moduleID == libraryManager.selectedBibleModule?.id
+            else { return -1 }
+            return libraryManager.cachedSortedVerses.firstIndex { $0.verseNumber == anchor.verseStart } ?? -1
+        }
         guard let first = libraryManager.selectedVerses.first else { return -1 }
         return libraryManager.cachedSortedVerses.firstIndex { $0.id == first.id } ?? -1
     }
@@ -814,7 +825,9 @@ struct VerseSlideControlsBar: View {
 
                     // Operator chrome, not the output mirror below it — the app's
                     // language belongs here, the translation's down there.
-                    Text(BibleBookLocalization.localizedReference(libraryManager.selectedVersesReference))
+                    // The LIVE reference while a passage is being stepped.
+                    Text(BibleBookLocalization.localizedReference(
+                        anchoredLive ? pm.liveContent.reference : libraryManager.selectedVersesReference))
                         .font(.caption.bold())
                         .foregroundStyle(appAccent)
                         .lineLimit(1)

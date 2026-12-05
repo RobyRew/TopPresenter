@@ -3289,7 +3289,11 @@ struct SessionTests {
 
         // Media: delete + same NAME → resolves by name fallback.
         context.delete(media)
-        let renamedID = MediaItem(name: "intro.mp4", filePath: "/y/intro.mp4", mediaType: "video")
+        // A file that exists: an item whose file is gone resolves as missing.
+        let realFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-intro.mp4")
+        try Data("x".utf8).write(to: realFile)
+        defer { try? FileManager.default.removeItem(at: realFile) }
+        let renamedID = MediaItem(name: "intro.mp4", filePath: realFile.path, mediaType: "video")
         context.insert(renamedID)
         try context.save()
         guard case let .media(resolvedMedia) = SessionService.resolve(mediaItem, context: context) else {
@@ -3467,7 +3471,10 @@ struct SessionArchiveTests {
 
         // Destination library has "intro.mp4" under a DIFFERENT id, and no ghost.
         let dest = try makeInMemoryContext()
-        let localIntro = MediaItem(name: "intro.mp4", filePath: "/b/intro.mp4", mediaType: "video")
+        let realFile = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString)-intro.mp4")
+        try Data("x".utf8).write(to: realFile)
+        defer { try? FileManager.default.removeItem(at: realFile) }
+        let localIntro = MediaItem(name: "intro.mp4", filePath: realFile.path, mediaType: "video")
         dest.insert(localIntro)
         try dest.save()
 

@@ -317,8 +317,13 @@ struct MainControlView: View {
 
         Button(String(localized: "Ecran Negru", comment: "Alert button")) {
             presentationManager.isBlackScreen = true
-            presentationManager.moveToNextAvailableScreen()
-            presentationManager.showPresentationWindow()
+            // Onto another projector when there is one. With only the
+            // operator's display left there is nothing to black out, and a
+            // full-screen black window would bury the app itself.
+            if NSScreen.screens.count > 1 {
+                presentationManager.moveToNextAvailableScreen()
+                presentationManager.showPresentationWindow()
+            }
         }
 
         Button(String(localized: "Lasă ascuns", comment: "Alert button"), role: .cancel) {
@@ -610,6 +615,9 @@ struct MainControlView: View {
                     Label(String(localized: "Add Item", comment: "Toolbar button"), systemImage: "plus")
                 }
                 .help(String(localized: "Add item to schedule", comment: "Toolbar tooltip"))
+                // It opens the composer of the selected session; with none
+                // selected it did nothing.
+                .disabled(libraryManager.selectedSchedule == nil)
             }
         }
 

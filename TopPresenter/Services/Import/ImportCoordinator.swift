@@ -130,6 +130,8 @@ final class ImportCoordinator {
             }
             switch kind {
             case .media:
+                progress?.startItem(group.first?.fileName ?? "", weight: group.count)
+                defer { progress?.finishItem() }
                 let outcome = MediaImportService.importMedia(
                     urls: group.map(\.url),
                     modelContext: modelContext,
@@ -200,7 +202,7 @@ final class ImportCoordinator {
                 }
 
             case .song:
-                progress?.startItem(group.first?.fileName ?? "")
+                progress?.startItem(group.first?.fileName ?? "", weight: group.count)
                 defer { progress?.finishItem() }
                 let resolution = songResolution(for: policies[.song] ?? DuplicatePolicy.batchDefault(for: .song))
                 let urls = group.map(\.url)
