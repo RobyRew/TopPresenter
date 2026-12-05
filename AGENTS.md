@@ -431,6 +431,8 @@ Same pattern — conform to `SongImporter`, add to `SupportedSongFormat`, add a 
 - **Commits made with git plumbing SKIP the pre-commit hook.** `git commit` porcelain hangs in the sandbox, so commits go through `write-tree`/`commit-tree`/`update-ref` — which bypasses `scripts/hooks/pre-commit` and therefore the README i18n table it regenerates. CI's `i18n_coverage.py --check` then fails on a stale table. **Run `python3 scripts/i18n_coverage.py` before committing whenever you added a `String(localized:)`**, and fill the new keys in `Localizable.xcstrings`. The script now exits 1 when any key lacks an `en` entry — English is the base language every other one falls back to, so a gap there shows the raw key text (often Romanian) in EVERY locale. See "English is the base language" under Localization
 - A hermetic manager starts from DEFAULTS, not from whatever is on disk — a test that needs a stored value must write it through the manager (or seed its store) first
 - Run unit tests with `-only-testing:TopPresenterTests` — the UI test target launches the real app and needs Accessibility permissions (it fails/hangs headless)
+- `TopPresenterTests/UISmokeTests.swift` is the UI driver (`docs/UI-DRIVER.md`), not a test of anything: it runs only when `TP_UI_DIR` is set
+- A macOS permission dialog waiting for an answer stops the test host from launching ("The test runner hung before establishing connection"). One is raised by launching a differently signed build under `com.robyrew.TopPresenter`; never do that
 - Test targets MUST carry `DEVELOPMENT_TEAM = FJHAUWNNBH` like the app target; without it the xctest bundle is ad-hoc signed and dlopen rejects it ("different Team IDs")
 - If results look stale (old failures at shifted line numbers, missing new tests), `touch` the test file and rebuild — Xcode occasionally reuses a stale test bundle
 - **`-only-testing` at the individual Swift Testing function level silently matches NOTHING and still reports `** TEST SUCCEEDED **`.** Filter at the SUITE level (`-only-testing:TopPresenterTests/PresentationManagerTests`) and confirm the run actually printed `Test case …` lines before believing a green result
@@ -929,6 +931,51 @@ A review of everything changed since `v1.0.1-beta.1` found that passes 2 to 4 ha
 - **`UpdateController.install(versionString:channel:)`** allows the item's own channel for that one check and treats the running build's own item as an update (reinstall). Sparkle's installer refuses a LOWER build number after downloading it, so `VersionsView` opens the release page for older versions. Not tried against the live feed.
 - **`PDFPageRenderer`** holds its lock through drawing, keeps two documents (live and preview) keyed by path and modification date, and renders thumbnails on a document of their own.
 - **`PresentationManager.holdScope(of:)`** opens a bookmark's security scope once per file.
+
+### Lists, pickers and anything sized by the library (2026-12-05, pass 6)
+
+Found by USING the app with the real corpus (`ExtraAssets`, 42 840 songs and 32 Bibles
+loaded) through the UI driver, after five passes of reading code and running the unit
+suite had not seen any of it. Times are a debug build; the shape is the same in release.
+
+- **Use the app before saying anything about how it behaves.** `docs/UI-DRIVER.md`:
+  `scripts/ui/build.sh`, `start.sh`, `send.sh` run a copy of the app, take pictures of
+  its windows and click in it, and print how long the window was busy after each
+  action. A change to a view that shows library-sized data is tried there, on the
+  real corpus, before it is committed.
+- **No explicit `.id(…)` (or `.tag(…)`) on the rows of a `List` over a library-sized
+  collection.** The list asks for every row's identity on each change; with an
+  explicit id the identity is in the row's VALUE, so every row is built. Selecting a
+  song took 142 s at 27 702 songs. `ForEach` over `Identifiable` data already gives
+  the identity, the selection tag and the `scrollTo` target.
+- **The closure handed to `ForEach` only wraps the row**: `DeferredRow { songRow(entry) }`.
+  A closure that reads observable state registers an observer per ELEMENT.
+- **A wholesale change of rows gets a new `List`, not a diff** (`listEpoch` in
+  `SongListPanel`): SwiftUI's removal step is quadratic — 83 s to type "isus". Wholesale
+  is: the `ListShape` changed (search TOKENS, sort, filters, priority rules), or more
+  than 32 songs entered or left, counted BY ID (a Replace re-import swaps thousands and
+  keeps the count). A change of a few rows keeps the list and its scroll position.
+  After a rebuild that was not a new search, the selected song is revealed again.
+- **`scrollTo` a far row twice more** (`SongListPanel.scroll(to:with:columns:)`): the
+  first jump lands on estimated row heights.
+- **A grid over a library-sized collection is a `List` of rows of cells**, not a
+  `LazyVGrid`: a lazy grid builds every cell before the one it scrolls to (40 s to show,
+  70 s to pick a cell). A grid row is named by its PLACE in its group
+  (`"<group>#<row>"`), never by a song in it: one pin moves every later song a cell.
+- **No menu `Picker`/`Menu` whose items are a library-sized collection**, and no
+  `@Query` over one in a view that redraws while the operator types. The editor's
+  songbook picker (a book per scraped album) made opening the editor 47 s and saving
+  23 s; it is `SongbookChooser`, a popover that fetches names when opened.
+- **A per-item callback never scans the list it reports on**
+  (`ImportPlanModel.run`: a position table). 27 000 files × 27 000 rows froze the
+  window for 140 s as an import finished.
+- **`.handlesExternalEvents(preferring: ["*"], allowing: ["*"])` on the main window's
+  content** stays: without it every file opened from Finder made a new, empty main
+  window and the file went nowhere. `OpenFileRouter` hands buffered files over 200 ms
+  after a window is ready or becomes key (`flushSoon`), not at that instant: a window
+  listens only once `WindowReader` has told it which window it is.
+- **The task strip sits under the split view in a `VStack`**, not in a bottom
+  `safeAreaInset`, which lay over the sidebar's last rows.
 
 ### Building when iCloud holds the project (2026-11-30)
 

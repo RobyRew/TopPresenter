@@ -422,6 +422,54 @@ Bible import after the file is read. Their rows above carry the new state.
 - String catalog: 88 keys that no Swift file contains (old import and export
   sheets, removed settings, the Account fields).
 
+## Pass 6 — 2026-12-05/06, found by using the app
+
+1.0.1-beta.2 carried passes 1 to 5 and was reported as failing the same way as before.
+None of those passes had run the app. This one did: a copy of the app driven from the
+command line (`docs/UI-DRIVER.md`) with the real corpus from `ExtraAssets` — 42 840 songs
+after duplicate merging, 32 Romanian Bibles (662 361 verses). Each row below was seen
+in the running window; the "before" time is the window not answering, in a debug build.
+"After" is the same action on the same library with the change in. What was NOT done:
+a release build was not timed, nothing was tried on a projector or a second display,
+and export stops at the save panel, which the driver cannot press.
+
+| Seen | Before | After | Cause, and what was changed | State |
+|---|---|---|---|---|
+| Selecting a song in the list | 142 s | under 1 s | `.id(entry.id)` on each `List` row: every row was built on every change. Rows carry no explicit id or tag; `DeferredRow` builds a row when it is shown. In beta.1 too | changed |
+| Bible ↔ Songs | 130 s, then over 4 min | under 1 s | Same | changed |
+| Typing "isus" in the song search | 83 s | no stall | SwiftUI's list diff is quadratic in removed rows. A change of most rows gives the list a new identity (`listEpoch`) | changed |
+| Opening the song editor | 47 s | 1.5 s | A menu `Picker` with one item per songbook (a book per scraped album) and a `@Query` over all of them, rebuilt on each layout of the sheet. `SongbookChooser`: a popover that fetches names when opened | changed |
+| Clicking into a verse in the editor | 13 s | under 1 s | Same | changed |
+| Done (save) in the editor | 23 s | about 1 s | Same | changed |
+| End of a 27 000-song import | 156 s + 99 s, later 140 s | no stall seen on the next import (4 189 songs) | The sheet's status callback scanned every row per finished file; a position table. The visible song list diffing 27 000 new rows; `listEpoch` | changed; a 27 000-file import was not repeated after the change |
+| Grid view: show / pick a cell / leave | 40 s / 70 s / 32 s | about 4 s / 4 s / 1 s | A `LazyVGrid` builds every cell before the one it scrolls to and redraws all of them on a selection. A `List` of rows of cells | partly: 4 s is still long |
+| Opening a song from ⌘K | list stopped at "W…" for a song under "Z" | lands on the song | A far row is placed from estimated heights. Two more jumps, 250 ms apart | changed; the open itself takes about 5 s |
+| A file opened from Finder | a new empty window each time, no import sheet | the import sheet on the open window | SwiftUI opens a new scene for an external event unless a window claims it; `.handlesExternalEvents` | changed |
+| Task strip after an import | lay over Account in the sidebar and the Theme Editor button | under the split view | A bottom safe-area inset does not reach the split view's columns | changed |
+| Importing one already-present song | the strip ran over 5 s, several cores busy | not changed | Not looked into | open |
+| Scanning a 28 000-file folder | 56 s on "Looking through the selection…" with no count | not changed | Not looked into | open |
+| Section header after a programmatic scroll | shows another letter than the rows under it | not changed | Not looked into | open |
+
+### From the review of this pass's own changes
+
+Five reviewers read the diff, a second one re-read each finding: 12 findings, 11 kept.
+
+| Finding | State |
+|---|---|
+| A Replace re-import swaps thousands of songs and keeps the count, so the list was diffed again | changed: songs entering or leaving are counted by id |
+| Any change of the raw query, a trailing space included, rebuilt the list at the top | changed: the shape holds the search tokens |
+| After a filter or sort change the selected song was left out of view | changed: revealed again when the rebuild was not a new search |
+| Grid rows named by their first song: one pin renamed every later row | changed: named by place in the group |
+| A new column count opened the grid at the top without the selected song | changed |
+| The grid copied the library into row arrays on each redraw | changed: rows hold slices |
+| The delayed jumps of a reveal used a row worked out before the wait, and overlapped | changed: worked out at each jump, one follow-up at a time |
+| A manual scroll inside half a second of a reveal is pulled back | open |
+| A version's songbook name with no row in the table could not be picked again | changed |
+| Every save loaded every songbook to find one name | changed: the exact name first |
+| A file opened while only the output window was open was posted before the new window listened | changed: handed over 200 ms later |
+| The import sheet's list ran its row closure, which reads the plan, for every file on each status update | partly: rows are deferred; the per-kind filter still runs per redraw |
+| A reorder of many rows with the same songs under the Recent sort is still diffed | open |
+
 ## Removed as unused in pass 3
 
 Each had no reference left in the app or the tests (checked by a repo-wide search

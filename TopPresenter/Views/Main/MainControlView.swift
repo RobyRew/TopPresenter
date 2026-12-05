@@ -170,10 +170,6 @@ struct MainControlView: View {
                 // Every import entry point — the menu items, each library's
                 // Import button, a window drop — arrives here. There is one
                 // sheet and one set of rules behind it.
-                .safeAreaInset(edge: .bottom, spacing: 0) {
-                    LibraryTaskBar()
-                        .animation(.easeInOut(duration: 0.2), value: libraryTasks.progress.isRunning)
-                }
                 .task {
                     // Anything Finder handed us before this point is delivered
                     // now, once there is something to deliver it to.
@@ -338,7 +334,19 @@ struct MainControlView: View {
         }
     }
 
+    /// The split view with the task strip BELOW it. As a bottom safe-area
+    /// inset the strip lay over the split view's columns, which do not take an
+    /// outer inset: "32 imported" sat on top of Account in the sidebar and
+    /// dimmed the Theme Editor button until it was dismissed.
     private var mainContent: some View {
+        VStack(spacing: 0) {
+            splitContent
+            LibraryTaskBar()
+                .animation(.easeInOut(duration: 0.2), value: libraryTasks.progress.isRunning)
+        }
+    }
+
+    private var splitContent: some View {
         NavigationSplitView(columnVisibility: $columnVisibility) {
             SidebarView()
                 // Applied to the SIDEBAR COLUMN's content, which is where the

@@ -171,6 +171,21 @@ nonisolated enum SongSortKey: String, CaseIterable, Identifiable, Sendable {
 
 // MARK: - Song Library Browser (search, list/grid, filters — scales to thousands)
 
+/// A row built when it is SHOWN, not when the list works out its rows.
+///
+/// A `List` asks its `ForEach` for every element's identity on each change,
+/// and to answer it runs the row closure for every element. Two things made
+/// that cost minutes at 27 000 songs: an explicit `.id(…)` on the row (the
+/// identity then lives in the row's VALUE, so every row was built), and a row
+/// closure that reads observable state (each element then registers an
+/// observer). Measured on 27 702 songs: selecting one took 142 s, switching
+/// module 130 s. The closure handed to `ForEach` now only wraps the row; the
+/// row itself is built here, for the rows on screen.
+struct DeferredRow<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View { content() }
+}
+
 struct SongListPanel: View {
     @Environment(LibraryManager.self) private var libraryManager
     @Environment(AppState.self) private var appState
@@ -281,6 +296,42 @@ struct SongListPanel: View {
     /// Bumped each time the sweep publishes rows.
     @State private var sweepSerial = 0
 
+    /// What decides WHICH rows the list holds and in what order, as opposed to
+    /// what is in them. A change here replaces most of the list.
+    private struct ListShape: Equatable {
+        /// What the query searches for. The raw text is not it: a trailing
+        /// space is the same search and must not throw the list away.
+        let tokens: [String]
+        let sortKey: SongSortKey
+        let language: String
+        let collection: UUID?
+        let onlyWithMedia: Bool
+        let onlyVerified: Bool
+        let priority: SongPriorityRules
+    }
+
+    /// The identity of the `List`. SwiftUI applies a change of rows by
+    /// diffing, and its removal step is quadratic: typing "isus" over 27 702
+    /// songs (about 20 000 rows leave) froze the window for 83 s, all of it
+    /// inside `OutlineListCoordinator.recursivelyDiffRows`. Building the list
+    /// anew takes well under a second at that size. So a change that replaces
+    /// most rows gets a NEW list; one that touches a few (an edit, one song
+    /// added or deleted, a pin) keeps the list and its scroll position.
+    ///
+    /// "Most rows" is decided two ways: the shape changed (another search,
+    /// sort or filter — the order is new even where the songs are the same),
+    /// or more than `diffableRowChange` songs entered or left. The second is
+    /// counted by id, not by the size of the list: re-importing a pack with
+    /// Replace swaps thousands of songs for new ones and leaves the count
+    /// where it was.
+    @State private var listEpoch = 0
+    @State private var shownShape: ListShape?
+    @State private var shownIDs: Set<UUID> = []
+    /// More songs than this arriving or leaving at once is not diffed.
+    private static let diffableRowChange = 32
+    /// The delayed second and third jump of a reveal; a new reveal cancels it.
+    @State private var revealFollowUp: Task<Void, Never>?
+
     /// The sweep's input, captured on the main actor. Every field is a value,
     /// so taking it is O(1) — the arrays are copy-on-write.
     private func sweepInput() -> SongSweepInput {
@@ -315,6 +366,28 @@ struct SongListPanel: View {
             cancellation.cancel()
         }
         guard !Task.isCancelled, let result else { return }
+        let shape = ListShape(tokens: searchTokens(input.query), sortKey: input.sortKey,
+                              language: input.language, collection: input.collection,
+                              onlyWithMedia: input.onlyWithMedia, onlyVerified: input.onlyVerified,
+                              priority: input.priority)
+        var ids = Set<UUID>()
+        ids.reserveCapacity(result.count)
+        for group in result.groups { for song in group.songs { ids.insert(song.id) } }
+        var staying = 0
+        for id in ids where shownIDs.contains(id) { staying += 1 }
+        let churn = (ids.count - staying) + (shownIDs.count - staying)
+        if shape != shownShape || churn > Self.diffableRowChange {
+            listEpoch &+= 1
+            // The new list opens at the top. After a filter, a sort or a
+            // batch of replaced songs the selected song is brought back when
+            // it is still listed; a new SEARCH shows its first results.
+            if shape.tokens == shownShape?.tokens,
+               let selected = libraryManager.selectedSong?.id, ids.contains(selected) {
+                pendingReveal = selected
+            }
+        }
+        shownShape = shape
+        shownIDs = ids
         matchCount = result.count
         groups = result.groups
         sweepSerial &+= 1
@@ -561,15 +634,16 @@ struct SongListPanel: View {
             List(selection: songSelection) {
                 ForEach(groups) { group in
                     if group.key.isEmpty {
-                        ForEach(group.songs) { entry in songRow(entry).tag(entry.id).id(entry.id) }
+                        ForEach(group.songs) { entry in DeferredRow { songRow(entry) } }
                     } else {
                         Section {
-                            ForEach(group.songs) { entry in songRow(entry).tag(entry.id).id(entry.id) }
+                            ForEach(group.songs) { entry in DeferredRow { songRow(entry) } }
                         } header: { groupHeader(group.key) }
                     }
                 }
             }
             .listStyle(.inset)
+            .id(listEpoch)
             .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
             .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, with: proxy, asked: true) }
             .onChange(of: sweepSerial) { revealPending(with: proxy) }
@@ -591,28 +665,90 @@ struct SongListPanel: View {
         .contextMenu { songMenu(entry) }
     }
 
+    /// One row of the grid: the songs of one group that sit side by side.
+    ///
+    /// Named by its PLACE in the group, not by its first song: pinning or
+    /// deleting one song moves every later song back a cell, and rows named
+    /// by a song would all be new rows — thousands of them, diffed.
+    private struct SongGridRow: Identifiable {
+        let id: String
+        let songs: ArraySlice<SongIndexEntry>
+    }
+
+    private static func gridRowID(group: String, index: Int) -> String { "\(group)#\(index)" }
+
+    private func gridRows(of group: SongGroup, columns: Int) -> [SongGridRow] {
+        stride(from: 0, to: group.songs.count, by: columns).map { start in
+            SongGridRow(id: Self.gridRowID(group: group.key, index: start / columns),
+                        songs: group.songs[start..<min(start + columns, group.songs.count)])
+        }
+    }
+
+    /// The id of the grid row that holds a song; nil when no row does.
+    private func gridRowID(of song: UUID, columns: Int) -> String? {
+        for group in groups {
+            if let index = group.songs.firstIndex(where: { $0.id == song }) {
+                return Self.gridRowID(group: group.key, index: index / columns)
+            }
+        }
+        return nil
+    }
+
+    /// The cells a width holds, the way the adaptive grid counted them:
+    /// 164 pt cells, 10 pt apart, 8 pt of padding each side.
+    private static func gridColumns(for width: CGFloat) -> Int {
+        max(1, Int((width - 16 + 10) / 174))
+    }
+
+    /// The grid is a `List` of rows of cells, not a `LazyVGrid`. A lazy grid
+    /// has no idea where a cell is until it has built every cell before it:
+    /// with 27 702 songs and the selected one near the end, showing the grid
+    /// took 40 s, picking a cell 70 s (every cell built so far is redrawn) and
+    /// leaving it 32 s. A list places a row without building the ones above.
     private var gridView: some View {
-        ScrollViewReader { proxy in
-        ScrollView {
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 164), spacing: 10)], spacing: 10, pinnedViews: [.sectionHeaders]) {
-                ForEach(groups) { group in
-                    Section {
-                        ForEach(group.songs) { song in gridCell(song).id(song.id) }
-                    } header: {
-                        if !group.key.isEmpty {
-                            groupHeader(group.key)
-                                .padding(.horizontal, 2).padding(.vertical, 3)
-                                .background(.bar)
+        GeometryReader { geometry in
+            let columns = Self.gridColumns(for: geometry.size.width)
+            ScrollViewReader { proxy in
+                List {
+                    ForEach(groups) { group in
+                        if group.key.isEmpty {
+                            ForEach(gridRows(of: group, columns: columns)) { row in
+                                DeferredRow { gridRow(row, columns: columns) }
+                            }
+                        } else {
+                            Section {
+                                ForEach(gridRows(of: group, columns: columns)) { row in
+                                    DeferredRow { gridRow(row, columns: columns) }
+                                }
+                            } header: { groupHeader(group.key) }
                         }
                     }
                 }
+                .listStyle(.inset)
+                // A new width is a new set of rows.
+                .id("\(listEpoch)-\(columns)")
+                .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy, columns: columns) }
+                .onChange(of: libraryManager.songRevealSerial) {
+                    reveal(revealTarget, with: proxy, asked: true, columns: columns)
+                }
+                .onChange(of: sweepSerial) { revealPending(with: proxy, columns: columns) }
+                // A new width is a new list, opened at the top: bring the
+                // selected song back, also one picked by a click here.
+                .onChange(of: columns) { _, now in reveal(revealTarget, with: proxy, asked: true, columns: now) }
             }
-            .padding(8)
         }
-        .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
-        .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, with: proxy, asked: true) }
-        .onChange(of: sweepSerial) { revealPending(with: proxy) }
+    }
+
+    private func gridRow(_ row: SongGridRow, columns: Int) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            ForEach(row.songs) { song in gridCell(song).frame(maxWidth: .infinity) }
+            // A short last row keeps the cell width of the rows above it.
+            ForEach(0..<max(0, columns - row.songs.count), id: \.self) { _ in
+                Color.clear.frame(maxWidth: .infinity)
+            }
         }
+        .listRowSeparator(.hidden)
+        .listRowInsets(EdgeInsets(top: 5, leading: 8, bottom: 5, trailing: 8))
     }
 
     /// The song the list should bring into view: whatever is selected.
@@ -625,7 +761,7 @@ struct SongListPanel: View {
     /// `asked`: an opener outside the list (`LibraryManager.openSong`) asked
     /// for it, so it scrolls even to a row that was last selected by a click
     /// here and has since been scrolled away from.
-    private func reveal(_ id: UUID?, with proxy: ScrollViewProxy, asked: Bool = false) {
+    private func reveal(_ id: UUID?, with proxy: ScrollViewProxy, asked: Bool = false, columns: Int? = nil) {
         guard let id else { return }
         // Selected by clicking a row in THIS list — it is already on screen.
         guard asked || id != locallySelected else { return }
@@ -640,17 +776,45 @@ struct SongListPanel: View {
             if !query.isEmpty { libraryManager.songLibraryQuery = "" }
             return
         }
-        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+        scroll(to: id, with: proxy, columns: columns)
     }
 
-    private func revealPending(with proxy: ScrollViewProxy) {
+    /// Scroll to a row and then again, twice. A list of this size places a
+    /// far row from ESTIMATED heights of the rows it has not drawn: opening
+    /// "Zidurile Ierihonului" from ⌘K over 27 702 songs stopped at the W's.
+    /// The first jump draws the rows around the target, so the next one is
+    /// measured. Skipped when the selection has moved on meanwhile.
+    ///
+    /// `columns` is set in the grid: the row to scroll to is then the one
+    /// holding the song. It is worked out at EACH jump, because a sweep or a
+    /// pin between two jumps can move the song to another row.
+    private func scroll(to id: UUID, with proxy: ScrollViewProxy, columns: Int? = nil) {
+        func jump() {
+            if let columns {
+                if let row = gridRowID(of: id, columns: columns) { proxy.scrollTo(row, anchor: .center) }
+            } else {
+                proxy.scrollTo(id, anchor: .center)
+            }
+        }
+        withAnimation(.easeInOut(duration: 0.2)) { jump() }
+        revealFollowUp?.cancel()
+        revealFollowUp = Task { @MainActor in
+            for _ in 0..<2 {
+                try? await Task.sleep(for: .milliseconds(250))
+                guard !Task.isCancelled, libraryManager.selectedSong?.id == id else { return }
+                jump()
+            }
+        }
+    }
+
+    private func revealPending(with proxy: ScrollViewProxy, columns: Int? = nil) {
         guard let id = pendingReveal else { return }
         // The selection moved on while the song was still hidden by a filter:
         // the list used to jump to it later, away from the song now selected.
         guard id == libraryManager.selectedSong?.id else { pendingReveal = nil; return }
         guard groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) else { return }
         pendingReveal = nil
-        withAnimation(.easeInOut(duration: 0.2)) { proxy.scrollTo(id, anchor: .center) }
+        scroll(to: id, with: proxy, columns: columns)
     }
 
     private func gridCell(_ entry: SongIndexEntry) -> some View {
@@ -1699,13 +1863,110 @@ func resolveRepeat(versionStyle: String, globalBracket: String, globalCount: Str
     }
 }
 
+/// The songbook of a version: a button that opens a searchable list.
+///
+/// This was a menu `Picker` over every songbook in the library. A menu is
+/// built whole — one item per book — and rebuilt on each layout pass of the
+/// sheet. A library made from scraped albums holds a book per album: with
+/// 27 702 songs loaded, opening the editor took 47 s, clicking into a verse
+/// 13 s and saving 23 s, all of it inside `AppKitMenuCore`. The list here is
+/// built when the popover opens and only for the rows in view.
+struct SongbookChooser: View {
+    @Binding var selection: String
+    @State private var isOpen = false
+
+    var body: some View {
+        Button { isOpen = true } label: {
+            HStack(spacing: 4) {
+                Text(selection.isEmpty ? String(localized: "Fără carte", comment: "Option") : selection)
+                    .lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: 2)
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .frame(minWidth: 90, maxWidth: 150, alignment: .leading)
+        }
+        .popover(isPresented: $isOpen, arrowEdge: .bottom) {
+            SongbookList(selection: $selection, isOpen: $isOpen)
+        }
+    }
+}
+
+/// The popover's content. The books are read HERE, so the editor pays for
+/// them when the list is opened and not on every redraw.
+private struct SongbookList: View {
+    @Binding var selection: String
+    @Binding var isOpen: Bool
+    @Environment(\.modelContext) private var modelContext
+    @State private var names: [String] = []
+    @State private var filter = ""
+
+    private var shown: [String] {
+        let needle = searchFold(filter.trimmingCharacters(in: .whitespaces))
+        return needle.isEmpty ? names : names.filter { searchFold($0).contains(needle) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            TextField(String(localized: "Caută…", comment: "Search field"), text: $filter)
+                .textFieldStyle(.roundedBorder)
+                .padding(8)
+            Divider()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    row("", label: String(localized: "Fără carte", comment: "Option"))
+                    ForEach(shown, id: \.self) { name in DeferredRow { row(name, label: name) } }
+                }
+                .padding(.vertical, 4)
+            }
+        }
+        .frame(width: 320, height: 360)
+        .task {
+            // Names only, distinct, in name order.
+            var d = FetchDescriptor<Songbook>(sortBy: [SortDescriptor(\.name)])
+            d.propertiesToFetch = [\.name]
+            var seen = Set<String>()
+            var found = ((try? modelContext.fetch(d)) ?? []).compactMap { book in
+                let name = book.name
+                return !name.isEmpty && seen.insert(name).inserted ? name : nil
+            }
+            // A version can carry a book name the table has no row for (the
+            // importers write the name on every version and a row only for
+            // the original one). Without its own row it could not be picked
+            // again once another book had been chosen.
+            if !selection.isEmpty,
+               !found.contains(where: { $0.caseInsensitiveCompare(selection) == .orderedSame }) {
+                found.insert(selection, at: 0)
+            }
+            names = found
+        }
+    }
+
+    private func row(_ name: String, label: String) -> some View {
+        Button {
+            selection = name
+            isOpen = false
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 10, weight: .semibold))
+                    .opacity(name == selection ? 1 : 0)
+                Text(label).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
 struct SongEditorSheet: View {
     @Environment(PresentationManager.self) private var presentationManager
     @Bindable var song: Song
     @Environment(\.modelContext) private var modelContext
     @Environment(\.dismiss) private var dismiss
     @Environment(LibraryManager.self) private var libraryManager
-    @Query(sort: \Songbook.name) private var allSongbooks: [Songbook]
     @State private var selectedVersionID: UUID?
     @State private var focusedSectionID: UUID?
     @State private var newBookName = ""
@@ -1997,14 +2258,7 @@ struct SongEditorSheet: View {
             Text(String(localized: "Carte de cântări", comment: "Field")).font(.caption2).foregroundStyle(.secondary)
             if editable {
                 HStack(spacing: 6) {
-                    Picker("", selection: Binding(get: { src.songbookName }, set: { src.songbookName = $0 })) {
-                        Text(String(localized: "Fără carte", comment: "Option")).tag("")
-                        ForEach(allSongbooks) { book in Text(book.name).tag(book.name) }
-                        if !src.songbookName.isEmpty && !allSongbooks.contains(where: { $0.name == src.songbookName }) {
-                            Text(src.songbookName).tag(src.songbookName)
-                        }
-                    }
-                    .labelsHidden()
+                    SongbookChooser(selection: Binding(get: { src.songbookName }, set: { src.songbookName = $0 }))
                     TextField(String(localized: "Carte nouă…", comment: "Field"), text: $newBookName)
                         .textFieldStyle(.roundedBorder)
                     Button(String(localized: "Adaugă", comment: "Button")) { addBook(to: src) }
@@ -2017,10 +2271,22 @@ struct SongEditorSheet: View {
         }
     }
 
+    /// The book with this name, whatever its letter case. Read when a book is
+    /// added or the song is saved, never while drawing: a `@Query` over every
+    /// songbook was re-read on each redraw of the sheet.
+    private func songbook(named name: String) -> Songbook? {
+        // The exact name first: one row, instead of every book on each save.
+        var exact = FetchDescriptor<Songbook>(predicate: #Predicate { $0.name == name })
+        exact.fetchLimit = 1
+        if let hit = (try? modelContext.fetch(exact))?.first { return hit }
+        let books = (try? modelContext.fetch(FetchDescriptor<Songbook>())) ?? []
+        return books.first { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    }
+
     private func addBook(to src: SongVersion) {
         let name = newBookName.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
-        if !allSongbooks.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+        if songbook(named: name) == nil {
             modelContext.insert(Songbook(name: name))   // add to the shared list of books
         }
         src.songbookName = name
@@ -2136,7 +2402,7 @@ struct SongEditorSheet: View {
         song.style = orig.style
         song.songbookNumber = orig.songbookNumber
         if !orig.songbookName.isEmpty {
-            song.songbook = allSongbooks.first { $0.name.caseInsensitiveCompare(orig.songbookName) == .orderedSame }
+            song.songbook = songbook(named: orig.songbookName)
                 ?? { let b = Songbook(name: orig.songbookName); modelContext.insert(b); return b }()
         } else {
             // „Fără carte" has to be able to REMOVE a songbook. It was ignored,

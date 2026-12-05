@@ -103,6 +103,13 @@ struct TopPresenterApp: App {
                 .environment(libraryTasks)
                 .environmentObject(updateController)
                 .frame(minWidth: 1100, minHeight: 700)
+                // A file opened from Finder goes to a window that is already
+                // open. Without this SwiftUI answered every open event with a
+                // NEW main window — one more per file — and by the time the
+                // router posted the files the new, still-empty window was key
+                // and nothing was listening in it: no import sheet, nothing
+                // imported.
+                .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .task {
                     searchIndex.configure(container: sharedModelContainer, history: historyStore)
                     // Session TEXT items resolve {{…}} tokens through the index.
@@ -127,6 +134,8 @@ struct TopPresenterApp: App {
                 .environment(videoPlayerService)
         }
         .modelContainer(sharedModelContainer)
+        // Never the scene SwiftUI opens for a file handed to the app.
+        .handlesExternalEvents(matching: [])
         .windowStyle(.plain)
         .windowResizability(.contentSize)
         .defaultSize(width: 1920, height: 1080)

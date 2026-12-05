@@ -257,8 +257,11 @@ struct UniversalImportSheet: View {
             List {
                 ForEach(plan.kindsPresent) { kind in
                     Section {
+                        // The row is built when it is shown: the closure
+                        // of a `ForEach` in a `List` runs for every element
+                        // on each change, and `fileRow` reads the plan.
                         ForEach(plan.rows(for: kind)) { row in
-                            fileRow(row)
+                            DeferredRow { fileRow(row) }
                         }
                     } header: {
                         kindHeader(kind)

@@ -40,11 +40,29 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
     /// Called once a window is up and listening for `.importFiles`.
     static func windowIsReady() {
         isReady = true
-        guard !pending.isEmpty else { return }
-        let buffered = pending
-        pending = []
-        post(buffered)
+        flushSoon()
     }
+
+    /// Hand the buffered files over a moment LATER, not now.
+    ///
+    /// A window answers `.importFiles` only once it knows which `NSWindow` it
+    /// is in, and it learns that a turn of the main queue after it appears
+    /// (`WindowReader`). Posting at the instant a new window became key
+    /// reached a listener that did not know itself yet: the files left
+    /// `pending`, nobody took them, and nothing imported. That is what
+    /// happened to a file opened while only the output window was open.
+    private static func flushSoon() {
+        guard !pending.isEmpty, flush == nil else { return }
+        flush = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(200))
+            flush = nil
+            let buffered = pending
+            pending = []
+            post(buffered)
+        }
+    }
+
+    private static var flush: Task<Void, Never>?
 
     private static func deliver(_ urls: [URL]) {
         guard isReady else {
@@ -87,9 +105,7 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
             MainActor.assumeIsolated {
                 if let observer = keyObserver { NotificationCenter.default.removeObserver(observer) }
                 keyObserver = nil
-                let buffered = pending
-                pending = []
-                post(buffered)
+                flushSoon()
             }
         }
     }

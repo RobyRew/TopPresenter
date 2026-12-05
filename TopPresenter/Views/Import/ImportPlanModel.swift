@@ -256,6 +256,13 @@ final class ImportPlanModel {
             PendingImportFile(url: $0.url, category: $0.category, id: $0.id,
                               fromFolder: !chosen.contains($0.url.standardizedFileURL))
         }
+        // Where each row is. The status callback looked every file up by
+        // scanning `rows`; one batch of songs reports all its files in a row,
+        // so 27 000 files cost 27 000 scans of 27 000 rows on the main thread
+        // — the window froze for 140 s as the import finished.
+        var position: [PendingImportFile.ID: Int] = [:]
+        position.reserveCapacity(rows.count)
+        for (index, row) in rows.enumerated() { position[row.id] = index }
         runSerial = runner.startImport(
             files: selected,
             collectionName: songCollectionName,
@@ -265,8 +272,14 @@ final class ImportPlanModel {
         ) { [weak self] id, status in
             // Rows stay mounted while this runs and their statuses animate in
             // place, so the list never jumps out from under the operator.
-            guard let self, let index = self.rows.firstIndex(where: { $0.id == id }) else { return }
-            self.rows[index].status = status
+            guard let self else { return }
+            // The rows do not move while a run is on; the scan is the fallback
+            // for the case they did.
+            if let index = position[id], index < self.rows.count, self.rows[index].id == id {
+                self.rows[index].status = status
+            } else if let index = self.rows.firstIndex(where: { $0.id == id }) {
+                self.rows[index].status = status
+            }
         }
         // Running only if the runner took the job: another one may hold it.
         if runSerial != nil { stage = .running }
