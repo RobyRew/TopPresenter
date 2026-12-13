@@ -10,7 +10,12 @@ import SwiftData
 
 /// Protocol that all Bible format importers must conform to.
 /// Implement this protocol to add support for a new Bible file format.
-protocol BibleImporter {
+// `nonisolated`, as `SongImporter` is. Without it the target's main-actor
+// default applied to the protocol, and a call through `any BibleImporter`
+// hopped to the main thread although every importer class is nonisolated:
+// each Bible of an import was parsed on the main thread (1–2.4 s of frozen
+// window per file, measured on a 70-Bible import).
+nonisolated protocol BibleImporter {
     /// The format this importer handles
     var format: SupportedBibleFormat { get }
 

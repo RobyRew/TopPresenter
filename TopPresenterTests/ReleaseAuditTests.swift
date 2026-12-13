@@ -9,6 +9,7 @@
 
 import Testing
 import Foundation
+import SwiftData
 @testable import TopPresenter
 
 @Suite("Text decoding — the ANSI code page follows the bytes")
@@ -109,5 +110,89 @@ struct PriorityRankAlikeTests {
         var c = a
         c.bands.append(SongPriorityBand(name: "Off", facet: .author, isEnabled: false))
         #expect(a.ranksLike(c), "a disabled band ranks nothing")
+    }
+}
+
+// MARK: - Orderings built from a rough pre-sort
+
+/// `SongOrdering.order` sorts by a cheap key first and by the real comparison
+/// second. The result has to be the one a single sort by `precedes` gives.
+@Suite("Song ordering pre-sort")
+struct SongOrderingPresortTests {
+    private func entry(_ title: String, author: String = "", songbook: String = "", language: String = "ro",
+                       modified: TimeInterval = 0) -> SongIndexEntry {
+        SongIndexEntry(id: UUID(), title: title, author: author, language: language, songNumber: "",
+                       songbookName: songbook, collectionID: nil, collectionName: "", versionCount: 1,
+                       hasMedia: false, verified: false, modifiedDate: Date(timeIntervalSince1970: modified),
+                       firstLine: "", blob: searchFold(title), songKey: title, sourceFormat: "",
+                       webHost: "", foldedTitle: searchFold(title))
+    }
+
+    @Test func everyKeyGivesTheOrderOfASingleSort() {
+        // Titles where a byte-wise order of the folded text and the
+        // locale-aware order disagree: digits, punctuation, case, diacritics,
+        // equal titles.
+        let titles = ["Zidurile Ierihonului", "- Acolo unde nu-s furtuni", "10 000 de motive", "2 inimi",
+                      "Țara mea", "tara mea", "Tara Mea", "Ăsta e harul", "asta e harul", "Isus", "isus",
+                      "Isus!", "\"Calea\" Volumul 8", "(Glorious Ruins)", "Sfânt", "Sfant", "Șoaptă", "soapta",
+                      "Imn 9", "Imn 10", "Imn 100", "", "Isus", "Ánima", "Über allem", "ñandú"]
+        let authors = ["Nicolae Moldoveanu", "", "anonim", "Anonim", "Ștefan", "Stefan", "Émile", "emile"]
+        let books = ["", "Cântările Evangheliei", "cantarile evangheliei", "Speranța", "10 imnuri", "2 imnuri"]
+        let languages = ["ro", "en", "", "es", "RO"]
+        var songs: [SongIndexEntry] = []
+        for (i, title) in (titles + titles.reversed()).enumerated() {
+            songs.append(entry(title, author: authors[i % authors.count], songbook: books[i % books.count],
+                               language: languages[i % languages.count], modified: TimeInterval((i * 37) % 11)))
+        }
+        for key in SongSortKey.allCases {
+            let single = Array(Int32(0) ..< Int32(songs.count)).sorted {
+                SongOrdering.precedes($0, $1, in: songs, key: key)
+            }
+            #expect(SongOrdering.order(for: key, songs: songs) == single, "\(key)")
+        }
+    }
+}
+
+// MARK: - A verse index asked for before the store is known
+
+@Suite("Verse index requested early")
+@MainActor
+struct VerseIndexEarlyRequestTests {
+    /// The window asks for the open Bible's verses on its first render, before
+    /// `configure`. The request marked the module active and returned, and
+    /// every later request for that module was skipped as already active.
+    @Test func aRequestBeforeConfigureIsMadeOnceTheStoreArrives() async throws {
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = ModelContext(container)
+        let module = BibleModule(name: "Test", abbreviation: "TST", sourceFormat: "test")
+        context.insert(module)
+        let book = BibleBook(name: "Ioan", bookNumber: 43, testament: "NT")
+        book.module = module
+        context.insert(book)
+        let chapter = BibleChapter(chapterNumber: 3)
+        chapter.book = book
+        context.insert(chapter)
+        let verse = BibleVerse(verseNumber: 16, text: "Fiindcă atât de mult a iubit Dumnezeu lumea")
+        verse.chapter = chapter
+        context.insert(verse)
+        try context.save()
+        let moduleID = module.id
+        defer { VerseIndexCache.delete(moduleID: moduleID) }
+
+        let index = SearchIndex()
+        index.indexVerses(moduleID: moduleID)          // no store yet
+        #expect(index.publishedVerseModuleID == nil)
+        index.configure(container: container)
+        for _ in 0..<200 where index.publishedVerseModuleID != moduleID {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(index.publishedVerseModuleID == moduleID)
+        #expect(index.snapshot(verseModule: moduleID).verses.count == 1)
+
+        // And a request repeated while nothing is published or on its way is
+        // not skipped as "already active".
+        index.indexVerses(moduleID: moduleID)
+        #expect(index.publishedVerseModuleID == moduleID)
     }
 }

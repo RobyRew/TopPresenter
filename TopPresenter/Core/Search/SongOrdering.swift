@@ -50,8 +50,32 @@ nonisolated enum SongOrdering {
     }
 
     /// One full ordering.
+    ///
+    /// Sorted twice. The order that counts is `precedes`, whose locale-aware
+    /// comparison costs microseconds a call: sorting 53 714 songs by it from
+    /// scratch took about 4 s, for each key, at every launch and after every
+    /// import. So the indices are first put in the order of a cheap key — the
+    /// folded text compared byte-wise — which agrees with the real order
+    /// almost everywhere, and the real sort then runs over an input that is
+    /// nearly in place, where it needs few comparisons. `precedes` is a strict
+    /// total order, so the result is the one a single sort would have given.
     static func order(for key: SongSortKey, songs: [SongIndexEntry]) -> [Int32] {
-        Array(Int32(0) ..< Int32(songs.count)).sorted { precedes($0, $1, in: songs, key: key) }
+        var indices = Array(Int32(0) ..< Int32(songs.count))
+        if key == .recent {
+            return indices.sorted { precedes($0, $1, in: songs, key: key) }
+        }
+        let rough: [String] = songs.map { song in
+            switch key {
+            case .title: song.foldedTitle
+            case .author: searchFold(song.author)
+            case .songbook: song.songbookName.isEmpty ? "\u{10FFFF}" : searchFold(song.songbookName)
+            case .language: searchFold(song.language) + "\u{1}" + song.foldedTitle
+            case .recent: ""
+            }
+        }
+        indices.sort { rough[Int($0)] < rough[Int($1)] }
+        indices.sort { precedes($0, $1, in: songs, key: key) }
+        return indices
     }
 
     /// Every ordering, one per core.

@@ -296,11 +296,11 @@ struct SongListPanel: View {
     /// Bumped each time the sweep publishes rows.
     @State private var sweepSerial = 0
 
-    /// What decides WHICH rows the list holds and in what order, as opposed to
-    /// what is in them. A change here replaces most of the list.
+    /// What decides WHICH songs are listed and in what order. A change here
+    /// is a new list: it is shown from the top.
     private struct ListShape: Equatable {
         /// What the query searches for. The raw text is not it: a trailing
-        /// space is the same search and must not throw the list away.
+        /// space is the same search.
         let tokens: [String]
         let sortKey: SongSortKey
         let language: String
@@ -309,28 +309,27 @@ struct SongListPanel: View {
         let onlyVerified: Bool
         let priority: SongPriorityRules
     }
-
-    /// The identity of the `List`. SwiftUI applies a change of rows by
-    /// diffing, and its removal step is quadratic: typing "isus" over 27 702
-    /// songs (about 20 000 rows leave) froze the window for 83 s, all of it
-    /// inside `OutlineListCoordinator.recursivelyDiffRows`. Building the list
-    /// anew takes well under a second at that size. So a change that replaces
-    /// most rows gets a NEW list; one that touches a few (an edit, one song
-    /// added or deleted, a pin) keeps the list and its scroll position.
-    ///
-    /// "Most rows" is decided two ways: the shape changed (another search,
-    /// sort or filter — the order is new even where the songs are the same),
-    /// or more than `diffableRowChange` songs entered or left. The second is
-    /// counted by id, not by the size of the list: re-importing a pack with
-    /// Replace swaps thousands of songs for new ones and leaves the count
-    /// where it was.
-    @State private var listEpoch = 0
     @State private var shownShape: ListShape?
-    @State private var shownIDs: Set<UUID> = []
-    /// More songs than this arriving or leaving at once is not diffed.
-    private static let diffableRowChange = 32
-    /// The delayed second and third jump of a reveal; a new reveal cancels it.
-    @State private var revealFollowUp: Task<Void, Never>?
+
+    /// The list as the table shows it: group headings and songs in one run.
+    nonisolated enum ListRow: Sendable {
+        case header(String)
+        case song(SongIndexEntry)
+    }
+    /// Names a row of the list or the grid for `VirtualList`.
+    nonisolated enum RowID: Hashable, Sendable {
+        case header(String)
+        case song(UUID)
+        /// A row of grid cells, by its place: group key and row number.
+        case cells(String)
+    }
+    @State private var listRows: [ListRow] = []
+    /// Where each song is in `listRows`.
+    @State private var rowOfSong: [UUID: Int] = [:]
+    /// Bumped to show the list from the top.
+    @State private var topSerial = 0
+    /// Bumped to bring the selected song into view.
+    @State private var revealSerial = 0
 
     /// The sweep's input, captured on the main actor. Every field is a value,
     /// so taking it is O(1) — the arrays are copy-on-write.
@@ -358,36 +357,46 @@ struct SongListPanel: View {
         }
         let input = sweepInput()
         let cancellation = SweepCancellation()
-        let result = await withTaskCancellationHandler {
-            await Task.detached(priority: .userInitiated) {
-                SongSweep.run(input, isCancelled: { cancellation.isCancelled })
+        let built = await withTaskCancellationHandler {
+            await Task.detached(priority: .userInitiated) { () -> (SongSweep.Result, [ListRow], [UUID: Int])? in
+                guard let result = SongSweep.run(input, isCancelled: { cancellation.isCancelled }) else { return nil }
+                // Headings and songs as one run of rows, and where each song
+                // is in it — built here, off the main actor.
+                var rows: [ListRow] = []
+                rows.reserveCapacity(result.count + result.groups.count)
+                var place: [UUID: Int] = [:]
+                place.reserveCapacity(result.count)
+                for (position, group) in result.groups.enumerated() {
+                    if let heading = Self.heading(of: group, at: position, in: result.groups) {
+                        rows.append(.header(heading))
+                    }
+                    for song in group.songs {
+                        place[song.id] = rows.count
+                        rows.append(.song(song))
+                    }
+                }
+                return (result, rows, place)
             }.value
         } onCancel: {
             cancellation.cancel()
         }
-        guard !Task.isCancelled, let result else { return }
+        guard !Task.isCancelled, let (result, rows, place) = built else { return }
         let shape = ListShape(tokens: searchTokens(input.query), sortKey: input.sortKey,
                               language: input.language, collection: input.collection,
                               onlyWithMedia: input.onlyWithMedia, onlyVerified: input.onlyVerified,
                               priority: input.priority)
-        var ids = Set<UUID>()
-        ids.reserveCapacity(result.count)
-        for group in result.groups { for song in group.songs { ids.insert(song.id) } }
-        var staying = 0
-        for id in ids where shownIDs.contains(id) { staying += 1 }
-        let churn = (ids.count - staying) + (shownIDs.count - staying)
-        if shape != shownShape || churn > Self.diffableRowChange {
-            listEpoch &+= 1
-            // The new list opens at the top. After a filter, a sort or a
-            // batch of replaced songs the selected song is brought back when
-            // it is still listed; a new SEARCH shows its first results.
+        if shape != shownShape {
+            topSerial &+= 1
+            // After a filter or a sort the selected song is brought back
+            // when it is still listed; a new SEARCH shows its first results.
             if shape.tokens == shownShape?.tokens,
-               let selected = libraryManager.selectedSong?.id, ids.contains(selected) {
+               let selected = libraryManager.selectedSong?.id, place[selected] != nil {
                 pendingReveal = selected
             }
         }
         shownShape = shape
-        shownIDs = ids
+        listRows = rows
+        rowOfSong = place
         matchCount = result.count
         groups = result.groups
         sweepSerial &+= 1
@@ -429,6 +438,9 @@ struct SongListPanel: View {
             sweptQuery = inputs.query
             await rebuildRows(debounce: typing)
         }
+        .onChange(of: revealTarget, initial: true) { _, id in reveal(id) }
+        .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, asked: true) }
+        .onChange(of: sweepSerial) { revealPending() }
         .confirmDestructive(
             String(localized: "Delete Song", comment: "Alert title"),
             item: $songToDelete,
@@ -583,6 +595,18 @@ struct SongListPanel: View {
 
     /// Sentinel group key for the session pins — see `SongSweep.pinnedGroupKey`.
     static let pinnedGroupKey = SongSweep.pinnedGroupKey
+    /// Heading key of the songs that are in no named group, used only when
+    /// the pinned group stands before them.
+    nonisolated static let restGroupKey = "\u{0}rest"
+
+    /// The heading row a group gets, nil for none. A search or the Recent
+    /// sort puts every song in ONE group without a key; with pins above it,
+    /// that group needs a heading of its own, or the floating "Fixate"
+    /// heading (and its clear-pins button) stays over every result.
+    nonisolated static func heading(of group: SongGroup, at position: Int, in groups: [SongGroup]) -> String? {
+        if !group.key.isEmpty { return group.key }
+        return position > 0 && groups[position - 1].key == SongSweep.pinnedGroupKey ? restGroupKey : nil
+    }
 
     /// A very subtle group heading.
     private func subtleHeader(_ text: String) -> some View {
@@ -615,39 +639,53 @@ struct SongListPanel: View {
                 .foregroundStyle(.tertiary)
                 .help(String(localized: "Șterge toate fixările", comment: "Tooltip — clear session pins"))
             }
+        } else if key == Self.restGroupKey {
+            subtleHeader(String(localized: "Toate", comment: "All collections"))
         } else {
             subtleHeader(key)
         }
     }
 
-    private var songSelection: Binding<UUID?> {
-        Binding(get: { libraryManager.selectedSong?.id },
-                set: { id in
-                    guard let id else { return }
-                    locallySelected = id
-                    withSong(id) { libraryManager.selectSong($0) }
-                })
-    }
-
+    /// The list: a table that builds the rows in view (`VirtualList` says
+    /// why it is not a SwiftUI `List`).
     private var listView: some View {
-        ScrollViewReader { proxy in
-            List(selection: songSelection) {
-                ForEach(groups) { group in
-                    if group.key.isEmpty {
-                        ForEach(group.songs) { entry in DeferredRow { songRow(entry) } }
-                    } else {
-                        Section {
-                            ForEach(group.songs) { entry in DeferredRow { songRow(entry) } }
-                        } header: { groupHeader(group.key) }
-                    }
+        let rows = listRows
+        let place = rowOfSong
+        return VirtualList<RowID>(
+            count: rows.count,
+            serial: sweepSerial,
+            id: { row in
+                switch rows[row] {
+                case .header(let key): .header(key)
+                case .song(let entry): .song(entry.id)
                 }
-            }
-            .listStyle(.inset)
-            .id(listEpoch)
-            .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy) }
-            .onChange(of: libraryManager.songRevealSerial) { reveal(revealTarget, with: proxy, asked: true) }
-            .onChange(of: sweepSerial) { revealPending(with: proxy) }
-        }
+            },
+            isHeader: { row in
+                if case .header = rows[row] { true } else { false }
+            },
+            indexOf: { id in
+                if case .song(let song) = id { place[song] } else { nil }
+            },
+            rowHeight: 44,
+            selection: libraryManager.selectedSong.map { .song($0.id) },
+            onSelect: { id in
+                guard case .song(let song) = id else { return }
+                locallySelected = song
+                withSong(song) { libraryManager.selectSong($0) }
+            },
+            topSerial: topSerial,
+            reveal: { libraryManager.selectedSong.map { .song($0.id) } },
+            revealSerial: revealSerial,
+            content: { row, _ in
+                switch rows[row] {
+                case .header(let key):
+                    AnyView(groupHeader(key)
+                        .padding(.horizontal, 8)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading))
+                case .song(let entry):
+                    AnyView(songRow(entry))
+                }
+            })
     }
 
     private func songRow(_ entry: SongIndexEntry) -> some View {
@@ -661,34 +699,58 @@ struct SongListPanel: View {
                 songBadges(entry)
             }
         }
-        .padding(.vertical, 2)
+        .padding(.horizontal, 8)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .overlay(alignment: .bottom) { Divider().padding(.leading, 8).opacity(0.5) }
+        .contentShape(Rectangle())
         .contextMenu { songMenu(entry) }
     }
 
-    /// One row of the grid: the songs of one group that sit side by side.
-    ///
-    /// Named by its PLACE in the group, not by its first song: pinning or
-    /// deleting one song moves every later song back a cell, and rows named
-    /// by a song would all be new rows — thousands of them, diffed.
-    private struct SongGridRow: Identifiable {
-        let id: String
-        let songs: ArraySlice<SongIndexEntry>
+    /// One row of the grid: a heading, or the songs of one group that sit
+    /// side by side. A row of cells is named by its PLACE in the group, not
+    /// by a song in it: one pin moves every later song back a cell.
+    nonisolated enum GridRow: Sendable {
+        case header(String)
+        case cells(key: String, songs: ArraySlice<SongIndexEntry>)
     }
 
-    private static func gridRowID(group: String, index: Int) -> String { "\(group)#\(index)" }
+    /// The grid's rows for one sweep and one column count, kept so that a
+    /// redraw does not cut the library into rows again.
+    private final class GridRows {
+        var serial = -1
+        var columns = 0
+        var rows: [GridRow] = []
+        var place: [String: Int] = [:]
+    }
+    @State private var gridCache = GridRows()
 
-    private func gridRows(of group: SongGroup, columns: Int) -> [SongGridRow] {
-        stride(from: 0, to: group.songs.count, by: columns).map { start in
-            SongGridRow(id: Self.gridRowID(group: group.key, index: start / columns),
-                        songs: group.songs[start..<min(start + columns, group.songs.count)])
+    private static func gridRowKey(group: String, index: Int) -> String { "\(group)#\(index)" }
+
+    private func gridRows(columns: Int) -> GridRows {
+        let cache = gridCache
+        guard cache.serial != sweepSerial || cache.columns != columns else { return cache }
+        var rows: [GridRow] = []
+        var place: [String: Int] = [:]
+        for (position, group) in groups.enumerated() {
+            if let heading = Self.heading(of: group, at: position, in: groups) { rows.append(.header(heading)) }
+            for start in stride(from: 0, to: group.songs.count, by: columns) {
+                let key = Self.gridRowKey(group: group.key, index: start / columns)
+                place[key] = rows.count
+                rows.append(.cells(key: key, songs: group.songs[start..<min(start + columns, group.songs.count)]))
+            }
         }
+        cache.serial = sweepSerial
+        cache.columns = columns
+        cache.rows = rows
+        cache.place = place
+        return cache
     }
 
-    /// The id of the grid row that holds a song; nil when no row does.
-    private func gridRowID(of song: UUID, columns: Int) -> String? {
+    /// The key of the grid row that holds a song; nil when no row does.
+    private func gridRowKey(of song: UUID, columns: Int) -> String? {
         for group in groups {
             if let index = group.songs.firstIndex(where: { $0.id == song }) {
-                return Self.gridRowID(group: group.key, index: index / columns)
+                return Self.gridRowKey(group: group.key, index: index / columns)
             }
         }
         return nil
@@ -700,55 +762,65 @@ struct SongListPanel: View {
         max(1, Int((width - 16 + 10) / 174))
     }
 
-    /// The grid is a `List` of rows of cells, not a `LazyVGrid`. A lazy grid
-    /// has no idea where a cell is until it has built every cell before it:
-    /// with 27 702 songs and the selected one near the end, showing the grid
-    /// took 40 s, picking a cell 70 s (every cell built so far is redrawn) and
-    /// leaving it 32 s. A list places a row without building the ones above.
+    /// The grid is the same table as the list, with rows of cells. As a
+    /// `LazyVGrid` it built every cell before the one it scrolled to: with
+    /// 27 702 songs and the selected one near the end, showing the grid took
+    /// 40 s and picking a cell 70 s.
     private var gridView: some View {
         GeometryReader { geometry in
             let columns = Self.gridColumns(for: geometry.size.width)
-            ScrollViewReader { proxy in
-                List {
-                    ForEach(groups) { group in
-                        if group.key.isEmpty {
-                            ForEach(gridRows(of: group, columns: columns)) { row in
-                                DeferredRow { gridRow(row, columns: columns) }
-                            }
-                        } else {
-                            Section {
-                                ForEach(gridRows(of: group, columns: columns)) { row in
-                                    DeferredRow { gridRow(row, columns: columns) }
-                                }
-                            } header: { groupHeader(group.key) }
-                        }
+            let grid = gridRows(columns: columns)
+            let rows = grid.rows
+            let place = grid.place
+            VirtualList<RowID>(
+                count: rows.count,
+                // Another width is another set of rows.
+                serial: sweepSerial &* 64 &+ columns,
+                id: { row in
+                    switch rows[row] {
+                    case .header(let key): .header(key)
+                    case .cells(let key, _): .cells(key)
                     }
-                }
-                .listStyle(.inset)
-                // A new width is a new set of rows.
-                .id("\(listEpoch)-\(columns)")
-                .onChange(of: revealTarget, initial: true) { _, id in reveal(id, with: proxy, columns: columns) }
-                .onChange(of: libraryManager.songRevealSerial) {
-                    reveal(revealTarget, with: proxy, asked: true, columns: columns)
-                }
-                .onChange(of: sweepSerial) { revealPending(with: proxy, columns: columns) }
-                // A new width is a new list, opened at the top: bring the
-                // selected song back, also one picked by a click here.
-                .onChange(of: columns) { _, now in reveal(revealTarget, with: proxy, asked: true, columns: now) }
-            }
+                },
+                isHeader: { row in
+                    if case .header = rows[row] { true } else { false }
+                },
+                indexOf: { id in
+                    if case .cells(let key) = id { place[key] } else { nil }
+                },
+                rowHeight: 142,
+                topSerial: topSerial,
+                reveal: {
+                    libraryManager.selectedSong
+                        .flatMap { gridRowKey(of: $0.id, columns: columns) }
+                        .map { .cells($0) }
+                },
+                // A new width opens at the top: the selected song is brought back.
+                revealSerial: revealSerial &* 64 &+ columns,
+                content: { row, _ in
+                    switch rows[row] {
+                    case .header(let key):
+                        AnyView(groupHeader(key)
+                            .padding(.horizontal, 8)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading))
+                    case .cells(_, let songs):
+                        AnyView(gridRow(songs, columns: columns))
+                    }
+                })
         }
     }
 
-    private func gridRow(_ row: SongGridRow, columns: Int) -> some View {
+    private func gridRow(_ songs: ArraySlice<SongIndexEntry>, columns: Int) -> some View {
         HStack(alignment: .top, spacing: 10) {
-            ForEach(row.songs) { song in gridCell(song).frame(maxWidth: .infinity) }
+            ForEach(songs) { song in gridCell(song).frame(maxWidth: .infinity) }
             // A short last row keeps the cell width of the rows above it.
-            ForEach(0..<max(0, columns - row.songs.count), id: \.self) { _ in
+            ForEach(0..<max(0, columns - songs.count), id: \.self) { _ in
                 Color.clear.frame(maxWidth: .infinity)
             }
         }
-        .listRowSeparator(.hidden)
-        .listRowInsets(EdgeInsets(top: 5, leading: 8, bottom: 5, trailing: 8))
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// The song the list should bring into view: whatever is selected.
@@ -761,60 +833,35 @@ struct SongListPanel: View {
     /// `asked`: an opener outside the list (`LibraryManager.openSong`) asked
     /// for it, so it scrolls even to a row that was last selected by a click
     /// here and has since been scrolled away from.
-    private func reveal(_ id: UUID?, with proxy: ScrollViewProxy, asked: Bool = false, columns: Int? = nil) {
+    private func reveal(_ id: UUID?, asked: Bool = false) {
         guard let id else { return }
         // Selected by clicking a row in THIS list — it is already on screen.
         guard asked || id != locallySelected else { return }
         locallySelected = nil   // the selection moved on; a later return to that row reveals again
+        // The rows are not there yet (the panel just appeared): the sweep's
+        // publish reveals. Without this the branch below ran on an empty list
+        // and cleared a search that was still typed in.
+        guard didSweep else { pendingReveal = id; return }
         // A song the current filter hides cannot be scrolled to. Clearing the
         // browser's own query is the only way to show it, and is what the
-        // operator asked for by opening it — but only do it when it is actually
+        // operator asked for by opening it — but only when it is actually
         // missing, so an unrelated search survives.
-        if !groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) {
-            // `groups` is rebuilt by the sweep task; scroll when it publishes.
+        if rowOfSong[id] == nil {
             pendingReveal = id
             if !query.isEmpty { libraryManager.songLibraryQuery = "" }
             return
         }
-        scroll(to: id, with: proxy, columns: columns)
+        revealSerial &+= 1
     }
 
-    /// Scroll to a row and then again, twice. A list of this size places a
-    /// far row from ESTIMATED heights of the rows it has not drawn: opening
-    /// "Zidurile Ierihonului" from ⌘K over 27 702 songs stopped at the W's.
-    /// The first jump draws the rows around the target, so the next one is
-    /// measured. Skipped when the selection has moved on meanwhile.
-    ///
-    /// `columns` is set in the grid: the row to scroll to is then the one
-    /// holding the song. It is worked out at EACH jump, because a sweep or a
-    /// pin between two jumps can move the song to another row.
-    private func scroll(to id: UUID, with proxy: ScrollViewProxy, columns: Int? = nil) {
-        func jump() {
-            if let columns {
-                if let row = gridRowID(of: id, columns: columns) { proxy.scrollTo(row, anchor: .center) }
-            } else {
-                proxy.scrollTo(id, anchor: .center)
-            }
-        }
-        withAnimation(.easeInOut(duration: 0.2)) { jump() }
-        revealFollowUp?.cancel()
-        revealFollowUp = Task { @MainActor in
-            for _ in 0..<2 {
-                try? await Task.sleep(for: .milliseconds(250))
-                guard !Task.isCancelled, libraryManager.selectedSong?.id == id else { return }
-                jump()
-            }
-        }
-    }
-
-    private func revealPending(with proxy: ScrollViewProxy, columns: Int? = nil) {
+    private func revealPending() {
         guard let id = pendingReveal else { return }
         // The selection moved on while the song was still hidden by a filter:
         // the list used to jump to it later, away from the song now selected.
         guard id == libraryManager.selectedSong?.id else { pendingReveal = nil; return }
-        guard groups.contains(where: { $0.songs.contains(where: { $0.id == id }) }) else { return }
+        guard rowOfSong[id] != nil else { return }
         pendingReveal = nil
-        scroll(to: id, with: proxy, columns: columns)
+        revealSerial &+= 1
     }
 
     private func gridCell(_ entry: SongIndexEntry) -> some View {

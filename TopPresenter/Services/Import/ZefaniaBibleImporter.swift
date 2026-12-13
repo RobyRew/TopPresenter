@@ -48,7 +48,8 @@ nonisolated final class ZefaniaBibleImporter: BibleImporter {
 }
 
 // MARK: - Zefania XML Parser Delegate
-private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
+// nonisolated with its importer: the parse runs off the main thread.
+nonisolated private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
     var bibleName = ""
     var abbreviation = ""
     var language = ""

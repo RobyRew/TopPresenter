@@ -470,6 +470,47 @@ Five reviewers read the diff, a second one re-read each finding: 12 findings, 11
 | The import sheet's list ran its row closure, which reads the plan, for every file on each status update | partly: rows are deferred; the per-kind filter still runs per redraw |
 | A reorder of many rows with the same songs under the Recent sort is still diffed | open |
 
+## Pass 7 — 2026-12-13, with a freeze recorder
+
+1.0.1-beta.3 (pass 6) was reported as still showing the spinning wheel all the time, with
+songs and "all indexing" broken. Pass 6 had timed the actions it tried, in a debug build.
+This pass gave the driver a recorder that writes down EVERY stretch in which the main
+thread did not run, built the copy in the release configuration, and loaded the whole
+corpus: 53 714 songs after merging and 70 Bibles (1 695 914 verses). "Before" is
+beta.3's code in a release build at 42 840 songs; "after" is the same action with the
+change, at 53 714 songs and 70 Bibles. What was NOT done: nothing on a projector or a
+second display, no export (the save panel cannot be pressed), and the published build
+itself was not run.
+
+| Seen | Before | After | Cause, and what was changed | State |
+|---|---|---|---|---|
+| Arrow key or click on a song | 0.3–0.5 s frozen each time | no freeze recorded | SwiftUI's `List` re-derives the identity of every row on each selection change. The song list is a `VirtualList` (an `NSTableView` that builds the rows in view) | changed |
+| Typing a search, letter by letter | 0.5–2.4 s frozen per letter | no freeze recorded | The list was rebuilt for each result set. The table reloads without building rows | changed |
+| Selecting a song after a search | 0.8 s | no freeze recorded | Same | changed |
+| Grid view: show, pick a cell | about 4 s each (debug, pass 6) | no freeze recorded | The grid is the same table with rows of cells | changed |
+| A Bible reference or verse words in ⌘K | nothing found for the open Bible | found | `SearchIndex.indexVerses` ran before `configure`, marked the module active, returned without a store, and every later request was skipped as "already active". The request is kept and made when the store arrives | changed |
+| Importing Bibles | 1–2.4 s frozen per file | none over 0.4 s on a re-import of the 70 files (each is parsed again) | `BibleImporter` was not `nonisolated`, so each file was parsed on the main thread | changed |
+| Songs screen after launch | "Indexing the library…" for about 20 s | list in 3–4 s, lyrics search a few seconds later | The first index is published twice (titles, then full); orderings are pre-sorted by a cheap key (4 s → 1.1 s) | changed |
+| Opening the song editor | 1.0–1.1 s | not changed | About a third is the sheet's own animation, the rest building the editor | open |
+| Done in the editor | 0.55 s | not changed | Not looked into | open |
+| Bible ↔ Songs | 0.5–0.9 s | not changed | View construction, the same with a small library | open |
+| Jumping to a reference from ⌘K | 1.3 s | not changed | View construction for the new book and chapter | open |
+| A file opened from Finder | 1.4 s until the import sheet | not changed | Not looked into | open |
+| Importing one song into a full library | a full index rebuild (about 11 s of several cores, window usable) | not changed | An import does not name the songs it changed | open |
+| Scanning a 28 000-file folder | 56 s, no count (debug, pass 6) | not re-measured | | open |
+| The import sheet's file list | a SwiftUI `List` | not changed | No freeze over 0.9 s recorded on a 9 558-file import | open |
+
+### From the review of this pass's own changes
+
+Two reviewers read the diff and a second one re-read each finding: 4 findings, 4 kept.
+
+| Finding | State |
+|---|---|
+| With pins and a search (or the Recent sort) the floating "Fixate" heading stayed over every result: the songs after the pins had no heading of their own | changed: that group gets one ("Toate") when the pinned group stands before it; not seen in the running app (the driver cannot pin) |
+| A click under the last row or a ⌘-click emptied the table's selection with the song still open; the next arrow key opened the first song | changed: the table refuses an empty selection while a row is selected |
+| Each redraw of the panel walked the library for the grid row to reveal, and a hover redrew through the panel | changed: the row to reveal is looked up only when a reveal is asked for; a row is built inside its own body |
+| The titles-only index had no web host, so a priority band on the website ranked wrongly until the full index arrived | changed: the host is read in both; the first line of a song is still empty for those seconds |
+
 ## Removed as unused in pass 3
 
 Each had no reference left in the app or the tests (checked by a repo-wide search

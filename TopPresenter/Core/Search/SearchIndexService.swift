@@ -771,6 +771,18 @@ actor SearchIndexBuilder {
         SongIndexState.build(entries: (try? songEntriesFromColumns()) ?? songEntriesByWalking())
     }
 
+    /// The song side WITHOUT the lyrics: titles, authors, numbers, books.
+    /// For the first build after launch, so the library can be browsed and
+    /// searched by title while the full index is still being read. Reading
+    /// every song's lyrics and building the index over them took 11 s warm
+    /// (about 20 s after a cold start) at 53 714 songs, with the Songs screen
+    /// on "Indexing the library…" for all of it. nil when the store cannot be
+    /// read by columns: the full build's walk is then the only way.
+    func buildSongStateWithoutLyrics() -> SongIndexState? {
+        guard let entries = try? songEntriesFromColumns(lyrics: false) else { return nil }
+        return SongIndexState.build(entries: entries)
+    }
+
     /// Fresh projections of the named songs. An id missing from the result no
     /// longer exists.
     func buildSongs(ids: Set<UUID>) -> [UUID: SongIndexEntry] {
@@ -792,7 +804,12 @@ actor SearchIndexBuilder {
                             languages: SongIndexState.languages(in: entries))
     }
 
-    func songEntriesFromColumns() throws -> [SongIndexEntry] {
+    /// `lyrics: false` leaves out what the full-text index and the grid
+    /// cards need (the search text and the first line): the entry's
+    /// searchable text is then its title and author, and its `firstLine` is
+    /// empty until the full build. The web host is read either way: the
+    /// priority ranks are computed from it.
+    func songEntriesFromColumns(lyrics: Bool = true) throws -> [SongIndexEntry] {
         let context: NSManagedObjectContext
         if let existing = columnContext {
             context = existing
@@ -856,9 +873,11 @@ actor SearchIndexBuilder {
 
                 // First lines: the verse rows at order 0, with the song's id projected.
                 var firstLines: [NSManagedObjectID: String] = [:]
-                for r in try rows("SongVerse", ["song", "text"], predicate: NSPredicate(format: "order == 0")) {
-                    if let oid = r["song"] as? NSManagedObjectID {
-                        firstLines[oid] = String((r["text"] as? String ?? "").prefix(120))
+                if lyrics {
+                    for r in try rows("SongVerse", ["song", "text"], predicate: NSPredicate(format: "order == 0")) {
+                        if let oid = r["song"] as? NSManagedObjectID {
+                            firstLines[oid] = String((r["text"] as? String ?? "").prefix(120))
+                        }
                     }
                 }
 
@@ -866,22 +885,23 @@ actor SearchIndexBuilder {
                 // the two to-one relationships as object ids.
                 let songRows = try rows("Song", [
                     "id", "title", "author", "language", "songNumber", "mediaJSON", "verified",
-                    "modifiedDate", "searchText", "ccliNumber", "extensionsJSON", "songbook", "collection",
-                ])
+                    "modifiedDate", "ccliNumber", "extensionsJSON", "songbook", "collection",
+                ] + (lyrics ? ["searchText"] : []))
                 var entries: [SongIndexEntry] = []
                 entries.reserveCapacity(songRows.count)
                 for r in songRows {
                     guard let id = r["id"] as? UUID, let oid = r["oid"] as? NSManagedObjectID else { continue }
                     let title = r["title"] as? String ?? ""
                     let language = r["language"] as? String ?? ""
-                    let searchText = r["searchText"] as? String ?? ""
+                    let author = r["author"] as? String ?? ""
+                    let searchText = lyrics ? (r["searchText"] as? String ?? "") : "\(title) \(author)"
                     let mediaJSON = r["mediaJSON"] as? String ?? "[]"
                     let col = (r["collection"] as? NSManagedObjectID).flatMap { collections[$0] }
                     let source = col?.source ?? ""
                     entries.append(SongIndexEntry(
                         id: id,
                         title: title,
-                        author: r["author"] as? String ?? "",
+                        author: author,
                         language: language,
                         songNumber: r["songNumber"] as? String ?? "",
                         songbookName: (r["songbook"] as? NSManagedObjectID).flatMap { songbookNames[$0] } ?? "",
@@ -1179,6 +1199,11 @@ extension SearchIndexBuilder {
 
 // MARK: - MainActor façade (what views read)
 
+// Spelled out although the target's default isolation already says it: a
+// release build with testability enabled rejected the `isolated deinit` below
+// ("containing class is not isolated to an actor") when the tests imported
+// the module.
+@MainActor
 @Observable
 final class SearchIndex {
     private(set) var songs: [SongIndexEntry] = []
@@ -1223,6 +1248,8 @@ final class SearchIndex {
     /// never overlap, so an older payload can never be published over a newer one.
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var verseTask: Task<Void, Never>?
+    /// A module asked for before `configure`; see `indexVerses`.
+    @ObservationIgnored private var verseModuleWantedBeforeConfigure: UUID?
     /// The detached verse walk itself. Held so it can be cancelled: cancelling
     /// `verseTask` alone never reached it.
     @ObservationIgnored private var verseWork: Task<VerseBuildOutcome, Never>?
@@ -1242,6 +1269,10 @@ final class SearchIndex {
         builder = SearchIndexBuilder(modelContainer: container)
         self.container = container
         historyStore = history
+        if let wanted = verseModuleWantedBeforeConfigure {
+            verseModuleWantedBeforeConfigure = nil
+            indexVerses(moduleID: wanted)
+        }
         observer = NotificationCenter.default.addObserver(
             forName: .libraryDidChange, object: nil, queue: .main
         ) { [weak self] note in
@@ -1340,6 +1371,15 @@ final class SearchIndex {
                 pushSpotlightSongChanges(Array(fresh.values),
                                          removed: ids.filter { fresh[$0] == nil })
             } else {
+                // Nothing to show yet (launch): titles first, so the list and
+                // a search by title are there in a second or two, then the
+                // full index below replaces it.
+                if songs.isEmpty, let quick = await builder.buildSongStateWithoutLyrics(), !quick.entries.isEmpty {
+                    let ranks = await Task.detached(priority: .userInitiated) {
+                        quick.entries.map { SongPriorityRules.pack(rules.rank($0)) }
+                    }.value
+                    publishSongs(quick, ranks: ranks, rules: rules)
+                }
                 let next = await builder.buildSongState()
                 let ranks = await Task.detached(priority: .userInitiated) {
                     next.entries.map { SongPriorityRules.pack(rules.rank($0)) }
@@ -1495,7 +1535,20 @@ final class SearchIndex {
     /// which stops at its next book. A walk that finishes is saved even when the
     /// operator has moved on, so it is never paid for twice.
     func indexVerses(moduleID: UUID, force: Bool = false) {
-        guard force || moduleID != activeVerseModuleID else { return }
+        // Asked before `configure` handed over the store: the window's first
+        // render does that. It used to mark the module active and then return
+        // for want of a container, and every later request for the same
+        // module was skipped as "already active" — the open Bible had no
+        // verses in ⌘K (no reference, no text match) until another Bible was
+        // selected. The request is kept and made when the store arrives.
+        guard container != nil else {
+            verseModuleWantedBeforeConfigure = moduleID
+            return
+        }
+        // "Already active" only while it is published or on its way: a walk
+        // that was cancelled leaves the module active with nothing to show.
+        let settled = publishedVerseModuleID == moduleID || isIndexingVerses
+        guard force || moduleID != activeVerseModuleID || !settled else { return }
         activeVerseModuleID = moduleID
         verseTask?.cancel()
         verseWork?.cancel()

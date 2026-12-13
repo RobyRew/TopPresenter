@@ -943,25 +943,28 @@ suite had not seen any of it. Times are a debug build; the shape is the same in 
   its windows and click in it, and print how long the window was busy after each
   action. A change to a view that shows library-sized data is tried there, on the
   real corpus, before it is committed.
-- **No explicit `.id(…)` (or `.tag(…)`) on the rows of a `List` over a library-sized
-  collection.** The list asks for every row's identity on each change; with an
-  explicit id the identity is in the row's VALUE, so every row is built. Selecting a
-  song took 142 s at 27 702 songs. `ForEach` over `Identifiable` data already gives
-  the identity, the selection tag and the `scrollTo` target.
-- **The closure handed to `ForEach` only wraps the row**: `DeferredRow { songRow(entry) }`.
-  A closure that reads observable state registers an observer per ELEMENT.
-- **A wholesale change of rows gets a new `List`, not a diff** (`listEpoch` in
-  `SongListPanel`): SwiftUI's removal step is quadratic — 83 s to type "isus". Wholesale
-  is: the `ListShape` changed (search TOKENS, sort, filters, priority rules), or more
-  than 32 songs entered or left, counted BY ID (a Replace re-import swaps thousands and
-  keeps the count). A change of a few rows keeps the list and its scroll position.
-  After a rebuild that was not a new search, the selected song is revealed again.
-- **`scrollTo` a far row twice more** (`SongListPanel.scroll(to:with:columns:)`): the
-  first jump lands on estimated row heights.
-- **A grid over a library-sized collection is a `List` of rows of cells**, not a
-  `LazyVGrid`: a lazy grid builds every cell before the one it scrolls to (40 s to show,
-  70 s to pick a cell). A grid row is named by its PLACE in its group
-  (`"<group>#<row>"`), never by a song in it: one pin moves every later song a cell.
+- **A library-sized list is a `VirtualList`** (`Views/Main/VirtualList.swift`: an
+  `NSTableView` that builds the rows in view), never a SwiftUI `List`, `LazyVStack` or
+  `LazyVGrid`. SwiftUI's `List` re-derives the identity of EVERY row on every update, a
+  selection change included, and applies a change of rows by a quadratic diff. Measured
+  in a RELEASE build on 42 840 songs: 0.3–0.5 s of frozen window per arrow key and
+  0.5–2.4 s per typed letter of a search — after pass 6 had already removed the per-row
+  `.id(…)` (142 s per selection) and made the list rebuild instead of diff (83 s). The
+  song list and the song grid (rows of cells, a row named by its place in its group) are
+  both `VirtualList`s; a new one starts from `SongListPanel.listView`.
+- **A `VirtualList` reloads on a new `serial` and never compares rows**; the selection
+  is put back by id; row heights are fixed, so a far row is placed exactly.
+  `topSerial` shows it from the top (a new search, sort or filter), `revealSerial`
+  brings the selected row into view.
+- **Rows of a `VirtualList` are hosted views with the list's environment handed in**
+  (`.environment(\.self, …)`); a row that needs an environment object gets it that way.
+  A row is built inside its own body, so what it reads (a hover, a pin) redraws it.
+- A `VirtualList` refuses an EMPTY selection while a row is selected, opens a newly
+  made table on the selected row, and asks for the row to reveal through a closure,
+  only when a reveal is due. Header rows float: a run of rows after the pinned group
+  needs a header of its own (`SongListPanel.heading(of:at:in:)`).
+- `DeferredRow { … }` stays for the SwiftUI lists that are still there (the import
+  sheet, the songbook chooser): the closure handed to `ForEach` only wraps the row.
 - **No menu `Picker`/`Menu` whose items are a library-sized collection**, and no
   `@Query` over one in a view that redraws while the operator types. The editor's
   songbook picker (a book per scraped album) made opening the editor 47 s and saving
@@ -976,6 +979,35 @@ suite had not seen any of it. Times are a debug build; the shape is the same in 
   listens only once `WindowReader` has told it which window it is.
 - **The task strip sits under the split view in a `VStack`**, not in a bottom
   `safeAreaInset`, which lay over the sidebar's last rows.
+
+### What the freeze recorder found (2026-12-13, pass 7)
+
+beta.3 was reported as still showing the colour wheel all the time. The driver got a
+recorder that logs EVERY stretch the main thread did not run (`ui/stalls.log`), a
+release configuration, and the whole corpus: 53 714 songs, 70 Bibles (1.7 M verses).
+
+- **Time a RELEASE copy with the recorder on, through a whole session**
+  (`TP_UI_CONFIG=Release scripts/ui/build.sh`). Pass 6 timed the actions it tried, in
+  a debug build, and missed that every selection and every typed letter still froze
+  the window.
+- **A protocol whose conformers do heavy work is declared `nonisolated`.** The target's
+  default isolation is the main actor, and it applies to a protocol too: `BibleImporter`
+  was not marked, so a call through `any BibleImporter` ran each parse of a Bible import
+  on the main thread although every importer class is nonisolated (1–2.4 s per file).
+  Helper classes of such a type (`OSISParserDelegate`, `ZefaniaParserDelegate`) carry
+  the word as well.
+- **A request that arrives before `configure` is kept, not dropped with its state half
+  set.** `SearchIndex.indexVerses` marked the module active and returned for want of a
+  container; every later request for that module was skipped as "already active", and
+  the open Bible had no verses in ⌘K (no reference, no text match) until another Bible
+  was selected. "Already active" also has to mean published or on its way.
+- **The first song index after launch is published twice**: titles and authors
+  (`buildSongStateWithoutLyrics`), then the full one. The Songs screen sat on "Indexing
+  the library…" for about 20 s at each launch.
+- **`SongOrdering.order` sorts by a cheap key first**, then by `precedes`: the
+  locale-aware comparison alone took about 4 s per key at 53 714 songs.
+- An `isolated deinit` needs its class to SAY `@MainActor` (`SearchIndex`): a release
+  build with testability rejected it on the default isolation alone.
 
 ### Building when iCloud holds the project (2026-11-30)
 

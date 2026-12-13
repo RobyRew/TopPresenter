@@ -15,11 +15,28 @@ permission, because everything happens in the app's own process.
 
 ```bash
 export TP_UI_WORK=/private/tmp/toppresenter-ui   # anywhere OUTSIDE ~/Documents, ~/Desktop, ~/Downloads
+export TP_UI_CONFIG=Release                      # what ships; Debug is several times slower
 scripts/ui/build.sh                              # after every source change
 scripts/ui/start.sh &                            # the session; ends on `quit` or 20 idle minutes
-open -a "$TP_UI_WORK/dd/Build/Products/Debug/TopPresenter.app"   # make the copy the active app
+open -a "$TP_UI_WORK/dd-$TP_UI_CONFIG/Build/Products/$TP_UI_CONFIG/TopPresenter.app"   # make the copy the active app
 scripts/ui/send.sh 'windows' 'shot'
+cat "$TP_UI_WORK/ui/stalls.log"                  # every freeze of the window so far
 ```
+
+## The freeze recorder
+
+The session writes one line to `$TP_UI_WORK/ui/stalls.log` for every stretch of 250 ms
+or more in which the main thread did not run: when it began, how long it lasted, and
+the command that was running. It runs from the first moment of the session, so what
+the app does by itself after launch is in it too. A freeze of 700 ms or more is also
+sampled by `scripts/ui/watch.sh` (started by `start.sh`) into `ui/stall-<n>.txt`;
+`scripts/ui/hot.sh ui/stall-3.txt` prints the app's frames on the main thread. A freeze
+shorter than that is over before the sample starts: run `sample <pid> 3` first and send
+the command half a second later.
+
+**Read `stalls.log` after a whole session of ordinary use**, not only the time of the
+commands that were expected to be slow. Pass 6 timed what it tried and declared the
+list fixed while every arrow key still froze the window for a third of a second.
 
 `build.sh` signs the copy ad-hoc and gives it the bundle id
 `com.robyrew.TopPresenter.smoke`: its own sandbox container, so its library is
@@ -44,7 +61,8 @@ Coordinates are points from the top-left of the window's picture.
 | `menu\tFile>Batch Export...` | Presses a menu bar item; `menus` lists them |
 | `drop\tpath1\|path2` | What a drop on the window posts: the import sheet opens with these files |
 | `open\tpath1\|path2` | What Finder sends when a file is opened with the app |
-| `db\tcounts` | Library counts; also `songs`, `song:<title>`, `bibles`, `sessions` |
+| `db\tcounts` | Library counts; also `n` (songs and Bibles only, cheap enough to poll), `songs`, `song:<title>`, `bibles`, `sessions`, `verseindex:<abbreviation>` |
+| `indextime` | Times the phases of a full song index build |
 | `focus\twindow` | First responder, key window, whether the app is active |
 | `hit\twindow\tx\ty` | The chain of views under a point |
 | `wait\tms`, `quit` | |
@@ -75,5 +93,6 @@ action started.
   there.
 - **Showing a verse or a song opens the output window over the screen** on a
   Mac with one display. Send `menu\tPresentation>Clear Output` when done.
-- To find where a freeze is: `sample <pid> 5 -file out.txt` while a command
-  is not answering, and read the main thread.
+- `db\tcounts` counts every table and takes half a second by itself on a
+  store with 1.7 million verses: a freeze recorded "during db counts" is the
+  probe. Poll an import with `db\tn`.

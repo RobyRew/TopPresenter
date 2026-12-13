@@ -54,7 +54,8 @@ nonisolated final class OSISBibleImporter: BibleImporter {
 }
 
 // MARK: - OSIS XML Parser Delegate
-private final class OSISParserDelegate: NSObject, XMLParserDelegate {
+// nonisolated with its importer: the parse runs off the main thread.
+nonisolated private final class OSISParserDelegate: NSObject, XMLParserDelegate {
     var workTitle = ""
     var workAbbreviation = ""
     var workDescription = ""

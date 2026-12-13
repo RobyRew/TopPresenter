@@ -20,6 +20,76 @@ import SwiftUI
 import SwiftData
 @testable import TopPresenter
 
+/// Writes down every stretch in which the main thread did not run.
+///
+/// Timing the answer to a command only shows the freezes of the actions that
+/// were tried. This runs the whole session: a background thread asks the main
+/// queue for a beat every 50 ms, and a beat that is over 250 ms late is a
+/// freeze. Each one is a line in `stalls.log` — when, how long, during which
+/// command — and one that lasts 700 ms touches `stall.now`, which
+/// `scripts/ui/watch.sh` answers by sampling the process.
+nonisolated final class FreezeRecorder: @unchecked Sendable {
+    private let dir: URL
+    private let lock = NSLock()
+    private var lastBeat = DispatchTime.now().uptimeNanoseconds
+    private var command = "(start)"
+
+    init(dir: URL) { self.dir = dir }
+
+    func note(command: String) {
+        lock.lock(); self.command = command; lock.unlock()
+    }
+
+    func start() {
+        let thread = Thread { [self] in
+            var began: UInt64?
+            var beganWall = Date()
+            var beganDuring = ""
+            var announced = false
+            let stamp = DateFormatter()
+            stamp.dateFormat = "HH:mm:ss.SSS"
+            while true {
+                DispatchQueue.main.async { [self] in
+                    lock.lock(); lastBeat = DispatchTime.now().uptimeNanoseconds; lock.unlock()
+                }
+                usleep(50_000)
+                lock.lock()
+                let beat = lastBeat
+                let during = command
+                lock.unlock()
+                let now = DispatchTime.now().uptimeNanoseconds
+                let late = now > beat ? (now - beat) / 1_000_000 : 0
+                if late > 250 {
+                    if began == nil {
+                        began = beat
+                        beganWall = Date().addingTimeInterval(-Double(late) / 1000)
+                        beganDuring = during
+                    }
+                    if !announced, late > 700 {
+                        announced = true
+                        try? "\(late)".write(to: dir.appending(path: "stall.now"), atomically: true, encoding: .utf8)
+                    }
+                } else if let start = began {
+                    let length = (beat > start ? beat - start : 0) / 1_000_000
+                    let line = "\(stamp.string(from: beganWall))\t\(length) ms\t\(beganDuring)\n"
+                    let file = dir.appending(path: "stalls.log")
+                    if let handle = try? FileHandle(forWritingTo: file) {
+                        handle.seekToEndOfFile()
+                        handle.write(Data(line.utf8))
+                        try? handle.close()
+                    } else {
+                        try? line.write(to: file, atomically: true, encoding: .utf8)
+                    }
+                    began = nil
+                    announced = false
+                }
+            }
+        }
+        thread.name = "freeze-recorder"
+        thread.start()
+    }
+}
+
 @MainActor
 enum UIRemote {
 
@@ -300,7 +370,11 @@ enum UIRemote {
         func count<T: PersistentModel>(_ type: T.Type) -> Int {
             (try? context.fetchCount(FetchDescriptor<T>())) ?? -1
         }
-        if what == "counts" || what.isEmpty {
+        if what == "n" {
+            // Two cheap counts, for polling an import: counting every table
+            // of a 1.7-million-verse store takes half a second by itself.
+            out.append("songs \(count(Song.self)) · bibles \(count(BibleModule.self))")
+        } else if what == "counts" || what.isEmpty {
             out.append("songs \(count(Song.self)) · versions \(count(SongVersion.self)) · sections \(count(SongSection.self)) · verses(cache) \(count(SongVerse.self))")
             out.append("bibles \(count(BibleModule.self)) · books \(count(BibleBook.self)) · bible verses \(count(BibleVerse.self))")
             out.append("collections \(count(SongCollection.self)) · sessions \(count(ServiceSchedule.self)) · media \(count(MediaItem.self))")
@@ -328,6 +402,35 @@ enum UIRemote {
             for m in (try? context.fetch(FetchDescriptor<BibleModule>())) ?? [] {
                 out.append("\(m.name) | \(m.abbreviation) | lang \(m.language) | books \(m.books.count)")
             }
+        } else if what.hasPrefix("verseindex") {
+            // The verse index of one Bible, built the way the app builds it:
+            // `verseindex:<abbreviation>` (first module when none is given).
+            let wanted = what.contains(":") ? String(what.split(separator: ":", maxSplits: 1)[1]) : ""
+            let modules = (try? context.fetch(FetchDescriptor<BibleModule>())) ?? []
+            guard let module = modules.first(where: { wanted.isEmpty || $0.abbreviation == wanted }) else {
+                return "no module \(wanted)"
+            }
+            let moduleID = module.id
+            out.append("module \(module.abbreviation) | \(module.name) | id \(moduleID) | books \(module.books.count)")
+            let stamp = VerseIndexCache.stamp(moduleID: moduleID, in: context)
+            out.append("stamp \(String(describing: stamp))")
+            if let stamp {
+                let cached = VerseIndexCache.load(moduleID: moduleID, stamp: stamp)
+                out.append("disk cache: \(cached.map { "\($0.verses.count) verses, \($0.books.count) books" } ?? "none")")
+            }
+            let clock = ContinuousClock()
+            var built = "nil"
+            let elapsed = clock.measure {
+                do {
+                    if let payload = try SearchIndexBuilder.buildVersesFromColumns(
+                        moduleID: moduleID, container: TopPresenterApp.container) {
+                        built = "\(payload.verses.count) verses, \(payload.books.count) books, \(payload.tokens.tokens.count) tokens"
+                    }
+                } catch {
+                    built = "THREW \(error)"
+                }
+            }
+            out.append("from columns: \(built) in \(elapsed)")
         } else if what == "sessions" {
             for s in (try? context.fetch(FetchDescriptor<ServiceSchedule>())) ?? [] {
                 out.append("\(s.name) | items \(s.items.count): " + s.sortedItems.map { "\($0.itemType):\($0.title)" }.joined(separator: ", "))
@@ -419,6 +522,23 @@ enum UIRemote {
             return "posted importFiles with \(urls.count) url(s)"
         case "db":
             return facts(arg(1))
+        case "indextime":
+            // The phases of a full song index build, timed one by one.
+            let builder = SearchIndexBuilder(modelContainer: TopPresenterApp.container)
+            let clock = ContinuousClock()
+            var entries: [SongIndexEntry] = []
+            let fetch = await clock.measure { entries = (try? await builder.songEntriesFromColumns()) ?? [] }
+            let blobs = entries.map(\.blob)
+            let bytes = blobs.reduce(0) { $0 + $1.utf8.count }
+            let work = entries
+            let (tokens, state) = await Task.detached { () -> (Duration, Duration) in
+                let a = clock.measure { _ = TokenIndex.build(blobs: blobs) }
+                let b = clock.measure { _ = SongIndexState.build(entries: work) }
+                return (a, b)
+            }.value
+            var light = 0
+            let quick = await clock.measure { light = (await builder.buildSongStateWithoutLyrics())?.entries.count ?? -1 }
+            return "entries \(entries.count) (\(bytes / 1_048_576) MB of text) fetched in \(fetch) · tokens in \(tokens) · whole state (tokens + orders) in \(state) · state without lyrics (\(light)) in \(quick)"
         case "wait":
             await settle(Int(number(1)))
             return "waited"
@@ -429,7 +549,7 @@ enum UIRemote {
         }
     }
 
-    static func run(dir: URL) async {
+    static func run(dir: URL, recorder: FreezeRecorder? = nil) async {
         let commands = dir.appending(path: "cmd.txt")
         var done = 0
         var idleTicks = 0
@@ -446,6 +566,7 @@ enum UIRemote {
             idleTicks = 0
             let line = lines[done]
             done += 1
+            recorder?.note(command: "[\(done)] " + line.replacingOccurrences(of: "\t", with: " "))
             let result = await execute(line, index: done, dir: dir)
             try? result.write(to: dir.appending(path: "res-\(done).txt"), atomically: true, encoding: .utf8)
             if line == "quit" { return }
@@ -459,7 +580,11 @@ enum UIRemote {
 struct UISmokeTests {
     @Test func remoteControl() async throws {
         let dir = URL(fileURLWithPath: try #require(ProcessInfo.processInfo.environment["TP_UI_DIR"]))
+        // From the first moment: what the app does on its own after launch
+        // (opening the store, building the index) is part of what is timed.
+        let recorder = FreezeRecorder(dir: dir)
+        recorder.start()
         await UIRemote.settle(1500)
-        await UIRemote.run(dir: dir)
+        await UIRemote.run(dir: dir, recorder: recorder)
     }
 }
