@@ -288,7 +288,7 @@ nonisolated final class TopPresenterSongImporter: SongImporter {
         switch any {
         case let s as String: return s
         case let i as Int: return String(i)
-        case let d as Double: return d == d.rounded() ? String(Int(d)) : String(d)
+        case let d as Double: return Int(exactly: d).map(String.init) ?? String(d)
         default: return ""
         }
     }

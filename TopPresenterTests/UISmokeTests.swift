@@ -18,6 +18,7 @@ import Testing
 import AppKit
 import SwiftUI
 import SwiftData
+import Synchronization
 @testable import TopPresenter
 
 /// Writes down every stretch in which the main thread did not run.
@@ -523,22 +524,24 @@ enum UIRemote {
         case "db":
             return facts(arg(1))
         case "indextime":
-            // The phases of a full song index build, timed one by one.
-            let builder = SearchIndexBuilder(modelContainer: TopPresenterApp.container)
+            // The song catalogue: opened as at launch, with nothing to do, and
+            // (`indextime full`) made again from nothing.
+            guard let catalog = SongCatalog(container: TopPresenterApp.container) else { return "no catalogue" }
             let clock = ContinuousClock()
-            var entries: [SongIndexEntry] = []
-            let fetch = await clock.measure { entries = (try? await builder.songEntriesFromColumns()) ?? [] }
-            let blobs = entries.map(\.blob)
-            let bytes = blobs.reduce(0) { $0 + $1.utf8.count }
-            let work = entries
-            let (tokens, state) = await Task.detached { () -> (Duration, Duration) in
-                let a = clock.measure { _ = TokenIndex.build(blobs: blobs) }
-                let b = clock.measure { _ = SongIndexState.build(entries: work) }
-                return (a, b)
-            }.value
-            var light = 0
-            let quick = await clock.measure { light = (await builder.buildSongStateWithoutLyrics())?.entries.count ?? -1 }
-            return "entries \(entries.count) (\(bytes / 1_048_576) MB of text) fetched in \(fetch) · tokens in \(tokens) · whole state (tokens + orders) in \(state) · state without lyrics (\(light)) in \(quick)"
+            var out: [String] = []
+            do {
+                var count = 0
+                out.append("load \(try await clock.measure { count = try await catalog.load()?.entries.count ?? 0 }) (\(count))")
+                out.append("sync with nothing new \(try await clock.measure { _ = try await catalog.sync() })")
+                if arg(1) == "full" {
+                    await catalog.reset()
+                    let start = clock.now
+                    let first = Mutex<Duration?>(nil)
+                    _ = try await catalog.sync(titles: { _ in first.withLock { $0 = clock.now - start } })
+                    out.append("from nothing: titles \(first.withLock { $0.map { "\($0)" } ?? "—" }), all \(clock.now - start)")
+                }
+            } catch { out.append("failed: \(error)") }
+            return out.joined(separator: " · ")
         case "wait":
             await settle(Int(number(1)))
             return "waited"

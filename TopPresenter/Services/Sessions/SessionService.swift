@@ -169,7 +169,7 @@ private struct BibleItemResolver: SessionItemResolving {
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
         // Legacy free-form bible items (no payload) → present the snapshot.
         guard !p.translation.isEmpty, p.bookNumber > 0, p.chapter > 0 else {
-            if !item.content.isEmpty { return .bible(text: item.content, reference: item.subtitle, translationName: "", moduleID: nil) }
+            if !item.content.isEmpty { return .savedPassage(text: item.content, reference: item.subtitle, translation: "") }
             return .missing(String(localized: "Referință biblică incompletă", comment: "Missing session item reason"))
         }
         // What was saved with the item, for when the library cannot give the
@@ -178,45 +178,22 @@ private struct BibleItemResolver: SessionItemResolving {
         func snapshot(_ reason: String) -> SessionResolution {
             item.content.isEmpty
                 ? .missing(reason)
-                : .bible(text: item.content, reference: item.subtitle, translationName: p.translation, moduleID: nil)
+                : .savedPassage(text: item.content, reference: item.subtitle, translation: p.translation)
         }
         let nav = BibleNavigator.shared
         let byID = UUID(uuidString: p.moduleID).flatMap { nav.module(id: $0, in: context) }
         guard let module = byID ?? nav.module(abbreviation: p.translation, in: context) else {
             return snapshot(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
         }
-        // Targeted fetches, ONE relationship hop each (a predicate may not
-        // traverse two). Walking `module.books` → `book.chapters` →
-        // `chapter.verses` on every render of the session panel pinned whole
-        // modules in the main context.
-        let moduleID = module.id, bookNumber = p.bookNumber, chapterNumber = p.chapter
-        var bookQuery = FetchDescriptor<BibleBook>(
-            predicate: #Predicate { $0.module?.id == moduleID && $0.bookNumber == bookNumber })
-        bookQuery.fetchLimit = 1
-        guard let book = (try? context.fetch(bookQuery))?.first else {
-            return snapshot(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
-        }
-        let bookID = book.id
-        var chapterQuery = FetchDescriptor<BibleChapter>(
-            predicate: #Predicate { $0.book?.id == bookID && $0.chapterNumber == chapterNumber })
-        chapterQuery.fetchLimit = 1
-        guard let chapter = (try? context.fetch(chapterQuery))?.first else {
+        guard let found = nav.passage(moduleID: module.id, bookNumber: p.bookNumber, chapter: p.chapter, in: context) else {
             return snapshot(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
         }
         let end = max(p.verseEnd, p.verseStart)
-        let chapterID = chapter.id, start = p.verseStart
-        let verseQuery = FetchDescriptor<BibleVerse>(
-            predicate: #Predicate { $0.chapter?.id == chapterID && $0.verseNumber >= start && $0.verseNumber <= end },
-            sortBy: [SortDescriptor(\.verseNumber)])
-        let verses = (try? context.fetch(verseQuery)) ?? []
-        guard !verses.isEmpty else {
+        let verses = found.verses.filter { $0.lastNumber >= p.verseStart && $0.verseNumber <= end }
+        guard let passage = BiblePassage(module: module, book: found.book, chapter: found.chapter, verses: verses) else {
             return snapshot(String(localized: "Versetele \(p.verseStart)-\(end) lipsesc", comment: "Missing session item reason"))
         }
-        let text = verses.map(\.text).joined(separator: " ")
-        let range = p.verseStart == end ? "\(p.verseStart)" : "\(p.verseStart)-\(end)"
-        // The translation's language — this is projected, not read by the operator.
-        let reference = "\(book.presentationName) \(p.chapter):\(range)"
-        return .bible(text: text, reference: reference, translationName: module.abbreviation, moduleID: module.id)
+        return .bible(passage)
     }
 }
 

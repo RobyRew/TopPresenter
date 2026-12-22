@@ -131,6 +131,12 @@ nonisolated struct BibleImportVerse {
     var poetryIndent: Int? = nil
     var gloss: String = ""
     var extensionsJSON: String? = nil
+    /// The last verse of several printed as one ("16-17" → 17). Kept with the
+    /// verse's extensions, where `BibleVerse.verseEnd` reads it.
+    var verseEnd: Int? {
+        get { VerseSpan.end(in: extensionsJSON) }
+        set { extensionsJSON = VerseSpan.extensions(extensionsJSON, end: newValue) }
+    }
 
     init(verseNumber: Int, text: String, runs: [VerseRun]? = nil,
          footnotes: [BibleFootnote]? = nil, crossReferences: [BibleCrossRef]? = nil,
@@ -145,6 +151,23 @@ nonisolated struct BibleImportVerse {
         self.poetryIndent = poetryIndent
         self.gloss = gloss
         self.extensionsJSON = extensionsJSON
+    }
+}
+
+/// `{"verseEnd": 17}` in a verse's `_extensions`. Not a column of its own: a
+/// new column rewrites the verse table, two million rows in a library of
+/// seventy translations, at the first launch after an update.
+nonisolated enum VerseSpan {
+    static func end(in extensions: String?) -> Int? {
+        guard let extensions, let at = extensions.range(of: "\"verseEnd\":") else { return nil }
+        return Int(extensions[at.upperBound...].drop { $0 == " " }.prefix(while: \.isNumber))
+    }
+
+    static func extensions(_ json: String?, end: Int?) -> String? {
+        var object = (json?.data(using: .utf8)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
+        object["verseEnd"] = end
+        guard !object.isEmpty, let data = try? JSONSerialization.data(withJSONObject: object, options: .sortedKeys) else { return nil }
+        return String(data: data, encoding: .utf8)
     }
 }
 

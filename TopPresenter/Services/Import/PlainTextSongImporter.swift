@@ -4,116 +4,109 @@
 //
 //  Created by Cosmin Calin on 17/06/2026.
 //
+//  A song as anybody types it: stanzas with a blank line between them, some
+//  with a heading („Refren:", "[Chorus]", "2."), some with chords above.
+//
 
 import Foundation
 
-/// Importer for plain-text songs (.txt): blank-line-separated stanzas become sections.
-/// A stanza whose first line is a bracketed/keyword label (e.g. "[Chorus]", "Refren:")
-/// is typed accordingly; everything else is a verse.
 nonisolated final class PlainTextSongImporter: SongImporter {
     let format: SupportedSongFormat = .plainText
 
     func parse(fileURL: URL) async throws -> sending SongImportResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw SongImportError.fileNotFound
-        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { throw SongImportError.fileNotFound }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw SongImportError.emptyFile }
         guard let content = TextFileDecoding.decode(data) else {
             throw SongImportError.parsingFailed("Unreadable text encoding")
         }
-        return Self.parse(content: content, fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
+        let song = Self.parse(content: content, fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
+        guard song.versions.first?.sections.isEmpty == false else { throw SongImportError.noSongsFound }
+        return song
     }
 
     static func parse(content: String, fallbackTitle: String) -> SongImportResult {
-        // Stanzas are separated by a blank line, and a line holding only
-        // spaces or tabs is blank too: such lines used to merge two stanzas.
-        let lines = TextFileDecoding.lines(content)
-        var blocks: [String] = []
-        var current: [String] = []
-        for line in lines {
-            if line.trimmingCharacters(in: .whitespaces).isEmpty {
-                if !current.isEmpty { blocks.append(Self.block(current)); current = [] }
-            } else {
-                current.append(line)
-            }
-        }
-        if !current.isEmpty { blocks.append(Self.block(current)) }
+        // A line of spaces is a blank line too.
+        var stanzas = TextFileDecoding.lines(content)
+            .map { $0.replacingOccurrences(of: "\u{A0}", with: " ") }
+            .split { $0.allSatisfy(\.isWhitespace) }.map(Array.init)
 
-        var sections: [SongImportSection] = []
-        var counters: [String: Int] = [:]
+        // The title typed over the song is the title, not its first verse.
+        if stanzas.count > 1, stanzas[0].count == 1, SongText.key(stanzas[0][0]) == SongText.key(fallbackTitle) { stanzas.removeFirst() }
 
-        for block in blocks {
-            var lines = block.components(separatedBy: "\n")
-            var type = "verse"
-            var explicitLabel = ""
-
-            if let first = lines.first, let detected = detectLabel(first) {
-                type = detected.type
-                explicitLabel = detected.label
-                lines.removeFirst()
-            }
-            let songLines = lines
-                .map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
-                .filter { !$0.isEmpty }
-                .map { SongLine(text: $0) }
-            guard !songLines.isEmpty else { continue }
-
-            let n = (counters[type] ?? 0) + 1
-            counters[type] = n
-            let (key, label) = keyAndLabel(type: type, n: n, explicit: explicitLabel)
-            sections.append(SongImportSection(sectionKey: key, type: type, label: label, order: sections.count, lines: songLines))
-        }
-
-        let version = SongImportVersion(name: "Original", source: "Plain Text", sections: sections)
-        let title = fallbackTitle.isEmpty ? "Untitled" : fallbackTitle
-
+        let outline = SongOutline(units(stanzas.map(songLines)))
+        let version = SongImportVersion(name: "Original", source: "Plain Text", arrangement: outline.arrangement, sections: outline.sections)
         return SongImportResult(
-            title: title, author: "", copyright: "", ccliNumber: "", key: "", tempo: "",
-            songNumber: "", tags: "", verses: [], versions: [version]
-        )
+            title: fallbackTitle.isEmpty ? "Untitled" : fallbackTitle, author: "", copyright: "", ccliNumber: "", key: "",
+            tempo: "", songNumber: "", tags: "", verses: outline.verses, language: SongLanguage.guess(outline.text), versions: [version])
     }
 
-    private static func block(_ lines: [String]) -> String {
-        lines.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private static func detectLabel(_ raw: String) -> (type: String, label: String)? {
-        var s = raw.trimmingCharacters(in: .whitespaces)
-        guard !s.isEmpty else { return nil }
-        // Strip [ ] or trailing :
-        if s.hasPrefix("["), s.hasSuffix("]") { s = String(s.dropFirst().dropLast()) }
-        s = s.trimmingCharacters(in: CharacterSet(charactersIn: ": "))
-        // A label is a label WORD, optionally numbered — nothing else on the line.
-        // Matching by prefix ate real first lines: „Preamărit să fie Domnul"
-        // became a pre-chorus marker and „Coroana vieții" a chorus marker, and
-        // the line itself was dropped.
-        let folded = s.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        //
-        // After the word and its number a repeat marker may follow („Refren x2",
-        // „Chorus (bis)", „Verse 1 (2x)") and a full stop or colon. Requiring
-        // the bare word left those headings in the stanza as its first lyric
-        // line, on the projector, and typed the stanza as a verse.
-        let labelPattern = /(refren|chorus|cor|punte|bridge|pre[- ]?refren|pre[- ]?chorus|strofa|verse|vers|v\.?|final|ending)\s*\.?\s*(\d+)?\s*[.:]?\s*(\(?\s*(x\s*\d+|\d+\s*x|bis)\s*\)?)?\s*[.:]?/
-        guard let match = folded.wholeMatch(of: labelPattern) else { return nil }
-        let word = String(match.1)
-        if word.hasPrefix("pre") { return ("prechorus", "Pre-Chorus") }
-        switch word {
-        case "refren", "chorus", "cor": return ("chorus", "Chorus")
-        case "punte", "bridge": return ("bridge", "Bridge")
-        case "final", "ending": return ("ending", "Ending")
-        default: return ("verse", s)
+    /// Paragraphs → the pieces of the song. A heading begins one also in the
+    /// middle of a paragraph: „R:" under the lines of a verse left the chorus
+    /// inside it.
+    private static func units(_ paragraphs: [[SongLine]]) -> [SongOutline.Unit] {
+        // "1." … are verse numbers when they start at 1; „7. …" alone is a list
+        // item or a date.
+        let numbersVerses = paragraphs.contains { $0.contains { SongHeading($0.text).map { $0.kind == nil && $0.number == 1 } == true } }
+        var units: [SongOutline.Unit] = []
+        var open: SongOutline.Unit?
+        var verse = 0
+        func close() {
+            if let unit = open { units.append(unit) }
+            open = nil
         }
+        /// Songs skip a number now and then, or leave the first verse without.
+        func isVerseNumber(_ number: Int, startsParagraph: Bool) -> Bool {
+            numbersVerses && (startsParagraph || (verse + 1...verse + 3).contains(number))
+        }
+        for paragraph in paragraphs {
+            for (index, line) in paragraph.enumerated() {
+                guard let heading = SongHeading(line.text),
+                      heading.kind != nil || heading.number.map({ isVerseNumber($0, startsParagraph: index == 0) }) == true else {
+                    if open == nil { open = SongOutline.Unit(lines: []) }
+                    open?.lines.append(line)
+                    continue
+                }
+                close()
+                let kind = heading.kind ?? .verse
+                if kind == .verse, let number = heading.number { verse = number }
+                var unit = SongOutline.Unit(lines: [])
+                (unit.kind, unit.number, unit.part, unit.repeats) = (kind, heading.number, heading.part, heading.repeats)
+                if !heading.rest.isEmpty {
+                    let cut = line.text.count - heading.rest.count
+                    unit.lines = [SongLine(text: heading.rest, chords: line.chords.map { SongChord(sym: $0.sym, pos: max($0.pos - cut, 0)) })]
+                }
+                open = unit
+            }
+            // „Refren:" in a paragraph of its own: the words are in the next one,
+            // unless they have been given already and it asks for them again.
+            if let unit = open, unit.lines.isEmpty,
+               !units.contains(where: { $0.kind == unit.kind && !$0.lines.isEmpty && (unit.number == nil || $0.number == unit.number) }) { continue }
+            close()
+        }
+        close()
+        return units
     }
 
-
-    private static func keyAndLabel(type: String, n: Int, explicit: String) -> (String, String) {
-        switch type {
-        case "chorus": return (n == 1 ? "c" : "c\(n)", explicit.isEmpty ? (n == 1 ? "Chorus" : "Chorus \(n)") : explicit)
-        case "bridge": return ("b\(n)", explicit.isEmpty ? "Bridge" : explicit)
-        case "prechorus": return ("p\(n)", "Pre-Chorus")
-        case "ending": return ("e", "Ending")
-        default: return ("v\(n)", explicit.isEmpty ? "Verse \(n)" : explicit)
+    /// Puts a line of chords over the line of words below it.
+    private static func songLines(_ lines: [String]) -> [SongLine] {
+        var out: [SongLine] = []
+        var chords: [SongChord] = []
+        /// Chords with no words under them: an intro, or the end of a verse.
+        func flush() {
+            if !chords.isEmpty { out.append(SongLine(text: "", chords: chords)) }
+            chords = []
         }
+        for line in lines {
+            if let read = ChordLine.read(line) { flush(); chords = read; continue }
+            let leading = line.prefix(while: \.isWhitespace).count
+            let words = line.trimmingCharacters(in: .whitespaces)
+            out.append(SongLine(text: words, chords: chords.map {
+                SongChord(sym: $0.sym, pos: min(max($0.pos - leading, 0), words.count))
+            }))
+            chords = []
+        }
+        flush()
+        return out
     }
 }

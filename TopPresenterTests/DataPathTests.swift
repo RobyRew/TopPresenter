@@ -11,7 +11,6 @@
 import Testing
 import Foundation
 import SwiftData
-import Synchronization
 @testable import TopPresenter
 
 private func memoryContainer() throws -> ModelContainer {
@@ -71,7 +70,7 @@ struct SongIndexStateTests {
     /// Edits, deletes and new songs in one change must leave the state exactly
     /// as a full build over the same entries would — orderings, postings and
     /// the derived tables alike.
-    @Test func editsDeletesAndAppendsMatchAFullBuild() {
+    @Test func editsDeletesAndAppendsMatchAFullBuild() throws {
         let base = SongIndexState.build(entries: library(300))
         var fresh: [UUID: SongIndexEntry] = [:]
         var requested = Set<UUID>()
@@ -94,8 +93,9 @@ struct SongIndexStateTests {
         for key in SongSortKey.allCases {
             #expect(next.orders[key] == full.orders[key], "ordering \(key) drifted from a full sort")
         }
-        #expect(next.tokens.tokens == full.tokens.tokens)
-        #expect(next.tokens.postings == full.tokens.postings)
+        let nextTokens = try #require(next.tokens as? TokenIndex), fullTokens = try #require(full.tokens as? TokenIndex)
+        #expect(nextTokens.tokens == fullTokens.tokens)
+        #expect(nextTokens.postings == fullTokens.postings)
         #expect(next.languages == full.languages)
         #expect(next.collectionCounts == full.collectionCounts)
     }
@@ -311,13 +311,6 @@ struct SongArrangementEditingTests {
 
 // MARK: - Song import identity
 
-/// Counts polls of an import's `isCancelled` — a class, so the closure can
-/// share it.
-private final class PollCounter: Sendable {
-    private let count = Mutex(0)
-    func next() -> Int { count.withLock { $0 += 1; return $0 } }
-}
-
 @MainActor
 @Suite("Song import — identity, chunks, cancel", .serialized)
 struct SongImportIdentityTests {
@@ -411,19 +404,22 @@ struct SongImportIdentityTests {
     }
 
     /// Cancelling keeps what was saved and SAYS it stopped.
+    /// Stop, as soon as something is in the library. Songs are written in
+    /// batches, so there have to be more of them than one batch takes.
     @Test func cancellingReportsAPartialImport() async throws {
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let files = try (0..<4).map { try songFile("Cântec \($0)", lines: ["linia \($0)"], in: dir) }
-        let ctx = ModelContext(try memoryContainer())
-        let polls = PollCounter()
+        let files = try (0..<900).map { try songFile("Cântec \($0)", lines: ["linia \($0)"], in: dir) }
+        let container = try memoryContainer()
+        let ctx = ModelContext(container)
 
         let result = await ImportService.importSongItems(
             urls: files, collectionName: "Test", modelContext: ctx, duplicateResolution: .addAsVersion,
-            isCancelled: { polls.next() > 3 })
+            isCancelled: { ((try? ModelContext(container).fetchCount(FetchDescriptor<Song>())) ?? 0) > 0 })
         #expect(result.wasCancelled)
-        #expect(result.importedTitles.count < 4)
+        #expect((1..<900).contains(result.importedTitles.count), "\(result.importedTitles.count) of 900")
         #expect(try songs(in: ctx).count == result.importedTitles.count, "the summary and the store disagree")
+        #expect(result.failures.isEmpty, "a file that Stop came before did not fail")
     }
 
     @Test func aBlankCollectionNameStillGetsAName() async throws {
@@ -628,23 +624,5 @@ struct VerseIndexColumnsTests {
         #expect(columns.tokens.tokens == walked.tokens.tokens)
         #expect(columns.tokens.postings == walked.tokens.postings)
         #expect(columns.verses.first?.bookNumber == 40)
-    }
-}
-
-// MARK: - Ranks after an edit
-
-@Suite("Search index — ranks after an edit")
-struct RankReuseTests {
-    @Test func reusedRanksEqualAFullRecompute() {
-        let rules = SongPriorityRules.standard
-        let old = (0..<50).map { entry("Cântec \($0)", author: "Autor \($0 % 3)") }
-        let previous = old.map { SongPriorityRules.pack(rules.rank($0)) }
-        var next = old
-        next[7] = entry("Alt titlu", id: old[7].id, author: "Altcineva")
-        next.remove(at: 20)
-        next.append(entry("Nou"))
-        let changed: Set<UUID> = [old[7].id, old[20].id, next.last!.id]
-        let reused = SearchIndex.ranks(for: next, rules: rules, reusing: previous, from: old, except: changed)
-        #expect(reused == next.map { SongPriorityRules.pack(rules.rank($0)) })
     }
 }

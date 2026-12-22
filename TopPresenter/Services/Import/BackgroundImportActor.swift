@@ -113,7 +113,7 @@ actor BackgroundImportActor {
         resolution: SongDuplicateResolution,
         onProgress: @escaping @MainActor @Sendable (Double, String) -> Void = { _, _ in },
         isCancelled: @escaping @Sendable () -> Bool = { false }
-    ) async -> ImportService.SongImportSummary {
+    ) async -> SongImportReport {
         let modelContext = ModelContext(modelContainer)
         modelContext.autosaveEnabled = false
         let batch = await ImportService.importSongItems(
@@ -127,6 +127,6 @@ actor BackgroundImportActor {
                 Task { @MainActor in onProgress(fraction, note) }
             }
         )
-        return batch.sendableSummary
+        return batch.report
     }
 }

@@ -95,7 +95,9 @@ enum SessionItemDraft {
 // MARK: - Present-time resolution result
 
 enum SessionResolution {
-    case bible(text: String, reference: String, translationName: String, moduleID: UUID?)
+    case bible(BiblePassage)
+    /// The words saved with the item, when the library does not have the passage.
+    case savedPassage(text: String, reference: String, translation: String)
     case song(Song, version: SongVersion?)
     case media(MediaItem)
     case text(title: String, content: String)

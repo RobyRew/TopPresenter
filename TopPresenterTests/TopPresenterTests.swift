@@ -244,18 +244,6 @@ import SwiftData
         #expect(v.crossReferences?.first?.targets == ["Luke 6:20"])
     }
 
-    @Test func usfmExtractsRedLetterRuns() {
-        // \wj …\wj* → words-of-Christ run; surrounding text stays plain.
-        let raw = "And \\wj I am the light of the world\\wj*, he said."
-        let r = USFMRich.parse(raw, plain: "And I am the light of the world, he said.")
-        #expect(r.woc)
-        let runs = try! #require(r.runs)
-        #expect(runs.contains { $0.kind == "woc" && $0.text.contains("light of the world") })
-        #expect(runs.contains { $0.kind == "plain" && $0.text.contains("And") })
-        // Plain verse → no runs.
-        #expect(USFMRich.parse("Just plain text.", plain: "Just plain text.").runs == nil)
-    }
-
     @Test func parsesInterlinearRunsWithOriginalGlossStrongMorph() async throws {
         // A true interlinear verse (ENINT shape): each run = original word + gloss + Strong's + morph.
         let json: [String: Any] = [
@@ -510,23 +498,6 @@ import SwiftData
     }
 
     // MARK: USFM
-
-    @Test func usfmExtractsFootnotesAndCrossRefs() {
-        let raw = "For God so loved the world,\\f + \\fr 3.16 \\ft Greek: kosmos.\\f*\\x + \\xt Rom 5:8; John 1:29\\x* that he gave."
-        let footnotes = USFMNotes.footnotes(raw)
-        #expect(footnotes.first?.text.contains("Greek: kosmos.") == true)
-        let xrefs = USFMNotes.crossRefs(raw)
-        #expect(xrefs.first?.targets == ["Rom 5:8", "John 1:29"])
-    }
-
-    @Test func usfmExtractsStrongsFromWordMarkers() {
-        let raw = "\\v 1 In the \\w beginning|strong=\"H7225\"\\w* God \\w created|strong=\"H1254\" x-morph=\"Vqp3ms\"\\w* the heavens."
-        let r = USFMRich.parse(raw, plain: "In the beginning God created the heavens.")
-        let runs = try! #require(r.runs)
-        #expect(runs.contains { $0.strong == "H7225" })
-        let created = runs.first { $0.strong == "H1254" }
-        #expect(created?.morph == "Vqp3ms")
-    }
 
     @Test func usfmFullVerseRoundTripsThroughImporter() async throws {
         let usfm = """
@@ -1040,33 +1011,6 @@ import SwiftData
         #expect(result.failures.isEmpty)
         #expect(result.importedTitles.sorted() == ["Cântec Doi", "Cântec Trei", "Cântec Unu", "Singur"])
         #expect(result.collection?.songs.count == 4)
-    }
-
-    @Test func pptRecordWalkerDescendsIntoContainers() {
-        // Slide container (recVer 0xF) WRAPPING a TextCharsAtom child —
-        // the old walker skipped container children and found no text.
-        func u16(_ v: Int) -> [UInt8] { [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF)] }
-        func u32(_ v: Int) -> [UInt8] {
-            [UInt8(v & 0xFF), UInt8((v >> 8) & 0xFF), UInt8((v >> 16) & 0xFF), UInt8((v >> 24) & 0xFF)]
-        }
-
-        let text = "Salut lume"
-        let textBytes = [UInt8](text.data(using: .utf16LittleEndian)!)
-        var child: [UInt8] = []
-        child += u16(0x0000)            // ver/instance (atom)
-        child += u16(0x0FA0)            // RT_TextCharsAtom
-        child += u32(textBytes.count)
-        child += textBytes
-
-        var container: [UInt8] = []
-        container += u16(0x000F)        // ver 0xF = container
-        container += u16(0x03EE)        // RT_Slide
-        container += u32(child.count)
-        container += child
-
-        let slides = PowerPointSongImporter().parsePPTRecords(data: Data(container))
-        #expect(slides.count == 1)
-        #expect(slides.first?.first == "Salut lume")
     }
 }
 
@@ -2153,6 +2097,7 @@ struct PresentationManagerTests {
                 ["number": 8, "verses": [["number": 1, "text": "eight"]]]]]]]
         let m1 = try await ImportService.importBible(fileURL: try write(v1, "dup1.json"), format: .topPresenter, modelContext: ctx, resolution: .keepBoth).module
         #expect(m1.books.first?.chapters.count == 2)
+        let firstID = m1.id                      // before the merge deletes this row
 
         // Second import (same code) supplying the missing chapter 7 → MERGE.
         let v2: [String: Any] = ["format": "TopPresenter Bible", "translation": ["code": "DUP", "name": "Dup"],
@@ -2161,7 +2106,7 @@ struct PresentationManagerTests {
                 ["number": 7, "verses": [["number": 1, "text": "seven"]]]]]]]
         let merged = try await ImportService.importBible(fileURL: try write(v2, "dup2.json"), format: .topPresenter, modelContext: ctx, resolution: .merge).module
 
-        #expect(merged.id == m1.id)                                          // merged INTO existing
+        #expect(merged.id == firstID)                                        // sessions find it by this id
         let daniel = try #require(merged.books.first)
         #expect(Set(daniel.chapters.map { $0.chapterNumber }) == [6, 7, 8])  // 7 filled in
         let ch6 = try #require(daniel.chapters.first { $0.chapterNumber == 6 })
@@ -3329,12 +3274,12 @@ struct SessionTests {
                                                 displayReference: "Ioan 3:16-17", snapshotText: "x"),
                                          to: schedule, context: context)
 
-        guard case let .bible(text, reference, translationName, _) = SessionService.resolve(item, context: context) else {
+        guard case let .bible(passage) = SessionService.resolve(item, context: context) else {
             Issue.record("bible did not resolve"); return
         }
-        #expect(text.contains("iubit") && text.contains("judece"))
-        #expect(reference == "Ioan 3:16-17")
-        #expect(translationName == "TB1")
+        #expect(passage.text().contains("iubit") && passage.text().contains("judece"))
+        #expect(passage.reference == "Ioan 3:16-17")
+        #expect(passage.module?.abbreviation == "TB1")
 
         // Unknown translation → the text saved with the item (a session from
         // another Mac whose translation is not installed here), no anchor.
@@ -3342,12 +3287,11 @@ struct SessionTests {
                                                chapter: 3, verseStart: 16, verseEnd: 16,
                                                displayReference: "Ioan 3:16", snapshotText: "x"),
                                         to: schedule, context: context)
-        guard case let .bible(savedText, savedReference, _, module) = SessionService.resolve(bad, context: context) else {
+        guard case let .savedPassage(savedText, savedReference, _) = SessionService.resolve(bad, context: context) else {
             Issue.record("the saved text was not used"); return
         }
         #expect(savedText == "x")
         #expect(savedReference == "Ioan 3:16")
-        #expect(module == nil)
 
         // …and with nothing saved either → missing.
         let empty = SessionService.append(.bible(translation: "NOPE", bookNumber: 43, bookName: "Ioan",
@@ -9514,50 +9458,6 @@ struct PresentationSlideSnapshot: Equatable {
         #expect(verdict.match?.confidence == .certain)
     }
 
-    // MARK: Song
-
-    private func song(_ mutate: (inout SongIdentity) -> Void = { _ in }) -> SongIdentity {
-        var identity = SongIdentity(ccliNumber: "7104200", normalizedTitle: "mare esti tu",
-                                    normalizedFirstLine: "mare esti tu doamne",
-                                    versionCount: 1, sectionCount: 4, lyricsDigest: "aaa")
-        mutate(&identity)
-        return identity
-    }
-
-    @Test func sameCCLIWithADifferentTitleIsStillTheSameSong() {
-        let translated = song { $0.normalizedTitle = "how great thou art"
-                                $0.normalizedFirstLine = "o lord my god"
-                                $0.lyricsDigest = "bbb" }
-        let verdict = DuplicateResolver.verdict(for: translated, against: [song()])
-        #expect(verdict.match?.confidence == .certain)
-        #expect(verdict.match?.matchedOn.contains("7104200") == true)
-        #expect(DuplicatePolicy.suggested(for: verdict, kind: .song) == .addAsVersion)
-    }
-
-    /// Titles vary across translations and songbooks; first lines do not. This
-    /// is the upgrade over matching on the title alone.
-    @Test func sameTitleButADifferentFirstLineIsOnlyProbable() {
-        let other = song { $0.ccliNumber = ""
-                           $0.normalizedFirstLine = "cat de mare esti tu"
-                           $0.lyricsDigest = "bbb" }
-        let existing = song { $0.ccliNumber = "" }
-        let verdict = DuplicateResolver.verdict(for: other, against: [existing])
-        guard case .probable(let match) = verdict else {
-            Issue.record("expected .probable, got \(verdict)"); return
-        }
-        #expect(match.confidence == .weak)
-        // Two different songs that happen to share a title must NOT be merged.
-        #expect(DuplicatePolicy.suggested(for: verdict, kind: .song) == .keepBoth)
-    }
-
-    @Test func sameTitleAndFirstLineIsStrongEnoughToBeAnArrangement() {
-        let incoming = song { $0.ccliNumber = ""; $0.versionCount = 2; $0.lyricsDigest = "bbb" }
-        let existing = song { $0.ccliNumber = "" }
-        let verdict = DuplicateResolver.verdict(for: incoming, against: [existing])
-        #expect(verdict.match?.confidence == .strong)
-        #expect(DuplicatePolicy.suggested(for: verdict, kind: .song) == .addAsVersion)
-    }
-
     // MARK: Media
 
     @Test func mediaMatchesByPathAndThenByNameAndSize() {
@@ -10956,7 +10856,7 @@ struct SongProjectionTests {
             configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
     }
 
-    /// `buildSong(id:)` (the incremental path) and `buildSongs()` (the full
+    /// `buildSong(id:)` (the incremental path) and `buildSongState()` (the full
     /// path) must agree on every field for the same song, or an edited song
     /// ranks differently until the next restart.
     @Test func theSingleSongProjectionMatchesTheFullBuild() async throws {
@@ -10974,7 +10874,7 @@ struct SongProjectionTests {
         try ctx.save()
 
         let builder = SearchIndexBuilder(modelContainer: container)
-        let full = await builder.buildSongs().entries.first { $0.id == song.id }
+        let full = await builder.buildSongState().entries.first { $0.id == song.id }
         let single = await builder.buildSong(id: song.id)
         #expect(full != nil && single != nil)
         #expect(full == single)

@@ -297,17 +297,15 @@ nonisolated struct BibleIdentity: DuplicateComparable, Equatable {
     var name = ""
     var bookCount = 0
     var verseCount = 0
-    /// The module's SHAPE plus a few of its words: one entry per chapter
-    /// (book, chapter, verse count), then the text of three verses that exist
-    /// in essentially every edition.
-    ///
-    /// The shape half is not optional. Counting books and verses alone called
-    /// two modules identical whenever they happened to total the same — a
-    /// partial Daniel 6+8 and a partial Daniel 6+7 have one book and two verses
-    /// each — and "identical" means "skip silently", so the second module would
-    /// have been dropped without a word. Per-chapter counts are as cheap as the
-    /// verse count, which already walks the whole module.
+    /// Every verse's number and words.
     var contentDigest = ""
+    /// Styles, notes, references and headings.
+    var detailsDigest = ""
+
+    mutating func describe(_ content: BibleContentDigest) {
+        (bookCount, verseCount) = (content.books, content.verses)
+        (contentDigest, detailsDigest) = (content.wordsDigest, content.detailsDigest)
+    }
 
     func identityMatch(with other: Self) -> (matchedOn: String, confidence: DuplicateConfidence)? {
         if !contentID.isEmpty, contentID == other.contentID {
@@ -344,48 +342,8 @@ nonisolated struct BibleIdentity: DuplicateComparable, Equatable {
             out.append(String(localized: "the same number of books and verses, but different content",
                               comment: "Duplicate difference"))
         }
-        return out
-    }
-}
-
-// MARK: - Song
-
-nonisolated struct SongIdentity: DuplicateComparable, Equatable {
-    var ccliNumber = ""
-    var normalizedTitle = ""
-    /// The strongest cheap signal there is. Titles vary across translations and
-    /// songbooks; first lines do not.
-    var normalizedFirstLine = ""
-    var versionCount = 0
-    var sectionCount = 0
-    var lyricsDigest = ""
-
-    func identityMatch(with other: Self) -> (matchedOn: String, confidence: DuplicateConfidence)? {
-        if !ccliNumber.isEmpty, ccliNumber == other.ccliNumber {
-            return (String(localized: "CCLI \(ccliNumber)", comment: "Duplicate match reason"), .certain)
-        }
-        if !normalizedTitle.isEmpty, normalizedTitle == other.normalizedTitle {
-            if !normalizedFirstLine.isEmpty, normalizedFirstLine == other.normalizedFirstLine {
-                return (String(localized: "the title and the first line",
-                               comment: "Duplicate match reason"), .strong)
-            }
-            return (String(localized: "the title only", comment: "Duplicate match reason"), .weak)
-        }
-        return nil
-    }
-
-    func differences(from other: Self) -> [String] {
-        var out: [String] = []
-        if lyricsDigest != other.lyricsDigest {
-            out.append(String(localized: "the lyrics differ", comment: "Duplicate difference"))
-        }
-        if versionCount != other.versionCount {
-            out.append(String(localized: "\(versionCount) arrangements against \(other.versionCount)",
-                              comment: "Duplicate difference"))
-        }
-        if sectionCount != other.sectionCount, versionCount == other.versionCount {
-            out.append(String(localized: "\(sectionCount) sections against \(other.sectionCount)",
-                              comment: "Duplicate difference"))
+        if out.isEmpty, detailsDigest != other.detailsDigest {
+            out.append(String(localized: "the same words, with other notes, headings or markings", comment: "Duplicate difference"))
         }
         return out
     }

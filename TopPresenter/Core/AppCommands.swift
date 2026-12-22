@@ -283,6 +283,11 @@ nonisolated extension Notification.Name {
     /// SearchIndex listens and schedules a debounced background rebuild.
     static let libraryDidChange = Notification.Name("TopPresenter.libraryDidChange")
 
+    /// A new edition of a Bible has taken over the "id" in `userInfo`, and the
+    /// one it replaces ("old", a `PersistentIdentifier`) is about to be deleted.
+    /// Posted on the main thread and answered before the deletion.
+    static let bibleWillBeReplaced = Notification.Name("TopPresenter.bibleWillBeReplaced")
+
     /// `userInfo` key on `.libraryDidChange`: the `ImportKind` raw values that
     /// actually changed. Absent means "assume everything", which is what every
     /// poster did before and what any future one gets for free.

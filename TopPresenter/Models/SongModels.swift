@@ -288,8 +288,8 @@ extension Song {
         }
         if lyrics.isEmpty { lyrics = sortedVerses.map(\.text) }
         searchText = Song.makeSearchText(
-            title: title, titles: titles, author: author, authorWords: authorWords,
-            songNumber: songNumber, songbookNumber: songbookNumber,
+            title: title, titles: titles + versions.map(\.displayTitle).filter { !$0.isEmpty && $0 != title },
+            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber,
             lyrics: lyrics.joined(separator: " "))
     }
 }

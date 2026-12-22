@@ -74,7 +74,7 @@ struct MainControlView: View {
             // Bible - (RO) EDC100 - <Book Ch:Vv>  (lang prefix + reference when selected)
             let version = lang.isEmpty ? versionBase : "(\(lang)) \(versionBase)"
             let ref = BibleBookLocalization
-                .localizedReference(libraryManager.selectedVersesReference)
+                .localizedReference(libraryManager.selectedPassage?.reference ?? "")
                 .trimmingCharacters(in: .whitespaces)
             let detail = ref.isEmpty ? version : "\(version) - \(ref)"
             return titled(detail)

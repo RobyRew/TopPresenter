@@ -127,10 +127,10 @@ struct RealLibraryPerformanceTests {
         // What every un-annotated `.libraryDidChange` used to trigger — and what
         // the browser cannot show anything without.
         let builder = SearchIndexBuilder(modelContainer: container)
-        var payload: SearchIndexBuilder.SongsPayload!
+        var payload: SongIndexState!
         await report.addAsync("Song index build (all songs)", runs: 3,
                               note: "was re-run after ANY library edit") {
-            payload = await builder.buildSongs()
+            payload = await builder.buildSongState()
         }
         let entries = payload.entries
         let tokens = payload.tokens
@@ -521,19 +521,23 @@ struct RealLibraryIndexPhases {
 
         // 5. the two whole builds, and their equivalence
         let builder = SearchIndexBuilder(modelContainer: container)
-        var walked: SearchIndexBuilder.SongsPayload!
-        var columned: SearchIndexBuilder.SongsPayload!
-        let tw = await clock.measure { walked = await builder.buildSongsByWalking() }
-        row("5a buildSongs — SwiftData walk (old)", tw)
-        let tc = try await clock.measure { columned = try await builder.buildSongsFromColumns() }
-        row("5b buildSongs — Core Data columns (new)", tc)
+        var walked: SongIndexState!
+        var columned: SongIndexState!
+        let tw = await clock.measure { walked = await builder.buildSongState() }
+        row("5a song index — SwiftData walk (in-memory path)", tw)
+        let catalog = try #require(SongCatalog(container: container))
+        await catalog.reset()
+        let tc = try await clock.measure { columned = try await catalog.sync()?.state }
+        row("5b song index — catalogue on disk, from nothing", tc)
+        let tl = try await clock.measure { _ = try await #require(SongCatalog(container: container)).load() }
+        row("5c song index — catalogue on disk, as at launch", tl)
         let a = Dictionary(uniqueKeysWithValues: walked.entries.map { ($0.id, $0) })
         let b = Dictionary(uniqueKeysWithValues: columned.entries.map { ($0.id, $0) })
         #expect(a.count == b.count, "the two builds see different song counts")
         var mismatches: [String] = []
         for (id, x) in a {
             guard let y = b[id] else { mismatches.append("missing \(id)"); continue }
-            if x != y {
+            if !x.sameRow(as: y) {
                 var diffs: [String] = []
                 if x.title != y.title { diffs.append("title") }
                 if x.author != y.author { diffs.append("author") }
@@ -545,7 +549,6 @@ struct RealLibraryIndexPhases {
                 if x.verified != y.verified { diffs.append("verified") }
                 if x.modifiedDate != y.modifiedDate { diffs.append("modifiedDate") }
                 if x.firstLine != y.firstLine { diffs.append("firstLine") }
-                if x.blob != y.blob { diffs.append("blob") }
                 if x.songKey != y.songKey { diffs.append("songKey") }
                 if x.sourceFormat != y.sourceFormat { diffs.append("sourceFormat") }
                 if x.webHost != y.webHost { diffs.append("webHost") }
@@ -556,8 +559,14 @@ struct RealLibraryIndexPhases {
             }
         }
         #expect(mismatches.isEmpty, "column build differs from walk for \(mismatches.count) songs, e.g. \(mismatches.prefix(3))")
-        row("5c equivalence: \(mismatches.isEmpty ? "IDENTICAL" : "\(mismatches.count) differ")", .zero)
-        #expect(walked.tokens.tokens == columned.tokens.tokens)
+        row("5d equivalence: \(mismatches.isEmpty ? "IDENTICAL" : "\(mismatches.count) differ")", .zero)
+        for query in ["isus", "domnul", "sla", "12", "mare esti"] {
+            let toks = searchTokens(query)
+            func ids(_ state: SongIndexState) -> Set<UUID> {
+                Set((PaletteSearch.matchTokens(toks, index: state.tokens) ?? []).map { state.entries[Int($0)].id })
+            }
+            #expect(ids(walked) == ids(columned), "„\(query)” finds other songs on disk than in memory")
+        }
         #expect(walked.languages == columned.languages)
 
         print("\n\(out)\n")
@@ -578,7 +587,7 @@ struct RealLibrarySearchPhases {
         let url = try #require(RealLibraryPerformanceTests.storeURL)
         let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
                                            configurations: [ModelConfiguration(url: url)])
-        let payload = await SearchIndexBuilder(modelContainer: container).buildSongs()
+        let payload = await SearchIndexBuilder(modelContainer: container).buildSongState()
         let songs = payload.entries, tokens = payload.tokens
         let rules = SongPriorityRules.standard
         let ranks = songs.map { SongPriorityRules.pack(rules.rank($0)) }
@@ -641,5 +650,18 @@ struct RealLibrarySearchPhases {
             try out.write(to: o.deletingLastPathComponent().appendingPathComponent("search-phases.md"),
                           atomically: true, encoding: .utf8)
         }
+    }
+}
+
+private extension SongIndexEntry {
+    /// Equal in everything a list or a search shows. The catalogue keeps the
+    /// searched text in its file, not in the entry.
+    func sameRow(as other: SongIndexEntry) -> Bool {
+        id == other.id && title == other.title && author == other.author && language == other.language
+            && songNumber == other.songNumber && songbookName == other.songbookName && collectionID == other.collectionID
+            && collectionName == other.collectionName && versionCount == other.versionCount && hasMedia == other.hasMedia
+            && verified == other.verified && modifiedDate == other.modifiedDate && firstLine == other.firstLine
+            && songKey == other.songKey && sourceFormat == other.sourceFormat && webHost == other.webHost
+            && foldedTitle == other.foldedTitle
     }
 }

@@ -4,257 +4,169 @@
 //
 //  Created by Cosmin Calin on 14/03/2026.
 //
+//  Zefania XML: XMLBIBLE > BIBLEBOOK bnumber > CHAPTER cnumber > VERS vnumber,
+//  with CAPTION, PROLOG and REMARK beside the verses and STYLE, GRAM, NOTE and
+//  XREF inside them. Files are written with every mix of upper and lower case.
+//
 
 import Foundation
 
-/// Importer for Zefania XML format Bibles.
-/// Maps the full Zefania feature set into the GOAT model: `<CAPTION>`→headings,
-/// `<NOTE>`→footnotes, `<XREF>`→cross-references, red `<STYLE>`→words-of-Christ runs,
-/// `<gr str>`→Strong's numbers, and `<INFORMATION>`→module metadata.
 nonisolated final class ZefaniaBibleImporter: BibleImporter {
     let format: SupportedBibleFormat = .zefaniaXML
 
     func parse(fileURL: URL) async throws -> BibleImportResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw BibleImportError.fileNotFound
-        }
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { throw BibleImportError.fileNotFound }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw BibleImportError.emptyFile }
 
-        let delegate = ZefaniaParserDelegate()
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-
-        guard parser.parse() else {
-            let errorDesc = parser.parserError?.localizedDescription ?? "Unknown error"
-            throw BibleImportError.parsingFailed(errorDesc)
+        let reader = ZefaniaReader()
+        try reader.read(data)
+        guard !reader.books.isEmpty else {
+            throw BibleImportError.invalidFormat(String(localized: "No books found in Zefania file", comment: "Import error"))
         }
-        guard !delegate.books.isEmpty else {
-            throw BibleImportError.invalidFormat("No books found in Zefania file")
+        let info = reader.information
+        var result = BibleImportResult(
+            moduleName: info["title"] ?? reader.name ?? fileURL.deletingPathExtension().lastPathComponent,
+            abbreviation: info["identifier"] ?? "",
+            language: info["language"] ?? "",               // told from the names and the text
+            description: info["description"] ?? "",
+            books: reader.books)
+        result.copyright = info["rights"] ?? ""
+        result.textSource = info["source"] ?? ""
+        result.year = info["date"].flatMap { date in
+            date.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.first { (1000...2999).contains($0) }
         }
-
-        return BibleImportResult(
-            moduleName: delegate.bibleName.isEmpty ? fileURL.deletingPathExtension().lastPathComponent : delegate.bibleName,
-            abbreviation: delegate.abbreviation,
-            language: delegate.language.isEmpty ? "en" : delegate.language,
-            description: delegate.bibleDescription,
-            books: delegate.books,
-            copyright: delegate.copyright,
-            year: delegate.year,
-            hasWordsOfChrist: delegate.hasAnyWoc,
-            hasStrongs: delegate.hasAnyStrong
-        )
+        let verses = result.books.lazy.flatMap(\.chapters).flatMap(\.verses)
+        result.hasWordsOfChrist = verses.contains(where: \.hasWordsOfChrist)
+        result.hasStrongs = verses.contains { $0.runs?.contains { $0.strong != nil } == true }
+        return result
     }
 }
 
-// MARK: - Zefania XML Parser Delegate
-// nonisolated with its importer: the parse runs off the main thread.
-nonisolated private final class ZefaniaParserDelegate: NSObject, XMLParserDelegate {
-    var bibleName = ""
-    var abbreviation = ""
-    var language = ""
-    var bibleDescription = ""
-    var copyright = ""
-    var year: Int?
-    var hasAnyWoc = false
-    var hasAnyStrong = false
-    var books: [BibleImportBook] = []
-
-    private var currentBookNumber = 0
-    private var currentBookSname = ""
-    private var currentBookName = ""
-    private var currentChapterNumber = 0
-    private var currentVerseNumber = 0
-
-    private var chapters: [BibleImportChapter] = []
-    private var verses: [BibleImportVerse] = []
-    private var pendingHeadings: [BibleHeading] = []
-
+nonisolated private final class ZefaniaReader: BibleXMLReader {
+    private(set) var name: String?
+    private(set) var information: [String: String] = [:]
     private var isInInformation = false
-    private var infoBuffer = ""
 
-    // Verse parsing state
-    private var inVerse = false
-    private var verseText = ""
-    private var runs: [VerseRun] = []
-    private var runText = ""
-    private var runKind = "plain"
-    private var runStrong: String?
-    private var styleRedDepth = 0
-    private var inNote = false
-    private var noteText = ""
-    private var footnotes: [BibleFootnote] = []
-    private var inXref = false
-    private var xrefText = ""
-    private var xrefs: [BibleCrossRef] = []
-    private var inCaption = false
-    private var captionVref = 1
-    private var captionText = ""
+    private struct OpenBook { var number: Int; var name: String; var short: String }
+    private var book: OpenBook?
+    /// CAPTION, PROLOG and REMARK say which verse they belong to.
+    private var beside: [(name: String, verse: Int?)] = []
+    private var pending: [(text: String, level: Int, verse: Int)] = []
+    private var remarks: [(text: String, verse: Int)] = []
+    private var references: [String] = []
 
-    private func flushRun() {
-        if !runText.isEmpty {
-            runs.append(VerseRun(text: runText, kind: runKind, strong: runStrong))
-            if runKind == "woc" { hasAnyWoc = true }
-            if runStrong != nil { hasAnyStrong = true }
-            runText = ""
-        }
+    override func reset() {
+        super.reset()
+        name = nil; information = [:]; isInInformation = false; book = nil; beside = []; pending = []; remarks = []; references = []
     }
 
-    private func isRedStyle(_ a: [String: String]) -> Bool {
-        let s = ((a["css"] ?? "") + " " + (a["fs"] ?? "") + " " + (a["id"] ?? "") + " " + (a["class"] ?? "")).lowercased()
-        if s.contains("wordsofjesus") || s.contains("jesus") || s.contains("words-of-christ") || s.contains("cl_wj") { return true }
-        if s.contains("red") || s.contains("#ff0000") || s.contains("#f00") || s.contains("#cc0000") || s.contains("#e30") { return true }
-        return false
-    }
-
-    func parser(_ parser: XMLParser, didStartElement elementName: String, namespaceURI: String?,
-                qualifiedName qName: String?, attributes a: [String: String] = [:]) {
-        func attr(_ k: String) -> String? { a[k] ?? a[k.uppercased()] ?? a[k.lowercased()] }
-
-        switch elementName.lowercased() {
+    override func start(_ name: String, _ raw: [String: String]) -> Effect {
+        let a = Dictionary(raw.map { ($0.key.lowercased(), $0.value) }, uniquingKeysWith: { first, _ in first })
+        if isInInformation { return .capture }
+        switch name {
         case "xmlbible":
-            bibleName = attr("biblename") ?? ""
+            self.name = a["biblename"].flatMap { $0.isEmpty ? nil : $0 }
+            return .none
         case "information":
             isInInformation = true
+            return .then { [unowned self] in isInInformation = false }
         case "biblebook":
-            currentBookNumber = Int(attr("bnumber") ?? "") ?? 0
-            currentBookSname = attr("bsname") ?? ""
-            currentBookName = (attr("bname") ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
-            chapters = []
+            finishBook()
+            book = OpenBook(number: Int(a["bnumber"] ?? "") ?? 0, name: BibleChapterBuilder.tidy(a["bname"] ?? ""), short: a["bsname"] ?? "")
+            return .then { [unowned self] in finishBook() }
         case "chapter":
-            currentChapterNumber = Int(attr("cnumber") ?? "") ?? 0
-            verses = []
-            pendingHeadings = []
-            currentVerseNumber = 0      // a caption before verse 1 belongs to verse 1
-        case "vers":
-            currentVerseNumber = Int(attr("vnumber") ?? "") ?? 0
-            inVerse = true
-            verseText = ""; runs = []; runText = ""; runKind = "plain"; runStrong = nil; styleRedDepth = 0
-            footnotes = []; xrefs = []
-        case "caption":
-            inCaption = true; captionText = ""
-            captionVref = Int(attr("vref") ?? "") ?? (currentVerseNumber > 0 ? currentVerseNumber + 1 : 1)
-        case "note":
-            if inVerse { inNote = true; noteText = "" }
+            finishChapter()
+            builder = BibleChapterBuilder(number: Int(a["cnumber"] ?? "") ?? (chapters.last?.chapterNumber ?? 0) + 1)
+            return .then { [unowned self] in endChapter() }
+        case "vers", "verse":
+            let number = Int(a["vnumber"] ?? "") ?? (builder?.currentVerse ?? 0) + 1
+            standBefore(number)
+            builder?.startVerse(number, through: a["enumber"].flatMap { Int($0) })
+            for remark in remarks where remark.verse == number { builder?.footnote(remark.text) }
+            remarks.removeAll { $0.verse == number }
+            return .then { [unowned self] in builder?.endVerse() }
+
+        case "caption", "prolog", "remark":
+            beside.append((name, a["vref"].flatMap { Int($0) }))
+            return .capture
+        case "note": return .capture
         case "xref":
-            if inVerse {
-                inXref = true; xrefText = ""
-                let scope = attr("fscope") ?? attr("mscope") ?? ""
-                let targets = scope.split(whereSeparator: { $0 == ";" || $0 == "," || $0 == "|" })
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-                if !targets.isEmpty { xrefs.append(BibleCrossRef(targets: targets)) }
-            }
-        case "style":
-            if inVerse, isRedStyle(a) { flushRun(); runKind = "woc"; styleRedDepth += 1 }
-        case "gr":
-            if inVerse { flushRun(); runStrong = attr("str") ?? attr("strong") }
-        case "br":
-            if inVerse { verseText += " "; runText += " " }
-        default:
-            break
+            references = (a["fscope"] ?? a["mscope"] ?? "").split(whereSeparator: { ";,|".contains($0) })
+                .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+            return .capture
+        case "style": return Self.isRed(a) ? .style("woc") : .none
+        case "gram", "gr": return .word(VerseStyle(strong: strong(a["str"] ?? a["strong"]), morph: a["rmac"] ?? a["morph"]))
+        case "br", "div", "p": lineBreak(); return .none
+        default: return .none
         }
-        infoBuffer = ""
     }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if inNote { noteText += string }
-        else if inXref { xrefText += string }
-        else if inCaption { captionText += string }
-        else if inVerse { verseText += string; runText += string }
-        else if isInInformation { infoBuffer += string }
-    }
-
-    func parser(_ parser: XMLParser, didEndElement elementName: String, namespaceURI: String?, qualifiedName qName: String?) {
-        let info = infoBuffer.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        switch elementName.lowercased() {
-        case "information": isInInformation = false
-        case "title": if isInInformation && !info.isEmpty { bibleName = info }
-        case "language": if isInInformation { language = info }
-        case "description": if isInInformation { bibleDescription = info }
-        case "identifier": if isInInformation && !info.isEmpty { abbreviation = info }
-        case "rights": if isInInformation { copyright = info }
-        case "date": if isInInformation, let y = Int(info.prefix(4)) { year = y }
-
-        case "caption":
-            inCaption = false
-            let txt = captionText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if currentChapterNumber > 0, !txt.isEmpty {
-                pendingHeadings.append(BibleHeading(beforeVerse: captionVref, level: 1, text: txt))
+    override func captured(_ name: String, _ text: String) {
+        if isInInformation {
+            let text = BibleChapterBuilder.tidy(text)
+            if !text.isEmpty, information[name] == nil { information[name] = text }
+            return
+        }
+        switch name {
+        case "caption", "prolog", "remark":
+            guard let where_ = beside.popLast() else { return }
+            if name == "remark" {
+                let verse = where_.verse ?? lastVerse
+                if verse == lastVerse { builder?.footnote(text) } else { remarks.append((text, verse)) }
+            } else {
+                // Without a verse, it stands before the one that comes next.
+                pending.append((text, name == "prolog" ? 2 : 1, where_.verse ?? 0))
             }
-        case "note":
-            if inNote {
-                let t = noteText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if !t.isEmpty { footnotes.append(BibleFootnote(text: t)) }
-                inNote = false
-            }
+        case "note": builder?.footnote(text)
         case "xref":
-            if inXref {
-                let t = xrefText.trimmingCharacters(in: .whitespacesAndNewlines)
-                if xrefs.last?.targets.isEmpty != false, !t.isEmpty {
-                    xrefs.append(BibleCrossRef(targets: [t]))
-                }
-                inXref = false
-            }
-        case "style":
-            if styleRedDepth > 0 { flushRun(); runKind = "plain"; styleRedDepth -= 1 }
-        case "gr":
-            flushRun(); runStrong = nil
-
-        case "vers":
-            if inVerse {
-                flushRun()
-                let cleanText = verseText
-                    .replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression)
-                    .trimmingCharacters(in: .whitespacesAndNewlines)
-                if !cleanText.isEmpty {
-                    let hasWoc = runs.contains { $0.kind == "woc" }
-                    let rich = runs.contains { $0.kind != "plain" || $0.strong != nil }
-                    verses.append(BibleImportVerse(
-                        verseNumber: currentVerseNumber,
-                        text: cleanText,
-                        runs: rich ? runs : nil,
-                        footnotes: footnotes.isEmpty ? nil : footnotes,
-                        crossReferences: xrefs.isEmpty ? nil : xrefs,
-                        hasWordsOfChrist: hasWoc
-                    ))
-                }
-                inVerse = false
-            }
-        case "chapter":
-            if !verses.isEmpty {
-                chapters.append(BibleImportChapter(
-                    chapterNumber: currentChapterNumber,
-                    verses: verses,
-                    headings: pendingHeadings.isEmpty ? nil : pendingHeadings
-                ))
-                verses = []; pendingHeadings = []
-            }
-        case "biblebook":
-            if !chapters.isEmpty {
-                // The file's own book name (bname) — it was discarded, so every
-                // book took the English name for its number and the books past
-                // 66 became "Book 67".
-                let canonical = bookNameForNumber(currentBookNumber)
-                books.append(BibleImportBook(
-                    name: currentBookName.isEmpty ? canonical : currentBookName,
-                    bookNumber: currentBookNumber,
-                    testament: canonTestament(forBookNumber: currentBookNumber),
-                    chapters: chapters,
-                    nameEnglish: (1...66).contains(currentBookNumber) ? canonical : "",
-                    abbreviation: currentBookSname
-                ))
-                chapters = []
-            }
-        default:
-            break
+            builder?.reference(references.isEmpty ? BibleChapterBuilder.targets(in: text) : references)
+            references = []
+        default: break
         }
-        infoBuffer = ""
     }
 
-    private func bookNameForNumber(_ number: Int) -> String {
-        let allBooks = BibleBookNames.all
-        if number >= 1 && number <= allBooks.count { return allBooks[number - 1] }
-        return DeuterocanonicalBooks.book(number: number)?.name ?? "Book \(number)"
+    private var lastVerse = 0
+
+    private func standBefore(_ number: Int) {
+        lastVerse = number
+        for heading in pending where heading.verse <= number { builder?.endVerse(); builder?.heading(heading.text, level: heading.level) }
+        pending.removeAll { $0.verse <= number }
+    }
+
+    private func endChapter() {
+        for heading in pending { builder?.endVerse(); builder?.heading(heading.text, level: heading.level) }
+        pending = []
+        remarks = []
+        lastVerse = 0
+        finishChapter()
+    }
+
+    private func finishBook() {
+        finishChapter()
+        defer { book = nil; chapters = [] }
+        guard let book, !chapters.isEmpty else { return }
+        let canonical = BibleBookNumbers.mapping[book.number]?.name
+        books.append(BibleImportBook(
+            name: book.name.isEmpty ? canonical ?? "Book \(book.number)" : book.name, bookNumber: book.number,
+            testament: canonTestament(forBookNumber: book.number), chapters: chapters,
+            nameEnglish: canonical ?? "", abbreviation: book.short))
+    }
+
+    override func finished() { finishBook() }
+
+    /// "3056" is a number in both of Strong's lists; the testament says which.
+    private func strong(_ value: String?) -> String? {
+        let letter = (book?.number ?? 0) <= 39 ? "H" : "G"
+        let numbers = (value ?? "").uppercased().split(whereSeparator: { " ,;".contains($0) }).map { $0.first?.isNumber == true ? letter + $0 : String($0) }
+        return numbers.isEmpty ? nil : numbers.joined(separator: " ")
+    }
+
+    private static func isRed(_ a: [String: String]) -> Bool {
+        let style = ["css", "fs", "id", "class"].compactMap { a[$0] }.joined(separator: " ").lowercased()
+        if ["jesus", "words-of-christ", "cl_wj"].contains(where: style.contains) { return true }
+        // "color:red", not the "red" inside another word.
+        let words = style.split { !($0.isLetter || $0.isNumber || $0 == "#") }
+        return words.contains { ["red", "#ff0000", "#f00", "#cc0000"].contains($0) || $0.hasPrefix("#e30") }
     }
 }

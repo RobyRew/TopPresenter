@@ -20,8 +20,8 @@ import SwiftData
 nonisolated struct VerseIndexCache: Codable, Sendable {
     /// Bump when BookIndexEntry / VerseIndexEntry / TokenIndex change shape —
     /// stale files are silently ignored and rebuilt, never migrated.
-    /// 2: carries `stamp`.
-    static let currentFormat = 2
+    /// 2: carries `stamp`. 3: verses printed together.
+    static let currentFormat = 3
 
     var format: Int = VerseIndexCache.currentFormat
     let moduleID: UUID

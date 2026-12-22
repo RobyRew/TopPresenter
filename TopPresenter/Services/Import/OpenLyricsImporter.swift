@@ -4,307 +4,244 @@
 //
 //  Created by Cosmin Calin on 14/03/2026.
 //
+//  OpenLyrics 0.7 to 0.9 (docs.openlyrics.org), written by OpenLP and others.
+//
 
 import Foundation
 
-/// Importer for OpenLyrics XML format songs.
-/// OpenLyrics is an open standard for exchanging song lyrics between applications.
-/// Specification: http://openlyrics.org
-///
-/// Rich mapping: multiple `<title>`s → aliases, `<theme>`s → themes, inline `<chord>` →
-/// SongChord positions, and same-named verses in different `lang`s → bilingual translations.
 nonisolated final class OpenLyricsImporter: SongImporter {
     let format: SupportedSongFormat = .openLyricsXML
 
     func parse(fileURL: URL) async throws -> sending SongImportResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw SongImportError.fileNotFound
-        }
-
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { throw SongImportError.fileNotFound }
         let data = try Data(contentsOf: fileURL)
         guard !data.isEmpty else { throw SongImportError.emptyFile }
+        return try Self.parse(XMLTree.read(data), fallbackTitle: fileURL.deletingPathExtension().lastPathComponent)
+    }
 
-        let delegate = OpenLyricsParserDelegate()
-        let parser = XMLParser(data: data)
-        parser.delegate = delegate
-        parser.shouldProcessNamespaces = false
+    static func parse(_ song: XMLTree, fallbackTitle: String) throws -> SongImportResult {
+        guard song.name == "song", let lyrics = song.first("lyrics") else {
+            throw SongImportError.invalidFormat("OpenLyrics")
+        }
+        let properties = song.first("properties")
+        func property(_ name: String) -> String { properties?.text(name) ?? "" }
+        func list(_ group: String, _ item: String) -> [XMLTree] { properties?.first(group)?.all(item) ?? [] }
+        let songLanguage = song.attribute("lang") ?? ""
 
-        guard parser.parse() else {
-            let errorDesc = parser.parserError?.localizedDescription ?? "Unknown error"
-            throw SongImportError.parsingFailed(errorDesc)
+        let (outline, names, instrumental, comments) = read(lyrics, songLanguage: songLanguage)
+        guard !outline.sections.isEmpty else { throw SongImportError.noSongsFound }
+
+        // A play order names verses as the file does; an instrumental part has
+        // nothing to project and is left out of it.
+        let order = property("verseOrder").split(whereSeparator: \.isWhitespace).compactMap { names[$0.lowercased()] }
+        let arrangement = order == outline.sections.map(\.sectionKey) ? [] : order
+
+        // The title in the song's language; a transliteration is an alias.
+        let titles = list("titles", "title").filter { !$0.text.isEmpty }
+        let main = titles.first { $0.attribute("translit") == nil && ($0.attribute("lang") ?? songLanguage) == songLanguage }
+            ?? titles.first { $0.attribute("original") == "true" } ?? titles.first
+        let aliases = titles.filter { $0 !== main }.map(\.text)
+
+        func authors(_ types: String...) -> String {
+            unique(list("authors", "author").filter { types.contains($0.attribute("type")?.lowercased() ?? "") }.map(\.text))
+                .joined(separator: ", ")
+        }
+        let words = authors("words", "lyrics"), music = authors("music"), translation = authors("translation", "translator")
+        // The translator is not the author of the song.
+        let author = unique(list("authors", "author").filter {
+            !["translation", "translator"].contains($0.attribute("type")?.lowercased() ?? "")
+        }.map(\.text)).joined(separator: ", ")
+
+        let themes = unique(list("themes", "theme").filter { $0.attribute("translit") == nil }.map(\.text))
+        let keywords = property("keywords").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+
+        let books = list("songbooks", "songbook").compactMap { book in
+            (book.attribute("name") ?? (book.text.isEmpty ? nil : book.text)).map { ($0, book.attribute("entry") ?? "") }
         }
 
-        let title = delegate.titles.first ?? fileURL.deletingPathExtension().lastPathComponent
-        let aliases = Array(delegate.titles.dropFirst())
-
-        // Build rich sections, merging translation languages into each line.
-        var sections: [SongImportSection] = []
-        var nameToKey: [String: String] = [:]   // original verse name → section key (for verseOrder)
-        for (idx, group) in delegate.orderedVerses.enumerated() {
-            let (key, label, type) = classify(group.name, index: idx)
-            nameToKey[group.name.lowercased()] = key
-            let primary = group.primaryLang
-            var lines = group.lines[primary] ?? []
-            for (lang, transLines) in group.lines where lang != primary {
-                for (i, tline) in transLines.enumerated() where i < lines.count {
-                    if !tline.text.isEmpty { lines[i].translations[lang] = tline.text }
-                }
-            }
-            guard !lines.isEmpty else { continue }
-            sections.append(SongImportSection(sectionKey: key, type: type, label: label, order: idx, lines: lines))
+        // What the app has no field for is kept where the operator can read it.
+        var notes = list("comments", "comment").map(\.text) + comments
+        for (name, value) in [("Released", property("released")), ("Publisher", property("publisher")),
+                              ("Arranger", authors("arrangement")), ("Version", property("version"))] where !value.isEmpty {
+            notes.append("\(name): \(value)")
         }
+        notes += books.dropFirst().map { "Songbook: \($0.0)" + ($0.1.isEmpty ? "" : " \($0.1)") }
+        notes += instrumental
+        let note = notes.filter { !$0.isEmpty }.joined(separator: "\n")
 
-        // <verseOrder> → arrangement of section keys.
-        let arrangement = delegate.verseOrder
-            .split(whereSeparator: { $0 == " " || $0 == "\n" || $0 == "\t" })
-            .map { nameToKey[$0.lowercased()] ?? String($0) }
-
-        let songbookNumber = delegate.songbookEntry
-        let notes = delegate.comments.joined(separator: "\n")
-
+        let variant = property("variant")
         let version = SongImportVersion(
-            name: "Original",
-            authorWords: delegate.authorWords,
-            authorMusic: delegate.authorMusic,
-            authorTranslation: delegate.authorTranslation,
-            songbookNumber: songbookNumber,
-            songbookName: delegate.songbookName,
-            notes: notes,
-            language: delegate.songLang,
-            key: delegate.key,
-            tempo: delegate.tempo,
-            arrangement: arrangement,
-            sections: sections
-        )
-
-        let flatVerses = sections.enumerated().map { idx, sec in
-            SongImportVerse(label: sec.label, verseType: sec.type,
-                            text: sec.lines.map { $0.text }.joined(separator: "\n"), order: idx)
-        }
-
-        var songbook: SongImportSongbook?
-        if !delegate.songbookName.isEmpty {
-            songbook = SongImportSongbook(name: delegate.songbookName, number: songbookNumber)
-        }
+            name: variant.isEmpty ? "Original" : variant, authorWords: words, authorMusic: music, authorTranslation: translation,
+            songbookNumber: books.first?.1 ?? "", songbookName: books.first?.0 ?? "", notes: note, language: songLanguage,
+            key: property("key"), tempo: property("tempo"), timeSignature: property("timeSignature"),
+            arrangement: arrangement, sections: outline.sections)
 
         return SongImportResult(
-            title: title,
-            author: delegate.authors.joined(separator: ", "),
-            copyright: delegate.copyright,
-            ccliNumber: delegate.ccliNumber,
-            key: delegate.key,
-            tempo: delegate.tempo,
-            songNumber: delegate.songNumber.isEmpty ? songbookNumber : delegate.songNumber,
-            tags: delegate.themes.joined(separator: ", "),
-            verses: flatVerses,
-            titles: aliases,
-            language: delegate.songLang,
-            themes: delegate.themes,
-            songbook: songbook,
-            authorWords: delegate.authorWords,
-            authorMusic: delegate.authorMusic,
-            authorTranslation: delegate.authorTranslation,
-            notes: notes,
-            versions: [version]
-        )
+            title: main?.text ?? fallbackTitle, author: author, copyright: property("copyright"), ccliNumber: property("ccliNo"),
+            key: property("key"), tempo: property("tempo"),
+            songNumber: property("songNumber").isEmpty ? books.first?.1 ?? "" : property("songNumber"),
+            tags: unique(themes + keywords.filter { !$0.isEmpty }).joined(separator: ", "), verses: outline.verses,
+            titles: aliases, language: songLanguage.isEmpty ? SongLanguage.guess(outline.text) : songLanguage, themes: themes,
+            songbook: books.first.map { SongImportSongbook(name: $0.0, number: $0.1) }, authorWords: words, authorMusic: music,
+            authorTranslation: translation, notes: note, versions: [version])
     }
 
-    private func classify(_ name: String, index: Int) -> (key: String, label: String, type: String) {
-        let lower = name.lowercased()
-        // Number AND part letter ("v1a", "v1b"): they are different verses.
-        // Only the digits were kept, so v1a and v1b shared key "v1" and one
-        // of them was never projected.
-        let num = String(lower.dropFirst()).filter { $0.isNumber || $0.isLetter }
-        if lower.hasPrefix("c") {
-            return (num.isEmpty ? "c" : "c\(num)", "Chorus\(num.isEmpty ? "" : " \(num)")", "chorus")
-        } else if lower.hasPrefix("b") {
-            return ("b\(num.isEmpty ? "1" : num)", "Bridge\(num.isEmpty ? "" : " \(num)")", "bridge")
-        } else if lower.hasPrefix("p") {
-            return ("p\(num.isEmpty ? "1" : num)", "Pre-Chorus", "prechorus")
-        } else if lower.hasPrefix("e") {
-            return ("e", "Ending", "ending")
-        } else if lower.hasPrefix("v") {
-            return ("v\(num.isEmpty ? "1" : num)", "Verse \(num.isEmpty ? "1" : num)", "verse")
-        } else {
-            return (name.isEmpty ? "s\(index)" : name, name.isEmpty ? "Verse \(index + 1)" : name, "other")
+    private static func unique(_ values: [String]) -> [String] {
+        var seen: Set<String> = []
+        return values.filter { !$0.isEmpty && seen.insert($0).inserted }
+    }
+
+    // MARK: Lyrics
+
+    /// A verse in one language: the same `name` appears once per language, and
+    /// again for a transliteration.
+    private struct Text {
+        var language: String
+        var translit: String?
+        var lines: [SongLine]
+        var repeats = 1
+
+        /// The code its lines are kept under as a translation.
+        var track: String {
+            guard let translit else { return language }
+            // Hebrew written for an English reader is Hebrew in Latin letters.
+            let cyrillic = ["ru", "uk", "bg", "sr", "mk", "be"].contains(String(translit.prefix(2)).lowercased())
+            return language + (cyrillic ? "-Cyrl" : "-Latn")
         }
     }
-}
 
-// MARK: - OpenLyrics XML Parser Delegate
+    private static func read(_ lyrics: XMLTree, songLanguage: String)
+        -> (SongOutline, names: [String: String], instrumental: [String], comments: [String]) {
+        var order: [String] = []
+        var verses: [String: [Text]] = [:]
+        var comments: [String] = []
+        // <br/> is the only line break there is. A file without a single one
+        // was written by a program that did not know.
+        let hasBreaks = contains(lyrics, ["br", "line"])
 
-/// A verse keyed by name, holding lines per language.
-private struct VerseGroup {
-    var name: String
-    var primaryLang: String = ""
-    var lines: [String: [SongLine]] = [:]   // lang -> ordered lines
-}
-
-nonisolated private final class OpenLyricsParserDelegate: NSObject, XMLParserDelegate {
-    var titles: [String] = []
-    var authors: [String] = []
-    var authorWords = ""
-    var authorMusic = ""
-    var authorTranslation = ""
-    var copyright = ""
-    var ccliNumber = ""
-    var key = ""
-    var tempo = ""
-    var songNumber = ""
-    var themes: [String] = []
-    var songLang = ""
-    var verseOrder = ""
-    var songbookName = ""
-    var songbookEntry = ""
-    var comments: [String] = []
-
-    private(set) var orderedVerses: [VerseGroup] = []
-    private var verseIndexByName: [String: Int] = [:]
-
-    private var currentText = ""
-    private var elementStack: [String] = []
-    private var currentAuthorType = ""
-
-    // Verse parsing state
-    private var currentVerseName = ""
-    private var currentVerseLang = ""
-    private var currentLines: [SongLine] = []
-    private var currentLineText = ""
-    private var currentLineChords: [SongChord] = []
-    private var isInLines = false
-
-    private var isInTitles = false
-    private var isInAuthors = false
-    private var isInThemes = false
-    private var isInComments = false
-
-    func parser(
-        _ parser: XMLParser,
-        didStartElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?,
-        attributes attributeDict: [String: String] = [:]
-    ) {
-        elementStack.append(elementName)
-
-        switch elementName {
-        case "song":
-            if songLang.isEmpty { songLang = attributeDict["lang"] ?? "" }
-        case "titles": isInTitles = true
-        case "authors": isInAuthors = true
-        case "themes": isInThemes = true
-        case "comments": isInComments = true
-        case "author":
-            currentAuthorType = (attributeDict["type"] ?? "").lowercased()
-            currentText = ""
-        case "songbook":
-            if let n = attributeDict["name"], !n.isEmpty { songbookName = n }
-            if let e = attributeDict["entry"], !e.isEmpty { songbookEntry = e }
-        case "title", "theme", "comment", "copyright", "ccliNo", "key", "tempo", "verseOrder", "songNumber", "number":
-            currentText = ""
-        case "verse":
-            currentVerseName = attributeDict["name"] ?? "v\(orderedVerses.count + 1)"
-            currentVerseLang = attributeDict["lang"] ?? ""
-        case "lines":
-            isInLines = true
-            currentLines = []
-            currentLineText = ""
-            currentLineChords = []
-        case "br":
-            if isInLines { finalizeLine() }
-        case "chord":
-            if isInLines {
-                let sym = attributeDict["name"]
-                    ?? [attributeDict["root"], attributeDict["structure"]].compactMap { $0 }.joined()
-                if !sym.isEmpty {
-                    currentLineChords.append(SongChord(sym: sym, pos: currentLineText.count))
+        for element in lyrics.elements where ["verse", "instrument"].contains(element.name) {
+            let name = (element.attribute("name") ?? "v\(order.count + 1)").lowercased()
+            var text = Text(language: element.attribute("lang") ?? songLanguage, translit: element.attribute("translit"), lines: [])
+            let blocks = element.all("lines")
+            for block in blocks {
+                var reader = LineReader(keepsNewlines: !hasBreaks)
+                reader.read(block)
+                let (lines, notes) = reader.finish()
+                comments += notes
+                let count = block.attribute("repeat").flatMap(Int.init) ?? 1
+                // Repeated as a whole when it is all there is, else written out.
+                if blocks.count == 1 { text.repeats = max(1, min(count, 20)); text.lines += lines } else {
+                    for _ in 0..<max(1, min(count, 20)) { text.lines += lines }
                 }
             }
-        default:
-            break
+            guard !text.lines.isEmpty else { continue }
+            if verses[name] == nil { order.append(name) }
+            verses[name, default: []].append(text)
         }
-    }
 
-    func parser(_ parser: XMLParser, foundCharacters string: String) {
-        currentText += string
-        if isInLines { currentLineText += string }
-    }
-
-    func parser(
-        _ parser: XMLParser,
-        didEndElement elementName: String,
-        namespaceURI: String?,
-        qualifiedName qName: String?
-    ) {
-        let trimmed = currentText.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        switch elementName {
-        case "titles": isInTitles = false
-        case "authors": isInAuthors = false
-        case "themes": isInThemes = false
-        case "comments": isInComments = false
-        case "title": if isInTitles && !trimmed.isEmpty { titles.append(trimmed) }
-        case "author":
-            if isInAuthors && !trimmed.isEmpty {
-                authors.append(trimmed)
-                switch currentAuthorType {
-                case "words", "lyrics": if authorWords.isEmpty { authorWords = trimmed }
-                case "music": if authorMusic.isEmpty { authorMusic = trimmed }
-                case "translation": if authorTranslation.isEmpty { authorTranslation = trimmed }
-                default: break
+        var outline = SongOutline()
+        var names: [String: String] = [:]
+        var instrumental: [String] = []
+        for name in order {
+            let texts = verses[name]!
+            // The text that is sung: the song's language, never a
+            // transliteration when there is something else.
+            let at = texts.firstIndex { $0.translit == nil && $0.language == songLanguage }
+                ?? texts.firstIndex { $0.translit == nil } ?? 0
+            var lines = texts[at].lines
+            for (index, other) in texts.enumerated() where index != at && !other.track.isEmpty {
+                for (i, line) in other.lines.enumerated() where i < lines.count && !line.text.isEmpty {
+                    lines[i].translations[other.track] = line.text
                 }
             }
-            currentAuthorType = ""
-        case "theme": if isInThemes && !trimmed.isEmpty { themes.append(trimmed) }
-        case "comment": if isInComments && !trimmed.isEmpty { comments.append(trimmed) }
-        case "copyright": copyright = trimmed
-        case "ccliNo": ccliNumber = trimmed
-        case "key": key = trimmed
-        case "tempo": tempo = trimmed
-        case "verseOrder": verseOrder = trimmed
-        case "songNumber", "number": songNumber = trimmed
-        case "lines":
-            if isInLines {
-                finalizeLine()
-                isInLines = false
-                storeCurrentVerseLines()
+            let heading = SongHeading("[\(name)]")
+            guard lines.contains(where: { !$0.text.isEmpty }) else {
+                let chords = lines.flatMap(\.chords).map(\.sym).joined(separator: " ")
+                if !chords.isEmpty { instrumental.append("\(name): \(chords)") }
+                continue
             }
-        default:
-            break
+            let kind = heading?.kind ?? .other
+            names[name] = outline.add(.init(kind: kind, number: heading?.number, part: heading?.part ?? Self.part(of: name),
+                                            label: kind == .other ? name : "", repeats: texts[at].repeats, lines: lines))
         }
-
-        if !elementStack.isEmpty { elementStack.removeLast() }
+        return (outline, names, instrumental, comments)
     }
 
-    private func finalizeLine() {
-        let text = currentLineText.trimmingCharacters(in: .whitespacesAndNewlines)
-        // Chord positions were counted in the untrimmed text, indentation
-        // included; shift them by what the trim removed.
-        let leading = currentLineText.prefix { $0.isWhitespace || $0.isNewline }.count
-        let chords = currentLineChords.map {
-            SongChord(sym: $0.sym, pos: min(max($0.pos - leading, 0), text.count))
-        }
-        if !text.isEmpty || !chords.isEmpty {
-            currentLines.append(SongLine(text: text, chords: chords))
-        }
-        currentLineText = ""
-        currentLineChords = []
+    /// "ca" is part a of the chorus; it has no number to stand after.
+    private static func part(of name: String) -> String { name.count == 2 ? String(name.suffix(1)) : "" }
+
+    private static func contains(_ element: XMLTree, _ names: Set<String>) -> Bool {
+        element.elements.contains { names.contains($0.name) || contains($0, names) }
     }
 
-    private func storeCurrentVerseLines() {
-        guard !currentLines.isEmpty else { return }
-        let lang = currentVerseLang
-        if let existing = verseIndexByName[currentVerseName] {
-            if orderedVerses[existing].primaryLang.isEmpty { orderedVerses[existing].primaryLang = lang }
-            // Several <lines> in one verse are its slides, in order: each used
-            // to replace the one before.
-            orderedVerses[existing].lines[lang, default: []] += currentLines
-        } else {
-            var group = VerseGroup(name: currentVerseName, primaryLang: lang)
-            group.lines[lang] = currentLines
-            verseIndexByName[currentVerseName] = orderedVerses.count
-            orderedVerses.append(group)
+    /// Text with chords, breaks and formatting mixed into it → lines.
+    private struct LineReader {
+        let keepsNewlines: Bool
+        private var lines: [SongLine] = []
+        private var text = ""
+        private var chords: [SongChord] = []
+        private var comments: [String] = []
+
+        init(keepsNewlines: Bool) { self.keepsNewlines = keepsNewlines }
+
+        mutating func read(_ element: XMLTree) {
+            for node in element.children {
+                switch node {
+                case .text(let raw): append(raw)
+                case .element(let child):
+                    switch child.name {
+                    case "br": endLine()
+                    case "line": read(child); endLine()
+                    case "comment": if !child.text.isEmpty { comments.append(child.text) }
+                    case "chord":
+                        if let symbol = Self.symbol(of: child) { chords.append(SongChord(sym: symbol, pos: text.count)) }
+                        read(child)                 // the syllables the chord is on
+                    default: read(child)            // <tag>, <beat>: what is inside counts
+                    }
+                }
+            }
         }
-        currentLines = []
+
+        mutating func finish() -> ([SongLine], comments: [String]) {
+            endLine()
+            return (lines, comments)
+        }
+
+        /// White space in XML is layout: a run of it is one space, and none at
+        /// the start of a line, where a chord would otherwise move with it.
+        private mutating func append(_ raw: String) {
+            for character in raw {
+                if character.isNewline, keepsNewlines { endLine(); continue }
+                if character.isWhitespace {
+                    if !text.isEmpty, text.last != " " { text.append(" ") }
+                } else {
+                    text.append(character)
+                }
+            }
+        }
+
+        private mutating func endLine() {
+            while text.last == " " { text.removeLast() }
+            if !text.isEmpty || !chords.isEmpty {
+                lines.append(SongLine(text: text, chords: chords.map { SongChord(sym: $0.sym, pos: min($0.pos, text.count)) }))
+            }
+            text = ""
+            chords = []
+        }
+
+        /// 0.8 names a chord as it is written; 0.9 takes it apart.
+        private static func symbol(of chord: XMLTree) -> String? {
+            if let name = chord.attribute("name") { return name }
+            guard let root = chord.attribute("root") else { return nil }
+            let structure = chord.attribute("structure") ?? ""
+            return root + (structures[structure] ?? structure) + (chord.attribute("bass").map { "/" + $0 } ?? "")
+        }
+
+        private static let structures = [
+            "major": "", "maj": "", "power": "5", "min": "m", "aug": "+", "dim": "dim", "dom7": "7", "maj7": "maj7",
+            "min7": "m7", "dim7": "dim7", "halfdim7": "m7b5", "minmaj7": "m(maj7)", "augmaj7": "+maj7", "aug7": "+7",
+            "maj6": "6", "maj6b": "b6", "min6": "m6", "min6b": "mb6", "dom9": "9", "dom9b": "7b9", "maj9": "maj9",
+            "min9": "m9", "minmaj9": "m(maj9)", "aug9": "+9", "halfdim9": "m9b5", "sus4": "sus4", "sus2": "sus2", "add9": "add9",
+        ]
     }
 }

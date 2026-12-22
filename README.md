@@ -210,17 +210,21 @@ The browser handles a real library — list or grid, indexed search, sort by tit
 
 <br>
 
-Point it at a folder of thousands of files and it will work through them with progress and duplicate handling. Five userscripts are included for building a library from the web:
+Point it at a folder of thousands of files and it will work through them with progress and duplicate handling. For building a library from the web there is a command and five userscripts, made from the same code:
 
-| Script | Site |
-|---|---|
-| [`eBiblia-Scraper.user.js`](scrapers/eBiblia-Scraper.user.js) | ebiblia.ro — exports whole Bible translations |
-| [`melodia-scraper.user.js`](scrapers) | melodia.ro |
-| [`cantaricrestine-scraper.user.js`](scrapers) | cantaricrestine.ro |
-| [`resursecrestine-scraper.user.js`](scrapers) | resursecrestine.ro |
-| [`worshiptogether-scraper.user.js`](scrapers) | worshiptogether.com (EN / ES / PT) |
+| Site | Command | Userscript |
+|---|---|---|
+| ebiblia.ro — whole Bible translations | everything, or `--ids vdc` | [`ebiblia.user.js`](scrapers/ebiblia.user.js) |
+| resursecrestine.ro — lyrics and chord charts | everything, or `--section acorduri` | [`resursecrestine.user.js`](scrapers/resursecrestine.user.js) |
+| cantaricrestine.ro — through its public API | everything, or `--book ca,cn` | [`cantaricrestine.user.js`](scrapers/cantaricrestine.user.js) |
+| melodia.ro | the site turns programs away | [`melodia.user.js`](scrapers/melodia.user.js), the open song |
+| worshiptogether.com (EN / ES / PT) | the site turns programs away | [`worshiptogether.user.js`](scrapers/worshiptogether.user.js), the open song |
 
-They run in Tampermonkey or Violentmonkey on Chrome, Firefox and Safari, and export straight into TopPresenter's own formats.
+```bash
+node scrapers/scrape.mjs resursecrestine --out ~/Songs
+```
+
+A second run writes only what is new or has changed; `--new` goes on where a stopped one was. Each run ends with `_completeness.json`: how many the site says it has, how many were read, and which were not. The userscripts run in Tampermonkey or Violentmonkey on Chrome, Firefox and Safari, and save into a folder you pick (Chrome, Edge) or a ZIP.
 
 > Respect each translation's and each song's copyright — export for personal and congregational use.
 

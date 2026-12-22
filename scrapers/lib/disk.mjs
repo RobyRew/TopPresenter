@@ -1,0 +1,29 @@
+// A folder on this computer.
+
+import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+
+export class Folder {
+  constructor(root) { this.root = root; }
+
+  async *files() {
+    await mkdir(this.root, { recursive: true });
+    for (const entry of await readdir(this.root, { recursive: true, withFileTypes: true })) {
+      const file = path.join(entry.parentPath, entry.name);
+      if (entry.isFile()) yield { path: path.relative(this.root, file).split(path.sep).join('/'), text: () => readFile(file, 'utf8') };
+    }
+  }
+
+  /** Whole or not at all: a run that is stopped leaves no half file. */
+  async write(name, data) {
+    const file = path.join(this.root, name);
+    await mkdir(path.dirname(file), { recursive: true });
+    await writeFile(`${file}.part`, data);
+    await rename(`${file}.part`, file);
+  }
+
+  async move(from, to) {
+    await mkdir(path.dirname(path.join(this.root, to)), { recursive: true });
+    await rename(path.join(this.root, from), path.join(this.root, to));
+  }
+}

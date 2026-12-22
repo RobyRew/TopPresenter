@@ -57,7 +57,7 @@ nonisolated final class TopPresenterBibleImporter: BibleImporter {
             ?? translation["code"] as? String
             ?? fileURL.deletingPathExtension().lastPathComponent
         let abbreviation = translation["code"] as? String ?? ""
-        let language = translation["language"] as? String ?? "en"
+        let language = translation["language"] as? String ?? ""
         let copyright = translation["copyright"] as? String ?? ""
         let description = translation["description"] as? String ?? copyright
 

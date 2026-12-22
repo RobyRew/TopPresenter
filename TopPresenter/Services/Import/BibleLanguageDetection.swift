@@ -58,8 +58,30 @@ nonisolated enum BibleLanguageDetection {
             "heb": "ebr", "hbo": "ebr", "he": "ebr", "la": "lat",
             "uk": "ukr", "nld": "nl", "dut": "nl", "por": "pg", "pt": "pg",
             "ara": "arab", "ar": "arab", "srp": "sb", "sr": "sb", "rom": "roma",
+            "bul": "bg", "mkd": "mk", "mac": "mk", "bel": "be", "kaz": "kk", "pol": "pl", "ces": "cs", "cze": "cs", "slk": "sk",
+            "slo": "sk", "hrv": "hr", "slv": "sl", "cat": "ca", "swe": "sv", "nor": "no", "dan": "da", "fin": "fi", "tur": "tr",
         ]
         return table[base] ?? base
+    }
+
+    /// The language of a Bible that was just read: what the file declares, put
+    /// right by the script it is written in; without a declaration, what the
+    /// text reads as, then what its books are called.
+    static func language(of result: BibleImportResult) -> String {
+        let sample = sample(of: result)
+        var declared = normalize(result.language)
+        if declared.isEmpty { declared = normalize(SongLanguage.guess(sample)) }
+        if declared.isEmpty { declared = BibleBookLocalization.language(ofBookNames: result.books.map(\.name)) ?? "en" }
+        return refine(declared: declared, sample: sample)
+    }
+
+    /// A few verses from each of a dozen books: the first alone may be a
+    /// Hebrew title or a list of names.
+    private static func sample(of result: BibleImportResult) -> String {
+        let step = max(1, result.books.count / 12)
+        return stride(from: 0, to: result.books.count, by: step).compactMap { index in
+            result.books[index].chapters.first?.verses.prefix(4).map(\.text).joined(separator: " ")
+        }.joined(separator: "\n")
     }
 
     /// The corrected language code, given the declared code + a verse-text sample.

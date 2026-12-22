@@ -174,7 +174,7 @@ final class SessionRunner {
             // A PDF's pages are its slides: a session showed page 1 and → went
             // to the next item.
             return MediaKind(rawValue: media.mediaType) == .document ? max(pageCount(of: media), 1) : 1
-        case .bible, .text, .blank:
+        case .bible, .savedPassage, .text, .blank:
             return 1
         case .missing:
             return 0
@@ -240,15 +240,12 @@ final class SessionRunner {
         isResolvingSlide = false
 
         switch SessionService.resolve(item, context: context) {
-        case let .bible(text, reference, translationName, moduleID):
-            // With its coordinates, so the live anchor follows the session's
-            // passage: without them, ←/→ stepped from whatever Bible passage
-            // was shown before, and every session reading was one history row.
+        case let .bible(passage): pm.show(passage)
+        case let .savedPassage(text, reference, translation):
             let p = SessionService.payload(for: item)
-            pm.showBibleVerse(text: text, reference: reference, translationName: translationName,
+            pm.showBibleVerse(text: text, reference: reference, translationName: translation,
                               bookNumber: p.bookNumber, bookName: p.bookName, chapter: p.chapter,
-                              verseStart: p.verseStart, verseEnd: max(p.verseEnd, p.verseStart),
-                              translation: moduleID == nil ? "" : translationName, moduleID: moduleID)
+                              verseStart: p.verseStart, verseEnd: max(p.verseEnd, p.verseStart))
 
         case let .song(song, version):
             let slides = songSlides(song: song, version: version)

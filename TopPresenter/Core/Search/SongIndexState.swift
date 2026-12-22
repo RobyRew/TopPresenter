@@ -18,7 +18,7 @@ import Foundation
 
 nonisolated struct SongIndexState: Sendable {
     var entries: [SongIndexEntry]
-    var tokens: TokenIndex
+    var tokens: any TokenLookup
     var orders: [SongSortKey: [Int32]]
     var languages: [String]
     /// Collection id → number of songs in it. Read by the collection menu,
@@ -27,7 +27,7 @@ nonisolated struct SongIndexState: Sendable {
     /// enabled.
     var collectionCounts: [UUID: Int]
 
-    static let empty = SongIndexState(entries: [], tokens: .empty, orders: [:],
+    static let empty = SongIndexState(entries: [], tokens: TokenIndex.empty, orders: [:],
                                       languages: [], collectionCounts: [:])
 
     /// A full build: tokens, every ordering, the derived tables.
@@ -48,7 +48,9 @@ nonisolated struct SongIndexState: Sendable {
     /// Deletes used to force a full rebuild of the library for that reason.
     func applying(fresh: [UUID: SongIndexEntry], requested: Set<UUID>) -> SongIndexState {
         var entries = self.entries
-        var tokens = self.tokens
+        // Only an index in memory is changed this way; the one on disk is
+        // brought up to date by `SongCatalog.sync`.
+        var tokens = self.tokens as? TokenIndex ?? .build(blobs: entries.map(\.blob))
         var position: [UUID: Int] = [:]
         position.reserveCapacity(entries.count)
         for (i, e) in entries.enumerated() { position[e.id] = i }

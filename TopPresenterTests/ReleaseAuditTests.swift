@@ -53,6 +53,30 @@ struct PlainTextHeadingTests {
         let sections = PlainTextSongImporter.parse(content: content, fallbackTitle: "x").versions.first?.sections ?? []
         #expect(sections.flatMap(\.lines).map(\.text).contains("Coroana vieții"))
     }
+
+    private func version(_ content: String) -> SongImportVersion? {
+        PlainTextSongImporter.parse(content: content, fallbackTitle: "x").versions.first
+    }
+
+    @Test func aHeadingInsideAParagraphBeginsASection() {
+        let song = version("1. Rând unu\nRând doi\nR: Cor unu\nCor doi\n3. Rând trei")
+        #expect(song?.sections.map(\.sectionKey) == ["v1", "c", "v3"])
+        #expect(song?.sections[1].lines.map(\.text) == ["Cor unu", "Cor doi"])
+        #expect(song?.sections[2].lines.map(\.text) == ["Rând trei"])
+    }
+
+    @Test func aHeadingAloneNamesTheParagraphAfterItOnlyOnce() {
+        let song = version("Rând unu\n\nRefren:\n\nCor unu\n\nRând doi\n\nRefren\n\nRând trei")
+        #expect(song?.sections.map(\.sectionKey) == ["v1", "c", "v2", "v3"], "the third verse was taken for the chorus")
+        #expect(song?.arrangement == ["v1", "c", "v2", "c", "v3"])
+    }
+
+    @Test func chordsStandOverTheWordsAfterTheVerseNumber() {
+        let song = version("   G     D\n1. Rând unu\nEm   C")
+        #expect(song?.sections.first?.lines.map(\.text) == ["Rând unu", ""])
+        #expect(song?.sections.first?.lines.first?.chords.map(\.pos) == [0, 6])
+        #expect(song?.sections.first?.lines.last?.chords.map(\.sym) == ["Em", "C"], "chords with no words under them were dropped")
+    }
 }
 
 @Suite("OpenSong — line order and chord columns")

@@ -220,27 +220,9 @@ final class LibraryManager {
         selectedVerses = []
     }
 
-    /// Formatted text for selected verses, respecting layout and prefix settings.
-    /// When `customEnabled` and 2+ verses are selected, the joined verses are run
-    /// through `customTemplate` (tokens: {verses} {ref} {n}); a template without
-    /// {verses} gets the verses appended so they're never lost.
-    func formattedSelectedVersesText(layout: String = "inline", showPrefix: Bool = false,
-                                     customEnabled: Bool = false, customTemplate: String = "") -> String {
-        if selectedVerses.isEmpty { return "" }
-        let separator = layout == "newLine" ? "\n" : " "
-        let joined = selectedVerses.map { v in
-            showPrefix ? "(\(v.verseNumber)) \(v.text)" : v.text
-        }.joined(separator: separator)
-
-        guard customEnabled, selectedVerses.count > 1 else { return joined }
-        let template = customTemplate.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !template.isEmpty else { return joined }
-        var out = template
-            .replacingOccurrences(of: "{verses}", with: joined)
-            .replacingOccurrences(of: "{ref}", with: selectedVersesReference)
-            .replacingOccurrences(of: "{n}", with: "\(selectedVerses.count)")
-        if !template.contains("{verses}") { out += separator + joined }
-        return out
+    /// The selected verses as the output would show them.
+    var selectedPassage: BiblePassage? {
+        BiblePassage(module: selectedBibleModule, book: selectedBook, chapter: selectedChapter, verses: selectedVerses)
     }
 
     /// Navigate to previous/next verse in the current chapter.
@@ -549,7 +531,7 @@ final class LibraryManager {
         for i in startIndex..<sorted.count {
             let candidateVerses = Array(sorted[startIndex...i])
             let text = candidateVerses.map { v in
-                showPrefix ? "(\(v.verseNumber)) \(v.text)" : v.text
+                showPrefix ? "(\(v.numberLabel)) \(v.text)" : v.text
             }.joined(separator: separator)
 
             let boundingRect = (text as NSString).boundingRect(
@@ -568,59 +550,6 @@ final class LibraryManager {
         }
 
         return fittingCount
-    }
-
-    var selectedVersesText: String {
-        selectedVerses.map { $0.text }.joined(separator: " ")
-    }
-
-    /// Red-letter runs for the live verse — only when a SINGLE verse is
-    /// selected and it carries rich runs (multi-verse blocks stay plain).
-    var selectedVersesRuns: [VerseRun] {
-        guard selectedVerses.count == 1 else { return [] }
-        return selectedVerses[0].runs
-    }
-
-    // MARK: Rich casete sources for the live verse(s)
-    /// Footnotes of the selected verse(s), one per line ("marker text").
-    var selectedVersesFootnotes: String {
-        selectedVerses.flatMap { $0.footnotes }
-            .map { $0.marker.isEmpty ? $0.text : "\($0.marker) \($0.text)" }
-            .joined(separator: "\n")
-    }
-    /// Cross-reference targets of the selected verse(s), separated by "; ".
-    var selectedVersesCrossRefs: String {
-        selectedVerses.flatMap { $0.crossReferences }
-            .flatMap { ref in [ref.label].compactMap { $0 } + ref.targets }
-            .joined(separator: "; ")
-    }
-    /// Section heading(s) (pericope) sitting within the selected verse range.
-    var selectedVersesHeading: String {
-        guard let chapter = selectedChapter else { return "" }
-        let nums = Set(selectedVerses.map { $0.verseNumber })
-        let lo = nums.min() ?? 0, hi = nums.max() ?? 0
-        return chapter.headings
-            .filter { $0.beforeVerse >= lo && $0.beforeVerse <= hi }
-            .map { $0.text }.joined(separator: "\n")
-    }
-    /// Interlinear gloss (e.g. English under a Hebrew/Greek verse).
-    var selectedVersesGloss: String {
-        selectedVerses.map { $0.gloss }.filter { !$0.isEmpty }.joined(separator: " ")
-    }
-    /// Strong's numbers of a single selected verse, space-separated.
-    var selectedVersesStrongs: String {
-        guard selectedVerses.count == 1 else { return "" }
-        return selectedVerses[0].runs.compactMap { $0.strong }.joined(separator: " ")
-    }
-
-    var selectedVersesReference: String {
-        guard let book = selectedBook, let chapter = selectedChapter else { return "" }
-        let verseNumbers = selectedVerses.map { $0.verseNumber }
-        if verseNumbers.isEmpty { return "" }
-
-        let rangeString = formatVerseRange(verseNumbers)
-        // The translation's own language — this string is what gets projected.
-        return "\(book.presentationName) \(chapter.chapterNumber):\(rangeString)"
     }
 
     // MARK: - Song Navigation
@@ -663,26 +592,4 @@ final class LibraryManager {
     }
 
     // MARK: - Private Helpers
-
-    private func formatVerseRange(_ numbers: [Int]) -> String {
-        guard !numbers.isEmpty else { return "" }
-        if numbers.count == 1 { return "\(numbers[0])" }
-
-        var ranges: [String] = []
-        var rangeStart = numbers[0]
-        var rangeEnd = numbers[0]
-
-        for i in 1..<numbers.count {
-            if numbers[i] == rangeEnd + 1 {
-                rangeEnd = numbers[i]
-            } else {
-                ranges.append(rangeStart == rangeEnd ? "\(rangeStart)" : "\(rangeStart)-\(rangeEnd)")
-                rangeStart = numbers[i]
-                rangeEnd = numbers[i]
-            }
-        }
-        ranges.append(rangeStart == rangeEnd ? "\(rangeStart)" : "\(rangeStart)-\(rangeEnd)")
-
-        return ranges.joined(separator: ",")
-    }
 }

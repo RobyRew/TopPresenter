@@ -4,647 +4,508 @@
 //
 //  Created by Cosmin Calin on 14/03/2026.
 //
+//  USFM 3 (Unified Standard Format Markers, docs.usfm.bible): text with
+//  backslash markers, one book to a file as a rule and a folder to a Bible, or
+//  everything in one file.
+//
 
 import Foundation
 
-/// Importer for USFM (Unified Standard Format Markers) format Bibles.
-/// USFM is a widely-used format for Bible translations, developed by United Bible Societies.
-/// Files use backslash markers like \c (chapter), \v (verse), \id (book identifier).
-/// This importer handles a directory of .usfm/.sfm files (one per book) or a single concatenated file.
 nonisolated final class USFMBibleImporter: BibleImporter {
     let format: SupportedBibleFormat = .usfm
 
+    static let fileExtensions: Set<String> = ["usfm", "sfm"]
+
     func parse(fileURL: URL) async throws -> BibleImportResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory) else {
             throw BibleImportError.fileNotFound
         }
-
-        var isDirectory: ObjCBool = false
-        FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory)
-
-        var allBooks: [BibleImportBook] = []
-        var moduleName = fileURL.deletingPathExtension().lastPathComponent
-        var language = ""       // undeclared: ImportService infers it from the book names
-
+        var books: [USFMReader.Book] = []
         if isDirectory.boolValue {
-            // Parse all USFM files in the directory
-            let fileManager = FileManager.default
-            let contents = try fileManager.contentsOfDirectory(at: fileURL, includingPropertiesForKeys: nil)
-            let usfmFiles = contents.filter { url in
-                let ext = url.pathExtension.lowercased()
-                return ext == "usfm" || ext == "sfm" || ext == "txt"
-            }.sorted { $0.lastPathComponent < $1.lastPathComponent }
-
-            guard !usfmFiles.isEmpty else {
-                throw BibleImportError.invalidFormat("No USFM files found in directory")
+            let files = try FileManager.default.contentsOfDirectory(at: fileURL, includingPropertiesForKeys: nil)
+                .filter { Self.fileExtensions.contains($0.pathExtension.lowercased()) }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            guard !files.isEmpty else {
+                throw BibleImportError.invalidFormat(String(localized: "No USFM files found in directory", comment: "Import error"))
             }
-
-            moduleName = fileURL.lastPathComponent
-
-            for file in usfmFiles {
-                let content = try String(contentsOf: file, encoding: .utf8)
-                let parsed = parseUSFMContent(content)
-                allBooks.append(contentsOf: parsed.books)
-                if !parsed.language.isEmpty { language = parsed.language }
-                if !parsed.name.isEmpty && moduleName == fileURL.lastPathComponent {
-                    moduleName = parsed.name
-                }
-            }
+            for file in files { books += try autoreleasepool { try Self.read(file) } }
         } else {
-            // Single file — may contain one or multiple books
-            let content = try String(contentsOf: fileURL, encoding: .utf8)
-            guard !content.isEmpty else { throw BibleImportError.emptyFile }
-
-            let parsed = parseUSFMContent(content)
-            allBooks = parsed.books
-            if !parsed.name.isEmpty { moduleName = parsed.name }
-            if !parsed.language.isEmpty { language = parsed.language }
+            books = try Self.read(fileURL)
         }
-
-        guard !allBooks.isEmpty else {
-            throw BibleImportError.invalidFormat("No books found in USFM content")
-        }
-
-        // A book code outside the tables takes 200 + its place in ITS file,
-        // which is 200 for every such book of a one-file-per-book folder:
-        // several books with one number, of which lookups by number reach one.
-        // Numbered here across the whole import, in the order read.
-        var nextUnknown = 200
-        for index in allBooks.indices where allBooks[index].bookNumber >= 200 {
-            allBooks[index].bookNumber = nextUnknown
-            nextUnknown += 1
-        }
-
-        // Sort books by book number
-        allBooks.sort { $0.bookNumber < $1.bookNumber }
-
-        // Derive abbreviation from module name
-        let abbreviation = deriveAbbreviation(from: moduleName)
-
-        var result = BibleImportResult(
-            moduleName: moduleName,
-            abbreviation: abbreviation,
-            language: language,
-            description: "",
-            books: allBooks
-        )
-        result.hasWordsOfChrist = anyWoc
-        result.hasStrongs = anyStrong
-        return result
+        let name = isDirectory.boolValue ? fileURL.lastPathComponent : fileURL.deletingPathExtension().lastPathComponent
+        return try Self.result(books, fallbackName: name)
     }
 
-    // MARK: - USFM Parsing
+    /// Whether the files of a folder are the books of one Bible: at least two,
+    /// and no book twice. A folder of translations with a file for each is
+    /// several Bibles, which used to be read as one with the verses of the last.
+    static func isOneBible(folder: URL) -> Bool {
+        let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+            .filter { fileExtensions.contains($0.pathExtension.lowercased()) }
+        guard files.count > 1 else { return false }
+        var seen: Set<String> = []
+        for file in files {
+            for code in Set(bookCodes(in: file)) where !notScripture.contains(code) && !seen.insert(code).inserted { return false }
+        }
+        return !seen.isEmpty
+    }
 
-    /// Aggregated across every parsed file/book — feeds the module-level flags.
-    private var anyWoc = false
-    private var anyStrong = false
+    /// The book codes in a file, from its \id lines, without reading the rest.
+    static func bookCodes(in url: URL) -> [String] {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { return [] }
+        var codes: [String] = [], from = data.startIndex
+        let marker = Data("\\id ".utf8)
+        while let at = data.range(of: marker, in: from..<data.endIndex) {
+            let code = data[at.upperBound...].drop { $0 == 0x20 }.prefix(3)
+            codes.append(String(decoding: code, as: UTF8.self).uppercased())
+            from = at.upperBound
+        }
+        return codes
+    }
 
-    private struct ParsedUSFM {
-        var name: String = ""
-        var language: String = ""
+    private static func read(_ url: URL) throws -> [USFMReader.Book] {
+        let data = try Data(contentsOf: url)
+        guard !data.isEmpty else { throw BibleImportError.emptyFile }
+        guard let content = TextFileDecoding.decode(data) else { throw BibleImportError.parsingFailed("Unreadable text encoding") }
+        return USFMReader.books(in: content)
+    }
+
+    // MARK: Books → one Bible
+
+    /// Front and back matter, glossaries and the like are not scripture.
+    private static let notScripture: Set<String> = ["FRT", "BAK", "OTH", "INT", "GLO", "CNC", "TDX", "NDX",
+                                                    "XXA", "XXB", "XXC", "XXD", "XXE", "XXF", "XXG"]
+
+    static func result(_ read: [USFMReader.Book], fallbackName: String) throws -> BibleImportResult {
         var books: [BibleImportBook] = []
+        var codes: [String: Int] = [:]
+        // A code outside the tables goes after every known book, in the order read.
+        var nextUnknown = 200
+        for book in read where !notScripture.contains(book.code) && !book.chapters.isEmpty {
+            if let index = codes[book.code] {
+                // A long book in two files is one book. The same chapters twice
+                // are two translations in one folder, and mixing them would
+                // make a Bible nobody printed.
+                let have = Set(books[index].chapters.map(\.chapterNumber))
+                guard have.isDisjoint(with: book.chapters.map(\.chapterNumber)) else {
+                    throw BibleImportError.invalidFormat(String(
+                        localized: "\(books[index].name) is there twice: these files hold more than one translation", comment: "Import error"))
+                }
+                let old = books[index]
+                books[index] = BibleImportBook(
+                    name: old.name, bookNumber: old.bookNumber, testament: old.testament,
+                    chapters: (old.chapters + book.chapters).sorted { $0.chapterNumber < $1.chapterNumber },
+                    introduction: old.introduction, nameEnglish: old.nameEnglish, abbreviation: old.abbreviation)
+                continue
+            }
+            let known = USFMBookIDs.mapping[book.code] ?? DeuterocanonicalBooks.book(usfm: book.code).map { ($0.name, $0.number) }
+            var number = known?.number ?? 0
+            if known == nil { number = nextUnknown; nextUnknown += 1 }
+            // The running head, then the short title. The long one („El Primer
+            // Libro de Moisés, llamado Génesis") is for a title page.
+            let name = ["h", "toc2", "toc1", "mt"].lazy.compactMap { book.names[$0] }.first { !$0.isEmpty }
+            codes[book.code] = books.count
+            books.append(BibleImportBook(
+                name: name ?? known?.name ?? book.code, bookNumber: number, testament: canonTestament(forBookNumber: number),
+                chapters: book.chapters, introduction: book.introduction.isEmpty ? nil : book.introduction.joined(separator: "\n"),
+                nameEnglish: known?.name ?? "", abbreviation: book.names["toc3"] ?? ""))
+        }
+        guard !books.isEmpty else {
+            throw BibleImportError.invalidFormat(String(localized: "No books found in USFM content", comment: "Import error"))
+        }
+        books.sort { $0.bookNumber < $1.bookNumber }
+
+        let name = commonName(read) ?? fallbackName
+        var result = BibleImportResult(
+            moduleName: name, abbreviation: BibleAbbreviation.declared(in: name),
+            language: "",                       // USFM has no field for it: told from the book names and the text
+            description: "", books: books)
+        let runs = books.lazy.flatMap(\.chapters).flatMap(\.verses)
+        result.hasWordsOfChrist = runs.contains(where: \.hasWordsOfChrist)
+        result.hasStrongs = runs.contains { $0.runs?.contains { $0.strong != nil } == true }
+        return result
     }
 
-    private func parseUSFMContent(_ content: String) -> ParsedUSFM {
-        var result = ParsedUSFM()
-
-        // A verse may begin mid-line („\q1 \v 1 Ferice…", „\p … \v 5 …"): each
-        // `\v N` starts a line of its own. Verses were recognised only at the
-        // start of a line, so such a verse was dropped or glued onto the one
-        // before it.
-        let midLineVerse = try? NSRegularExpression(pattern: #"(?<=\S)\s*(?=\\v\s+\d)"#)
-        let lines = content.components(separatedBy: .newlines).flatMap { line -> [String] in
-            guard line.contains("\\v "), let midLineVerse else { return [line] }
-            let marked = midLineVerse.stringByReplacingMatches(
-                in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "\n")
-            return marked.components(separatedBy: "\n")
+    /// What follows the code on the \id lines, when the books agree on it: the
+    /// translation's name. One book alone usually has its own name there, and
+    /// \mt is always the title of the BOOK; both made every Bible "Genesis".
+    private static func commonName(_ books: [USFMReader.Book]) -> String? {
+        var seen: [String: Int] = [:]
+        for book in books {
+            let words = book.identification.split(separator: " ").drop {
+                let word = $0.lowercased()
+                return word.hasSuffix(".sfm") || word.hasSuffix(".usfm") || word.allSatisfy { !$0.isLetter }
+            }
+            let name = words.joined(separator: " ")
+            if !name.isEmpty { seen[name, default: 0] += 1 }
         }
-        var skippingBook = false
+        guard let best = seen.max(by: { ($0.value, $1.key) < ($1.value, $0.key) }), best.value > 1, best.value * 2 >= books.count else { return nil }
+        return best.key
+    }
+}
 
-        var currentBookID = ""
-        var currentBookName = ""
-        var currentBookNumber = 0
-        var currentChapter = 0
-        var currentVerseNum = 0
-        var currentVerseText = ""
-        var currentVerseRaw = ""        // unstripped, for rich-run extraction
-        var pendingHeadings: [BibleHeading] = []
+// MARK: - Reading the markers
 
+/// Reads USFM as one stream of markers and words. A line break is white space
+/// in USFM and nothing more: read line by line, the words after a note at the
+/// start of a line were dropped, and a note that ran on to a second line stayed
+/// in the verse.
+nonisolated struct USFMReader {
+    struct Book {
+        var code: String
+        /// What the \id line says after the code.
+        var identification = ""
+        /// h, toc1, toc2, toc3, mt.
+        var names: [String: String] = [:]
+        var introduction: [String] = []
         var chapters: [BibleImportChapter] = []
-        var verses: [BibleImportVerse] = []
+    }
 
-        func finishVerse() {
-            let text = currentVerseText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if currentVerseNum > 0 && !text.isEmpty {
-                // GOAT v2: extract red-letter / Strong's / added-words runs + notes.
-                let rich = USFMRich.parse(currentVerseRaw, plain: text)
-                let footnotes = USFMNotes.footnotes(currentVerseRaw)
-                let crossRefs = USFMNotes.crossRefs(currentVerseRaw)
-                if rich.woc { anyWoc = true }
-                if rich.runs?.contains(where: { $0.strong != nil }) == true { anyStrong = true }
-                if let last = verses.last, last.verseNumber == currentVerseNum {
-                    // Lettered parts ("2a", "2b") are one verse.
-                    let runs: [VerseRun]? = (last.runs == nil && rich.runs == nil)
-                        ? nil : (last.runs ?? [VerseRun(text: last.text)]) + [VerseRun(text: " ")]
-                            + (rich.runs ?? [VerseRun(text: text)])
-                    verses[verses.count - 1] = BibleImportVerse(
-                        verseNumber: currentVerseNum, text: last.text + " " + text, runs: runs,
-                        footnotes: ((last.footnotes ?? []) + footnotes).nilIfEmpty,
-                        crossReferences: ((last.crossReferences ?? []) + crossRefs).nilIfEmpty,
-                        hasWordsOfChrist: last.hasWordsOfChrist || rich.woc)
-                } else {
-                verses.append(BibleImportVerse(
-                    verseNumber: currentVerseNum, text: text,
-                    runs: rich.runs,
-                    footnotes: footnotes.isEmpty ? nil : footnotes,
-                    crossReferences: crossRefs.isEmpty ? nil : crossRefs,
-                    hasWordsOfChrist: rich.woc
-                ))
-                }
+    static func books(in content: String) -> [Book] {
+        var reader = USFMReader(bytes: Array(content.utf8))
+        reader.read()
+        return reader.books
+    }
+
+    /// Where the words being read go.
+    private enum Place: Equatable {
+        case nowhere, identification, field(String), introduction, chapterNumber, heading(Int), parallel, verseNumber, body
+    }
+
+    private struct Note {
+        var marker: String
+        var isReference: Bool
+        var caller: String?
+        /// The part of the note being read: fr, ft, fq, xo, xt…
+        var field = ""
+        var text = ""
+        var targets = ""
+    }
+
+    private struct Word { var text = ""; var attributes = ""; var kind = "plain" }
+
+    private let bytes: [UInt8]
+    private var books: [Book] = []
+    private var book: Book?
+    private var chapter: BibleChapterBuilder?
+    private var place = Place.nowhere
+    private var buffer = ""
+    /// Words of a chapter before its first verse number.
+    private var beforeVerses = ""
+    private var styles: [(marker: String, kind: String)] = []
+    private var note: Note?
+    private var word: Word?
+    /// Inside something that is not the text: a picture, an alternate number.
+    private var dropping: String?
+    private var inSidebar = false
+
+    private init(bytes: [UInt8]) { self.bytes = bytes }
+
+    // MARK: Markers
+
+    private static let styleKinds = ["wj": "woc", "add": "add", "addpn": "add", "nd": "divineName", "qt": "quote"]
+    private static let notes: Set<String> = ["f", "fe", "ef", "x", "ex"]
+    private static let dropped: Set<String> = ["va", "vp", "ca", "fig", "rq", "pro", "cat"]
+    private static let introductions: Set<String> = ["imt", "imte", "is", "ip", "ipi", "im", "imi", "ipq", "imq", "ipr", "iq", "ili", "iot", "io", "iex"]
+    private static let silent: Set<String> = ["ide", "usfm", "sts", "rem", "toca", "mte", "cl", "cp", "mr", "sr", "sd", "lit", "ie", "ib", "periph", "restore"]
+    private static let paragraphs: Set<String> = [
+        "p", "m", "po", "pr", "cls", "pmo", "pm", "pmc", "pmr", "pi", "mi", "nb", "pc", "ph", "b", "pb", "phi", "ps", "psi",
+        "li", "lh", "lf", "lim", "q", "qr", "qc", "qm", "qd", "tr", "th", "thr", "tc", "tcr",
+    ]
+
+    private mutating func read() {
+        var at = 0
+        while at < bytes.count {
+            guard bytes[at] == 0x5C else {                  // "\"
+                let start = at
+                while at < bytes.count, bytes[at] != 0x5C { at += 1 }
+                text(String(decoding: bytes[start..<at], as: UTF8.self))
+                continue
             }
-            currentVerseText = ""
-            currentVerseRaw = ""
-            currentVerseNum = 0
-        }
-
-        func finishChapter() {
-            finishVerse()
-            if currentChapter > 0 && !verses.isEmpty {
-                chapters.append(BibleImportChapter(
-                    chapterNumber: currentChapter, verses: verses,
-                    headings: pendingHeadings.isEmpty ? nil : pendingHeadings
-                ))
+            at += 1
+            if at < bytes.count, bytes[at] == 0x2B { at += 1 }          // "+": inside another marker
+            let start = at
+            while at < bytes.count, Self.isNamePart(bytes[at]) { at += 1 }
+            let name = String(decoding: bytes[start..<at], as: UTF8.self).lowercased()
+            if at < bytes.count, bytes[at] == 0x2A {                    // "*"
+                at += 1
+                if !name.isEmpty { close(name) }
+                continue
             }
-            verses = []
-            pendingHeadings = []
-        }
-
-        func finishBook() {
-            finishChapter()
-            if !currentBookID.isEmpty && !chapters.isEmpty && !skippingBook {
-                result.books.append(BibleImportBook(
-                    name: currentBookName,
-                    bookNumber: currentBookNumber,
-                    testament: canonTestament(forBookNumber: currentBookNumber),
-                    chapters: chapters
-                ))
+            guard !name.isEmpty else { continue }
+            if let end = milestoneEnd(name, from: at) {
+                milestone(name, attributes: String(decoding: bytes[at..<end], as: UTF8.self))
+                at = end + 2
+                continue
             }
-            chapters = []
-            currentBookID = ""
-            currentBookName = ""
-            currentBookNumber = 0
-            currentChapter = 0
+            // One space ends the marker and is not part of the text.
+            if at < bytes.count, bytes[at] == 0x20 { at += 1 }
+            open(name)
         }
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard !trimmed.isEmpty else { continue }
-
-            if trimmed.hasPrefix("\\id ") {
-                // Start of a new book — finish previous if any
-                finishBook()
-
-                let rest = String(trimmed.dropFirst(4)).trimmingCharacters(in: .whitespaces)
-                let parts = rest.split(separator: " ", maxSplits: 1)
-                let bookCode = String(parts[0]).uppercased()
-                currentBookID = bookCode
-
-                // Front and back matter, glossaries and the like are not
-                // scripture and do not become books.
-                let nonScripture: Set<String> = ["FRT", "BAK", "OTH", "INT", "GLO", "CNC", "TDX", "NDX",
-                                                 "XXA", "XXB", "XXC", "XXD", "XXE", "XXF", "XXG"]
-                skippingBook = nonScripture.contains(bookCode)
-                if let info = USFMBookIDs.mapping[bookCode] {
-                    currentBookName = info.name
-                    currentBookNumber = info.number
-                } else if let extra = DeuterocanonicalBooks.book(usfm: bookCode) {
-                    currentBookName = extra.name
-                    currentBookNumber = extra.number
-                } else {
-                    // An unknown code goes after every known book. It took
-                    // `books.count + 1`, which is 1 in a one-book file: listed
-                    // and projected as Genesis.
-                    currentBookName = bookCode
-                    currentBookNumber = 200 + result.books.count
-                }
-
-                // Sometimes the rest contains the translation name
-                if parts.count > 1 && result.name.isEmpty {
-                    let possibleName = String(parts[1]).trimmingCharacters(in: .whitespacesAndNewlines)
-                    if !possibleName.isEmpty {
-                        result.name = possibleName
-                    }
-                }
-
-            } else if trimmed.hasPrefix("\\h ") || trimmed.hasPrefix("\\toc1 ") {
-                // Book heading / long table of contents name
-                let value = extractMarkerValue(trimmed)
-                if !value.isEmpty {
-                    currentBookName = value
-                }
-
-            } else if trimmed.hasPrefix("\\mt") || trimmed.hasPrefix("\\mt1 ") {
-                // Main title — could be translation name
-                let value = extractMarkerValue(trimmed)
-                if !value.isEmpty && result.name.isEmpty {
-                    result.name = value
-                }
-
-            } else if trimmed.hasPrefix("\\s ") || trimmed.hasPrefix("\\s1 ") || trimmed.hasPrefix("\\s2 ") {
-                // Section heading — shown before the verse that follows it.
-                let value = stripUSFMInlineMarkers(extractMarkerValue(trimmed))
-                if !value.isEmpty {
-                    pendingHeadings.append(BibleHeading(beforeVerse: currentVerseNum + 1, level: 1, text: value))
-                }
-
-            } else if trimmed.hasPrefix("\\c ") {
-                finishChapter()
-                let value = extractMarkerValue(trimmed)
-                currentChapter = Int(value) ?? (currentChapter + 1)
-
-            } else if trimmed.hasPrefix("\\v ") {
-                finishVerse()
-                let rest = String(trimmed.dropFirst(3)).trimmingCharacters(in: .whitespaces)
-
-                // Verse number may be a single number or a range like "1-2"
-                let parts = rest.split(separator: " ", maxSplits: 1)
-                if let firstPart = parts.first {
-                    let verseNumStr = String(firstPart).replacingOccurrences(of: "-.*", with: "", options: .regularExpression)
-                    // "2a" is verse 2 (a lettered part), not a verse to drop.
-                    currentVerseNum = Int(verseNumStr.prefix { $0.isNumber }) ?? 0
-                }
-
-                // Text after the verse number
-                if parts.count > 1 {
-                    let verseContent = String(parts[1])
-                    currentVerseText = stripUSFMInlineMarkers(verseContent)
-                    currentVerseRaw = verseContent
-                }
-
-            } else if trimmed.hasPrefix("\\") {
-                // Other markers — some carry text content that belongs to current verse
-                let marker = extractMarker(trimmed)
-
-                // Skip non-content markers
-                let skipMarkers = ["id", "ide", "sts", "rem", "toc1", "toc2", "toc3",
-                                   "h", "mt", "mt1", "mt2", "mt3", "ms", "ms1", "ms2",
-                                   "mr", "r", "s", "s1", "s2", "s3", "sr", "sp",
-                                   "d", "cl", "cp", "cd", "ca", "va", "vp",
-                                   "f", "fe", "x", "fig", "nb", "b", "ie", "imt",
-                                   "is", "ip", "ipi", "im", "imi", "ili", "iot",
-                                   "io", "io1", "io2", "ior", "iex",
-                                   // Headings and labels that sit between
-                                   // verses. The catch-all below took them
-                                   // for verse text: the acrostic letters of
-                                   // Psalm 119 (\qa BETH) ended up at the end
-                                   // of verses 8, 16, 24…
-                                   "qa", "qs", "qd", "s4", "sd", "sd1", "sd2", "sd3", "sd4",
-                                   "ms3", "mte", "mte1", "mte2", "mr", "lit", "rq", "periph",
-                                   "usfm", "toca1", "toca2", "toca3", "h1", "h2", "h3"]
-                if skipMarkers.contains(marker) { continue }
-
-                // Paragraph markers that may have text — treat as continuation
-                let contentMarkers = ["p", "m", "pi", "pi1", "pi2", "mi",
-                                      "q", "q1", "q2", "q3", "qr", "qc",
-                                      "li", "li1", "li2", "pc", "pr", "cls",
-                                      "pmo", "pm", "pmc", "pmr", "nb"]
-                if contentMarkers.contains(marker) {
-                    let value = extractMarkerValue(trimmed)
-                    if !value.isEmpty && currentVerseNum > 0 {
-                        currentVerseText += " " + stripUSFMInlineMarkers(value)
-                        currentVerseRaw += " " + value
-                    }
-                    continue
-                }
-                // Any other marker inside a verse (\q4, \li3, \pi3, \w at the
-                // start of a line, alignment milestones…) carries verse text;
-                // such lines used to fall through and their words were lost.
-                if currentVerseNum > 0 {
-                    currentVerseText += " " + stripUSFMInlineMarkers(trimmed)
-                    currentVerseRaw += " " + trimmed
-                }
-
-            } else {
-                // Plain text line — continuation of current verse
-                if currentVerseNum > 0 {
-                    currentVerseText += " " + stripUSFMInlineMarkers(trimmed)
-                    currentVerseRaw += " " + trimmed
-                }
-            }
-        }
-
-        // Finish last book
         finishBook()
-
-        return result
     }
 
-    // MARK: - Helpers
-
-    /// Extract the marker name from a line like "\p text..." → "p"
-    private func extractMarker(_ line: String) -> String {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        guard trimmed.hasPrefix("\\") else { return "" }
-        let rest = String(trimmed.dropFirst())
-        // Marker ends at space or asterisk or end of string
-        var marker = ""
-        for ch in rest {
-            if ch == " " || ch == "*" { break }
-            marker.append(ch)
-        }
-        return marker
+    private static func isNamePart(_ byte: UInt8) -> Bool {
+        (0x61...0x7A).contains(byte) || (0x41...0x5A).contains(byte) || (0x30...0x39).contains(byte) || byte == 0x2D || byte == 0x5F
     }
 
-    /// Extract the text value after a marker, e.g. "\c 5" → "5", "\h Genesis" → "Genesis"
-    private func extractMarkerValue(_ line: String) -> String {
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        // Find first space after the marker
-        guard let spaceIndex = trimmed.firstIndex(of: " ") else { return "" }
-        return String(trimmed[trimmed.index(after: spaceIndex)...]).trimmingCharacters(in: .whitespaces)
+    /// A milestone is a marker that closes itself: "\qt-s |who="Pilate"\*",
+    /// "\ts\*". Returns where its "\*" is.
+    private func milestoneEnd(_ name: String, from start: Int) -> Int? {
+        var at = start
+        while at < bytes.count, bytes[at] == 0x20 { at += 1 }
+        guard at < bytes.count, bytes[at] == 0x7C || bytes[at] == 0x5C else { return nil }
+        while at + 1 < bytes.count, bytes[at] != 0x5C { at += 1 }
+        return at + 1 < bytes.count && bytes[at + 1] == 0x2A ? at : nil
     }
 
-    /// Strip inline USFM character markers from verse text.
-    /// Keeps the text content, removes markup like \add ...\add*, \wj ...\wj*, \+w ...\+w*, etc.
-    private func stripUSFMInlineMarkers(_ text: String) -> String {
-        var result = text
-
-        // Notes FIRST, whole: \f … \f*, \fe … \fe*, \x … \x*. These ran after
-        // the closing markers had been stripped, so they never matched, and the
-        // caller, the reference and the note's text stayed in the verse.
-        for note in [#"\\\+?f\s.*?\\\+?f\*"#, #"\\\+?fe\s.*?\\\+?fe\*"#, #"\\\+?x\s.*?\\\+?x\*"#] {
-            if let regex = try? NSRegularExpression(pattern: note, options: .dotMatchesLineSeparators) {
-                result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-            }
+    private mutating func milestone(_ name: String, attributes: String) {
+        guard name.hasPrefix("qt") else { return }
+        if name.hasSuffix("-s") {
+            styles.append(("qt-", attributes.lowercased().contains("jesus") ? "woc" : "plain"))
+        } else if name.hasSuffix("-e"), let last = styles.lastIndex(where: { $0.marker == "qt-" }) {
+            styles.remove(at: last)
         }
-        // A word's attribute list, whole, up to its closing marker:
-        // \w grace|lemma="x" strong="G5485"\w*. Stopping at the first space
-        // left ` strong="G5485"` in the text.
-        if let regex = try? NSRegularExpression(pattern: #"\|[^\\]*"#) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove character markers and their closing counterparts: \add ...\add*  → content kept
-        // Pattern: \marker text\marker* — remove the markers, keep text
-        let closingPattern = "\\\\\\+?[a-z]+\\d?\\*"
-        if let regex = try? NSRegularExpression(pattern: closingPattern) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove opening character markers: \add, \wj, \nd, \w, etc.
-        // But NOT \v or \c which are structural
-        let openingPattern = "\\\\\\+?(?:add|wj|nd|w|qt|sig|sls|it|bd|bdit|em|sc|no|sup|k|ior|rq|qs|qac|tl|litl|lik|liv|ord|pn|png|rb|pro|fqa|fq|fk|fl|fw|fp|fv|ft|fr|fe|xo|xk|xt|xq|xta|fig|jmp|ref)\\d?\\s?"
-        if let regex = try? NSRegularExpression(pattern: openingPattern) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove footnote content entirely: \f ... \f*
-        let footnotePattern = "\\\\f\\s.*?\\\\f\\*"
-        if let regex = try? NSRegularExpression(pattern: footnotePattern, options: .dotMatchesLineSeparators) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove cross-reference content: \x ... \x*
-        let xrefPattern = "\\\\x\\s.*?\\\\x\\*"
-        if let regex = try? NSRegularExpression(pattern: xrefPattern, options: .dotMatchesLineSeparators) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove remaining backslash markers that weren't caught, milestones
-        // (\zaln-s, \qt1-s) and bare closers (\*) included.
-        let remainingPattern = "\\\\[a-z][a-z0-9-]*\\*?|\\\\\\*"
-        if let regex = try? NSRegularExpression(pattern: remainingPattern) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Remove pipe attributes (word-level): |attr="value"
-        let attrPattern = "\\|[^\\s]*"
-        if let regex = try? NSRegularExpression(pattern: attrPattern) {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-
-        // Clean up whitespace
-        result = result.replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
-        result = result.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        return result
     }
 
-    private func deriveAbbreviation(from name: String) -> String {
-        let words = name.split(separator: " ")
-        if words.count == 1 {
-            return String(name.prefix(6)).uppercased()
+    private mutating func open(_ name: String) {
+        // "\v16" without its space, and "\q2": a name and a number.
+        let base = String(name.prefix { !$0.isNumber })
+        let level = Int(name.dropFirst(base.count).prefix(while: \.isNumber)) ?? 1
+
+        if note != nil {
+            if base == "v" || base == "c" || base == "id" { closeNote() } else { noteField(name); return }
         }
-        return words.map { String($0.prefix(1)) }.joined().uppercased()
+        if inSidebar { if base == "esbe" { inSidebar = false }; return }
+        if dropping != nil, !(Self.paragraphs.contains(base) || base == "v" || base == "c" || base == "id") { return }
+        dropping = nil
+
+        switch base {
+        case "id":
+            finishBook()
+            place = .identification
+        case "h": begin(level == 1 ? .field("h") : .nowhere)
+        case "toc": begin(.field(name))
+        case "mt": begin(.field("mt"))
+        case "c":
+            endParagraph()
+            finishChapter()
+            place = .chapterNumber
+            if name.count > 1 { startChapter(level) }
+        case "v":
+            endParagraph(keepingStyles: true)
+            place = .verseNumber
+            if name.count > 1 { startVerse(level, through: nil) }
+        case "ms": begin(.heading(1))
+        case "s": begin(.heading(level))
+        case "d", "cd": begin(.heading(2))
+        case "sp", "qa": begin(.heading(3))
+        case "r": begin(.parallel)
+        case "esb":
+            endParagraph()
+            inSidebar = true
+        case _ where Self.introductions.contains(base): begin(.introduction)
+        case _ where Self.silent.contains(base): begin(.nowhere)
+        case _ where Self.paragraphs.contains(base):
+            begin(.body)
+            chapter?.space()
+            if base == "q" || base == "qm" { chapter?.poetry(indent: level) } else if base != "b" { chapter?.poetry(indent: nil) }
+        case _ where Self.notes.contains(base): note = Note(marker: base, isReference: base.hasSuffix("x"))
+        case _ where Self.dropped.contains(base): dropping = base
+        case "w", "rb":
+            closeWord()
+            word = Word(kind: VerseStyle.kind(of: styles.map(\.kind)))
+        default:
+            if let kind = Self.styleKinds[base] { styles.append((base, kind)) }
+            // Any other marker styles words that are still the text.
+        }
     }
-}
 
-// MARK: - USFM rich-run extraction (red-letter / Strong's / added words)
-
-/// Turns raw USFM verse markup into GOAT `runs[]`: `\wj…\wj*` → woc,
-/// `\add…\add*` → add, `\nd…\nd*` → divineName, `\w word|strong="…"\w*` → Strong's.
-/// Footnotes/cross-refs are dropped from the run text (they're not verse words).
-nonisolated enum USFMRich {
-    static func parse(_ raw: String, plain: String) -> (runs: [VerseRun]?, woc: Bool) {
-        guard raw.contains("\\wj") || raw.contains("\\nd") || raw.contains("\\add") || raw.contains("\\w ") || raw.contains("\\+w ") else {
-            return (nil, false)
+    private mutating func close(_ name: String) {
+        let base = String(name.prefix { !$0.isNumber })
+        if let open = note {
+            if base == open.marker { closeNote() } else { note?.field = "" }
+            return
         }
-        // Strip footnotes/cross-refs first — their inner text isn't scripture.
-        var s = raw
-        for pat in ["\\\\f\\s.*?\\\\f\\*", "\\\\x\\s.*?\\\\x\\*"] {
-            if let re = try? NSRegularExpression(pattern: pat, options: .dotMatchesLineSeparators) {
-                s = re.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "")
-            }
+        if let open = dropping {
+            if base == open { dropping = nil }
+            return
         }
+        if base == "w" || base == "rb" { closeWord(); return }
+        if let last = styles.lastIndex(where: { $0.marker == base }) { styles.remove(at: last) }
+    }
 
-        // Walk character markers, tracking the active "kind".
-        var runs: [VerseRun] = []
-        var woc = false
-        var buf = ""
-        var kindStack: [String] = []
+    // MARK: Words
 
-        // `\w word|strong="…" x-morph="…"\w*` word-level annotation state.
-        var inW = false
-        var wWord = ""
-        var wAttr = ""
-        var inWAttr = false
-
-        func flush() {
-            // Keep boundary spaces so runs concatenate back to the full verse;
-            // only skip purely-empty segments.
-            let cleaned = clean(buf)
-            if !cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
-                runs.append(VerseRun(text: cleaned, kind: kindStack.last ?? "plain"))
-            }
-            buf = ""
+    private mutating func text(_ raw: String) {
+        if inSidebar || dropping != nil { return }
+        if note != nil { noteText(raw); return }
+        if word != nil {
+            let parts = raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false)
+            if word?.attributes.isEmpty == true { word?.text += parts[0] }
+            if parts.count > 1 { word?.attributes += parts[1] }
+            return
         }
-        func flushWord() {
-            let cleaned = clean(wWord)
-            if !cleaned.trimmingCharacters(in: .whitespaces).isEmpty {
-                let (strong, morph) = parseWordAttrs(wAttr)
-                runs.append(VerseRun(text: cleaned, kind: kindStack.last ?? "plain", strong: strong, morph: morph))
-            }
-            wWord = ""; wAttr = ""; inWAttr = false; inW = false
-        }
-        let markerKind: [String: String] = ["wj": "woc", "nd": "divineName", "add": "add"]
-        var i = s.startIndex
-        while i < s.endIndex {
-            if s[i] == "\\" {
-                // read marker name (drop a leading "+" for nested markers)
-                var j = s.index(after: i)
-                if j < s.endIndex, s[j] == "+" { j = s.index(after: j) }
-                var name = ""
-                while j < s.endIndex, s[j].isLetter || s[j].isNumber { name.append(s[j]); j = s.index(after: j) }
-                let closing = (j < s.endIndex && s[j] == "*")
-                if closing { j = s.index(after: j) }
-                let base = name.trimmingCharacters(in: CharacterSet(charactersIn: "0123456789"))
-                if base == "w" {
-                    if closing {
-                        flushWord()
-                    } else {
-                        flush(); inW = true; wWord = ""; wAttr = ""; inWAttr = false
-                    }
-                } else if let kind = markerKind[base] {
-                    if inW { flushWord() }
-                    flush()
-                    if closing {
-                        if kindStack.last == kind { kindStack.removeLast() }
-                    } else {
-                        kindStack.append(kind); if kind == "woc" { woc = true }
-                    }
-                }
-                // skip a single following space that USFM puts after a marker
-                if j < s.endIndex, s[j] == " " {
-                    if inW { wWord.append(" ") } else { buf.append(" ") }
-                    j = s.index(after: j)
-                }
-                i = j
-            } else if inW {
-                if s[i] == "|" { inWAttr = true }
-                else if inWAttr { wAttr.append(s[i]) }
-                else { wWord.append(s[i]) }
-                i = s.index(after: i)
+        // What follows "|" describes the words before it.
+        var words = raw.prefix { $0 != "|" }
+        switch place {
+        case .nowhere: return
+        case .identification, .field, .introduction, .heading, .parallel: buffer += words
+        case .chapterNumber:
+            let digits = words.drop(while: \.isWhitespace).prefix { !$0.isWhitespace }
+            guard !digits.isEmpty else { return }
+            startChapter(VerseNumber.read(digits)?.first ?? (chapter?.number ?? book?.chapters.last?.chapterNumber ?? 0) + 1)
+        case .verseNumber:
+            words = words.drop(while: \.isWhitespace)
+            guard !words.isEmpty else { return }
+            let label = words.prefix { !$0.isWhitespace }
+            if let span = VerseNumber.read(label) {
+                startVerse(span.first, through: span.last)
+                words = words.dropFirst(label.count)
             } else {
-                buf.append(s[i]); i = s.index(after: i)
+                place = .body                      // a number is missing: the words are not
             }
+            append(words)
+        case .body: append(words)
         }
-        if inW { flushWord() }
-        flush()
-
-        // Collapse to nil unless there's a genuinely non-plain or annotated run.
-        let meaningful = runs.contains { $0.kind != "plain" || $0.strong != nil } && runs.count > 0
-        return (meaningful ? runs : nil, woc)
     }
 
-    /// Pull a Strong's number + morphology from a `\w` word's pipe attributes:
-    /// `strong="G3056"`, `lemma="…"`, `x-strong="…"`, `x-morph="…"`, or a bare `H1234`.
-    private static func parseWordAttrs(_ attr: String) -> (String?, String?) {
-        func capture(_ key: String) -> String? {
-            let pattern = "\(key)=\"([^\"]+)\""
-            guard let re = try? NSRegularExpression(pattern: pattern),
-                  let m = re.firstMatch(in: attr, range: NSRange(attr.startIndex..., in: attr)),
-                  m.numberOfRanges > 1, let r = Range(m.range(at: 1), in: attr) else { return nil }
-            return String(attr[r])
-        }
-        var strong = capture("strong") ?? capture("x-strong") ?? capture("lemma")
-        let morph = capture("x-morph") ?? capture("morph")
-        if strong == nil {
-            let bare = attr.trimmingCharacters(in: .whitespaces)
-            if let f = bare.uppercased().first, (f == "G" || f == "H"),
-               bare.count > 1, bare.dropFirst().allSatisfy({ $0.isNumber }) {
-                strong = bare.uppercased()
-            }
-        }
-        if let s = strong, let first = s.split(separator: " ").first { strong = String(first).uppercased() }
-        return (strong, morph)
+    private mutating func append(_ words: Substring) {
+        guard chapter != nil else { return }
+        // "~" is a space that does not break, "//" a place where a line may.
+        let plain = words.contains("~") || words.contains("//")
+            ? Substring(words.replacingOccurrences(of: "~", with: " ").replacingOccurrences(of: "//", with: " ")) : words
+        guard chapter?.isInVerse == true else { beforeVerses += plain; return }
+        chapter?.append(plain, style: VerseStyle(kind: VerseStyle.kind(of: styles.map(\.kind))))
     }
 
-    /// Remove leftover pipe attributes and stray markers from a run's text.
-    /// Preserves boundary spaces so runs concatenate back to the full verse.
-    private static func clean(_ t: String) -> String {
-        var r = t
-        for pat in ["\\|[^\\\\]*?(?=\\\\|$)", "\\\\[+a-z]+\\d?\\*?"] {
-            if let re = try? NSRegularExpression(pattern: pat) {
-                r = re.stringByReplacingMatches(in: r, range: NSRange(r.startIndex..., in: r), withTemplate: "")
-            }
+    private mutating func closeWord() {
+        guard let closed = word else { return }
+        word = nil
+        guard case .body = place, chapter?.isInVerse == true else {
+            if place != .nowhere { text(closed.text) }
+            return
         }
-        return r.replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
-    }
-}
-
-// MARK: - USFM footnote / cross-reference extraction
-
-/// Pulls `\f …\f*` / `\fe …\fe*` footnotes and `\x …\x*` cross-references out of a
-/// raw USFM verse, mapping them to the GOAT `BibleFootnote` / `BibleCrossRef` types.
-nonisolated enum USFMNotes {
-    static func footnotes(_ raw: String) -> [BibleFootnote] {
-        var notes: [BibleFootnote] = []
-        for marker in ["f", "fe"] {
-            for body in spans(raw, marker: marker) {
-                // First token is the caller (`+`, `-`, or a letter); the rest is the note.
-                var caller = ""
-                var rest = body.trimmingCharacters(in: .whitespaces)
-                if let first = rest.first, first == "+" || first == "-" || (first.isLetter && rest.dropFirst().first == " ") {
-                    caller = String(first)
-                    rest = String(rest.dropFirst()).trimmingCharacters(in: .whitespaces)
-                }
-                let text = stripInner(rest)
-                if !text.isEmpty { notes.append(BibleFootnote(marker: caller, text: text)) }
-            }
-        }
-        return notes
+        let attributes = Self.attributes(closed.attributes)
+        func value(_ names: String...) -> String? { names.lazy.compactMap { attributes[$0] }.first { !$0.isEmpty } }
+        // A bare "|H1234" stands for the lemma; so does "|grace", which is none.
+        let bare = value("", "lemma")?.uppercased()
+        let isNumber = bare.map { ($0.hasPrefix("G") || $0.hasPrefix("H")) && $0.count > 1 && $0.dropFirst().allSatisfy(\.isNumber) } ?? false
+        let strong = value("strong", "x-strong")?.uppercased().replacingOccurrences(of: ",", with: " ") ?? (isNumber ? bare : nil)
+        chapter?.append(closed.text, style: VerseStyle(
+            kind: closed.kind, strong: strong.map { BibleChapterBuilder.tidy($0) }, morph: value("x-morph", "morph"), gloss: value("gloss", "x-gloss")))
     }
 
-    static func crossRefs(_ raw: String) -> [BibleCrossRef] {
-        var refs: [BibleCrossRef] = []
-        for body in spans(raw, marker: "x") {
-            // Targets live in `\xt …` segments; split each on ; and ,
-            var targets: [String] = []
-            if let re = try? NSRegularExpression(pattern: "\\\\xt\\s(.*?)(?=\\\\x|$)", options: .dotMatchesLineSeparators) {
-                let ns = body as NSString
-                re.enumerateMatches(in: body, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
-                    guard let m = m, m.numberOfRanges > 1 else { return }
-                    let seg = stripInner(ns.substring(with: m.range(at: 1)))
-                    targets.append(contentsOf: seg.split(whereSeparator: { $0 == ";" || $0 == "," })
-                        .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
-                }
-            }
-            if targets.isEmpty {
-                let fallback = stripInner(body)
-                targets = fallback.split(whereSeparator: { $0 == ";" || $0 == "," })
-                    .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-            }
-            if !targets.isEmpty { refs.append(BibleCrossRef(targets: targets)) }
+    /// `lemma="grace" strong="G5485"`; a value without a name is kept as "".
+    private static func attributes(_ text: String) -> [String: String] {
+        var out: [String: String] = [:]
+        var rest = Substring(text)
+        while let equals = rest.firstIndex(of: "=") {
+            let name = rest[..<equals].trimmingCharacters(in: .whitespaces).lowercased()
+            let after = rest[rest.index(after: equals)...].drop { $0 == " " }
+            guard let quote = after.first, quote == "\"" || quote == "'" else { break }
+            let value = after.dropFirst().prefix { $0 != quote }
+            out[name] = String(value)
+            rest = after.dropFirst(value.count + 2)
         }
-        return refs
-    }
-
-    /// Inner bodies of every `\marker …\marker*` span in `raw`.
-    private static func spans(_ raw: String, marker: String) -> [String] {
-        let pattern = "\\\\\(marker)\\s(.*?)\\\\\(marker)\\*"
-        guard let re = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators) else { return [] }
-        let ns = raw as NSString
-        var out: [String] = []
-        re.enumerateMatches(in: raw, range: NSRange(location: 0, length: ns.length)) { m, _, _ in
-            guard let m = m, m.numberOfRanges > 1 else { return }
-            out.append(ns.substring(with: m.range(at: 1)))
-        }
+        if out.isEmpty { out[""] = text.trimmingCharacters(in: .whitespacesAndNewlines) }
         return out
     }
 
-    /// Strip inner USFM markers (`\fr`, `\ft`, `\xo`, `\xt`, …) and pipe attributes,
-    /// keeping the human-readable text.
-    private static func stripInner(_ t: String) -> String {
-        var r = t
-        for pat in ["\\\\\\+?[a-z]+\\d?\\*?", "\\|[^\\s]*"] {
-            if let re = try? NSRegularExpression(pattern: pat) {
-                r = re.stringByReplacingMatches(in: r, range: NSRange(r.startIndex..., in: r), withTemplate: "")
-            }
-        }
-        return r.replacingOccurrences(of: "  +", with: " ", options: .regularExpression)
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-}
+    // MARK: Notes
 
-private extension Array {
-    nonisolated var nilIfEmpty: [Element]? { isEmpty ? nil : self }
+    private mutating func noteField(_ name: String) {
+        note?.field = name
+        note?.text += " "
+        note?.targets += name == "xt" ? ";" : ""
+    }
+
+    private mutating func noteText(_ raw: String) {
+        var words = raw.prefix { $0 != "|" }
+        if note?.caller == nil {
+            // "+", "-" or the letter to print, before the note itself.
+            words = words.drop(while: \.isWhitespace)
+            let caller = words.prefix { !$0.isWhitespace }
+            let isCaller = (1...2).contains(caller.count) || words.dropFirst(caller.count).allSatisfy(\.isWhitespace)
+            note?.caller = isCaller ? String(caller) : ""
+            if isCaller { words = words.dropFirst(caller.count) }
+        }
+        switch note?.field {
+        case "fr", "xo", "xop": break           // the verse the note is on, which is known
+        case "xt": note?.targets += words; note?.text += words
+        default: note?.text += words
+        }
+    }
+
+    private mutating func closeNote() {
+        guard let closed = note else { return }
+        note = nil
+        let onHeading = switch place { case .heading, .parallel: true; default: false }
+        if closed.isReference {
+            let named = BibleChapterBuilder.targets(in: closed.targets)
+            chapter?.reference(named.isEmpty ? BibleChapterBuilder.targets(in: closed.text) : named, onHeading: onHeading)
+        } else {
+            chapter?.footnote(closed.text, marker: closed.caller ?? "", onHeading: onHeading)
+        }
+    }
+
+    // MARK: Paragraphs, chapters, books
+
+    private mutating func begin(_ new: Place) {
+        endParagraph()
+        place = new
+    }
+
+    private mutating func endParagraph(keepingStyles: Bool = false) {
+        closeNote()
+        closeWord()
+        dropping = nil
+        if !keepingStyles { styles = [] }
+        let words = BibleChapterBuilder.tidy(buffer)
+        buffer = ""
+        guard !words.isEmpty else { return }
+        switch place {
+        case .identification:
+            let code = words.prefix { !$0.isWhitespace }
+            book = Book(code: code.uppercased(), identification: String(words.dropFirst(code.count)).trimmingCharacters(in: .whitespaces))
+        case .field(let name):
+            let before = book?.names[name].map { $0 + " " } ?? ""
+            book?.names[name] = before + words
+        case .introduction: if chapter == nil { book?.introduction.append(words) }
+        case .heading(let level): chapter?.heading(words, level: level)
+        case .parallel: chapter?.reference(BibleChapterBuilder.targets(in: words), onHeading: true)
+        default: break
+        }
+    }
+
+    private mutating func startChapter(_ number: Int) {
+        chapter = BibleChapterBuilder(number: number)
+        beforeVerses = ""
+        place = .body
+    }
+
+    private mutating func startVerse(_ number: Int, through end: Int?) {
+        // Text without a \c before it is chapter 1 of a one-chapter book.
+        if chapter == nil { startChapter(1) }
+        // A psalm's title that was not marked as one.
+        if chapter?.currentVerse == nil { chapter?.heading(beforeVerses, level: 2) }
+        beforeVerses = ""
+        chapter?.startVerse(number, through: end)
+        place = .body
+    }
+
+    private mutating func finishChapter() {
+        if let done = chapter?.chapter() { book?.chapters.append(done) }
+        chapter = nil
+    }
+
+    private mutating func finishBook() {
+        endParagraph()
+        finishChapter()
+        if let book { books.append(book) }
+        book = nil
+        place = .nowhere
+        inSidebar = false
+    }
 }

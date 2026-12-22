@@ -516,9 +516,10 @@ final class PresentationManager {
     /// Multi-verse rendering settings for the active Bible theme — the single
     /// source of truth now that these live in the theme (not global defaults).
     /// Read by the preview card, the verse controls (live push), and BibleView.
-    var bibleMultiVerse: (layout: String, showNumbers: Bool, customEnabled: Bool, customText: String) {
+    var bibleMultiVerse: BiblePassage.Layout {
         let o = contentOptions(for: "bible")
-        return (o.multiVerseLayoutRaw, o.multiVerseShowNumbers, o.multiVerseCustomEnabled, o.multiVerseCustomText)
+        return BiblePassage.Layout(layout: o.multiVerseLayoutRaw, showNumbers: o.multiVerseShowNumbers,
+                                   customEnabled: o.multiVerseCustomEnabled, customText: o.multiVerseCustomText)
     }
 
     static func transformText(_ text: String, raw: String) -> String {
@@ -4158,7 +4159,7 @@ final class PresentationManager {
 
         let block = max(anchor.block, 1)
         var verses = here.verses
-        guard let startIdx = verses.firstIndex(where: { $0.verseNumber >= anchor.verseStart }) else { return false }
+        guard let startIdx = verses.firstIndex(where: { $0.lastNumber >= anchor.verseStart }) else { return false }
 
         /// Move to the chapter on `direction`'s side.
         ///
@@ -4202,57 +4203,11 @@ final class PresentationManager {
         }
         guard !verses.isEmpty, newStart >= 0, newStart < verses.count else { return false }
         let slice = Array(verses[newStart ..< min(newStart + block, verses.count)])
-        guard let first = slice.first, let last = slice.last else { return false }
-
-        let book = here.book
-        let targetChapter = here.chapter
         // Warm the neighbours so the NEXT press is already resolved.
-        nav.prefetchNeighbours(moduleID: moduleID, bookNumber: book.bookNumber,
-                               chapter: targetChapter.chapterNumber, in: context)
-
-        // Text: same multi-verse settings as the Bible panel (theme-driven).
-        let mv = bibleMultiVerse
-        let separator = mv.layout == "newLine" ? "\n" : " "
-        var joined = slice
-            .map { mv.showNumbers ? "(\($0.verseNumber)) \($0.text)" : $0.text }
-            .joined(separator: separator)
-        let range = first.verseNumber == last.verseNumber
-            ? "\(first.verseNumber)" : "\(first.verseNumber)-\(last.verseNumber)"
-        let reference = "\(book.presentationName) \(targetChapter.chapterNumber):\(range)"
-        if mv.customEnabled, slice.count > 1 {
-            let template = mv.customText.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !template.isEmpty {
-                var out = template
-                    .replacingOccurrences(of: "{verses}", with: joined)
-                    .replacingOccurrences(of: "{ref}", with: reference)
-                    .replacingOccurrences(of: "{n}", with: "\(slice.count)")
-                if !template.contains("{verses}") { out += separator + joined }
-                joined = out
-            }
-        }
-
-        // Rich casete sources — mirrors the selection-based accessors.
-        let footnote = slice.flatMap { $0.footnotes }
-            .map { $0.marker.isEmpty ? $0.text : "\($0.marker) \($0.text)" }
-            .joined(separator: "\n")
-        let crossRef = slice.flatMap { $0.crossReferences }
-            .flatMap { ref in [ref.label].compactMap { $0 } + ref.targets }
-            .joined(separator: "; ")
-        let lo = first.verseNumber, hi = last.verseNumber
-        let heading = targetChapter.headings
-            .filter { $0.beforeVerse >= lo && $0.beforeVerse <= hi }
-            .map { $0.text }.joined(separator: "\n")
-        let gloss = slice.map { $0.gloss }.filter { !$0.isEmpty }.joined(separator: " ")
-        let runs = slice.count == 1 ? first.runs : []
-        let strongs = slice.count == 1 ? first.runs.compactMap { $0.strong }.joined(separator: " ") : ""
-
-        showBibleVerse(text: joined, reference: reference, translationName: module.abbreviation,
-                       runs: runs, footnote: footnote, crossReference: crossRef, heading: heading,
-                       gloss: gloss, strongs: strongs,
-                       bookNumber: book.bookNumber, bookName: book.name,
-                       chapter: targetChapter.chapterNumber,
-                       verseStart: first.verseNumber, verseEnd: last.verseNumber,
-                       translation: module.abbreviation, moduleID: module.id, block: block)
+        nav.prefetchNeighbours(moduleID: moduleID, bookNumber: here.book.bookNumber,
+                               chapter: here.chapter.chapterNumber, in: context)
+        guard let passage = BiblePassage(module: module, book: here.book, chapter: here.chapter, verses: slice) else { return false }
+        show(passage, block: block)
         return true
     }
 

@@ -136,20 +136,16 @@ struct PresentationPreviewCard: View {
     /// verse and its reference. `isBibleContent` is exactly the flag that says
     /// "the Bible selection IS this panel's pending content"; nothing else may
     /// borrow it.
+    private var pendingPassage: BiblePassage? { isBibleContent ? libraryManager.selectedPassage : nil }
+
     private var pendingText: String {
         if let pendingContent { return pendingContent.text }
-        guard isBibleContent, !libraryManager.selectedVerses.isEmpty else { return "" }
-        let mv = pm.bibleMultiVerse
-        return libraryManager.formattedSelectedVersesText(
-            layout: mv.layout, showPrefix: mv.showNumbers,
-            customEnabled: mv.customEnabled, customTemplate: mv.customText
-        )
+        return pendingPassage?.text(pm.bibleMultiVerse) ?? ""
     }
 
     private var pendingReference: String {
         if let pendingContent { return pendingContent.reference }
-        guard isBibleContent, !libraryManager.selectedVerses.isEmpty else { return "" }
-        return libraryManager.selectedVersesReference
+        return pendingPassage?.reference ?? ""
     }
 
     /// Text to preview: when frozen show the pending content (what will go live next),
@@ -214,32 +210,32 @@ struct PresentationPreviewCard: View {
     // Rich Bible casete sources for the preview (mirror the live values when
     // live, else derive from the current selection so they show before going live).
     private var previewFootnote: String {
-        pm.liveContent.isLive ? pm.liveContent.footnote : (isBibleContent ? libraryManager.selectedVersesFootnotes : "")
+        pm.liveContent.isLive ? pm.liveContent.footnote : (pendingPassage?.footnotes ?? "")
     }
     private var previewCrossReference: String {
-        pm.liveContent.isLive ? pm.liveContent.crossReference : (isBibleContent ? libraryManager.selectedVersesCrossRefs : "")
+        pm.liveContent.isLive ? pm.liveContent.crossReference : (pendingPassage?.crossReferences ?? "")
     }
     private var previewHeading: String {
-        pm.liveContent.isLive ? pm.liveContent.heading : (isBibleContent ? libraryManager.selectedVersesHeading : "")
+        pm.liveContent.isLive ? pm.liveContent.heading : (pendingPassage?.heading ?? "")
     }
     private var previewGloss: String {
-        pm.liveContent.isLive ? pm.liveContent.gloss : (isBibleContent ? libraryManager.selectedVersesGloss : "")
+        pm.liveContent.isLive ? pm.liveContent.gloss : (pendingPassage?.gloss ?? "")
     }
     private var previewStrongs: String {
-        pm.liveContent.isLive ? pm.liveContent.strongs : (isBibleContent ? libraryManager.selectedVersesStrongs : "")
+        pm.liveContent.isLive ? pm.liveContent.strongs : (pendingPassage?.strongs ?? "")
     }
     /// Red-letter runs for the main verse box (woc styling). Empty unless the
     /// theme has it enabled and the verse carries words-of-Christ.
     private var previewRuns: [VerseRun] {
         guard pm.wocStyleEnabled, isBibleContent else { return [] }
-        return pm.liveContent.isLive ? pm.liveContent.mainRuns : libraryManager.selectedVersesRuns
+        return pm.liveContent.isLive ? pm.liveContent.mainRuns : (pendingPassage?.runs ?? [])
     }
 
     /// Real runs (live or selected) for the interlinear preview — no fabrication;
     /// the card shows exactly what would project.
     private var previewInterlinearRuns: [VerseRun] {
         guard isBibleContent else { return [] }
-        return pm.liveContent.isLive ? pm.liveContent.mainRuns : libraryManager.selectedVersesRuns
+        return pm.liveContent.isLive ? pm.liveContent.mainRuns : (pendingPassage?.runs ?? [])
     }
 
     /// The media a box bound to „Nume fișier (live)" should describe: what is on
@@ -621,14 +617,6 @@ struct VerseSlideControlsBar: View {
         pm.liveContent.isLive && !pm.isBlackScreen
     }
 
-    private var formattedText: String {
-        let mv = pm.bibleMultiVerse
-        return libraryManager.formattedSelectedVersesText(
-            layout: mv.layout, showPrefix: mv.showNumbers,
-            customEnabled: mv.customEnabled, customTemplate: mv.customText
-        )
-    }
-
     /// How many verses can fit in the verse text box from the current starting verse.
     /// Font and padding are scaled to the target screen (1080p reference) so the
     /// count matches what the output actually renders.
@@ -684,28 +672,8 @@ struct VerseSlideControlsBar: View {
         _ = pm.stepBibleAnchor(direction: 0, context: modelContext)
     }
 
-    /// Push the current SELECTION live (Show button) — supplies the structured
-    /// coordinates so the live flow re-anchors here.
     private func presentSelection() {
-        let numbers = libraryManager.selectedVerses.map(\.verseNumber)
-        pm.showBibleVerse(
-            text: formattedText,
-            reference: libraryManager.selectedVersesReference,
-            translationName: libraryManager.selectedBibleModule?.abbreviation ?? "",
-            runs: libraryManager.selectedVersesRuns,
-            footnote: libraryManager.selectedVersesFootnotes,
-            crossReference: libraryManager.selectedVersesCrossRefs,
-            heading: libraryManager.selectedVersesHeading,
-            gloss: libraryManager.selectedVersesGloss,
-            strongs: libraryManager.selectedVersesStrongs,
-            bookNumber: libraryManager.selectedBook?.bookNumber ?? 0,
-            bookName: libraryManager.selectedBook?.name ?? "",
-            chapter: libraryManager.selectedChapter?.chapterNumber ?? 0,
-            verseStart: numbers.min() ?? 0,
-            verseEnd: numbers.max() ?? 0,
-            translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
-            moduleID: libraryManager.selectedBibleModule?.id
-        )
+        if let passage = libraryManager.selectedPassage { pm.show(passage) }
     }
 
     /// Navigate: while LIVE, ←/→ advance the PRESENTED anchor (browsing stays
@@ -780,7 +748,7 @@ struct VerseSlideControlsBar: View {
     private var galleryItems: [SlideGalleryStrip.Item] {
         libraryManager.cachedSortedVerses.map { verse in
             SlideGalleryStrip.Item(id: verse.id.uuidString,
-                                   label: "\(verse.verseNumber)",
+                                   label: verse.numberLabel,
                                    text: verse.text)
         }
     }
@@ -796,7 +764,7 @@ struct VerseSlideControlsBar: View {
                   anchor.bookNumber == libraryManager.selectedBook?.bookNumber,
                   anchor.moduleID == nil || anchor.moduleID == libraryManager.selectedBibleModule?.id
             else { return -1 }
-            return libraryManager.cachedSortedVerses.firstIndex { $0.verseNumber == anchor.verseStart } ?? -1
+            return libraryManager.cachedSortedVerses.firstIndex { ($0.verseNumber...$0.lastNumber).contains(anchor.verseStart) } ?? -1
         }
         guard let first = libraryManager.selectedVerses.first else { return -1 }
         return libraryManager.cachedSortedVerses.firstIndex { $0.id == first.id } ?? -1
@@ -827,7 +795,7 @@ struct VerseSlideControlsBar: View {
                     // language belongs here, the translation's down there.
                     // The LIVE reference while a passage is being stepped.
                     Text(BibleBookLocalization.localizedReference(
-                        anchoredLive ? pm.liveContent.reference : libraryManager.selectedVersesReference))
+                        anchoredLive ? pm.liveContent.reference : (libraryManager.selectedPassage?.reference ?? "")))
                         .font(.caption.bold())
                         .foregroundStyle(appAccent)
                         .lineLimit(1)

@@ -18,7 +18,7 @@ private func temp(_ data: Data, ext: String) throws -> URL {
 
 @Suite("PowerPoint — paragraphs and runs")
 struct PowerPointParagraphTests {
-    @Test func eachParagraphIsALineAndRunsJoinAsStored() {
+    @Test func eachParagraphIsALineAndRunsJoinAsStored() throws {
         let xml = """
         <?xml version="1.0"?>
         <p:sld xmlns:p="urn:p" xmlns:a="urn:a"><p:cSld><p:spTree>
@@ -29,8 +29,8 @@ struct PowerPointParagraphTests {
         <p:txBody><a:p><a:r><a:t>12</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>
         """
-        let (_, body) = PPTXSlideXMLParser(xmlString: xml).parse()
-        #expect(body == "Mare ești Tu, Dumnezeu\nCântă inima mea",
+        let boxes = try #require(OpenXMLPresentation.SlideReader.boxes(in: Data(xml.utf8)))
+        #expect(boxes.map(\.lines) == [["Mare ești Tu, Dumnezeu", "Cântă inima mea"]],
                 "a text box came in as one line, words split at formatting runs, slide number included")
     }
 }
@@ -122,7 +122,7 @@ struct OpenSongFormatTests {
     @Test func numberedChorusesAndCustomTagsAreInTheOrder() async throws {
         let xml = """
         <?xml version="1.0" encoding="UTF-8"?>
-        <song><title>Test</title><presentation>V1 C1 C2 Coda</presentation>
+        <song><title>Test</title><presentation>V1 C2 C1 Coda C2</presentation>
         <lyrics>[V1]
          Verse one
         [C1]
@@ -139,7 +139,7 @@ struct OpenSongFormatTests {
         let version = try #require(result.versions.first)
         let byKey = Dictionary(uniqueKeysWithValues: version.sections.map { ($0.sectionKey, $0) })
         let sung = version.arrangement.compactMap { byKey[$0]?.lines.first?.text }
-        #expect(sung.contains("Chorus two"), "C2 played the first chorus again")
+        #expect(sung == ["Verse one", "Chorus two", "Chorus one", "The end", "Chorus two"], "C2 played the first chorus again")
     }
 
     @Test func numberedLinesBecomeTheirOwnVerses() async throws {

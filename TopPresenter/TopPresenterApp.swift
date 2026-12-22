@@ -202,12 +202,28 @@ struct MainWindowRoot: View {
                 .receive(on: DispatchQueue.main)) { _ in
                 validateSelection()
             }
+            // Not hopped to the main queue: it is posted there, and the old
+            // edition is deleted as soon as this returns.
+            .onReceive(NotificationCenter.default.publisher(for: .bibleWillBeReplaced)) { note in
+                moveSelection(from: note.userInfo?["old"] as? PersistentIdentifier, to: note.userInfo?["id"] as? UUID)
+            }
             // System Spotlight result clicked → jump straight to the item.
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
                 guard let raw = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
                       let (kind, id) = SpotlightIndexer.parse(identifier: raw) else { return }
                 openFromSpotlight(kind: kind, id: id)
             }
+    }
+
+    /// This window reads an edition that is being replaced: the same passage in
+    /// the new one.
+    private func moveSelection(from old: PersistentIdentifier?, to id: UUID?) {
+        guard let old, let id else { return }
+        BibleNavigator.shared.invalidate()
+        guard libraryManager.selectedBibleModule?.persistentModelID == old else { return }
+        var descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        if let module = try? modelContext.fetch(descriptor).first { libraryManager.selectModule(module) } else { libraryManager.clearBibleSelection() }
     }
 
     /// Drop selections whose rows are gone. One indexed count each.

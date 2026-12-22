@@ -212,7 +212,7 @@ final class ImportCoordinator {
                 let resolution = songResolution(for: policies[.song] ?? DuplicatePolicy.batchDefault(for: .song))
                 let urls = group.map(\.url)
                 let folderTagged = Set(group.filter(\.fromFolder).map(\.url))
-                let batch: ImportService.SongImportSummary
+                let batch: SongImportReport
                 if let background {
                     // On the actor's own context, like the Bibles. Parsing was
                     // already off the main thread; this is what finally moves
@@ -237,7 +237,7 @@ final class ImportCoordinator {
                         collectionName: songCollectionName,
                         modelContext: modelContext,
                         duplicateResolution: resolution
-                    ).sendableSummary
+                    ).report
                 }
                 // Every outcome reported as what it was. All of these used to
                 // read "imported", skipped songs were not counted at all, and
@@ -248,18 +248,15 @@ final class ImportCoordinator {
                 summary.results += batch.skipped.map { .skippedDuplicate(name: $0.title, matchedOn: $0.matchedOn) }
                 summary.results += batch.failures.map { .failed(name: $0.file, reason: $0.reason) }
                 if batch.wasCancelled { summary.wasCancelled = true }
-                let failedFiles = Dictionary(batch.failures.map { ($0.file, $0.reason) },
-                                             uniquingKeysWith: { first, _ in first })
-                // Files the run never reached (Stop) stay pending; they were
-                // ticked as done along with the rest.
-                let reached = batch.reachedCount ?? group.count
-                for (offset, file) in group.enumerated() {
-                    if let reason = failedFiles[file.fileName] {
+                // By position, not by name: two folders often hold files with
+                // the same name, and one that failed marked the other too.
+                // Files the run never reached (Stop) stay pending.
+                for (offset, file) in group.enumerated() where batch.files.indices.contains(offset) {
+                    let outcome = batch.files[offset]
+                    if let reason = outcome.failure {
                         onUpdate(file.id, .failed(reason))
-                    } else if offset < reached {
-                        onUpdate(file.id, .success(file.fileName))
                     } else {
-                        onUpdate(file.id, .pending)
+                        onUpdate(file.id, outcome.reached ? .success(file.fileName) : .pending)
                     }
                 }
 

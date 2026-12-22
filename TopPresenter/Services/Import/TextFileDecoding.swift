@@ -2,73 +2,87 @@
 //  TextFileDecoding.swift
 //  TopPresenter
 //
-//  Plain-text song files come from every editor there is: UTF-8 with or
-//  without a byte-order mark, UTF-16 from Windows tools, and ANSI in the code
-//  page of whoever typed it (1250 Romanian, 1252 Western, 1251 Cyrillic). One
-//  decoder for all of them, so the ChordPro and plain-text importers read the
-//  same file the same way.
+//  Text files come from every editor there is: UTF-8 with or without a
+//  byte-order mark, UTF-16 from Windows tools, and ANSI in the code page of
+//  whoever typed it. One decoder for all of them.
 //
 
 import Foundation
 
 nonisolated enum TextFileDecoding {
-    /// The text, or nil when no encoding reads it.
-    ///
-    /// Byte-order marks first: a UTF-8 BOM used to survive as U+FEFF at the
-    /// start of the title, and a UTF-16 file failed UTF-8 and was read as
-    /// Latin-1 garbage. Then UTF-8, then the ANSI code page the bytes point to
-    /// (`ansiEncoding`), then Latin-1, which accepts any bytes.
+    /// The text, or nil when no encoding reads it: the byte-order mark first,
+    /// then UTF-8, then UTF-16 without a mark, then the likeliest code page.
     static func decode(_ data: Data) -> String? {
         let bytes = [UInt8](data.prefix(3))
-        if bytes.count >= 3, bytes[0] == 0xEF, bytes[1] == 0xBB, bytes[2] == 0xBF {
-            return String(data: data.dropFirst(3), encoding: .utf8)
-        }
-        if bytes.count >= 2, bytes[0] == 0xFF, bytes[1] == 0xFE {
-            return String(data: data.dropFirst(2), encoding: .utf16LittleEndian)
-        }
-        if bytes.count >= 2, bytes[0] == 0xFE, bytes[1] == 0xFF {
-            return String(data: data.dropFirst(2), encoding: .utf16BigEndian)
+        if bytes.starts(with: [0xEF, 0xBB, 0xBF]) { return String(data: data.dropFirst(3), encoding: .utf8) }
+        if bytes.starts(with: [0xFF, 0xFE]) { return String(data: data.dropFirst(2), encoding: .utf16LittleEndian) }
+        if bytes.starts(with: [0xFE, 0xFF]) { return String(data: data.dropFirst(2), encoding: .utf16BigEndian) }
+        // Every other byte zero: Latin text in UTF-16, saved without its mark.
+        let head = [UInt8](data.prefix(400))
+        if head.count >= 8 {
+            let even = stride(from: 0, to: head.count, by: 2).filter { head[$0] == 0 }.count
+            let odd = stride(from: 1, to: head.count, by: 2).filter { head[$0] == 0 }.count
+            if odd * 3 > head.count { return String(data: data, encoding: .utf16LittleEndian) }
+            if even * 3 > head.count { return String(data: data, encoding: .utf16BigEndian) }
         }
         return String(data: data, encoding: .utf8)
             ?? String(data: data, encoding: ansiEncoding(of: data))
             ?? String(data: data, encoding: .isoLatin1)
     }
 
-    /// Which single-byte code page a non-UTF-8 file is most likely in.
+    /// A language, the letters it has beside a–z, and the pages it was typed in.
+    /// The Romanian ones come first: a tie between languages goes to them.
+    private static let languages: [(pages: [String.Encoding], letters: Set<Character>)] = {
+        let central: [String.Encoding] = [.windowsCP1250, .isoLatin2]
+        let western: [String.Encoding] = [.windowsCP1252]
+        return [
+            (central, Set("ăâîşţșțĂÂÎŞŢ")), (central, Set("áéíóöőúüűÁÉÍÓÖŐÚÜŰ")), (central, Set("ąćęłńóśźżĄĆĘŁŃÓŚŹŻ")),
+            (central, Set("áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ")), (central, Set("áäčďéíĺľňóôŕšťúýžÁÄČĎÉÍĹĽŇÓÔŔŠŤÚÝŽ")),
+            (central, Set("čćđšžČĆĐŠŽ")),
+            (western, Set("áéíñóúü¿¡ºªÁÉÍÑÓÚÜ")), (western, Set("àçèéíïòóúü·ÀÇÈÉÍÏÒÓÚÜ")), (western, Set("àâçèéêëîïôœùûüÿÀÂÇÈÉÊËÎÏÔŒÙÛÜ")),
+            (western, Set("ãáàâçéêíõóôúüºªÃÁÀÂÇÉÊÍÕÓÔÚÜ")), (western, Set("àèéìíîòóùúÀÈÉÌÍÎÒÓÙÚ")), (western, Set("äöüßÄÖÜ")),
+            (western, Set("åäöæøéÅÄÖÆØÉ")),
+        ]
+    }()
+    private static let punctuation = Set("„“”‘’‚‹›«»–—…•°§©®™ \u{A0}\u{AD}´`")
+
+    /// Which single-byte code page a file that is not UTF-8 is most likely in.
     ///
-    /// Windows-1250 was tried for every such file, and it accepts almost any
-    /// bytes, so a Spanish or Catalan file (Windows-1252) came in as
-    /// „Seńor, żquién…": ñ, ¿, à, è and ò sit on the bytes 1250 gives to ń, ż,
-    /// ŕ, č and ň. The two pages agree on most accented letters (á é í ó ú â î
-    /// ä ö ü ç ß), so only the bytes they disagree on are counted:
-    ///
-    /// - Romanian in 1250: ș/Ș ț/Ț ă/Ă (as ş ţ ă);
-    /// - Western in 1252: ñ ¿ ¡ à è ì ò ù ê ï û õ æ ø å and capitals.
-    ///
-    /// More Romanian evidence than Western → 1250, the reverse → 1252, none
-    /// either way → 1250 (the two then read the file the same). A file whose
-    /// letters are mostly high bytes is Cyrillic (Windows-1251).
+    /// The same byte is „ő" in Budapest and "õ" in Lisbon, and every page
+    /// accepts nearly every byte, so the pages are judged by what they make of
+    /// the text: all its letters have to belong to ONE language.
     static func ansiEncoding(of data: Data) -> String.Encoding {
-        var romanian = 0, western = 0, high = 0, asciiLetters = 0
-        var previous: UInt8 = 0
+        // Cyrillic: whole words of high bytes. In a song with chords most
+        // letters are still a–z, so the total says nothing.
+        var run = 0, inWords = 0, high = 0
         for byte in data {
-            switch byte {
-            case 0x41...0x5A, 0x61...0x7A: asciiLetters += 1
-            case 0xC0...0xFF: high += 1
-            default: break
-            }
-            switch byte {
-            case 0xE3, 0xC3, 0xFE, 0xDE: romanian += 1
-            // º and ª after a digit are Spanish ordinals („1º"), not ş/Ş.
-            case 0xBA, 0xAA: if !(0x30...0x39).contains(previous) { romanian += 1 } else { western += 1 }
-            case 0xF1, 0xD1, 0xBF, 0xA1, 0xE0, 0xC0, 0xE8, 0xC8, 0xEC, 0xF2, 0xD2, 0xF9,
-                 0xEA, 0xCA, 0xEF, 0xFB, 0xF5, 0xE6, 0xF8, 0xE5: western += 1
-            default: break
-            }
-            previous = byte
+            if byte >= 0xC0 || byte == 0xB8 || byte == 0xA8 { run += 1; high += 1; if run == 3 { inWords += 3 } else if run > 3 { inWords += 1 } } else { run = 0 }
         }
-        if high > asciiLetters, high > 0 { return .windowsCP1251 }
-        return western > romanian ? .windowsCP1252 : .windowsCP1250
+        guard high > 0 else { return .windowsCP1250 }
+        if inWords * 2 > high {
+            // KOI8-R has its small letters where 1251 has the capitals.
+            let lower1251 = data.reduce(0) { $0 + ($1 >= 0xE0 ? 1 : 0) }
+            let upper1251 = data.reduce(0) { $0 + ((0xC0..<0xE0).contains($1) ? 1 : 0) }
+            return upper1251 > lower1251 * 2 ? String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(0x0A02)) : .windowsCP1251
+        }
+
+        var texts: [String.Encoding: [Character: Int]] = [:]
+        for page in [String.Encoding.windowsCP1250, .windowsCP1252, .isoLatin2] {
+            guard let text = String(data: data, encoding: page) else { continue }
+            var counts: [Character: Int] = [:]
+            for character in text where !character.isASCII && !punctuation.contains(character) { counts[character, default: 0] += 1 }
+            texts[page] = counts
+        }
+        var best: (score: Int, page: String.Encoding) = (Int.min, .windowsCP1250)
+        for (pages, letters) in languages {
+            for page in pages {
+                guard let counts = texts[page] else { continue }
+                // A letter the language does not have weighs more than one it has.
+                let score = counts.reduce(0) { $0 + (letters.contains($1.key) ? $1.value : -3 * $1.value) }
+                if score > best.score { best = (score, page) }
+            }
+        }
+        return best.page
     }
 
     /// Lines with any line ending: CRLF, lone CR (old Mac files) or LF.

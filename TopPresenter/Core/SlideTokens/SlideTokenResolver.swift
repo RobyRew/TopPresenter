@@ -228,21 +228,18 @@ struct BibleTokenProvider: SlideDataProvider {
         guard let match = BibleReferenceParser.parse(reference, books: books) else { return nil }
         let picked = verses.filter {
             $0.bookNumber == match.bookNumber && $0.chapter == match.chapter
-                && (match.verseStart == nil
-                    || ($0.verse >= match.verseStart! && $0.verse <= (match.verseEnd ?? match.verseStart!)))
+                && match.includes($0)
         }
-        guard let first = picked.first, let last = picked.last else { return nil }
+        guard let first = picked.first, let place = picked.place else { return nil }
         let book = BibleBookLocalization.localizedName(for: first.bookName, language: language)
-        let ref = first.verse == last.verse
-            ? "\(book) \(first.chapter):\(first.verse)"
-            : "\(book) \(first.chapter):\(first.verse)-\(last.verse)"
-        let text = picked.count == 1
-            ? picked[0].text
-            : picked.map { "(\($0.verse)) \($0.text)" }.joined(separator: " ")
+        return filled(field, text: picked.numberedText, reference: "\(book) \(place)")
+    }
+
+    private nonisolated static func filled(_ field: String, text: String, reference: String) -> String {
         switch field {
-        case "ref": return ref
-        case "full": return text + " — " + ref
-        default: return text
+        case "ref": reference
+        case "full": text + " — " + reference
+        default: text
         }
     }
 
@@ -268,27 +265,14 @@ struct BibleTokenProvider: SlideDataProvider {
               let book = module.books.first(where: { $0.bookNumber == match.bookNumber }),
               let chapter = book.chapters.first(where: { $0.chapterNumber == match.chapter })
         else { return nil }
-        let verses = chapter.verses.sorted { $0.verseNumber < $1.verseNumber }.filter {
-            match.verseStart == nil
-                || ($0.verseNumber >= match.verseStart! && $0.verseNumber <= (match.verseEnd ?? match.verseStart!))
-        }.map {
+        let verses = chapter.verses.sorted { $0.verseNumber < $1.verseNumber }.map {
             VerseIndexEntry(moduleID: module.id, bookNumber: book.bookNumber, bookName: book.name,
                             chapter: chapter.chapterNumber, verse: $0.verseNumber,
-                            text: $0.text, folded: "")
-        }
-        guard let first = verses.first, let last = verses.last else { return nil }
+                            text: $0.text, folded: "", verseEnd: VerseSpan.end(in: $0.extensionsJSON))
+        }.filter(match.includes)
+        guard let place = verses.place else { return nil }
         // Pinned to |ABBREV, so the module is in hand — its own language wins.
-        let ref = first.verse == last.verse
-            ? "\(book.presentationName) \(first.chapter):\(first.verse)"
-            : "\(book.presentationName) \(first.chapter):\(first.verse)-\(last.verse)"
-        let text = verses.count == 1
-            ? verses[0].text
-            : verses.map { "(\($0.verse)) \($0.text)" }.joined(separator: " ")
-        switch field {
-        case "ref": return ref
-        case "full": return text + " — " + ref
-        default: return text
-        }
+        return filled(field, text: verses.numberedText, reference: "\(book.presentationName) \(place)")
     }
 }
 

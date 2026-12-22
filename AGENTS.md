@@ -336,8 +336,8 @@ TopPresenter/
 - **Bible navigation is by COORDINATE (v1.1)**: `Core/Persistence/BibleNavigator.swift` (app-global `.shared`, invalidated on any `.libraryDidChange` naming Bibles) resolves `(module, book, chapter)` with a targeted `FetchDescriptor` + `relationshipKeyPathsForPrefetching = [\.verses]`, caches resolved passages by coordinate (cap 24) and caches the SPINE separately — `bookNumbers`, `chapterNumbers`, `chapterCounts` — because crossing a boundary needs only integers. NEVER walk `module.books` / `book.chapters` / `chapter.verses` to FIND something: `stepBibleAnchor` used to fetch every module, fault all 66 books, sort every chapter and then sort its verses ON EVERY ←/→ PRESS, and `book.chapters.count` in the book list faulted every chapter of every book per render (×3 inside `ViewThatFits`). `adjacentChapter` crosses into the neighbouring book and walks past books with no chapters; `prefetchNeighbours` warms both sides after a present. `LibraryManager.canAdvanceToNextChapter`/`canReturnToPreviousChapter` are STORED and recomputed in `refreshCachedVerses` — the preview panel reads them four times per render, so as computed properties they re-faulted the module spine every frame.
 - **MEASURED on a real library (v1.1) — `TopPresenterTests/RealLibraryPerformanceTests.swift`**: the only performance evidence that counts. It opens a COPY of a real store (`TEST_RUNNER_TP_REAL_STORE=…/default.store`, always under the app container's `Data/tmp/` — the sandboxed test host cannot create Core Data's `_EXTERNAL_DATA` beside a store in `/private/tmp`), times the paths a service exercises with the OLD code re-implemented inline against the NEW, and writes a markdown table (`TEST_RUNNER_TP_PERF_OUT`). `RealLibraryScaleUp` imports `.tpsong` files from `TEST_RUNNER_TP_SCALE_SOURCE` until `TEST_RUNNER_TP_SCALE_TARGET` songs (Sunday's 40k came from `ExtraAssets/`). Skipped when unset, so CI never sees it. Every number below is from it, at 40 000 songs / 820 733 verses unless stated. **Do not "optimise" this codebase without running it first** — three of the changes in this section were guesses that measured WORSE before they were fixed.
 - **`relationshipKeyPathsForPrefetching` makes SwiftData aggregate loops SLOWER (v1.1)**: `v.song?.id` over 39k verses took 19 s faulting and 25 s prefetched; `ver.song?.id` over 43k versions 24 s → 34 s. SwiftData materialises the full related object per row. Prefetch is right for ONE parent and its children (`BibleNavigator.passage` prefetches `verses` for one chapter); it is wrong for "every row of a table and its parent". Never add it to a loop without the harness.
-- **The song index is built from COLUMNS, not objects (v1.1)**: `SearchIndexBuilder.buildSongsFromColumns` runs dictionary-result `NSFetchRequest`s (`.dictionaryResultType`, relationships projected as `NSManagedObjectID`s, version counts via `propertiesToGroupBy: ["song"]` + a `count:` expression) on a `NSManagedObjectContext` over `SwiftDataModelBridge.coordinator(for:)` — official Core Data, nothing instantiated, nothing faults. **73 s → 8.2 s** for the full build, and the harness asserts the result is field-for-field IDENTICAL to the SwiftData walk (`buildSongsByWalking`, kept as the fallback for in-memory stores). `Song.webURL(inExtensionsJSON:)` is the static form the column path shares with the model.
-- **A song edit updates ONE index entry (v1.1)**: post `Notification.Name.postSongChange([ids])` from anything that knows which songs it touched (editor save, verified toggle, move, create). `SearchIndex.scheduleRebuild(changed:songIDs:)` keeps the ids; when every song post in the window named its songs and there are ≤ 64, `apply(_ batch:)` re-projects those via `builder.buildSongs(ids:)` and swaps them in — `TokenIndex.replacing(entry:oldBlob:newBlob:)` edits only the postings that changed. An un-named `.song` post (import batch, bulk delete) falls back to the full build. A named DELETE is incremental too since 2026-11: `SongIndexState.applying` removes the entry and `TokenIndex.removing(entries:blobs:)` shifts every later posting down. Both paths share `SearchIndexBuilder.project(_:firstLine:versionCount:)`, and `TokenIndexIncrementalTests` asserts the incremental result equals a full rebuild. Before this, one verified-toggle re-walked the library and contended the store with the next Bible step — the "15 s per verse" on a Sunday.
+- **The song index is a file, `SongCatalog` (2026-12)**: an SQLite database beside the store (`fileURL(forStoreAt:)`) with the line of each song, its words (FTS5), the marks a duplicate is told by, and the saved orderings. It is derived: delete it and it is made again. `sync` compares the row version Core Data keeps (`Z_OPT`) of every song with the one it saw last and reads only the songs whose number moved, so it needs nobody to tell it what changed. The store is only ever READ with SQL. `SearchIndexBuilder.songEntriesByWalking` remains for stores in memory, and is what the catalogue is compared with in the tests. `Song.webURL(inExtensionsJSON:)` is the static form both share.
+- **A song edit updates ONE index entry (v1.1)**: post `Notification.Name.postSongChange([ids])` from anything that knows which songs it touched (editor save, verified toggle, move, create). It makes the change show sooner; what is read again is decided by `SongCatalog.sync`, whoever posted. In-memory stores go through `SongIndexState.applying`, which edits only the postings that changed (`TokenIndex.replacing`, `TokenIndex.removing`); `TokenIndexIncrementalTests` compares that with a full rebuild. Before this, one verified-toggle re-walked the library and contended the store with the next Bible step — the "15 s per verse" on a Sunday.
 - **`TokenIndex.build` walks unicode SCALARS and runs chunked across cores (v1.1)**: 13.4 s → 3.1 s over 27 MB of lyrics. `TokenIndex.tokens(in:)` is the ONE tokeniser (build, incremental swap, and `searchTokens` all use its word rule); a `Character` walk on already-folded text paid grapheme segmentation for nothing. Chunks are contiguous ranges so concatenated postings stay ascending, which `match` relies on.
 - **Ranking: precomputed, and sort LIGHT keys (v1.1)**: `SearchIndex.rankTable(for:)` packs `priority.rank` for every song once per (generation, rules) — rank is a function of the entry and the rules, never the query — and `PaletteSnapshot.ranks` carries it to the detached palette query. Inside `PaletteSearch.songBuckets` the thing sorted is `(index, rank, popularity, foldedTitle)`, NOT the entry: sorting 17-field entries with ten refcounted Strings retained/released ten Strings per swap, and that — not folding, not ranking, not bridged strings (all three were tried and measured flat) — was most of the 600 ms a 22 000-hit query cost. **3.9 s → 178 ms.** `SongIndexEntry.foldedTitle` is folded once at build time.
 - **Chapter counts are the relationship's own COUNT(*) (v1.1)**: `BibleNavigator.chapterCounts` reads `book.chapters.count` per book, once per module, cached. It was rewritten twice on theory before being measured: prefetching every chapter object cost 89 ms cold, a `fetchCount` with a `$0.book?.id == bookID` predicate cost 252 ms (it joins through the UUID column, not the FK) — the original faults cost 22 ms and the cached form costs 16 ms.
@@ -358,7 +358,7 @@ TopPresenter/
 - **Sessions (v10.4)**: `ScheduleItem.payloadJSON` (= `SessionItemPayload`, resilient Codable) stores STABLE refs — song `HistoryStore.songKey` (+ optional versionID/versionName), bible translation-abbrev + book/chapter/verse numbers, media id + name fallback; `title/content/subtitle` remain display SNAPSHOTS. Resolution via `SessionService.resolve` (registry of `SessionItemResolving` per itemType — extend there, don't grow a switch); misses → `.missing` (greyed row + ⚠, runner skips). `SessionRunner` (app-global @Observable) is THE ONLY presenter for schedule items — slide-by-slide next/prev (songs expand via `buildSongSlides` with the CURRENT song options at present time), jump-to-item, `presentOnce` for one-shots. „Adaugă la sesiune" = shared `AddToSessionMenu` fragment in the Bible verse / song / media context menus („Sesiune nouă…" creates instantly, no sheet). `.tpschedule` = FLAT JSON (`SessionArchive`, schemaVersion 1, format "TopPresenter Session" REQUIRED on import) + `requiredMedia` manifest; media re-links by id→name on import — media files are NOT embedded
 - **Sidebar destinations**: `SidebarItem.contentItems` (bible/songs/media/schedule/customSlides) and `utilityItems` = `[.history, .settings, .account]`, all selectable. `.history`→`HistoryView`, `.settings`→`SettingsContentView`, `.account`→`ProfileView`.
 - **Single output window**: locate it via `presentationWindows` (plural) and call `dedupePresentationWindows()` (closes extras) at the top of `showPresentationWindow`/`movePresentationWindow`/`positionOnScreen` + after the launch auto-open (guarded by `hasPresentationWindow`); the presentation `WindowGroup` is `.restorationBehavior(.disabled)`. This killed the "two overlapping outputs" (state-restoration + auto-open) bug — don't reintroduce an unguarded `openWindow(.presentation)`
-- **Song verified flag + edit log (v10.2)**: `Song.verified` (Bool, round-trips through GOAT — `songDictV2` writes `"verified"`, `TopPresenterSongImporter` reads it), `Song.modifiedDate` (drives the Recente sort), `Song.editLogJSON`→`editLog: [SongEditEntry]` (coarse change log, INTERNAL — not exported). The song editor snapshots the song to GOAT on open (`ExportService.exportSongToTopPresenterJSON`); **Renunță** reverts via `ImportService.applyResult(_:to:modelContext:)` (the GOAT→Song builder extracted from `createSongFromResult` — clears + rebuilds versions/sections, reused by import too); **Gata** diffs old↔new via `ImportService.summarizeChanges(old:new:)` → appends edit-log entries. `SectionEditorCard` uses `@FocusState` so clicking a section drives the editor preview. Library: verified badge in `songBadges`, "Doar verificate" filter + `verificat`/✓ search token, sort header chips (`SongSortKey` = A-Z/Artist/Carte/Limbă/Recente). Song slide thumbnails have PREVIEW + trash (delete = remove the section behind the slide, `.confirmationDialog`)
+- **Song verified flag + edit log (v10.2)**: `Song.verified` (Bool, round-trips through GOAT — `songDictV2` writes `"verified"`, `TopPresenterSongImporter` reads it), `Song.modifiedDate` (drives the Recente sort), `Song.editLogJSON`→`editLog: [SongEditEntry]` (coarse change log, INTERNAL — not exported). The song editor snapshots the song to GOAT on open (`ExportService.exportSongToTopPresenterJSON`); **Renunță** reverts via `ImportService.applyResult(_:to:modelContext:)` (the GOAT→Song builder clears + rebuilds versions/sections from a `SongRecord`, the one place a file's fields are mapped to the library's); **Gata** diffs old↔new via `ImportService.summarizeChanges(old:new:)` → appends edit-log entries. `SectionEditorCard` uses `@FocusState` so clicking a section drives the editor preview. Library: verified badge in `songBadges`, "Doar verificate" filter + `verificat`/✓ search token, sort header chips (`SongSortKey` = A-Z/Artist/Carte/Limbă/Recente). Song slide thumbnails have PREVIEW + trash (delete = remove the section behind the slide, `.confirmationDialog`)
 - **Song library browse (v10.3)**: the browser search lives on `LibraryManager.songLibraryQuery` (SHARED — NOT the Quick Search `songSearchQuery`), so detail-panel chips can set it. `SongDetailPanel` chips are clickable `searchChip(_:query:)`/`searchText(_:query:)` that set `songLibraryQuery` (find similar by artist/book/language/style/theme). `filtered` is grouped into subtle `Section` headers by the active `SortKey` (`grouped` + `initialLetter` diacritic-folded; Recente = ungrouped) in BOTH list and grid (grid uses `pinnedViews: [.sectionHeaders]`). `Song.sourceFile` (filename, stamped in `ImportService.importSongItems`, set in `applyResult`) + `Song.webURL` (best-effort URL dug out of `_extensions`) show above the slides; the detail header is Title · book · artist(≤~half width) left, history "Prezentat ×" + key/chords + Edit (large) right
 - **Unified z-order for EVERY box** (sections + custom + media interleaved): per-profile `boxOrder` token list ("section:<raw>" / "custom:<uuid>" / "media:<uuid>"), reconciled via `orderedBoxTokens()` (pure — safe in view body; new boxes land on top, media defaults to the back). ALL render paths (output `orderedBoxes`, preview card, editor canvas) iterate this order — never hardcode section/media layering again. Reorder via drag in the Casete list (front-first, `reorderBoxToken(_:above:)`) or the Ordonare context menu on any box (canvas + list)
 - Custom + media boxes are renamable (`name` field, context-menu Redenumește); translation & subtitle rows have a trash button that HIDES them (built-ins are never deleted)
@@ -409,9 +409,9 @@ TopPresenter/
 - **TopPresenter Bible JSON** (`schemaVersion: "1.0.0"`) is the superset of every format. All rich fields are OPTIONAL (empty when a source lacks them); `text` is always present for display/search. Decoding is version-agnostic + resilient (decodeIfPresent) — the importer keys on field presence, never on `schemaVersion`, so older/plainer files still import.
 - Per-verse: `text`, `runs?[]` (`{text, kind, strong?, morph?, gloss?}`, kind = `plain|woc|add|divineName|quote` — carries red-letter + italics + Strong's + interlinear gloss at sub-verse granularity, concatenation reproduces `text`), `footnotes?[]`, `crossReferences?[]` (`{label?, targets[]}`; legacy `{references[]}` still decodes), `hasWordsOfChrist`, `gloss` (verse-level interlinear reading). Per-chapter: `headings?[]` (`{beforeVerse, level, text}`). Per-book: `nameEnglish`, `abbreviation`, `introduction`. Per-translation: `versification`, `canon`, `nameLocal`, `languageName`, `copyright`, `about` (foreword essays), `source`, `year`, `direction`, `hasWordsOfChrist`, `hasStrongs`, `incomplete`. Every level also carries `_extensions` (stored as `extensionsJSON`) so unknown/future fields round-trip. **The SwiftData model stores the COMPLETE superset losslessly** (BibleModule/Book/Chapter/Verse extended 2026-06-16; all additive optionals → lightweight migration); rich arrays as JSON strings (`runsJSON`/`footnotesJSON`/`crossRefsJSON`/`headingsJSON`); shared Codable types (`VerseRun`/`BibleHeading`/`BibleFootnote`/`BibleCrossRef`) in `BibleImportProtocol.swift`; `BibleRichData.encode` stashes them. Import → store → re-export is fully lossless; other formats (OSIS/USFM/MySword/Zefania) import/merge into the same DB and re-export as `toppresenter_json`.
 - **Casete (box) Bible sources** (`PresentationManager.sourceOptions` "bible" case → `resolveBoxSource` → `LiveContent`): beyond `mainText`/`reference`/`translation`/`subtitle`, the Bible profile offers `heading`, `footnote`, `crossReference`, `gloss`, `strongs`. `LiveContent` carries these (populated by `showBibleVerse(...)`); `LibraryManager.selectedVerses{Footnotes,CrossRefs,Heading,Gloss,Strongs}` derive them for the live selection.
-- **Format feature matrix** (importers now CAPTURE these instead of stripping): headings (OSIS `<title>`, USFM `\s`, eBiblia `headings`); red-letter (OSIS `<q who="Jesus">`, USFM `\wj`, eBiblia `<span class='Isus'>` — all wired into `runs[]`; Zefania/MySword pass through plain — future); footnotes/cross-refs/Strong's are schema-ready. `ExportService.exportToTopPresenterJSON` emits the full v2 schema — import any format, re-export the GOAT.
-- **eBiblia data layer (reverse-engineered live, 2026-06-16)**: verses `eb<code>:BB:CCC:VVV`; extras `eb<code>-res:…` with key suffixes `t`(heading)/`x`(cross-ref)/`f`(footnote); front matter/foreword in the single `ebart:b:<code>` article (no separate book-intro keys); name in `ebart:b:t:<code>`. Verse markup variants the scraper's `parseRichVerse` handles: `<span class='Isus'>`→woc, `<em>`→add, inline `word<sr>G..</sr>`→Strong's (KJV), interlinear `<i><wd>W</wd><sr>S</sr><mf>M</mf></i>` (astl) and `<i><wd>W</wd><sr>S</sr><en>gloss</en></i>` (enint)→runs with `strong`/`morph`/`gloss`. `<sr>`/`<mf>` strong+morph exist in KJV and the whole interlinear family, not just interlinears.
-- **Red-letter theme** (`PresentationManager.wocStyleEnabled` + `wocColorHex`, theme-persisted, Bible profile only): the output verse box composes `LiveContent.mainRuns` and colors `kind == "woc"` runs; the verse-show path threads `runs:` from the selected `BibleVerse` (single-verse only; multi-verse blocks render plain). Editor row in Text tab. Populated by OSIS/USFM **and** the eBiblia scraper v1.15.0 (`<span class='Isus'>`→woc, `<sr>`→strong, `<mf>`→morph, `<en>`→gloss).
+- **Format feature matrix** (importers now CAPTURE these instead of stripping): headings (OSIS `<title>`, USFM `\s`, eBiblia `headings`); red-letter, italics, divine names, Strong's, notes and cross-references from every format that has them, through `BibleChapterBuilder`. `ExportService.exportToTopPresenterJSON` emits the full v2 schema — import any format, re-export the GOAT.
+- **eBiblia data layer (reverse-engineered live, 2026-06-16)**: verses `eb<code>:BB:CCC:VVV`; extras `eb<code>-res:…` with key suffixes `t`(heading)/`x`(cross-ref)/`f`(footnote); front matter/foreword in the single `ebart:b:<code>` article (no separate book-intro keys); name in `ebart:b:t:<code>`. Verse markup `scrapers/lib/bible-text.mjs` reads: `<span class='Isus'>`→woc, `<em>`→add, inline `word<sr>G..</sr>`→Strong's (KJV), interlinear `<i><wd>W</wd><sr>S</sr><mf>M</mf></i>` (astl) and `<i><wd>W</wd><sr>S</sr><en>gloss</en></i>` (enint)→runs with `strong`/`morph`/`gloss`. `<sr>`/`<mf>` strong+morph exist in KJV and the whole interlinear family, not just interlinears.
+- **Red-letter theme** (`PresentationManager.wocStyleEnabled` + `wocColorHex`, theme-persisted, Bible profile only): the output verse box composes `LiveContent.mainRuns` and colors `kind == "woc"` runs; the verse-show path threads `runs:` from the selected `BibleVerse` (single-verse only; multi-verse blocks render plain). Editor row in Text tab. Populated by OSIS/USFM **and** the eBiblia scraper (`<span class='Isus'>`→woc, `<sr>`→strong, `<mf>`→morph, `<en>`→gloss).
 - **Duplicate-on-import** (`ImportService`): `DuplicateResolver` (contentID, then abbreviation + language) + `BibleConflictResolution` (ask/replace/merge/keepBoth/cancel). `.ask` throws `BibleConflict` (with stats) for the UI dialog; `.merge` fills only missing books/chapters/verses (existing verses win); `.keepBoth` disambiguates the name. BibleView shows the dialog; batch/drag-drop default to `.keepBoth` (non-destructive).
 
 ### Adding a Bible Importer
@@ -620,37 +620,63 @@ The `themes` `didSet` is worth calling out separately: it re-encodes **every**
 theme's full payload to `UserDefaults` on any mutation, so it is O(n) per append
 for anything that adds themes in bulk — not only import.
 
-### A fetch inside an import loop is quadratic
+### Importing songs (2026-12)
 
-Song import was **O(n²)** and nobody could see it, because the per-song cost only
-becomes visible at scale: 5.3ms at 250 songs, 25.8ms at 2 000. Importing 5 000
-songs took **4m48s**, so the 73 397-song library would have taken over an hour.
-It is **14.8s** now, flat at ~3ms a song — the whole library in under four
-minutes.
+`files → parsed on several cores → compared with the library → written`, in
+batches of 400 (`SongImport`). A batch is one transaction and nothing of it is kept
+afterwards, so neither memory nor the time per song grows with the import or with
+the library.
 
-Nothing about it was a database problem. Three things repeated per song that
-should happen once per run, all held by `SongImportRun`:
+- **`SongRecord`** is a parsed song as the rows it becomes. The ONLY place where a
+  file's fields are mapped to the library's: batch import, the editor's revert and
+  the tests go through it.
+- **`SongMatch`** says whether a song is there already, by its WORDS, arrangement by
+  arrangement: `new`, `same`, `addsChords`, `other`. Title plus first line is not
+  enough (in hymn books the title IS the first line) and one digest of the whole
+  song is not either (a song that holds two arrangements equalled neither file, and
+  each import of the same folder added them again).
+- **`SongLibrary`** writes. On disk through Core Data over the same file
+  (`StoredSongLibrary`), in memory through the `ModelContext` (`ModelSongLibrary`).
+  Candidates come from `SongCatalog.lookalikes`.
+- **`.replace` keeps the song's id**, and with it its place in sessions and history.
+- `SongImportReport` has one entry per file: its songs, why it failed, or that it was
+  not reached (Stop, a full disk). Files not reached stay pending in the sheet.
 
-| what | why it was quadratic | cost at 2 000 songs |
-|---|---|---|
-| `upsertSongbook` fetched per song | **a fetch must merge the context's pending inserts before it can answer**, so it got slower with every song already imported — and 3 236 of 5 000 test songs name a songbook | 51.6s → 6.6s on its own |
-| `song.collection = col` per song | Core Data grows the to-many one element at a time | 21.3s → 10.7s at 5 000 |
-| `.libraryDidChange` posted per song | every observer re-ran, per song | the rest |
+**Never fetch inside a loop that is also inserting.** A fetch must merge the
+context's pending inserts before it can answer, so it slows down with every row the
+loop has added. This was 4m48s for 5 000 songs, invisible at test scale.
 
-**The first one is the general lesson: never fetch inside a loop that is also
-inserting.** It is not the fetch that costs, it is the pending set it has to
-reconcile — which is invisible in the code, invisible at test scale, and grows
-with exactly the thing you are looping over. Build the lookup once, before the
-loop, and keep it in a dictionary.
+### Reading files (2026-12)
 
-The second is the same wall Bibles hit — see `BibleBulkWriter`, where a chapter's
-verses are attached as one set rather than linked one at a time.
+- **`SongOutline`** is the one place that reads a heading (`SongHeading`), names the
+  sections and keeps the order they are sung in. Importers hand it blocks.
+- **`BibleChapterBuilder`** puts every Bible together, whatever the format: a heading,
+  a verse number, words, a note, more words. A verse's text IS its runs joined.
+  `BibleXMLReader` is the common part of OSIS and Zefania: a stack that undoes at the
+  end of an element what its start did. Do not add flags and counters per element.
+- **A bridged verse ("3-5") is one row with `verseEnd`** in `_extensions`; read it
+  through `VerseSpan`, and passages through `BiblePassage`.
+- **PowerPoint**: `.ppt` is read by `CompoundFile` + `BinaryPowerPoint` and `.pptx` by
+  the zip reader; `SlideDeckSong` turns the slides of either into a song. Its rules
+  are at the top of the file, with what they were written against.
+- **`.json` is not a TopPresenter format**: the extensions are `.tpsong` and `.tpbible`.
 
-`BatchSongImportTests` guards the behaviour, not the speed: one songbook row per
-name, existing songbooks reused rather than shadowed, and every song in the batch
-actually landing in the collection. That last one is the one that matters —
-linking at the end is exactly the kind of change that silently orphans every
-imported song, and the test goes red if the assignment is dropped.
+### Scrapers (`scrapers/`)
+
+`node scrapers/scrape.mjs <site>` and `<site>.user.js` are the same code: `lib/` has
+no dependencies and nothing from Node, `sites/` has one reader per website, and
+`build-userscripts.mjs` puts them together (`--check` compares; run it after every
+change, `scrapers/test/userscripts.test.mjs` compares too).
+
+- A reader says so when a page is not in the shape it knows. It does not save half
+  of a song, or markup as words: an earlier one stored 436 bars as lyrics.
+- `_completeness.json` says what the site has, what was read and what was not.
+- `song-text.mjs` and `SongOutline.swift` follow the same rules for headings and
+  orders. Change both.
+- melodia.ro and worshiptogether.com turn programs away. Their userscripts save the
+  song a person has open; the command stops at the site's refusal. Do not work around
+  it.
+- Tests use invented texts only. Lyrics belong to somebody.
 
 ### Bibles are imported through Core Data, not SwiftData
 
@@ -784,7 +810,7 @@ widen: "everything" stays everything) and debounces; ONE `loopTask` drains it.
 Two `rebuildNow` runs used to overlap, so an older full payload could be
 published over a newer incremental one. The song side — entries, tokens, the
 five orderings, languages, collection counts — is a `SongIndexState` value
-built off-main and assigned in one synchronous `publishSongs`. It used to be
+built off-main and assigned at once in `publish`. It used to be
 published in pieces with an `await` in between, and a render in that window
 indexed the new, shorter `songs` with the old orderings: an out-of-range crash
 after a delete (`SearchIndexPublishTests`). Orderings are built off-main
@@ -821,18 +847,17 @@ reorder go through `SongArrangementEditing` — an arranged version plays its
 arrangement, not its sections. `SongSlideCache` keys on a content hash, not
 `modifiedDate`.
 
-**Song import:** duplicates by `SongIdentity` (CCLI certain; title + first line
-strong; title alone weak = a different song); identical content is skipped
-whatever the policy (as Bibles are); the policy applies only to strong/certain
-matches. Saves every 500 songs with errors reported; cancel is checked per song
-and reported. `DuplicatePolicy.batchDefault(for:)` is the ONE default — the
-picker and the coordinator used to disagree — and `.ask` is not offered for
-songs or Bibles (no dialog exists in a batch).
+**Song import:** see "Importing songs" below. `DuplicatePolicy.batchDefault(for:)`
+is the ONE default — the picker and the coordinator used to disagree — and `.ask`
+is not offered for songs or Bibles (no dialog exists in a batch).
 
-**Bible import:** `.replace` writes the new module FIRST and batch-deletes the
-old one after; `.keepBoth` gives the copy a fresh `contentID`; a name-only
-(`.probable`) match is imported beside, never replaced or merged into; every
-cheap match is compared, so a file identical to any copy is skipped.
+**Bible import:** `.replace` writes the new edition FIRST and deletes the old one
+after. The new one then takes over the old one's `id`: schedule items and the live
+passage find a Bible by it. `.bibleWillBeReplaced` is posted while both exist, so a
+window can move its selection. `.keepBoth` gives the copy a fresh `contentID`; a
+name-only (`.probable`) match is imported beside, never replaced or merged into.
+Whether two Bibles are the same is told by `BibleContentDigest`, from every word:
+counts and three sampled verses called a corrected edition "already here".
 
 **`StoreRecovery`** retries once after 0.5 s before touching sidecars, and moves
 them BACK before quarantining so the quarantined store keeps its WAL.
@@ -878,7 +903,7 @@ Rules that came out of the second audit; each one replaced a way the projector s
 - **Identify a book by name**: `BibleBook.canonicalNumber` / `canonOrder` (switching translation, OT/NT/DC grouping, colours). The raw `bookNumber` is only the fallback.
 - **Books outside the 66** have one numbering, `DeuterocanonicalBooks` (67+, testament "DC"); `OSISCanon.number(of:)` and `canonTestament(forBookNumber:)` go with it. OSIS, USFM, Unbound and Zefania all use them; never number by file position.
 - **Reference parser**: candidates are filtered by `hasChapter` BEFORE any shortest-name tie-break; an exact curated abbreviation beats a name prefix; digit-led keys compare without spaces (`compact`); `normalize` turns I/II/III and first/second/third into digits. One-chapter books accept „Iuda 3".
-- **OSIS**: milestone verses and chapters (sID/eID) are supported; a book ends only at the end of its `type="book"` div (`divStack`) or at the next book.
+- **OSIS**: milestone verses and chapters (sID/eID) are supported; a book ends only at the end of its `type="book"` div or at the next book.
 - **USFM**: notes are stripped whole before any marker stripping; `\v` may start mid-line; unknown markers inside a verse keep their text; front/back matter codes are skipped.
 - **Text song files** decode through `TextFileDecoding.decode` (BOMs, UTF-16, CP1250 before Latin-1) and split with `TextFileDecoding.lines` (CRLF-safe).
 - **Sessions**: `SessionService.isMissing` / the song match are memoised per row until `.libraryDidChange`; there is no whole-library scan. A Bible item stores `moduleID` and falls back to its saved text when the passage cannot be resolved. `importSession(policy:)` returns an outcome; an edited session with the same id is a different content, not a duplicate.
@@ -913,10 +938,9 @@ A review of everything changed since `v1.0.1-beta.1` found that passes 2 to 4 ha
 - **`TextFileDecoding.ansiEncoding(of:)` picks the code page from the bytes** (1250 Romanian, 1252 Western, 1251 Cyrillic). Never try one ANSI page for every non-UTF-8 file: 1250 accepts Spanish bytes and returns wrong letters.
 - **A plain-text heading is a label word, an optional number and an optional repeat marker** („Refren x2", „Chorus (bis)"), nothing else on the line. A prefix test eats real first lines; the bare word leaves marked headings in the lyrics.
 - **OpenSong lines are kept in file order** (`entries`); digit-led lines are numbered verses only when a section's numbers are 1…k, k ≥ 2. `lyric(_:chords:)` remaps chord columns through removed `_`, trimmed indentation and `|` breaks.
-- **USFM: a marker that carries no verse text goes in `skipMarkers`.** The catch-all for unknown markers appends the line to the open verse, which is what put `\qa` acrostic letters into Psalm 119. Unknown book codes are numbered 200, 201… across the whole import.
-- **OSIS: a `<q eID>` ends the quote whose `sID` it names** (`openJesusQuotes`), with or without `who`; the depth is reset at each book.
+- **USFM: a marker that carries no verse text has to be listed as such.** Unknown markers keep their text in the open verse, which is what put `\qa` acrostic letters into Psalm 119. Unknown book codes are numbered 200, 201… across the whole import.
+- **OSIS: a `<q eID>` ends the quote whose `sID` it names** with or without `who`.
 - **The reference parser lets a one-chapter book answer „Name N" only when it is the best match among ALL books** („Ioan 22" is not 2 Ioan).
-- **`SongImportSummary.reachedCount` is set on every early exit** (stop inside a bundle, a failed save): files past it stay pending instead of being ticked.
 - **A Bible import can be stopped after the file is read, before anything is written** (`isCancelled` in `importBible`), and nowhere later: a `.replace` has deleted the old edition by then.
 - **Files found by walking a folder are passed as `folderTagged`** so the batch import tags songs with the folder name as the direct folder import does.
 - **`SessionRunner.isBetweenItems`**: after the live item is deleted the runner stands before the item that took its place; → shows that item from its first slide. A session's imported items take `order` = their position in the file.
@@ -994,16 +1018,15 @@ release configuration, and the whole corpus: 53 714 songs, 70 Bibles (1.7 M vers
   default isolation is the main actor, and it applies to a protocol too: `BibleImporter`
   was not marked, so a call through `any BibleImporter` ran each parse of a Bible import
   on the main thread although every importer class is nonisolated (1–2.4 s per file).
-  Helper classes of such a type (`OSISParserDelegate`, `ZefaniaParserDelegate`) carry
-  the word as well.
+  Helper classes of such a type (`BibleXMLReader`) carry the word as well.
 - **A request that arrives before `configure` is kept, not dropped with its state half
   set.** `SearchIndex.indexVerses` marked the module active and returned for want of a
   container; every later request for that module was skipped as "already active", and
   the open Bible had no verses in ⌘K (no reference, no text match) until another Bible
   was selected. "Already active" also has to mean published or on its way.
-- **The first song index after launch is published twice**: titles and authors
-  (`buildSongStateWithoutLyrics`), then the full one. The Songs screen sat on "Indexing
-  the library…" for about 20 s at each launch.
+- **The song index of the last run is shown at launch** (`SongCatalog.load`), then
+  brought up to date. The Songs screen sat on "Indexing the library…" for about 20 s
+  at each launch.
 - **`SongOrdering.order` sorts by a cheap key first**, then by `precedes`: the
   locale-aware comparison alone took about 4 s per key at 53 714 songs.
 - An `isolated deinit` needs its class to SAY `@MainActor` (`SearchIndex`): a release

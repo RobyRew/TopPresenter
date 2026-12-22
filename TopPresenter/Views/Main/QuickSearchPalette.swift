@@ -114,7 +114,7 @@ extension PaletteResult {
             return "\(book) \(r.chapter)"
         case .song(let e): return e.title
         case .verse(let v):
-            return "\(BibleBookLocalization.localizedName(for: v.bookName)) \(v.chapter):\(v.verse)"
+            return "\(BibleBookLocalization.localizedName(for: v.bookName)) \(v.chapter):\(v.number)"
         case .media(let m): return m.name
         case .session(let s): return s.name
         case .recent(let r): return r.title
@@ -733,14 +733,12 @@ struct QuickSearchPalette: View {
         guard let wanted = libraryManager.selectedBibleModule?.id,
               index.publishedVerseModuleID == wanted else { return [] }
         return index.verses.filter {
-            $0.bookNumber == r.bookNumber && $0.chapter == r.chapter
-                && (r.verseStart == nil || ($0.verse >= r.verseStart! && $0.verse <= (r.verseEnd ?? r.verseStart!)))
+            $0.bookNumber == r.bookNumber && $0.chapter == r.chapter && r.includes($0)
         }
     }
 
     private func referencePreviewText(_ r: BibleReferenceMatch) -> String {
-        let verses = referenceVerses(r).prefix(4)
-        return verses.map { "(\($0.verse)) \($0.text)" }.joined(separator: " ")
+        referenceVerses(r).prefix(4).map { "(\($0.number)) \($0.text)" }.joined(separator: " ")
     }
 
     // MARK: Actions
@@ -780,14 +778,14 @@ struct QuickSearchPalette: View {
         case .song(let e):
             presentSong(id: e.id)
         case .verse(let v):
-            presentVerses([v], bookName: v.bookName, chapter: v.chapter)
+            presentVerses([v])
         case .reference(let r):
             // A book or a whole chapter is somewhere to go, not one slide:
             // ⌘↩ on „Ps 119" put 176 verses on screen at once.
             guard r.verseStart != nil else { open(result); return }
             let verses = referenceVerses(r)
             guard !verses.isEmpty else { return }
-            presentVerses(verses, bookName: r.bookName, chapter: r.chapter)
+            presentVerses(verses)
         case .media(let m):
             withModel(MediaItem.self, id: m.id) { item in
                 MediaPresenter.present(item, pm: pm, video: videoPlayerService, audio: audioPlayerManager)
@@ -822,26 +820,16 @@ struct QuickSearchPalette: View {
         }
     }
 
-    /// Push verses live with full coordinates (sets the live Bible anchor).
-    private func presentVerses(_ verses: [VerseIndexEntry], bookName: String, chapter: Int) {
-        guard let first = verses.first, let last = verses.last else { return }
-        let mv = pm.bibleMultiVerse
-        let separator = mv.layout == "newLine" ? "\n" : " "
-        let text = verses
-            .map { mv.showNumbers ? "(\($0.verse)) \($0.text)" : $0.text }
-            .joined(separator: separator)
-        let range = first.verse == last.verse ? "\(first.verse)" : "\(first.verse)-\(last.verse)"
-        let module = libraryManager.selectedBibleModule
-        let abbrev = module?.abbreviation ?? ""
-        // The projected reference follows the TRANSLATION's language, not the
-        // app's and not whatever the source file happened to name its books.
-        let projected = BibleBookLocalization.localizedName(for: bookName,
-                                                           language: module?.language ?? "")
-        pm.showBibleVerse(text: text, reference: "\(projected) \(chapter):\(range)",
-                          translationName: abbrev,
-                          bookNumber: first.bookNumber, bookName: bookName, chapter: chapter,
-                          verseStart: first.verse, verseEnd: last.verse, translation: abbrev,
-                          moduleID: module?.id)
+    /// From the index to the verses themselves, with their notes and headings.
+    private func presentVerses(_ entries: [VerseIndexEntry]) {
+        guard let first = entries.first, let module = libraryManager.selectedBibleModule,
+              let found = BibleNavigator.shared.passage(moduleID: module.id, bookNumber: first.bookNumber, chapter: first.chapter, in: modelContext)
+        else { return }
+        let numbers = Set(entries.map(\.verse))
+        if let passage = BiblePassage(module: found.module, book: found.book, chapter: found.chapter,
+                                      verses: found.verses.filter { numbers.contains($0.verseNumber) }) {
+            pm.show(passage)
+        }
     }
 
     /// Navigate the Bible browser to a book/chapter(/verse) in the active module.
@@ -856,7 +844,7 @@ struct QuickSearchPalette: View {
         // The whole range, so the next Show projects what was asked for; it
         // used to select only the first verse of „1 Cor 13:4-7".
         let last = max(end ?? verse, verse)
-        let range = chap.verses.filter { $0.verseNumber >= verse && $0.verseNumber <= last }
+        let range = chap.verses.filter { $0.lastNumber >= verse && $0.verseNumber <= last }
             .sorted { $0.verseNumber < $1.verseNumber }
         if range.count > 1 {
             libraryManager.selectVerse(range[0])
@@ -875,8 +863,8 @@ struct QuickSearchPalette: View {
                                  subtitle: e.author.isEmpty ? e.collectionName : e.author)
         case .verse(let v):
             return PaletteRecent(kind: "verse", uuid: nil, bookNumber: v.bookNumber,
-                                 chapter: v.chapter, verseStart: v.verse, verseEnd: v.verse,
-                                 title: "\(v.bookName) \(v.chapter):\(v.verse)",
+                                 chapter: v.chapter, verseStart: v.verse, verseEnd: v.lastVerse,
+                                 title: "\(v.bookName) \(v.chapter):\(v.number)",
                                  subtitle: String(v.text.prefix(90)))
         case .reference(let r):
             return PaletteRecent(kind: "reference", uuid: nil, bookNumber: r.bookNumber,
@@ -940,10 +928,9 @@ struct QuickSearchPalette: View {
             // Resolve coordinates against the ACTIVE module's verse index.
             let verses = index.verses.filter {
                 $0.bookNumber == r.bookNumber && $0.chapter == r.chapter
-                    && (r.verseStart == 0 || ($0.verse >= r.verseStart && $0.verse <= max(r.verseEnd, r.verseStart)))
+                    && (r.verseStart == 0 || $0.isIn(r.verseStart, max(r.verseEnd, r.verseStart)))
             }
-            guard let first = verses.first else { return }
-            presentVerses(verses, bookName: first.bookName, chapter: first.chapter)
+            presentVerses(verses)
         default:
             return
         }
@@ -1047,7 +1034,7 @@ struct QuickSearchPalette: View {
             case "verse", "reference":
                 let verses = index.verses.filter {
                     $0.bookNumber == r.bookNumber && $0.chapter == r.chapter
-                        && (r.verseStart == 0 || ($0.verse >= r.verseStart && $0.verse <= max(r.verseEnd, r.verseStart)))
+                        && (r.verseStart == 0 || $0.isIn(r.verseStart, max(r.verseEnd, r.verseStart)))
                 }
                 return bibleDraft(verses: verses)
             default:
@@ -1059,19 +1046,16 @@ struct QuickSearchPalette: View {
     }
 
     private func bibleDraft(verses: [VerseIndexEntry]) -> SessionItemDraft? {
-        guard let first = verses.first, let last = verses.last else { return nil }
+        guard let first = verses.first, let place = verses.place else { return nil }
         // `displayReference` is what a saved session projects — the translation's
         // language, same rule as `presentVerses`.
         let book = BibleBookLocalization.localizedName(
             for: first.bookName, language: libraryManager.selectedBibleModule?.language ?? "")
-        let reference = first.verse == last.verse
-            ? "\(book) \(first.chapter):\(first.verse)"
-            : "\(book) \(first.chapter):\(first.verse)-\(last.verse)"
-        let snapshot = verses.map { "(\($0.verse)) \($0.text)" }.joined(separator: " ")
+        let snapshot = verses.map { "(\($0.number)) \($0.text)" }.joined(separator: " ")
         return .bible(translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
                       bookNumber: first.bookNumber, bookName: first.bookName,
-                      chapter: first.chapter, verseStart: first.verse, verseEnd: last.verse,
-                      displayReference: reference, snapshotText: snapshot,
+                      chapter: first.chapter, verseStart: first.verse, verseEnd: verses.map(\.lastVerse).max() ?? first.verse,
+                      displayReference: "\(book) \(place)", snapshotText: snapshot,
                       moduleID: libraryManager.selectedBibleModule?.id)
     }
 

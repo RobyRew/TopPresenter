@@ -294,36 +294,6 @@ func selectBookOpeningFirstChapter(_ book: BibleBook, in libraryManager: Library
     }
 }
 
-/// Projects ONE verse live with all its rich casete sources populated —
-/// shared by the row (double-click/context menu) and the panel's Enter key.
-func projectBibleVerse(_ verse: BibleVerse, libraryManager: LibraryManager,
-                       presentationManager: PresentationManager) {
-    let footnote = verse.footnotes
-        .map { $0.marker.isEmpty ? $0.text : "\($0.marker) \($0.text)" }
-        .joined(separator: "\n")
-    let crossRef = verse.crossReferences
-        .flatMap { ref in [ref.label].compactMap { $0 } + ref.targets }
-        .joined(separator: "; ")
-    let heading = (verse.chapter?.headings ?? [])
-        .filter { $0.beforeVerse == verse.verseNumber }
-        .map { $0.text }.joined(separator: "\n")
-    let strongs = verse.runs.compactMap { $0.strong }.joined(separator: " ")
-    presentationManager.showBibleVerse(
-        text: verse.text,
-        reference: verse.fullReference,
-        translationName: libraryManager.selectedBibleModule?.abbreviation ?? "",
-        runs: verse.runs,
-        footnote: footnote, crossReference: crossRef, heading: heading,
-        gloss: verse.gloss, strongs: strongs,
-        bookNumber: verse.chapter?.book?.bookNumber ?? 0,
-        bookName: verse.chapter?.book?.name ?? "",
-        chapter: verse.chapter?.chapterNumber ?? 0,
-        verseStart: verse.verseNumber, verseEnd: verse.verseNumber,
-        translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
-        moduleID: libraryManager.selectedBibleModule?.id
-    )
-}
-
 // MARK: - Books Grid Pane (left-top, grid mode)
 
 /// Compact colored books grid — ALL books visible in the upper-left pane
@@ -710,38 +680,8 @@ struct BibleContentPanel: View {
         return .handled
     }
 
-    /// Enter — present the current selection (single verse rich, range joined).
     private func presentSelection() {
-        let selection = libraryManager.selectedVerses
-        guard !selection.isEmpty else { return }
-        if selection.count == 1, let verse = selection.first {
-            projectBibleVerse(verse, libraryManager: libraryManager,
-                              presentationManager: presentationManager)
-            return
-        }
-        let mv = presentationManager.bibleMultiVerse
-        let numbers = selection.map(\.verseNumber).sorted()
-        presentationManager.showBibleVerse(
-            text: libraryManager.formattedSelectedVersesText(
-                layout: mv.layout, showPrefix: mv.showNumbers,
-                customEnabled: mv.customEnabled, customTemplate: mv.customText),
-            reference: libraryManager.selectedVersesReference,
-            translationName: libraryManager.selectedBibleModule?.abbreviation ?? "",
-            runs: libraryManager.selectedVersesRuns,
-            // The same sources the panel's Show sends. Return in this list sent
-            // none, so a theme's heading, footnote and cross-reference boxes
-            // were filled or empty depending on where the keyboard focus was.
-            footnote: libraryManager.selectedVersesFootnotes,
-            crossReference: libraryManager.selectedVersesCrossRefs,
-            heading: libraryManager.selectedVersesHeading,
-            gloss: libraryManager.selectedVersesGloss,
-            strongs: libraryManager.selectedVersesStrongs,
-            bookNumber: libraryManager.selectedBook?.bookNumber ?? 0,
-            bookName: libraryManager.selectedBook?.name ?? "",
-            chapter: libraryManager.selectedChapter?.chapterNumber ?? 0,
-            verseStart: numbers.first ?? 0, verseEnd: numbers.last ?? 0,
-            translation: libraryManager.selectedBibleModule?.abbreviation ?? "",
-            moduleID: libraryManager.selectedBibleModule?.id)
+        if let passage = libraryManager.selectedPassage { presentationManager.show(passage) }
     }
 
     // MARK: Header pieces
@@ -938,66 +878,21 @@ struct BibleVerseRow: View {
         VerseRunsCache.shared.runs(for: verse).compactMap { $0.strong }.joined(separator: " ")
     }
 
-    /// Best-effort jump to a cross-reference like "Ioan 3:16" / "1 In 4:9".
-    private func jump(to ref: String) {
-        guard let module = libraryManager.selectedBibleModule else { return }
-        // OSIS ("Rom.8.28") and numeric ("45.8.28") targets, as OSIS and
-        // MySword files store them. Only "Name C:V" was read, so those chips
-        // did nothing.
-        let dotted = ref.split(separator: " ").first.map { $0.split(separator: ".") } ?? []
-        if dotted.count >= 2, !ref.contains(":"), let chap = Int(dotted[1]) {
-            let canon = Int(dotted[0]) ?? OSISCanon.number(of: String(dotted[0]))
-            if let canon, let book = module.books.first(where: { $0.canonOrder == canon }),
-               let chapter = book.sortedChapters.first(where: { $0.chapterNumber == chap }) {
-                libraryManager.selectBook(book)
-                libraryManager.selectChapter(chapter)
-                if dotted.count > 2, let number = Int(dotted[2].prefix(while: { $0.isNumber })),
-                   let verse = chapter.sortedVerses.first(where: { $0.verseNumber == number }) {
-                    libraryManager.selectVerse(verse)
-                }
-                return
-            }
-        }
-        let segs = ref.split(separator: ":", maxSplits: 1)
-        let left = segs.first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
-        let tokens = left.split(separator: " ")
-        guard tokens.count >= 2, let chap = Int(tokens.last!) else { return }
-        let name = tokens.dropLast().joined(separator: " ")
-        let verseNum = segs.count > 1 ? Int(segs[1].prefix(while: { $0.isNumber })) : nil
-        let lname = name.lowercased()
-        var book: BibleBook?
-        // Deuterocanon refs arrive as "Book 67 3:16" (no abbrev) → match by number.
-        if lname.hasPrefix("book "), let num = Int(name.dropFirst(5).trimmingCharacters(in: .whitespaces)) {
-            book = module.books.first { $0.bookNumber == num }
-        }
-        if book == nil {
-            // In book order, exact matches first, then the book the name means
-            // in any language; a bare prefix over the unordered relationship
-            // could open Filimon for „Fil".
-            let ordered = module.books.sorted { $0.bookNumber < $1.bookNumber }
-            book = ordered.first { $0.abbreviation.lowercased() == lname || $0.name.lowercased() == lname }
-                ?? BibleBookLocalization.canonicalNumber(forName: name).flatMap { n in
-                    ordered.first { $0.canonicalNumber == n }
-                }
-                ?? ordered.first { $0.name.lowercased().hasPrefix(lname) }
-        }
-        guard let book, let chapter = book.sortedChapters.first(where: { $0.chapterNumber == chap }) else { return }
+    private func jump(to reference: String) {
+        guard let module = libraryManager.selectedBibleModule, let target = BibleTarget(reference), let book = target.book(in: module),
+              let chapter = book.sortedChapters.first(where: { $0.chapterNumber == target.chapter }) else { return }
         libraryManager.selectBook(book)
         libraryManager.selectChapter(chapter)
-        if let vn = verseNum, let v = chapter.sortedVerses.first(where: { $0.verseNumber == vn }) {
-            libraryManager.selectVerse(v)
-        }
+        if let verse = target.verse.flatMap(chapter.sortedVerses.verse(numbered:)) { libraryManager.selectVerse(verse) }
     }
 
-    /// Projects this verse live with all its rich casete sources populated.
     private func projectVerse() {
-        projectBibleVerse(verse, libraryManager: libraryManager,
-                          presentationManager: presentationManager)
+        if let passage = BiblePassage(verse) { presentationManager.show(passage) }
     }
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
-            Text("\(verse.verseNumber)")
+            Text(verse.numberLabel)
                 .font(.caption.bold().monospacedDigit())
                 .foregroundStyle(appAccent)
                 .frame(width: 28, alignment: .trailing)
@@ -1027,7 +922,7 @@ struct BibleVerseRow: View {
                             Image(systemName: "link").font(.caption2).foregroundStyle(.secondary)
                             ForEach(Array(targets.enumerated()), id: \.offset) { _, ref in
                                 Button { jump(to: ref) } label: {
-                                    Text(ref)
+                                    Text(BibleTarget.label(ref, language: libraryManager.selectedBibleModule?.language ?? ""))
                                         .font(.caption2)
                                         .padding(.horizontal, 6).padding(.vertical, 2)
                                         .background(appAccent.opacity(0.12), in: Capsule())
@@ -1090,21 +985,10 @@ struct BibleVerseRow: View {
     /// Session draft for this row: the WHOLE current selection when the row is
     /// part of it (multi-verse range), else just this verse.
     private func sessionDraft() -> SessionItemDraft? {
-        guard let module = libraryManager.selectedBibleModule,
-              let book = libraryManager.selectedBook,
-              let chapter = libraryManager.selectedChapter else { return nil }
-        let selection = libraryManager.selectedVerses
-        let inSelection = selection.contains { $0.id == verse.id }
-        let verses = (inSelection && !selection.isEmpty) ? selection : [verse]
-        let numbers = verses.map(\.verseNumber).sorted()
-        guard let first = numbers.first, let last = numbers.last else { return nil }
-        let range = first == last ? "\(first)" : "\(first)-\(last)"
-        // Saved into the session and projected from it — translation's language.
-        let reference = "\(book.presentationName) \(chapter.chapterNumber):\(range)"
-        let text = verses.sorted { $0.verseNumber < $1.verseNumber }.map(\.text).joined(separator: " ")
-        return .bible(translation: module.abbreviation, bookNumber: book.bookNumber,
-                      bookName: book.name, chapter: chapter.chapterNumber,
-                      verseStart: first, verseEnd: last,
-                      displayReference: reference, snapshotText: text, moduleID: module.id)
+        let isSelected = libraryManager.selectedVerses.contains { $0.id == verse.id }
+        guard let passage = isSelected ? libraryManager.selectedPassage : BiblePassage(verse), let module = passage.module else { return nil }
+        return .bible(translation: module.abbreviation, bookNumber: passage.book.bookNumber, bookName: passage.book.name,
+                      chapter: passage.chapter.chapterNumber, verseStart: passage.firstNumber, verseEnd: passage.lastNumber,
+                      displayReference: passage.reference, snapshotText: passage.text(), moduleID: module.id)
     }
 }

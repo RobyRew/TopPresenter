@@ -16,6 +16,9 @@
 //      themes    10.4 ms/file at 25 files  →   70.7 ms at 200   (14s for 200)
 //      songs      5.3 ms/song at 250       →   25.8 ms at 2 000 (4m48s for 5 000)
 //
+//  Songs have their own pipeline now (`SongImport`), which asks the catalogue
+//  on disk instead.
+//
 //  The work that has to happen once per run lives here instead: the library's
 //  identities, built on first use and then MAINTAINED as the run adds to them,
 //  so nothing has to go back and ask.
@@ -41,16 +44,6 @@ nonisolated final class ImportRun: @unchecked Sendable {
     /// and is used only on that context's thread, for the length of one import.
     /// It is never shared between runs and never escapes one.
     init() {}
-
-    // MARK: Songs — owned by ImportService
-
-    /// Name → `Songbook`, from one fetch. `upsertSongbook` fetched per song, and
-    /// a fetch has to merge the context's pending inserts before it can answer.
-    var songbooksByName: [String: Songbook]?
-
-    /// Songs to attach to the collection in one assignment at the end. Setting
-    /// `song.collection` per song grows the to-many one element at a time.
-    var pendingCollectionMembers: [Song] = []
 
     // MARK: Slides — owned by SlideDeckArchiveService
 

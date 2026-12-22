@@ -24,6 +24,12 @@ nonisolated struct BibleReferenceMatch: Sendable, Equatable {
     /// the palette renders it as „Deschide cartea".
     var isBookOnly: Bool = false
 
+    /// Whether a verse of this chapter is asked for: all are, without a number.
+    func includes(_ verse: VerseIndexEntry) -> Bool {
+        guard let verseStart else { return true }
+        return verse.isIn(verseStart, verseEnd ?? verseStart)
+    }
+
     /// `bookName` in the app's language — for the palette row the OPERATOR
     /// reads. Falls back to `bookName` for a book we cannot identify.
     var bookDisplayName: String { BibleBookLocalization.localizedName(for: bookName) }

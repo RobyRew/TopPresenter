@@ -16,7 +16,7 @@ import Synchronization
 
 nonisolated struct SongSweepInput: Sendable {
     let songs: [SongIndexEntry]
-    let tokens: TokenIndex
+    let tokens: any TokenLookup
     let order: [Int32]
     let presentCounts: [String: Int]
     let priority: SongPriorityRules

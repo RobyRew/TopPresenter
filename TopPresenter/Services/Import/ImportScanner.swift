@@ -215,16 +215,20 @@ nonisolated enum ImportScanner {
             if ImportCatalog.directoryExtensions.contains(url.pathExtension.lowercased()) {
                 add(url); return
             }
-            if ImportService.detectBibleFormat(fileURL: url) == .usfm { add(url); return }
+            // The folder stands for its USFM files only: whatever else is in it
+            // or below it is looked at too.
+            let isUSFMBible = ImportService.detectBibleFormat(fileURL: url) == .usfm
+            if isUSFMBible { add(url) }
 
             guard depth < budget.maxDepth else {
                 note(.depth(budget.maxDepth))
                 return
             }
 
-            let children = (try? fm.contentsOfDirectory(
+            var children = (try? fm.contentsOfDirectory(
                 at: url, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles])) ?? []
+            if isUSFMBible { children.removeAll { USFMBibleImporter.fileExtensions.contains($0.pathExtension.lowercased()) } }
             for child in children.sorted(by: {
                 $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
             }) {

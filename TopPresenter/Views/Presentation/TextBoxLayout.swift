@@ -1849,9 +1849,7 @@ struct LayoutEditorSheet: View {
             // a clock, the file name), and nothing at all until you do.
             return ""
         default:
-            if !libraryManager.selectedVerses.isEmpty {
-                return libraryManager.selectedVersesText
-            }
+            if let passage = libraryManager.selectedPassage { return passage.text() }
             return String(localized: "Fiindcă atât de mult a iubit Dumnezeu lumea, că a dat pe singurul Lui Fiu, pentru ca oricine crede în El să nu piară, ci să aibă viața veșnică.", comment: "Layout editor sample verse")
         }
     }
@@ -1869,9 +1867,7 @@ struct LayoutEditorSheet: View {
             // The selected file's title, or nothing — never a Bible reference.
             return sampleMediaTitle
         default:
-            if !libraryManager.selectedVerses.isEmpty {
-                return libraryManager.selectedVersesReference
-            }
+            if let passage = libraryManager.selectedPassage { return passage.reference }
             return String(localized: "Ioan 3:16", comment: "Layout editor sample reference")
         }
     }
@@ -1902,8 +1898,7 @@ struct LayoutEditorSheet: View {
         if liveMatchesProfile, pm.liveContent.mainRuns.contains(where: { $0.kind == "woc" }) {
             return pm.liveContent.mainRuns
         }
-        if !libraryManager.selectedVerses.isEmpty {
-            let runs = libraryManager.selectedVersesRuns
+        if let runs = libraryManager.selectedPassage?.runs {
             return runs.contains(where: { $0.kind == "woc" }) ? runs : []
         }
         return [VerseRun(text: sampleVerse, kind: "woc")]
@@ -1914,7 +1909,7 @@ struct LayoutEditorSheet: View {
     /// exactly (the grid appears only when the Bible actually carries the data).
     private var sampleInterlinearRuns: [VerseRun] {
         guard pm.activeProfileKey == "bible" else { return [] }
-        return liveMatchesProfile ? pm.liveContent.mainRuns : libraryManager.selectedVersesRuns
+        return liveMatchesProfile ? pm.liveContent.mainRuns : (libraryManager.selectedPassage?.runs ?? [])
     }
 
     /// Whether the current Bible selection actually carries interlinear annotations

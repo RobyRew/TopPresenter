@@ -384,9 +384,9 @@ final class BibleVerse {
     /// since this is what goes on the screen the congregation reads.
     var fullReference: String {
         guard let chapter = chapter, let book = chapter.book else {
-            return "\(verseNumber)"
+            return numberLabel
         }
-        return "\(book.presentationName) \(chapter.chapterNumber):\(verseNumber)"
+        return "\(book.presentationName) \(chapter.chapterNumber):\(numberLabel)"
     }
 }
 

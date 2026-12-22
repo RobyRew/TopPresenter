@@ -1,0 +1,113 @@
+// How the scrapers ask, and how they keep what they were given.
+
+import assert from 'node:assert/strict';
+import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { test } from 'node:test';
+import { Client, Refused } from '../lib/client.mjs';
+import { Folder } from '../lib/disk.mjs';
+import { fileName, Library } from '../lib/library.mjs';
+import { run } from '../lib/run.mjs';
+
+const bytes = text => new TextEncoder().encode(text);
+const site = answers => { const asked = []; return { asked, transport: async url => { asked.push(Date.now()); return { body: bytes(''), ...answers[Math.min(asked.length, answers.length) - 1] }; } }; };
+
+test('requests are apart from each other', async () => {
+  const { asked, transport } = site([{ status: 200 }]);
+  const client = new Client({ delay: 1, transport });            // never under 300 ms, whatever is asked
+  await client.text('https://example.org/1'); await client.text('https://example.org/2');
+  assert.ok(asked[1] - asked[0] >= 290, `${asked[1] - asked[0]} ms`);
+});
+
+test('a page that is not there is null, a server error is tried again', async () => {
+  assert.equal(await new Client({ transport: site([{ status: 404 }]).transport }).text('https://example.org/'), null);
+  const flaky = site([{ status: 503 }, { status: 200, body: bytes('da') }]);
+  assert.equal(await new Client({ transport: flaky.transport }).text('https://example.org/'), 'da');
+  assert.equal(flaky.asked.length, 2);
+});
+
+test('a refusal ends the run at once', async () => {
+  for (const status of [401, 403, 429]) {
+    const refusing = site([{ status }]);
+    await assert.rejects(new Client({ transport: refusing.transport }).text('https://example.org/'), Refused);
+    assert.equal(refusing.asked.length, 1, `${status} was asked again`);
+  }
+  const challenge = site([{ status: 200, body: bytes('<title>Just a moment...</title>') }]);
+  await assert.rejects(new Client({ transport: challenge.transport }).text('https://example.org/'), Refused);
+});
+
+const song = (id, title, line = 'rând', date = '2026-01-01') => ({ format: 'TopPresenter Song', exportInfo: { exportDate: date }, song: { title, _extensions: { x: { id } }, versions: [{ sections: [{ lines: [{ text: line }] }] }] } });
+async function inFolder(work) {
+  const folder = await mkdtemp(path.join(tmpdir(), 'tp-scrapers-'));
+  const open = () => new Library(new Folder(folder), d => d.song?._extensions?.x?.id).open();
+  try { await work(open, folder, async () => (await readdir(folder)).sort()); } finally { await rm(folder, { recursive: true }); }
+}
+
+test('a second run writes only what changed', () => inFolder(async (open, folder, files) => {
+  let library = await open();
+  assert.equal(await library.save('1', song('1', 'Unu'), '', 'Unu'), 'written');
+  library = await open();
+  assert.equal(await library.save('1', song('1', 'Unu', 'rând', '2026-02-02'), '', 'Unu'), 'same', 'the date alone is no change');
+  assert.equal(await library.save('1', song('1', 'Unu', 'alt rând'), '', 'Unu'), 'updated');
+  assert.deepEqual(await files(), ['Unu.tpsong']);
+}));
+
+test('two songs with one title are two files, a renamed one stays one', () => inFolder(async (open, folder, files) => {
+  let library = await open();
+  await library.save('1', song('1', 'Domnul'), '', 'Domnul');
+  await library.save('2', song('2', 'domnul'), '', 'domnul');
+  assert.deepEqual(await files(), ['Domnul.tpsong', 'domnul (2).tpsong']);
+  library = await open();
+  await library.save('1', song('1', 'Alt titlu'), '', 'Alt titlu');
+  assert.deepEqual(await files(), ['Alt titlu.tpsong', 'domnul (2).tpsong']);
+  assert.equal(JSON.parse(await readFile(path.join(folder, 'Alt titlu.tpsong'), 'utf8')).song.title, 'Alt titlu');
+}));
+
+test("a person's own file is not written over", () => inFolder(async (open, folder, files) => {
+  await writeFile(path.join(folder, 'Unu.tpsong'), '{"song":{"title":"al meu"}}');
+  await (await open()).save('7', song('7', 'Unu'), '', 'Unu');
+  assert.deepEqual(await files(), ['Unu (7).tpsong', 'Unu.tpsong']);
+  assert.match(await readFile(path.join(folder, 'Unu.tpsong'), 'utf8'), /al meu/);
+}));
+
+test('names a disk takes', () => {
+  assert.equal(fileName('a/b: "c"?'), 'a-b- -c-');
+  assert.equal(fileName('...'), 'x');
+  assert.ok(fileName('x'.repeat(400)).length <= 120);
+});
+
+/** A site of so many songs, that says it has `total`. */
+const made = (count, { total = count, refusesAt = 0 } = {}) => ({
+  name: 'example.org', asked: [],
+  id: d => d.song?._extensions?.x?.id,
+  async *list() { yield { total, of: 'songs' }; for (let i = 1; i <= count; i++) yield { key: String(i), of: 'songs' }; },
+  one: key => ({ key, of: 'songs' }),
+  async read(client, { key }) {
+    this.asked.push(key);
+    if (+key === refusesAt) throw new Refused('answered 403');
+    return key === '2' ? null : { document: song(key, `Cântec ${key}`), folder: 'a/b', name: `Cântec ${key}` };
+  },
+});
+
+test('a run says what it did not get', () => inFolder(async (open, folder) => {
+  const report = await run(made(4, { total: 6 }), { client: { requests: 0 }, library: await open() });
+  assert.deepEqual([report.new, report.withoutContent, report.missing], [3, ['2'], ['songs: 4 of 6']]);
+  assert.equal(JSON.parse(await readFile(path.join(folder, '_completeness.json'), 'utf8')).missing.length, 1);
+}));
+
+test('a run that was stopped goes on where it was', () => inFolder(async open => {
+  const first = await run(made(5, { refusesAt: 4 }), { client: {}, library: await open() });
+  assert.equal(first.stopped, 'answered 403');
+  assert.deepEqual(first.missing, [], 'a stopped run does not know what is missing');
+  const again = made(5), report = await run(again, { client: {}, library: await open(), options: { new: true } });
+  assert.deepEqual(again.asked, ['2', '4', '5']);
+  assert.deepEqual([report.new, report.skipped], [2, 2]);
+}));
+
+test('a person can stop it between two songs', () => inFolder(async open => {
+  let left = 2;
+  const site = made(5), report = await run(site, { client: {}, library: await open(), control: { next: async () => left-- > 0 } });
+  assert.deepEqual(site.asked, ['1', '2']);
+  assert.equal(report.stopped, 'stopped');
+}));

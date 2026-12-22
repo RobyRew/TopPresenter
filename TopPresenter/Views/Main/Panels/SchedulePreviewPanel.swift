@@ -299,7 +299,9 @@ struct SchedulePreviewPanel: View {
     private var pendingPreviewContent: PresentationPreviewCard.PendingContent? {
         guard let item = currentItem else { return nil }
         switch SessionService.resolve(item, context: modelContext) {
-        case let .bible(text, reference, _, _):
+        case let .bible(passage):
+            return .init(text: passage.text(pm.bibleMultiVerse), reference: passage.reference)
+        case let .savedPassage(text, reference, _):
             return .init(text: text, reference: reference)
         case let .song(song, version):
             // First slide's text as the preview — built with the SAME current

@@ -1,0 +1,206 @@
+//
+//  SongRecord.swift
+//  TopPresenter
+//
+//  A parsed song as the rows it becomes: plain values, made off the main
+//  thread and written by either writer (`SongLibrary`). This is the ONLY place
+//  a file's fields are mapped to the library's; the batch import, the editor's
+//  revert and the tests go through it.
+//
+
+import Foundation
+
+nonisolated struct SongRecord: Sendable {
+    var title = "", author = "", copyright = "", ccliNumber = "", key = "", tempo = "", songNumber = "", tags = ""
+    var titles: [String] = [], themes: [String] = []
+    var language = "", style = "", songbookNumber = "", authorWords = "", authorMusic = "", authorTranslation = ""
+    var notes = "", mediaJSON = "[]", extensionsJSON = "{}", sourceFile = ""
+    var verified = false
+    var songbook: Songbook?
+    var versions: [Version] = []
+    /// Which of `versions` is the original, the one the song is shown by.
+    var original = 0
+
+    nonisolated struct Songbook: Sendable, Hashable {
+        var name: String, publisher = "", language = "", year = ""
+    }
+
+    nonisolated struct Section: Sendable {
+        var key: String, type: String, label: String, repeatCount: Int
+        var lines: [SongLine]
+        var plainText: String { lines.map(\.text).joined(separator: "\n") }
+    }
+
+    nonisolated struct Version: Sendable {
+        var name = "", displayTitle = "", author = "", language = "", key = "", tempo = "", timeSignature = ""
+        var copyright = "", ccliNumber = "", source = "", repeatStyle = "", authorWords = "", authorMusic = ""
+        var authorTranslation = "", style = "", songbookNumber = "", songbookName = "", notes = ""
+        var titles: [String] = [], themes: [String] = [], arrangement: [String] = []
+        var capo = 0
+        var overridesMetadata = false
+        var sections: [Section] = []
+
+        var text: String { sections.map(\.plainText).joined(separator: "\n") }
+        var chordCount: Int { sections.reduce(0) { $0 + $1.lines.reduce(0) { $0 + $1.chords.count } } }
+    }
+
+    // MARK: From a parsed file
+
+    init(_ result: SongImportResult) {
+        title = result.title
+        author = result.author
+        copyright = result.copyright
+        ccliNumber = SongText.ccli(result.ccliNumber)
+        key = result.key
+        tempo = result.tempo
+        songNumber = result.songNumber
+        tags = result.tags
+        titles = result.titles
+        themes = result.themes
+        language = result.language
+        style = result.style
+        // The top-level number when the file states one; the songbook's only
+        // as the fallback, so a song with a number and no songbook keeps it.
+        songbookNumber = result.songbookNumber ?? result.songbook?.number ?? ""
+        authorWords = result.authorWords
+        authorMusic = result.authorMusic
+        authorTranslation = result.authorTranslation
+        notes = result.notes
+        verified = result.verified
+        sourceFile = result.sourceFile
+        extensionsJSON = result.extensionsJSON
+        mediaJSON = tpEncodeJSON(result.media.map {
+            SongMediaRef(role: $0.role, kind: $0.kind, filename: $0.filename, bookmark: $0.bookmark)
+        }, fallback: "[]")
+        if let book = result.songbook, !book.name.isEmpty {
+            songbook = Songbook(name: book.name, publisher: book.publisher, language: book.language, year: book.year)
+        }
+
+        if result.versions.isEmpty {
+            // A format without arrangements: its verses are the only one.
+            let sections = result.verses.sorted { $0.order < $1.order }.map { verse in
+                Section(key: verse.label.isEmpty ? "s\(verse.order)" : verse.label, type: verse.verseType, label: verse.label,
+                        repeatCount: 1, lines: verse.text.components(separatedBy: "\n").map { SongLine(text: $0) })
+            }
+            versions = [Version(name: "Original", key: result.key, tempo: result.tempo, sections: sections)]
+        } else {
+            versions = result.versions.enumerated().map { index, v in
+                Version(name: v.name.isEmpty ? "Versiunea \(index + 1)" : v.name, displayTitle: v.displayTitle,
+                        author: v.author, language: v.language, key: v.key, tempo: v.tempo, timeSignature: v.timeSignature,
+                        copyright: v.copyright, ccliNumber: SongText.ccli(v.ccliNumber), source: v.source,
+                        repeatStyle: v.repeatStyle, authorWords: v.authorWords, authorMusic: v.authorMusic,
+                        authorTranslation: v.authorTranslation, style: v.style, songbookNumber: v.songbookNumber,
+                        songbookName: v.songbookName, notes: v.notes, titles: v.titles, themes: v.themes,
+                        arrangement: v.arrangement, capo: v.capo, overridesMetadata: v.overridesMetadata,
+                        sections: v.sections.sorted { $0.order < $1.order }.map {
+                            Section(key: $0.sectionKey, type: $0.type, label: $0.label, repeatCount: $0.repeatCount, lines: $0.lines)
+                        })
+            }
+        }
+        for i in versions.indices { versions[i].makeSectionKeysUnique() }
+
+        // The file's own mark wins; else the first that names a songbook.
+        original = result.versions.firstIndex(where: \.isOriginal)
+            ?? versions.firstIndex(where: { !$0.songbookName.isEmpty }) ?? 0
+        for i in versions.indices where i != original && versions[i].describesItself(unlike: versions[original]) {
+            versions[i].overridesMetadata = true
+        }
+    }
+
+    // MARK: Derived text
+
+    /// Everything a search looks in: titles, people, numbers, and the lyrics
+    /// of every arrangement.
+    var searchText: String {
+        Song.makeSearchText(title: title, titles: titles + versions.map(\.displayTitle).filter { !$0.isEmpty && $0 != title },
+                            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber,
+                            lyrics: versions.flatMap(\.sections).map(\.plainText).filter { !$0.isEmpty }.joined(separator: " "))
+    }
+
+    /// This song as an arrangement of one already in the library: what the
+    /// file says about the SONG is kept on the arrangement, where it differs
+    /// from what the arrangement says itself. Without it a translation merged
+    /// into "Holy Forever" lost its title, author and number.
+    func versionsForMerging() -> [Version] {
+        versions.map { version in
+            var v = version
+            if v.name == "Original" || v.name.isEmpty { v.name = "" }
+            func fill(_ field: WritableKeyPath<Version, String>, _ value: String) {
+                if v[keyPath: field].isEmpty { v[keyPath: field] = value }
+            }
+            fill(\.displayTitle, title); fill(\.author, author); fill(\.language, language); fill(\.key, key)
+            fill(\.tempo, tempo); fill(\.copyright, copyright); fill(\.ccliNumber, ccliNumber); fill(\.style, style)
+            fill(\.authorWords, authorWords); fill(\.authorMusic, authorMusic)
+            fill(\.authorTranslation, authorTranslation); fill(\.notes, notes)
+            fill(\.songbookName, songbook?.name ?? "")
+            fill(\.songbookNumber, songbookNumber.isEmpty ? songNumber : songbookNumber)
+            if v.titles.isEmpty { v.titles = titles }
+            if v.themes.isEmpty { v.themes = themes }
+            v.overridesMetadata = true
+            return v
+        }
+    }
+}
+
+nonisolated extension SongRecord.Version {
+    /// A play order names sections by key, so two with the same key show one
+    /// twice and the other never. The first keeps its key.
+    fileprivate mutating func makeSectionKeysUnique() {
+        // A play order that names the shared key once per section means each of
+        // them in turn.
+        var places: [String: [Int]] = [:]
+        for i in sections.indices { places[sections[i].key, default: []].append(i) }
+        var turns = places.filter { key, at in at.count > 1 && arrangement.filter { $0 == key }.count == at.count }
+        defer {
+            for i in arrangement.indices { if let next = turns[arrangement[i]]?.first { turns[arrangement[i]]?.removeFirst(); arrangement[i] = sections[next].key } }
+        }
+        var taken: Set<String> = []
+        for i in sections.indices {
+            var key = sections[i].key.isEmpty ? "s\(i)" : sections[i].key
+            if taken.contains(key) {
+                key = (2...).lazy.map { "\(key)-\($0)" }.first { !taken.contains($0) } ?? key
+            }
+            taken.insert(key)
+            sections[i].key = key
+        }
+    }
+
+    fileprivate func describesItself(unlike other: Self) -> Bool {
+        key != other.key || language != other.language || author != other.author || songbookName != other.songbookName
+            || songbookNumber != other.songbookNumber || copyright != other.copyright || ccliNumber != other.ccliNumber
+            || tempo != other.tempo || style != other.style
+    }
+}
+
+// MARK: - Columns
+
+/// The stored attributes of each row, by name. Used with `setValuesForKeys` on
+/// the Core Data side; the SwiftData side assigns the same names.
+nonisolated extension SongRecord {
+    func columns() -> [String: Any] {
+        ["title": title, "author": author, "copyright": copyright, "ccliNumber": ccliNumber, "key": key, "tempo": tempo,
+         "songNumber": songNumber, "tags": tags, "titlesJSON": tpEncodeJSON(titles, fallback: "[]"), "language": language,
+         "themesJSON": tpEncodeJSON(themes, fallback: "[]"), "style": style, "songbookNumber": songbookNumber,
+         "authorWords": authorWords, "authorMusic": authorMusic, "authorTranslation": authorTranslation, "notes": notes,
+         "mediaJSON": mediaJSON, "extensionsJSON": extensionsJSON, "searchText": searchText, "verified": verified,
+         "sourceFile": sourceFile]
+    }
+}
+
+nonisolated extension SongRecord.Version {
+    func columns(order: Int) -> [String: Any] {
+        ["name": name, "displayTitle": displayTitle, "author": author, "language": language, "key": key, "capo": capo,
+         "tempo": tempo, "timeSignature": timeSignature, "copyright": copyright, "ccliNumber": ccliNumber, "source": source,
+         "repeatStyle": repeatStyle, "titlesJSON": tpEncodeJSON(titles, fallback: "[]"), "authorWords": authorWords,
+         "authorMusic": authorMusic, "authorTranslation": authorTranslation, "style": style, "songbookNumber": songbookNumber,
+         "themesJSON": tpEncodeJSON(themes, fallback: "[]"), "notes": notes, "songbookName": songbookName,
+         "overridesMetadata": overridesMetadata, "arrangementJSON": tpEncodeJSON(arrangement, fallback: "[]"), "order": order]
+    }
+}
+
+nonisolated extension SongRecord.Section {
+    func columns(order: Int) -> [String: Any] {
+        ["sectionKey": key, "type": type, "label": label, "order": order, "repeatCount": repeatCount,
+         "linesJSON": tpEncodeJSON(lines, fallback: "[]"), "plainText": plainText]
+    }
+}

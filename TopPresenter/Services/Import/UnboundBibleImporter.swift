@@ -4,274 +4,128 @@
 //
 //  Created by Cosmin Calin on 14/03/2026.
 //
+//  Unbound Bible (Biola University): tab-separated rows, with "#name",
+//  "#language", "#columns" and the like on top. Files come with their own verse
+//  numbers alone, or "mapped", with those of the NRSVA beside them.
+//
 
 import Foundation
 
-/// Importer for Unbound Bible format (tab-delimited text files).
-/// Unbound Bible files from Biola University use a simple tab-separated format:
-/// Lines beginning with # are comments/metadata.
-/// Data lines have columns: book_number \t chapter \t verse \t subverse \t order \t text
-/// Some variants use fewer columns: book_number \t chapter \t verse \t text
 nonisolated final class UnboundBibleImporter: BibleImporter {
     let format: SupportedBibleFormat = .unboundBible
 
     func parse(fileURL: URL) async throws -> BibleImportResult {
-        guard FileManager.default.fileExists(atPath: fileURL.path) else {
-            throw BibleImportError.fileNotFound
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { throw BibleImportError.fileNotFound }
+        let data = try Data(contentsOf: fileURL)
+        guard !data.isEmpty else { throw BibleImportError.emptyFile }
+        guard let content = TextFileDecoding.decode(data) else {
+            throw BibleImportError.parsingFailed(String(localized: "Unable to read file encoding", comment: "Import error"))
         }
 
-        // Try UTF-8 first, then Latin-1
-        var content: String
-        if let utf8 = try? String(contentsOf: fileURL, encoding: .utf8) {
-            content = utf8
-        } else if let latin1 = try? String(contentsOf: fileURL, encoding: .isoLatin1) {
-            content = latin1
-        } else {
-            throw BibleImportError.parsingFailed("Unable to read file encoding")
-        }
-
-        guard !content.isEmpty else { throw BibleImportError.emptyFile }
-
-        let lines = content.components(separatedBy: .newlines)
-
-        // Parse metadata from comment lines
-        var moduleName = fileURL.deletingPathExtension().lastPathComponent
-        var language = "en"
-        var description = ""
-
-        var rawVerses: [RawVerse] = []
-        var columnMapping: ColumnMapping?
-
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { continue }
-
-            if trimmed.hasPrefix("#") {
-                // Metadata comment line
-                let metaLine = String(trimmed.dropFirst()).trimmingCharacters(in: .whitespaces)
-
-                if metaLine.lowercased().hasPrefix("name\t") || metaLine.lowercased().hasPrefix("name:") {
-                    let value = extractMetaValue(metaLine)
-                    if !value.isEmpty { moduleName = value }
-                } else if metaLine.lowercased().hasPrefix("language\t") || metaLine.lowercased().hasPrefix("language:") {
-                    let value = extractMetaValue(metaLine)
-                    if !value.isEmpty { language = value }
-                } else if metaLine.lowercased().hasPrefix("note\t") || metaLine.lowercased().hasPrefix("note:") {
-                    let value = extractMetaValue(metaLine)
-                    if !value.isEmpty { description = value }
-                } else if metaLine.lowercased().hasPrefix("columns\t") || metaLine.lowercased().hasPrefix("columns:") {
-                    // Header that defines column order
-                    columnMapping = parseColumnHeader(metaLine)
+        var header: [String: String] = [:]
+        var columns: Columns?
+        var rows: [Row] = []
+        for line in TextFileDecoding.lines(content) {
+            if line.hasPrefix("#") {
+                let fields = line.dropFirst().split(separator: "\t").map { $0.trimmingCharacters(in: .whitespaces) }
+                if fields.first?.lowercased().hasPrefix("columns") == true {
+                    columns = Columns(names: fields.dropFirst().map { $0.lowercased() })
+                } else {
+                    let at = line.firstIndex { $0 == "\t" || $0 == ":" } ?? line.endIndex
+                    let name = line[..<at].dropFirst().trimmingCharacters(in: .whitespaces).lowercased()
+                    let value = line[at...].dropFirst().trimmingCharacters(in: .whitespaces)
+                    if !value.isEmpty { header[name] = value }
                 }
-
                 continue
             }
+            // The line as it is: in a mapped file the first columns of a verse
+            // the NRSVA does not have are empty, and trimmed away they moved
+            // every other column.
+            let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
+            guard var row = columns?.read(fields) ?? Columns.guess(fields)?.read(fields) else { continue }
+            // A row without its place stays after the one above it.
+            if row.order == nil { row.order = rows.last?.order }
+            rows.append(row)
+        }
 
-            // Data line — tab separated
-            let columns = trimmed.split(separator: "\t", omittingEmptySubsequences: false).map { String($0) }
+        // A mapped file is written in the order of the NRSVA; `order_by` is that
+        // of the translation itself.
+        let order = rows.indices.sorted { (rows[$0].order ?? 0, $0) < (rows[$1].order ?? 0, $1) }
+        var books: [Int: [Int: BibleChapterBuilder]] = [:]
+        for row in order.lazy.map({ rows[$0] }) {
+            // Rows with one verse number are its parts (orig_subverse).
+            var chapter = books[row.book]?[row.chapter] ?? BibleChapterBuilder(number: row.chapter)
+            chapter.startVerse(row.verse)
+            for piece in HTMLText.pieces(row.text) { if piece.isTag { chapter.space() } else { chapter.append(piece.text) } }
+            books[row.book, default: [:]][row.chapter] = chapter
+        }
 
-            if let mapping = columnMapping {
-                // Use column mapping from header
-                guard columns.count > max(mapping.bookIndex, mapping.chapterIndex, mapping.verseIndex, mapping.textIndex) else { continue }
+        let result = books.keys.sorted().compactMap { number -> BibleImportBook? in
+            let chapters = books[number]!.values.sorted { $0.number < $1.number }.compactMap { $0.chapter() }
+            guard !chapters.isEmpty else { return nil }
+            let known = BibleBookNumbers.mapping[number]?.name
+            return BibleImportBook(name: known ?? "Book \(number)", bookNumber: number, testament: canonTestament(forBookNumber: number),
+                                   chapters: chapters, nameEnglish: known ?? "")
+        }
+        guard !result.isEmpty else {
+            throw BibleImportError.invalidFormat(String(localized: "No verses found in Unbound Bible file", comment: "Import error"))
+        }
+        let name = header["name"] ?? fileURL.deletingPathExtension().lastPathComponent
+        var bible = BibleImportResult(
+            moduleName: name, abbreviation: header["abbreviation"] ?? header["short_name"] ?? BibleAbbreviation.declared(in: name),
+            language: header["language"] ?? "",             // told from the text when the file does not say
+            description: header["note"] ?? "", books: result)
+        bible.copyright = header["copyright"] ?? ""
+        return bible
+    }
 
-                let bookNum = Self.bookNumber(from: columns[mapping.bookIndex])
-                let chapter = Int(columns[mapping.chapterIndex].trimmingCharacters(in: .whitespaces)) ?? 0
-                let verse = Int(columns[mapping.verseIndex].trimmingCharacters(in: .whitespaces)) ?? 0
-                let text = columns[mapping.textIndex].trimmingCharacters(in: .whitespacesAndNewlines)
+    // MARK: Columns
 
-                if bookNum > 0 && chapter > 0 && verse > 0 && !text.isEmpty {
-                    rawVerses.append(RawVerse(bookNum: bookNum, chapter: chapter, verse: verse, text: stripHTMLTags(text)))
-                }
-            } else {
-                // Try common column layouts
-                if let rv = parseDataLine(columns) {
-                    rawVerses.append(rv)
-                }
+    private struct Row { var book: Int, chapter: Int, verse: Int, order: Double?, text: String }
+
+    private struct Columns {
+        var book = -1, chapter = -1, verse = -1, text = -1, order = -1
+
+        init(book: Int, chapter: Int, verse: Int, text: Int) {
+            (self.book, self.chapter, self.verse, self.text) = (book, chapter, verse, text)
+        }
+
+        init?(names: [String]) {
+            // The translation's own numbers before the NRSVA's.
+            func index(_ wanted: String...) -> Int { wanted.lazy.compactMap { names.firstIndex(of: $0) }.first ?? -1 }
+            book = index("orig_book_index", "book", "book_number", "booknum", "nrsva_book_index")
+            chapter = index("orig_chapter", "chapter", "chap", "nrsva_chapter")
+            verse = index("orig_verse", "verse", "nrsva_verse")
+            text = index("text", "scripture")
+            order = index("order_by")
+            guard [book, chapter, verse, text].allSatisfy({ $0 >= 0 }) else { return nil }
+        }
+
+        /// A file without "#columns": book, chapter, verse, then in the longer
+        /// rows the sub-verse and the order, then the text.
+        static func guess(_ fields: [Substring]) -> Columns? {
+            switch fields.count {
+            case 4: Columns(book: 0, chapter: 1, verse: 2, text: 3)
+            case 5: Columns(book: 0, chapter: 1, verse: 2, text: 4)
+            case 6...: Columns(book: 0, chapter: 1, verse: 2, text: 5)
+            default: nil
             }
         }
 
-        guard !rawVerses.isEmpty else {
-            throw BibleImportError.invalidFormat("No verses found in Unbound Bible file")
+        func read(_ fields: [Substring]) -> Row? {
+            guard fields.count > max(book, chapter, verse, text) else { return nil }
+            func number(_ index: Int) -> Int { Int(fields[index].trimmingCharacters(in: .whitespaces)) ?? 0 }
+            let row = Row(book: UnboundBibleImporter.bookNumber(from: String(fields[book])), chapter: number(chapter), verse: number(verse),
+                          order: fields.indices.contains(order) ? Double(fields[order].trimmingCharacters(in: .whitespaces)) : nil,
+                          text: fields[text].trimmingCharacters(in: .whitespaces))
+            return row.book > 0 && row.chapter > 0 && row.verse > 0 && !row.text.isEmpty ? row : nil
         }
-
-        // Group into books. Rows that share a verse number are its sub-verses
-        // (orig_subverse): one verse, their texts joined, not duplicates.
-        var bookDict: [Int: [Int: [BibleImportVerse]]] = [:]
-        for rv in rawVerses {
-            var list = bookDict[rv.bookNum, default: [:]][rv.chapter, default: []]
-            if let i = list.lastIndex(where: { $0.verseNumber == rv.verse }) {
-                list[i] = BibleImportVerse(verseNumber: rv.verse, text: list[i].text + " " + rv.text)
-            } else {
-                list.append(BibleImportVerse(verseNumber: rv.verse, text: rv.text))
-            }
-            bookDict[rv.bookNum, default: [:]][rv.chapter] = list
-        }
-
-        var books: [BibleImportBook] = []
-        for bookNum in bookDict.keys.sorted() {
-            let chaptersDict = bookDict[bookNum]!
-            let chapters = chaptersDict.keys.sorted().map { chapterNum in
-                BibleImportChapter(
-                    chapterNumber: chapterNum,
-                    verses: chaptersDict[chapterNum]!.sorted { $0.verseNumber < $1.verseNumber }
-                )
-            }
-
-            let bookInfo = BibleBookNumbers.mapping[bookNum]
-            let name = bookInfo?.name ?? "Book \(bookNum)"
-            let testament = bookInfo?.testament ?? canonTestament(forBookNumber: bookNum)
-
-            books.append(BibleImportBook(
-                name: name,
-                bookNumber: bookNum,
-                testament: testament,
-                chapters: chapters
-            ))
-        }
-
-        let abbreviation = deriveAbbreviation(from: moduleName)
-
-        return BibleImportResult(
-            moduleName: moduleName,
-            abbreviation: abbreviation,
-            language: language,
-            description: description,
-            books: books
-        )
     }
 
-    // MARK: - Column Mapping
-
-    private struct ColumnMapping {
-        let bookIndex: Int
-        let chapterIndex: Int
-        let verseIndex: Int
-        let textIndex: Int
-    }
-
-    private func parseColumnHeader(_ header: String) -> ColumnMapping? {
-        let parts = header.split(separator: "\t").map { String($0).lowercased().trimmingCharacters(in: .whitespaces) }
-        // Skip the "columns" label
-        let columns: [String]
-        if parts.first == "columns" || parts.first == "columns:" {
-            columns = Array(parts.dropFirst())
-        } else {
-            columns = parts
-        }
-
-        var bookIdx = -1, chapIdx = -1, verseIdx = -1, textIdx = -1
-
-        for (i, col) in columns.enumerated() {
-            switch col {
-            case "orig_book_index", "book", "book_number", "booknum":
-                bookIdx = i
-            case "orig_chapter", "chapter", "chap":
-                chapIdx = i
-            case "orig_verse", "verse":
-                verseIdx = i
-            case "text", "scripture":
-                textIdx = i
-            default:
-                break
-            }
-        }
-
-        guard bookIdx >= 0, chapIdx >= 0, verseIdx >= 0, textIdx >= 0 else { return nil }
-        return ColumnMapping(bookIndex: bookIdx, chapterIndex: chapIdx, verseIndex: verseIdx, textIndex: textIdx)
-    }
-
-    // MARK: - Data Line Parsing
-
-    private struct RawVerse {
-        let bookNum: Int
-        let chapter: Int
-        let verse: Int
-        let text: String
-    }
-
-    /// "01O", "40N", "67A" → 1, 40, 67: Unbound writes two digits and a
-    /// testament letter (A = the books outside the 66, in the order of
-    /// `DeuterocanonicalBooks`). Int("01O") is nil, so every row of a real
-    /// Unbound file was skipped and the import failed with "No verses found".
+    /// "01O", "40N", "67A" → 1, 40, 67: two digits and a letter for the part of
+    /// the Bible (A = the books outside the 66, in the order of
+    /// `DeuterocanonicalBooks`).
     static func bookNumber(from raw: String) -> Int {
         Int(raw.trimmingCharacters(in: .whitespaces).prefix { $0.isNumber }) ?? 0
-    }
-
-    private func parseDataLine(_ columns: [String]) -> RawVerse? {
-        // Common layouts:
-        // 6 columns: book chapter verse subverse order text
-        // 4 columns: book chapter verse text
-        // 3 columns: book chapter:verse text (less common)
-
-        if columns.count >= 6 {
-            let bookNum = Self.bookNumber(from: columns[0])
-            let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
-            let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
-            let text = columns[5].trimmingCharacters(in: .whitespacesAndNewlines)
-
-            if bookNum > 0 && chapter > 0 && verse > 0 && !text.isEmpty {
-                return RawVerse(bookNum: bookNum, chapter: chapter, verse: verse, text: stripHTMLTags(text))
-            }
-        }
-
-        if columns.count >= 4 && columns.count < 6 {
-            let bookNum = Self.bookNumber(from: columns[0])
-            let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
-            let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
-            let text = columns[3].trimmingCharacters(in: .whitespacesAndNewlines)
-
-            if bookNum > 0 && chapter > 0 && verse > 0 && !text.isEmpty {
-                return RawVerse(bookNum: bookNum, chapter: chapter, verse: verse, text: stripHTMLTags(text))
-            }
-        }
-
-        if columns.count == 5 {
-            // 5 columns: book chapter verse subverse text
-            let bookNum = Self.bookNumber(from: columns[0])
-            let chapter = Int(columns[1].trimmingCharacters(in: .whitespaces)) ?? 0
-            let verse = Int(columns[2].trimmingCharacters(in: .whitespaces)) ?? 0
-            let text = columns[4].trimmingCharacters(in: .whitespacesAndNewlines)
-
-            if bookNum > 0 && chapter > 0 && verse > 0 && !text.isEmpty {
-                return RawVerse(bookNum: bookNum, chapter: chapter, verse: verse, text: stripHTMLTags(text))
-            }
-        }
-
-        return nil
-    }
-
-    // MARK: - Helpers
-
-    private func extractMetaValue(_ line: String) -> String {
-        // Split on tab or colon
-        if let tabIndex = line.firstIndex(of: "\t") {
-            return String(line[line.index(after: tabIndex)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        if let colonIndex = line.firstIndex(of: ":") {
-            return String(line[line.index(after: colonIndex)...]).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return ""
-    }
-
-    private func stripHTMLTags(_ text: String) -> String {
-        var result = text
-        if let regex = try? NSRegularExpression(pattern: "<[^>]+>") {
-            result = regex.stringByReplacingMatches(in: result, range: NSRange(result.startIndex..., in: result), withTemplate: "")
-        }
-        result = result.replacingOccurrences(of: "&amp;", with: "&")
-        result = result.replacingOccurrences(of: "&lt;", with: "<")
-        result = result.replacingOccurrences(of: "&gt;", with: ">")
-        result = result.replacingOccurrences(of: "&quot;", with: "\"")
-        result = result.replacingOccurrences(of: "&#39;", with: "'")
-        result = result.replacingOccurrences(of: "&nbsp;", with: " ")
-        return result.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    private func deriveAbbreviation(from name: String) -> String {
-        let words = name.split(separator: " ")
-        if words.count == 1 {
-            return String(name.prefix(6)).uppercased()
-        }
-        return words.map { String($0.prefix(1)) }.joined().uppercased()
     }
 }
