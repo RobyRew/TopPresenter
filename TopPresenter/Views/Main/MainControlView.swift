@@ -359,6 +359,7 @@ struct MainControlView: View {
                 // Main content area
                 ContentAreaView()
                     .frame(minWidth: 500)
+                    .overlay(alignment: .bottom) { NoticesView() }
 
                 // Preview & controls panel — hidden for full-width sections (History, Account).
                 if appState.selectedSidebarItem != .history && appState.selectedSidebarItem != .account {

@@ -305,4 +305,24 @@ nonisolated extension SwiftDataModelBridge {
         return coordinator
     }
 
+    /// Drops the store's log of changes up to `limit`, a few transactions at a
+    /// time. SwiftData writes a row in it for every row it touches and never
+    /// removes one: a library of 54 000 songs had 2.5 million. In one statement
+    /// that is several seconds in which nobody else can save.
+    static func trimHistory(of container: ModelContainer, before limit: Date) throws {
+        let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
+        context.persistentStoreCoordinator = try coordinator(for: container)
+        let old = try context.performAndWait {
+            let request = NSPersistentHistoryChangeRequest.fetchHistory(after: .distantPast)
+            request.resultType = .transactionsOnly
+            let all = (try context.execute(request) as? NSPersistentHistoryResult)?.result as? [NSPersistentHistoryTransaction] ?? []
+            return all.filter { $0.timestamp < limit }
+        }
+        // "Before" leaves the transaction it names, so the newest stays.
+        for index in Array(stride(from: 8, to: old.count, by: 8)) + [old.count - 1] where index > 0 {
+            try context.performAndWait { _ = try context.execute(NSPersistentHistoryChangeRequest.deleteHistory(before: old[index])) }
+            Thread.sleep(forTimeInterval: 0.02)
+        }
+    }
+
 }

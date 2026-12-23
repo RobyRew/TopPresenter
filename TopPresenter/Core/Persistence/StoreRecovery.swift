@@ -4,39 +4,33 @@
 //
 //  Opening the library, in a way that cannot stop the app from starting.
 //
-//  THE BUG THIS REPLACES
-//  ---------------------
-//  Both containers were built as `try ModelContainer(...)` with `fatalError` in
-//  the catch. That treats "can I open the store?" as an invariant, when it is an
-//  I/O operation with several ordinary ways to fail: a `-wal` sidecar left
-//  behind by a crash or a copy-while-open, a migration that cannot be inferred,
-//  a disk that is full, a file the sandbox will not hand over.
-//
-//  Any one of those made TopPresenter crash on launch, with no message and no
-//  way back in — and with no backup or restore anywhere in the app, an operator
-//  had nothing to try. That is the worst failure this app can have: it happens
-//  before anything is on screen, on the Sunday morning, and the library is
-//  usually the only copy.
+//  Opening a store is an I/O operation with several ordinary ways to fail: a
+//  `-wal` sidecar left behind by a crash or a copy-while-open, a migration that
+//  cannot be inferred, a disk that is full, a file the sandbox will not hand
+//  over. It was treated as an invariant (`fatalError` in the catch), so any of
+//  those was a crash at launch, on the Sunday morning, with the library usually
+//  the only copy.
 //
 //  THE LADDER
 //  ----------
-//  Each rung is tried in order and NOTHING is ever deleted — only moved aside,
-//  with the destination reported so the operator can get it back:
+//  Each rung is tried in order and nothing of the operator's is ever deleted,
+//  only moved aside, with the destination reported:
 //
-//   1. Open it.
-//   2. Move the `-wal`/`-shm` sidecars aside and open again. This is the common
-//      recoverable case: the store itself is intact and its sidecars are not.
-//      It costs whatever was committed to the WAL and not yet checkpointed, so
-//      it is second, not first, and the sidecars are kept.
-//   3. Quarantine the whole store and start empty. The app launches, and says
-//      exactly where the library went.
-//   4. Fall back to memory. The store cannot be written at all — a full or
-//      read-only disk — so the app still opens and can SAY so, instead of dying
-//      in a way that looks like a broken app rather than a full disk.
+//   1. Open it, and once more after a moment.
+//   2. Move the `-wal`/`-shm` sidecars aside and open again. The common case:
+//      the store is intact and its sidecars are not. It costs whatever was
+//      committed to the log and not yet written into the store, so it is
+//      second, and the sidecars are kept.
+//   3. Put the whole store aside and start empty. Only when a new one can be
+//      made in its place: with a full disk it cannot, and the library was left
+//      in its folder while the next launch, with space again, opened an empty
+//      one and said nothing.
+//   4. Fall back to memory, so the app opens and can SAY that the disk is full
+//      instead of dying in a way that looks like a broken app.
 //
-//  The outcome is returned, not logged and forgotten: `MainWindowRoot` puts it
-//  on screen, because a library that quietly emptied itself is indistinguishable
-//  from one that was deleted.
+//  A library that was put aside can be brought back (`requestReturn`, in
+//  Settings): the store may open again after an update, or in the version that
+//  wrote it.
 //
 
 import Foundation
@@ -48,42 +42,37 @@ nonisolated enum StoreRecovery {
         case opened
         /// The store was fine; its sidecars were not.
         case openedAfterMovingSidecars(movedTo: URL)
-        /// The store could not be opened at all. It is at `movedTo`, untouched.
+        /// The library is a new, empty one. The old one is at `movedTo`, untouched.
         case startedFreshAfterQuarantine(movedTo: URL, reason: String)
         /// Nothing on disk worked. This session keeps its data in memory only.
-        case inMemoryFallback(reason: String)
+        /// `movedTo`: where the library is, when it is not in its place.
+        case inMemoryFallback(reason: String, movedTo: URL? = nil)
 
         var isClean: Bool { self == .opened }
 
         /// Where the old files went, when anything was moved.
         var recoveredFolder: URL? {
             switch self {
-            case .opened, .inMemoryFallback: return nil
-            case .openedAfterMovingSidecars(let url): return url
-            case .startedFreshAfterQuarantine(let url, _): return url
+            case .opened: nil
+            case .openedAfterMovingSidecars(let url): url
+            case .startedFreshAfterQuarantine(let url, _): url
+            case .inMemoryFallback(_, let url): url
             }
         }
 
         var title: String {
             switch self {
-            case .opened:
-                return ""
-            case .openedAfterMovingSidecars:
-                return String(localized: "Biblioteca a fost reparată", comment: "Store recovery title")
-            case .startedFreshAfterQuarantine:
-                return String(localized: "Biblioteca nu a putut fi deschisă", comment: "Store recovery title")
-            case .inMemoryFallback:
-                return String(localized: "Nu se poate scrie pe disc", comment: "Store recovery title")
+            case .opened: ""
+            case .openedAfterMovingSidecars: String(localized: "Biblioteca a fost reparată", comment: "Store recovery title")
+            case .startedFreshAfterQuarantine: String(localized: "Biblioteca nu a putut fi deschisă", comment: "Store recovery title")
+            case .inMemoryFallback: String(localized: "Nu se poate scrie pe disc", comment: "Store recovery title")
             }
         }
 
-        /// Says what happened and, above all, WHERE the old data is. Never
-        /// reassuring: the operator has to know a rebuild may be needed.
+        /// Says what happened and, above all, WHERE the old data is.
         ///
-        /// Each text is ONE line with single spaces, as its catalog key is.
-        /// They were multi-line literals whose joined lines kept their
-        /// indentation as runs of spaces, so no key matched and every language
-        /// got the Romanian text, gaps included.
+        /// Each text is ONE line with single spaces, as its catalog key is: a
+        /// multi-line literal keeps its indentation, and no key matched.
         var message: String {
             switch self {
             case .opened:
@@ -91,10 +80,11 @@ nonisolated enum StoreRecovery {
             case .openedAfterMovingSidecars:
                 return String(localized: "Un fișier auxiliar rămas după o închidere bruscă a împiedicat deschiderea. A fost mutat deoparte și biblioteca s-a deschis. Ultimele modificări dinaintea închiderii ar putea lipsi.",
                               comment: "Store recovery message")
-            case .startedFreshAfterQuarantine:
-                return String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă — este păstrată intactă în dosarul de mai jos, iar importul o poate reface.",
-                              comment: "Store recovery message")
-            case .inMemoryFallback(let reason):
+            case .startedFreshAfterQuarantine(_, let reason):
+                let text = String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ Import / Export.",
+                                  comment: "Store recovery message")
+                return reason.isEmpty ? text : "\(text)\n\n\(reason)"
+            case .inMemoryFallback(let reason, _):
                 return String(localized: "Biblioteca nu poate fi citită sau scrisă (\(reason)). TopPresenter funcționează, dar NIMIC din ce faci acum nu se salvează. Verifică spațiul liber pe disc și repornește.",
                               comment: "Store recovery message")
             }
@@ -110,151 +100,186 @@ nonisolated enum StoreRecovery {
     ///
     /// - Parameter label: a stable ASCII identifier ("library", "history") used
     ///   in the recovery FOLDER NAME. Deliberately not localized: the folder
-    ///   outlives the session and must not be renamed by a language change, and
-    ///   an operator reading it over the phone needs it spellable.
-    static func open(schema: Schema, configuration: ModelConfiguration, label: String) -> Outcome {
-        // 1 — the ordinary path.
-        if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
-            return Outcome(container: container, result: .opened)
-        }
-
+    ///   outlives the session, and an operator reading it over the phone needs
+    ///   it spellable.
+    /// - Parameter make: opens a store; a test stands in for a full disk here.
+    static func open(
+        schema: Schema, configuration: ModelConfiguration, label: String,
+        make: (Schema, ModelConfiguration) throws -> ModelContainer = { try ModelContainer(for: $0, configurations: [$1]) }
+    ) -> Outcome {
         let storeURL = configuration.url
-        let firstError = (try? ModelContainer(for: schema, configurations: [configuration])) == nil
-            ? describeFailure(schema: schema, configuration: configuration)
-            : ""
+        if !configuration.isStoredInMemoryOnly { applyRequestedReturn(to: storeURL, label: label) }
+        let wasThere = FileManager.default.fileExists(atPath: storeURL.path)
 
-        // 1b — once more, after a moment. A store another process still has
-        // open, or a disk that is slow to wake, is not a damaged store — and the
-        // next rung sets the write-ahead log aside, which takes every commit not
-        // yet checkpointed out of the library with it.
-        Thread.sleep(forTimeInterval: 0.5)
-        if let container = try? ModelContainer(for: schema, configurations: [configuration]) {
+        var reason = ""
+        func attempt() -> ModelContainer? {
+            do { return try make(schema, configuration) } catch {
+                if reason.isEmpty { reason = describe(error) }
+                return nil
+            }
+        }
+
+        // 1
+        if let container = attempt() {
+            // New, beside a library that was put aside: say so, whatever
+            // happened in between.
+            if !wasThere, !configuration.isStoredInMemoryOnly, let folder = putAside(beside: storeURL, label: label).first {
+                return Outcome(container: container, result: .startedFreshAfterQuarantine(movedTo: folder, reason: ""))
+            }
             return Outcome(container: container, result: .opened)
         }
+        // A store another process still has open, or a disk that is slow to
+        // wake, is not a damaged store.
+        Thread.sleep(forTimeInterval: 0.5)
+        if let container = attempt() { return Outcome(container: container, result: .opened) }
 
-        // 2 — sidecars aside, then try again.
-        let sidecarHome = moveSidecars(of: storeURL, label: label)
-        if let sidecarHome,
-           let container = try? ModelContainer(for: schema, configurations: [configuration]) {
-            return Outcome(container: container, result: .openedAfterMovingSidecars(movedTo: sidecarHome))
-        }
-        // The sidecars were not the problem. Put them BACK before quarantining:
-        // the WAL holds the newest commits, and quarantining the store in one
-        // folder while its WAL sat in another left the rescued copy without them.
-        if let sidecarHome { restoreSidecars(from: sidecarHome, to: storeURL) }
-
-        // 3 — quarantine the store itself and start empty.
-        if let quarantine = quarantine(storeURL, label: label),
-           let container = try? ModelContainer(for: schema, configurations: [configuration]) {
-            return Outcome(container: container,
-                           result: .startedFreshAfterQuarantine(movedTo: quarantine, reason: firstError))
+        // 2
+        if let folder = moveSidecars(of: storeURL, label: label) {
+            if let container = attempt() { return Outcome(container: container, result: .openedAfterMovingSidecars(movedTo: folder)) }
+            // They were not the problem, and the log holds the newest commits:
+            // back beside the store, before anything else happens to it.
+            _ = bringBack(from: folder, to: storeURL, over: sidecars(of: storeURL))
         }
 
-        // 4 — memory, so the app opens and can say what happened.
+        // 3
+        var keptAt: URL?
+        if hasRoom(at: storeURL), let folder = quarantine(storeURL, label: label) {
+            if let container = attempt() {
+                return Outcome(container: container, result: .startedFreshAfterQuarantine(movedTo: folder, reason: reason))
+            }
+            if !bringBack(from: folder, to: storeURL, over: parts(of: storeURL)) { keptAt = folder }
+        }
+
+        // 4
         let memory = ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)
         if let container = try? ModelContainer(for: schema, configurations: [memory]) {
-            return Outcome(container: container, result: .inMemoryFallback(reason: firstError))
+            return Outcome(container: container, result: .inMemoryFallback(reason: reason, movedTo: keptAt))
         }
 
-        // The schema itself is unusable — a programming error, not a disk one,
-        // and there is genuinely nothing to fall back to.
-        fatalError("The \(label) schema cannot be instantiated even in memory: \(firstError)")
+        // The schema itself is unusable: a programming error, not a disk one.
+        fatalError("The \(label) schema cannot be instantiated even in memory: \(reason)")
     }
 
-    // MARK: Steps
+    /// The system's sentence, without the dictionaries behind it.
+    private static func describe(_ error: Error) -> String {
+        let error = error as NSError
+        return ((error.userInfo[NSUnderlyingErrorKey] as? NSError) ?? error).localizedDescription
+    }
 
-    /// The real error text, for the operator and the report.
-    private static func describeFailure(schema: Schema, configuration: ModelConfiguration) -> String {
-        do {
-            _ = try ModelContainer(for: schema, configurations: [configuration])
-            return ""
-        } catch {
-            return String(describing: error)
-        }
+    // MARK: Bringing one back
+
+    /// Libraries that were put aside, the newest first.
+    static func putAside(beside storeURL: URL, label: String) -> [URL] {
+        let parent = storeURL.deletingLastPathComponent()
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: parent.path)) ?? []
+        return names.filter { $0.hasPrefix("Recovered-\(label)-store-") }.sorted(by: >).map { parent.appending(path: $0) }
+            .filter { FileManager.default.fileExists(atPath: $0.appending(path: storeURL.lastPathComponent).path) }
+    }
+
+    private static func requestKey(_ label: String) -> String { "storeToBringBack.\(label)" }
+
+    /// Changes places with the library in use at the next launch: a store
+    /// cannot be swapped while it is open.
+    static func requestReturn(of folder: URL, label: String) {
+        UserDefaults.standard.set(folder.lastPathComponent, forKey: requestKey(label))
+    }
+
+    static func requestedReturn(label: String) -> String? { UserDefaults.standard.string(forKey: requestKey(label)) }
+
+    static func cancelReturn(label: String) { UserDefaults.standard.removeObject(forKey: requestKey(label)) }
+
+    private static func applyRequestedReturn(to storeURL: URL, label: String) {
+        guard let name = requestedReturn(label: label) else { return }
+        // Once: a library that does not open must not be tried at every launch.
+        cancelReturn(label: label)
+        guard let folder = putAside(beside: storeURL, label: label).first(where: { $0.lastPathComponent == name }) else { return }
+        let current = quarantine(storeURL, label: label)
+        guard !FileManager.default.fileExists(atPath: storeURL.path) else { return }
+        if !bringBack(from: folder, to: storeURL), let current { _ = bringBack(from: current, to: storeURL) }
+    }
+
+    // MARK: Moving
+
+    /// The store, its log, and the folder where it keeps large values.
+    private static func parts(of storeURL: URL) -> [URL] {
+        let parent = storeURL.deletingLastPathComponent()
+        return [storeURL] + sidecars(of: storeURL)
+            + [parent.appending(path: ".\(storeURL.deletingPathExtension().lastPathComponent)_SUPPORT")]
+    }
+
+    private static func sidecars(of storeURL: URL) -> [URL] {
+        ["-wal", "-shm"].map { URL(fileURLWithPath: storeURL.path + $0) }
+    }
+
+    /// A rename needs no space, but the new store does.
+    private static func hasRoom(at storeURL: URL) -> Bool {
+        let values = try? storeURL.deletingLastPathComponent().resourceValues(forKeys: [.volumeAvailableCapacityKey])
+        return (values?.volumeAvailableCapacity ?? .max) > 20_000_000
     }
 
     /// Moves `-wal`/`-shm` into a timestamped folder. Returns where, or nil when
     /// there were none to move (in which case retrying would prove nothing).
     private static func moveSidecars(of storeURL: URL, label: String) -> URL? {
-        let fm = FileManager.default
-        let sidecars = ["-wal", "-shm"].map { URL(fileURLWithPath: storeURL.path + $0) }
-            .filter { fm.fileExists(atPath: $0.path) }
-        guard !sidecars.isEmpty else { return nil }
+        setAside(sidecars(of: storeURL), of: storeURL, label: label, kind: "sidecars")
+    }
 
-        guard let folder = makeRecoveryFolder(near: storeURL, label: label, kind: "sidecars") else { return nil }
-        for sidecar in sidecars {
-            try? fm.moveItem(at: sidecar, to: folder.appending(path: sidecar.lastPathComponent))
+    /// Moves the store with everything that belongs to it aside.
+    private static func quarantine(_ storeURL: URL, label: String) -> URL? {
+        setAside(parts(of: storeURL), of: storeURL, label: label, kind: "store")
+    }
+
+    /// All of the files that exist, or none: a store in one folder with its log
+    /// in another has lost its newest commits.
+    private static func setAside(_ files: [URL], of storeURL: URL, label: String, kind: String) -> URL? {
+        let fm = FileManager.default
+        let present = files.filter { fm.fileExists(atPath: $0.path) }
+        guard !present.isEmpty, let folder = makeRecoveryFolder(near: storeURL, label: label, kind: kind) else { return nil }
+        for file in present {
+            do { try fm.moveItem(at: file, to: folder.appending(path: file.lastPathComponent)) } catch {
+                _ = bringBack(from: folder, to: storeURL)
+                return nil
+            }
         }
         return folder
     }
 
-    /// Undo `moveSidecars`, and drop the folder it made if it is empty again.
-    private static func restoreSidecars(from folder: URL, to storeURL: URL) {
+    /// Puts what is in `folder` back in its place. `made`: files in those
+    /// places that the attempt to open a new store left behind. A log that
+    /// belongs to another store must not stay beside this one. False when the
+    /// store could not be moved, and then it is still in the folder.
+    private static func bringBack(from folder: URL, to storeURL: URL, over made: [URL] = []) -> Bool {
         let fm = FileManager.default
-        for suffix in ["-wal", "-shm"] {
-            let name = storeURL.lastPathComponent + suffix
-            let moved = folder.appending(path: name)
-            let home = URL(fileURLWithPath: storeURL.path + suffix)
-            guard fm.fileExists(atPath: moved.path), !fm.fileExists(atPath: home.path) else { continue }
-            try? fm.moveItem(at: moved, to: home)
+        for file in made { try? fm.removeItem(at: file) }
+        for home in parts(of: storeURL) {
+            let moved = folder.appending(path: home.lastPathComponent)
+            guard fm.fileExists(atPath: moved.path) else { continue }
+            do { try fm.moveItem(at: moved, to: home) } catch {
+                if home == storeURL { return false }
+            }
         }
-        if (try? fm.contentsOfDirectory(atPath: folder.path))?.isEmpty == true {
-            try? fm.removeItem(at: folder)
-        }
-    }
-
-    /// Moves the store AND its sidecars aside. Never deletes: this is somebody's
-    /// only copy of a library it took months to build, and a store that SwiftData
-    /// will not open can still be readable by other tools.
-    private static func quarantine(_ storeURL: URL, label: String) -> URL? {
-        let fm = FileManager.default
-        guard fm.fileExists(atPath: storeURL.path) else { return nil }
-        guard let folder = makeRecoveryFolder(near: storeURL, label: label, kind: "store") else { return nil }
-
-        for suffix in ["", "-wal", "-shm"] {
-            let file = URL(fileURLWithPath: storeURL.path + suffix)
-            guard fm.fileExists(atPath: file.path) else { continue }
-            try? fm.moveItem(at: file, to: folder.appending(path: file.lastPathComponent))
-        }
-        return fm.fileExists(atPath: storeURL.path) ? nil : folder
+        if (try? fm.contentsOfDirectory(atPath: folder.path))?.isEmpty == true { try? fm.removeItem(at: folder) }
+        return true
     }
 
     /// A folder that does not exist yet.
     ///
     /// The name carries a timestamp for the operator's benefit, but uniqueness
     /// cannot rest on it: the stamp is second-precision, and two failures inside
-    /// one second landed on the SAME folder. The move then failed because the
-    /// name was taken, the store was left in place, and recovery fell all the
-    /// way through to the in-memory rung — so a repeat failure silently stopped
-    /// saving anything instead of quarantining. Caught by
+    /// one second landed on the SAME folder. Pinned by
     /// `asecondRecoveryDoesNotClobberTheFirst`.
     private static func makeRecoveryFolder(near storeURL: URL, label: String, kind: String) -> URL? {
         let fm = FileManager.default
-        let stamp = ISO8601DateFormatter.recoveryStamp.string(from: Date())
+        let stamp = Date().formatted(.verbatim("\(year: .defaultDigits)\(month: .twoDigits)\(day: .twoDigits)T\(hour: .twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased))\(minute: .twoDigits)\(second: .twoDigits)",
+                                               timeZone: .current, calendar: Calendar(identifier: .gregorian)))
         let parent = storeURL.deletingLastPathComponent()
         let base = "Recovered-\(label)-\(kind)-\(stamp)"
 
         for attempt in 0..<100 {
-            let name = attempt == 0 ? base : "\(base)-\(attempt + 1)"
-            let folder = parent.appending(path: name)
+            let folder = parent.appending(path: attempt == 0 ? base : "\(base)-\(attempt + 1)")
             guard !fm.fileExists(atPath: folder.path) else { continue }
-            // `withIntermediateDirectories: false` so an existing folder is an
-            // error rather than a silent reuse — that is the whole point here.
-            if (try? fm.createDirectory(at: folder, withIntermediateDirectories: false)) != nil {
-                return folder
-            }
+            // An existing folder is an error here, not one to reuse.
+            if (try? fm.createDirectory(at: folder, withIntermediateDirectories: false)) != nil { return folder }
         }
         return nil
     }
-}
-
-private extension ISO8601DateFormatter {
-    /// Filename-safe and sortable. `nonisolated(unsafe)` because it is only ever
-    /// read, and recovery runs before there is an actor to hop to.
-    nonisolated(unsafe) static let recoveryStamp: ISO8601DateFormatter = {
-        let f = ISO8601DateFormatter()
-        f.formatOptions = [.withYear, .withMonth, .withDay, .withTime]
-        f.timeZone = .current
-        return f
-    }()
 }

@@ -111,10 +111,4 @@ final class AppState {
         alertMessage = message
         showAlert = true
     }
-
-    func showSuccess(_ title: String, message: String) {
-        alertTitle = title
-        alertMessage = message
-        showAlert = true
-    }
 }

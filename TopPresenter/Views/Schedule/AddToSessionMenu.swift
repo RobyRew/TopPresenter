@@ -17,7 +17,6 @@ struct AddToSessionMenu: View {
 
     @Query(sort: \ServiceSchedule.date, order: .reverse) private var schedules: [ServiceSchedule]
     @Environment(\.modelContext) private var modelContext
-    @Environment(AppState.self) private var appState
 
     var body: some View {
         Menu {
@@ -45,9 +44,9 @@ struct AddToSessionMenu: View {
     private func append(to schedule: ServiceSchedule) {
         guard let draft = draft() else { return }
         SessionService.append(draft, to: schedule, context: modelContext)
-        appState.showSuccess(
+        AppNotices.shared.done(
             String(localized: "Adăugat la sesiune", comment: "Toast title"),
-            message: String(localized: "Elementul a fost adăugat la „\(schedule.name)”.", comment: "Toast message")
+            String(localized: "Elementul a fost adăugat la „\(schedule.name)”.", comment: "Toast message")
         )
     }
 }

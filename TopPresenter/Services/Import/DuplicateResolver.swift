@@ -234,18 +234,52 @@ nonisolated enum DuplicateResolver {
     /// same file — both import today. Returns, for each index that duplicates an
     /// earlier one, the index it duplicates: the first is kept and the rest are
     /// deselected, with the row saying which file it matched.
-    static func duplicatesWithinBatch(_ fingerprints: [ContentFingerprint?]) -> [Int: Int] {
-        var firstSeen: [ContentFingerprint: Int] = [:]
+    /// `areSame`: whether two files whose fingerprints agree hold the same bytes.
+    static func duplicatesWithinBatch(_ fingerprints: [ContentFingerprint?],
+                                      areSame: (Int, Int) -> Bool = { _, _ in true }) -> [Int: Int] {
+        var kept: [ContentFingerprint: [Int]] = [:]
         var duplicates: [Int: Int] = [:]
         for (index, fingerprint) in fingerprints.enumerated() {
             guard let fingerprint else { continue }
-            if let original = firstSeen[fingerprint] {
+            if let original = kept[fingerprint]?.first(where: { areSame($0, index) }) {
                 duplicates[index] = original
             } else {
-                firstSeen[fingerprint] = index
+                kept[fingerprint, default: []].append(index)
             }
         }
         return duplicates
+    }
+
+    /// Files that hold the same bytes, each with the first of its kind.
+    ///
+    /// A file whose size no other has is not read at all. Those that agree in
+    /// size and in their first 64 KB are compared to the end: two exports of
+    /// one length that differ in the last chapter were called the same file,
+    /// and the second was left out.
+    static func identicalFiles(_ urls: [URL]) -> [Int: Int] {
+        let sizes = urls.map { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
+        let shared = Dictionary(grouping: sizes.compactMap(\.self), by: \.self).filter { $1.count > 1 }
+        let fingerprints = zip(urls, sizes).map { url, size in
+            size.flatMap { shared[$0] } == nil ? nil : ContentFingerprint(contentsOf: url)
+        }
+        return duplicatesWithinBatch(fingerprints) { first, second in
+            (sizes[first] ?? 0) <= ContentFingerprint.sampleLength || haveSameBytes(urls[first], urls[second])
+        }
+    }
+
+    private static func haveSameBytes(_ first: URL, _ second: URL) -> Bool {
+        guard let one = try? FileHandle(forReadingFrom: first), let two = try? FileHandle(forReadingFrom: second) else { return false }
+        defer { try? one.close(); try? two.close() }
+        while true {
+            let isSame: Bool? = autoreleasepool {
+                guard let a = try? one.read(upToCount: 1 << 20), let b = try? two.read(upToCount: 1 << 20) else {
+                    // Both at their end at once.
+                    return ((try? one.offset()) ?? 0) == ((try? two.offset()) ?? 1)
+                }
+                return a == b ? nil : false
+            }
+            if let isSame { return isSame }
+        }
     }
 }
 

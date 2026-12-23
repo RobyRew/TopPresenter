@@ -37,6 +37,9 @@ final class ImportCoordinator {
         var results: [Result] = []
         /// The operator stopped it part-way. What was saved before that stays.
         var wasCancelled = false
+        /// Files the run did not get to: after a Stop, or after a save that
+        /// failed. They were in no number at all.
+        var notReached = 0
 
         var imported: Int { results.filter { if case .imported = $0 { return true }; return false }.count }
         var skipped: Int { results.filter { if case .skippedDuplicate = $0 { return true }; return false }.count }
@@ -57,6 +60,7 @@ final class ImportCoordinator {
             if merged > 0 { parts.append(String(localized: "\(merged) merged", comment: "Import summary")) }
             if failed > 0 { parts.append(String(localized: "\(failed) failed", comment: "Import summary")) }
             if unsupported > 0 { parts.append(String(localized: "\(unsupported) not recognised", comment: "Import summary")) }
+            if notReached > 0 { parts.append(String(localized: "\(notReached) not reached", comment: "Import summary")) }
             let line = parts.isEmpty
                 ? String(localized: "Nothing to import", comment: "Import summary")
                 : parts.joined(separator: ", ")
@@ -111,9 +115,18 @@ final class ImportCoordinator {
     func run(
         _ files: [PendingImportFile],
         songCollectionName: String,
-        onUpdate: @escaping @MainActor @Sendable (UUID, ImportFileStatus) -> Void = { _, _ in }
+        onUpdate report: @escaping @MainActor @Sendable (UUID, ImportFileStatus) -> Void = { _, _ in }
     ) async -> Summary {
         var summary = Summary()
+        ended = []
+        let onUpdate: @MainActor @Sendable (UUID, ImportFileStatus) -> Void = { [self] id, status in
+            switch status {
+            case .success, .failed: ended.insert(id)
+            default: break
+            }
+            report(id, status)
+        }
+        defer { ended = [] }
         // One set of caches for the whole batch. Every importer below used to
         // re-read the library per FILE; see `ImportRun` for what that cost.
         let run = ImportRun()
@@ -132,20 +145,18 @@ final class ImportCoordinator {
             case .media:
                 progress?.startItem(group.first?.fileName ?? "", weight: group.count)
                 defer { progress?.finishItem() }
-                let outcome = MediaImportService.importMedia(
-                    urls: group.map(\.url),
-                    modelContext: modelContext,
-                    policy: policies[.media] ?? .skip,
-                    run: run
-                ) { url, status in
-                    guard let file = group.first(where: { $0.url == url }) else { return }
-                    onUpdate(file.id, status)
-                }
+                let outcome = await MediaImportService.importMedia(
+                    urls: group.map(\.url), modelContext: modelContext, policy: policies[.media] ?? .skip, run: run,
+                    isCancelled: { [progress] in progress?.isCancelled ?? false },
+                    onProgress: { [progress] in progress?.setItemFraction($0) },
+                    onUpdate: { onUpdate(group[$0].id, $1) })
                 summary.results += outcome.imported.map { .imported($0.name) }
                 summary.results += outcome.skipped.map {
                     .skippedDuplicate(name: $0.url.lastPathComponent, matchedOn: $0.matchedOn)
                 }
                 summary.results += outcome.unsupported.map { .unsupported(name: $0.lastPathComponent) }
+                summary.results += outcome.failures.map { .failed(name: $0.url.lastPathComponent, reason: $0.reason) }
+                if outcome.wasCancelled { summary.wasCancelled = true }
 
             case .bible:
                 if let background {
@@ -274,9 +285,9 @@ final class ImportCoordinator {
                         guard let theme = try presentationManager?.importTheme(
                             from: file.url, run: run,
                             policy: policies[.theme] ?? DuplicatePolicy.batchDefault(for: .theme)) else {
-                            summary.results.append(.failed(name: file.fileName,
-                                                           reason: String(localized: "No presentation manager available.",
-                                                                          comment: "Import error")))
+                            let reason = String(localized: "No presentation manager available.", comment: "Import error")
+                            summary.results.append(.failed(name: file.fileName, reason: reason))
+                            onUpdate(file.id, .failed(reason))
                             continue
                         }
                         switch presentationManager?.lastThemeImportOutcome ?? .imported {
@@ -369,8 +380,12 @@ final class ImportCoordinator {
                 }
             }
         }
+        summary.notReached = files.count { !ended.contains($0.id) }
         return summary
     }
+
+    /// The files of the run whose outcome has been told.
+    private var ended: Set<UUID> = []
 
     private func resolution(for policy: DuplicatePolicy) -> ImportService.BibleConflictResolution {
         switch policy {

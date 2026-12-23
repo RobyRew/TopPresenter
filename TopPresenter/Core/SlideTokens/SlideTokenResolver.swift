@@ -287,10 +287,7 @@ struct SongTokenProvider: SlideDataProvider {
         // Projection-backed fields — no SwiftData.
         if let value = Self.projectionField(token.field, entry: entry) { return value }
         // ccli / slide1 need the real model — one predicate fetch, on demand.
-        guard let modelContext = context.modelContext else { return nil }
-        var d = FetchDescriptor<Song>(predicate: Song.predicate(forID: entry.id))
-        d.fetchLimit = 1
-        guard let song = (try? modelContext.fetch(d))?.first else { return nil }
+        guard let song = context.modelContext?.currentSong(entry.id) else { return nil }
         switch token.field {
         case "ccli":
             return song.ccliNumber.isEmpty ? nil : song.ccliNumber

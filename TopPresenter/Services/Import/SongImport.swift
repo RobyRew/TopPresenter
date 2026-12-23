@@ -172,6 +172,11 @@ nonisolated struct SongImport {
         var pool = Pool()
         for song in try library.songs(await library.lookalikes(of: batch.map(\.record))) { pool.put(song) }
 
+        // Left as they are: the editor holds the arrangements it opened, and
+        // saving it writes them over whatever the import put there.
+        let edited = SongEditing.open
+        let isEdited = SongImportReport.Outcome.skipped(
+            String(localized: "the same song, which is open in the editor", comment: "Duplicate match reason"))
         var changes: [SongChange] = []
         var outcomes: [(file: Int, title: String, outcome: SongImportReport.Outcome)] = []
         for (file, record) in batch {
@@ -202,7 +207,7 @@ nonisolated struct SongImport {
                 return .replaced
             }
             /// A song this run wrote is added to, never replaced.
-            func mayReplace(_ song: KnownSong) -> Bool { policy == .replace && !touched.contains(song.id) }
+            func mayReplace(_ song: KnownSong) -> Bool { policy == .replace && !touched.contains(song.id) && !edited.contains(song.id) }
 
             switch match {
             case .new:
@@ -221,6 +226,7 @@ nonisolated struct SongImport {
                 case .keepBoth: outcome = add()
                 case .replace where mayReplace(song): outcome = replace(song)
                 case .replace, .addAsVersion:
+                    if edited.contains(song.id) { outcome = isEdited; break }
                     let incoming = KnownSong.Version(record.versions[from])
                     if incoming.sections == song.versions[version].sections {
                         changes.append(.setLines(song: song.id, version: version, record.versions[from].sections.map(\.lines)))
@@ -238,7 +244,7 @@ nonisolated struct SongImport {
                 case .skip: outcome = .skipped(Self.reason(song, "the same song with other words"))
                 case .keepBoth: outcome = add()
                 case .replace where mayReplace(song): outcome = replace(song)
-                case .replace, .addAsVersion: outcome = append(missing, to: song)
+                case .replace, .addAsVersion: outcome = edited.contains(song.id) ? isEdited : append(missing, to: song)
                 }
             }
             outcomes.append((file, record.title, outcome))

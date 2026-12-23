@@ -47,7 +47,7 @@ import Testing
     }
 
     @discardableResult
-    func add(_ files: URL..., to collection: String = "Test", _ policy: SongDuplicateResolution = .addAsVersion) async -> ImportService.SongBatchResult {
+    func add(_ files: URL..., to collection: String = "Test", policy: SongDuplicateResolution = .addAsVersion) async -> ImportService.SongBatchResult {
         await ImportService.importSongItems(urls: files, collectionName: collection, modelContext: ModelContext(container),
                                             duplicateResolution: policy)
     }
@@ -122,7 +122,7 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         let library = try DiskLibrary()
         await library.add(try library.file("Cântec", [verse, chorus]))
         let before = try #require(try library.songs().first).id
-        await library.add(try library.file("Cântec", [verse, chorus, second], more: ["author": "Ana Probă"]), .replace)
+        await library.add(try library.file("Cântec", [verse, chorus, second], more: ["author": "Ana Probă"]), policy: .replace)
         let songs = try library.songs()
         #expect(songs.map(\.id) == [before], "a schedule item finds its song by id")
         #expect(songs.first?.author == "Ana Probă")
@@ -135,7 +135,7 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
     @Test func aTitleSharedByTwoSongsIsNotOneSong() async throws {
         let library = try DiskLibrary()
         await library.add(try library.file("Cântec", [verse, chorus]))
-        await library.add(try library.file("Cântec", [("v1", ["Alt text cu totul", "despre altceva"])]), .replace)
+        await library.add(try library.file("Cântec", [("v1", ["Alt text cu totul", "despre altceva"])]), policy: .replace)
         #expect(try library.count(Song.self) == 2)
     }
 
@@ -143,9 +143,9 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         let library = try DiskLibrary()
         await library.add(try library.file("Cântec", [verse, chorus]))
         let other = try library.file("Cântec", [verse, chorus, second])
-        #expect(await library.add(other, .skip).skipped.count == 1)
+        #expect(await library.add(other, policy: .skip).skipped.count == 1)
         #expect(try library.count(SongVersion.self) == 1)
-        await library.add(other, .keepBoth)
+        await library.add(other, policy: .keepBoth)
         #expect(try library.count(Song.self) == 2)
     }
 
@@ -303,9 +303,16 @@ struct BinaryPowerPointTests {
         }
         sectors[0] = (0..<128).flatMap { bytes($0 < table.count ? table[$0] : free, 4) }
         sectors[1] = directory.flatMap { name, kind, start, size -> [UInt8] in
-            let units = name.utf16.flatMap { bytes(Int($0), 2) }
-            return units + [UInt8](repeating: 0, count: 64 - units.count) + bytes(units.count + 2, 2) + [UInt8(kind), 1]
-                + [UInt8](repeating: 0xFF, count: 12) + [UInt8](repeating: 0, count: 36) + bytes(start, 4) + bytes(size, 8)
+            var entry: [UInt8] = name.utf16.flatMap { bytes(Int($0), 2) }
+            let length = bytes(entry.count + 2, 2)
+            entry += [UInt8](repeating: 0, count: 64 - entry.count)
+            entry += length
+            entry += [UInt8(kind), 1]
+            entry += [UInt8](repeating: 0xFF, count: 12)
+            entry += [UInt8](repeating: 0, count: 36)
+            entry += bytes(start, 4)
+            entry += bytes(size, 8)
+            return entry
         }
         sectors[1] += [UInt8](repeating: 0, count: 512 - sectors[1].count)
         var header: [UInt8] = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1] + [UInt8](repeating: 0, count: 16)

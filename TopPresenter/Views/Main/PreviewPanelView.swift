@@ -10,6 +10,7 @@ import UniformTypeIdentifiers
 
 /// Right-side panel router — switches between dedicated panels based on the active sidebar item.
 struct PreviewPanelView: View {
+    @Environment(LibraryManager.self) private var libraryManager
     @Environment(AppState.self) private var appState
 
     var body: some View {
@@ -18,7 +19,7 @@ struct PreviewPanelView: View {
             case .bible:
                 BiblePreviewPanel()
             case .songs:
-                SongsPreviewPanel()
+                SongsPreviewPanel().id(libraryManager.songRevision)
             case .media:
                 MediaPreviewPanel()
             case .schedule:

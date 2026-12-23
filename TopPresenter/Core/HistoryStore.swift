@@ -161,8 +161,7 @@ final class HistoryStore {
     let container: ModelContainer
     /// How the history store opened — `.opened` unless it had to be recovered.
     private(set) var recovery: StoreRecovery.Result = .opened
-    /// Our own context (NOT `container.mainContext`, which is `@MainActor`-isolated
-    /// and can't be reached from this non-isolated class). Used on the main thread.
+    /// Its own, used on the main thread.
     let context: ModelContext
 
     init(inMemory: Bool = false) {
@@ -180,25 +179,45 @@ final class HistoryStore {
 
     // MARK: Recording
 
+    /// Moves with every event, for the views that show a song's numbers.
+    private(set) var revision = 0
+
     func record(_ event: PresentationEvent) {
         context.insert(event)
-        try? context.save()
-        presentCountsCache = nil
+        context.saveOrReport()
+        // One event changes one song's numbers. Forgetting all of them had the
+        // whole log read and grouped again after every slide shown.
+        if event.contentType == "song" {
+            sessionsBySong?[event.songKey, default: []].insert(event.sessionID)
+            summaries[event.songKey] = nil
+        }
+        revision += 1
     }
 
-    /// songKey → distinct presentation sessions, cached until history changes.
-    /// The search index asks for it after every library change; it used to
-    /// re-read and group the ENTIRE event log each time, a cost that grows
-    /// with every service the app has ever presented.
-    @ObservationIgnored private var presentCountsCache: [String: Int]?
+    /// songKey → the services it was shown in.
+    @ObservationIgnored private var sessionsBySong: [String: Set<UUID>]?
+    /// What the song panel shows, read on every render of it.
+    @ObservationIgnored private var summaries: [String: SongHistorySummary?] = [:]
 
-    func songPresentCounts() -> [String: Int] {
-        if let presentCountsCache { return presentCountsCache }
-        var sessionsByKey: [String: Set<UUID>] = [:]
-        for e in songEvents() { sessionsByKey[e.songKey, default: []].insert(e.sessionID) }
-        let counts = sessionsByKey.mapValues(\.count)
-        presentCountsCache = counts
-        return counts
+    /// How many services each song was shown in. Read from the log once, off
+    /// the main thread, and kept up to date by `record`.
+    func songPresentCounts() async -> [String: Int] {
+        if sessionsBySong == nil {
+            let before = revision
+            let container = container
+            let read = await Task.detached(priority: .userInitiated) {
+                let context = ModelContext(container)
+                var out: [String: Set<UUID>] = [:]
+                var events = FetchDescriptor<PresentationEvent>(predicate: #Predicate { $0.contentType == "song" })
+                events.propertiesToFetch = [\.songKey, \.sessionID]
+                for event in (try? context.fetch(events)) ?? [] { out[event.songKey, default: []].insert(event.sessionID) }
+                return out
+            }.value
+            // Something was shown while the log was being read: again.
+            guard before == revision else { return await songPresentCounts() }
+            sessionsBySong = read
+        }
+        return (sessionsBySong ?? [:]).mapValues(\.count)
     }
 
     /// Song events only, filtered by the store rather than in memory.
@@ -239,35 +258,31 @@ final class HistoryStore {
 
     /// Songs presented, one summary per stable song key.
     func songSummaries() -> [SongHistorySummary] {
-        let songs = songEvents()
-        let groups = Dictionary(grouping: songs, by: \.songKey)
-        return groups.map { key, evs in
-            SongHistorySummary(
-                songKey: key,
-                title: evs.first(where: { !$0.songTitle.isEmpty })?.songTitle ?? key,
-                timesPresented: Set(evs.map(\.sessionID)).count,
-                verseShows: evs.count,
-                firstPresented: evs.map(\.timestamp).min() ?? .now,
-                lastPresented: evs.map(\.timestamp).max() ?? .now
-            )
-        }.sorted { $0.lastPresented > $1.lastPresented }
+        Dictionary(grouping: songEvents(), by: \.songKey).compactMap { Self.summary(of: $1, key: $0) }
+            .sorted { $0.lastPresented > $1.lastPresented }
     }
 
-    /// All events for one song (its drill-down feed). Read on every render of
-    /// the song detail panel, so it asks the store for that song's rows only.
+    /// All events for one song (its drill-down feed).
     func events(forSongKey key: String) -> [PresentationEvent] {
         songEvents(key: key)
     }
 
     /// One song's summary (nil if never presented) — for the song detail panel.
     func summary(forSongKey key: String) -> SongHistorySummary? {
-        let evs = events(forSongKey: key)
-        guard !evs.isEmpty else { return nil }
+        _ = revision
+        if let known = summaries[key] { return known }
+        let summary = Self.summary(of: events(forSongKey: key), key: key)
+        summaries[key] = .some(summary)
+        return summary
+    }
+
+    /// `events`: one song's, newest first.
+    private static func summary(of events: [PresentationEvent], key: String) -> SongHistorySummary? {
+        guard let newest = events.first, let oldest = events.last else { return nil }
         return SongHistorySummary(
-            songKey: key, title: evs.first(where: { !$0.songTitle.isEmpty })?.songTitle ?? key,
-            timesPresented: Set(evs.map(\.sessionID)).count, verseShows: evs.count,
-            firstPresented: evs.map(\.timestamp).min() ?? .now,
-            lastPresented: evs.map(\.timestamp).max() ?? .now)
+            songKey: key, title: events.first { !$0.songTitle.isEmpty }?.songTitle ?? key,
+            timesPresented: Set(events.map(\.sessionID)).count, verseShows: events.count,
+            firstPresented: oldest.timestamp, lastPresented: newest.timestamp)
     }
 
     /// Per-verse/slide tallies for one song.
@@ -289,8 +304,9 @@ final class HistoryStore {
 
     /// Bible verses presented (one summary per translation:book:chapter:verse).
     func bibleSummaries() -> [BibleHistorySummary] {
-        let bible = allEvents().filter { $0.contentType == "bible" }
-        let groups = Dictionary(grouping: bible) {
+        let shown = FetchDescriptor<PresentationEvent>(
+            predicate: #Predicate { $0.contentType == "bible" }, sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
+        let groups = Dictionary(grouping: (try? context.fetch(shown)) ?? []) {
             "\($0.translation)|\($0.bookNumber)|\($0.chapter)|\($0.verseStart)|\($0.verseEnd)"
         }
         return groups.map { _, evs in
@@ -320,7 +336,7 @@ final class HistoryStore {
         guard !q.isEmpty else { return }
         context.insert(SearchEvent(query: q, resultKind: resultKind,
                                    resultTitle: resultTitle, module: module))
-        try? context.save()
+        context.saveOrReport()
     }
 
     private func allSearchEvents() -> [SearchEvent] {
@@ -353,16 +369,23 @@ final class HistoryStore {
         (try? context.fetchCount(FetchDescriptor<SearchEvent>())) ?? 0
     }
 
-    func clearSearchHistory() {
-        try? context.delete(model: SearchEvent.self)
-        try? context.save()
-    }
-
     /// Advanced settings: wipe EVERYTHING — presentations AND searches.
-    func clearAll() {
-        try? context.delete(model: PresentationEvent.self)
-        try? context.delete(model: SearchEvent.self)
-        try? context.save()
-        presentCountsCache = nil
+    @discardableResult
+    func clearAll() -> Bool {
+        defer {
+            (sessionsBySong, summaries) = (nil, [:])
+            revision += 1
+        }
+        do {
+            try context.delete(model: PresentationEvent.self)
+            try context.delete(model: SearchEvent.self)
+            try context.save()
+            return true
+        } catch {
+            context.rollback()
+            AppNotices.shared.failed(String(localized: "The history could not be deleted", comment: "Delete failure title"),
+                                     error.localizedDescription)
+            return false
+        }
     }
 }

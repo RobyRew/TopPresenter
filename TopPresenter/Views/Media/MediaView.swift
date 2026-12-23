@@ -241,7 +241,7 @@ struct MediaView: View {
             libraryManager.selectedMediaItem = nil
         }
         modelContext.delete(item)
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postLibraryChange(.media)
     }
 }

@@ -82,9 +82,10 @@ struct BiblePassage {
     }
     var crossReferences: String {
         let language = module?.language ?? ""
-        return verses.flatMap(\.crossReferences).flatMap { reference in
-            [reference.label].compactMap(\.self) + reference.targets.map { BibleTarget.label($0, language: language) }
-        }.joined(separator: "; ")
+        return verses.flatMap(\.crossReferences).map { reference in
+            let targets = reference.targets.map { BibleTarget.label($0, language: language) }.joined(separator: "; ")
+            return [reference.label ?? "", targets].filter { !$0.isEmpty }.joined(separator: " ")
+        }.filter { !$0.isEmpty }.joined(separator: "; ")
     }
     var heading: String {
         chapter.headings.filter { (firstNumber...max(firstNumber, lastNumber)).contains($0.beforeVerse) }.map(\.text).joined(separator: "\n")
@@ -142,7 +143,9 @@ struct BibleTarget {
               let chapter = Int(last.prefix(while: \.isNumber)) else { return nil }
         bookName = left.dropLast().joined(separator: " ")
         // The books outside the 66 may have only a number: "Book 67 3:16".
-        book = bookName.lowercased().hasPrefix("book ") ? Int(bookName.dropFirst(5)) : BibleBookLocalization.canonicalNumber(forName: bookName)
+        // "Exod" is the coded name of a book, in a place written in words.
+        book = bookName.lowercased().hasPrefix("book ") ? Int(bookName.dropFirst(5))
+            : BibleBookLocalization.canonicalNumber(forName: bookName) ?? OSISCanon.number(of: bookName)
         self.chapter = chapter
         verse = parts.count > 1 ? Int(parts[1].prefix(while: \.isNumber)) : nil
         isCoded = false

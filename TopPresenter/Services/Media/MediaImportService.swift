@@ -22,6 +22,7 @@
 //  video on import would beach-ball the app.
 //
 
+import AVFoundation
 import Foundation
 import SwiftData
 
@@ -38,8 +39,29 @@ enum MediaImportService {
         var skipped: [SkippedItem] = []
         /// Files whose extension is not media at all. Never silently swallowed.
         var unsupported: [URL] = []
+        var failures: [(url: URL, reason: String)] = []
+        var wasCancelled = false
 
-        var isEmpty: Bool { imported.isEmpty && skipped.isEmpty && unsupported.isEmpty }
+        var isEmpty: Bool { imported.isEmpty && skipped.isEmpty && unsupported.isEmpty && failures.isEmpty }
+    }
+
+    /// What one file needs before it is a row: read from the disk, off the main
+    /// thread. A folder of photos on a slow drive held the window for a stat, a
+    /// bookmark and a comparison per file.
+    private nonisolated struct Prepared: Sendable {
+        var url: URL
+        var kind: MediaKind?
+        var identity: MediaIdentity
+        var bookmark: Data?
+
+        init(_ url: URL) {
+            self.url = url
+            kind = MediaKind.classify(extension: url.pathExtension)
+            identity = MediaImportService.identity(of: url)
+            guard kind != nil else { return }
+            // Can fail in a sandbox: the item then goes by its path.
+            bookmark = try? url.bookmarkData(options: .withSecurityScope, includingResourceValuesForKeys: nil, relativeTo: nil)
+        }
     }
 
     /// Import media files, skipping ones already in the library.
@@ -47,114 +69,140 @@ enum MediaImportService {
     /// `policy` accepts only `.skip` and `.keepBoth` (`DuplicatePolicy.allowed(for: .media)`):
     /// asking per photo would make a 200-file import unusable, and replacing a
     /// reference to a file that has not moved would mean nothing.
+    ///
+    /// In groups of 100: read off the main thread, written, saved. Stop is
+    /// looked at between groups, and a save that fails costs its own group.
+    /// - Parameter onUpdate: a file, by its place in `urls`.
     @discardableResult
     static func importMedia(
         urls: [URL],
         modelContext: ModelContext,
         policy: DuplicatePolicy = .skip,
         run: ImportRun? = nil,
-        onUpdate: (URL, ImportFileStatus) -> Void = { _, _ in }
-    ) -> Outcome {
+        isCancelled: () -> Bool = { false },
+        onProgress: (Double) -> Void = { _ in },
+        onUpdate: (Int, ImportFileStatus) -> Void = { _, _ in }
+    ) async -> Outcome {
         var outcome = Outcome()
         // Built once: the library's identities do not change while we import,
-        // except for what we add, which is appended as we go.
-        //
-        // The list is right but reading it is a walk over everything imported so
-        // far, per file — 2.03 ms a file at 250 and 3.44 ms at 2 000. `run` adds
-        // a hash-set superset test so the usual answer, "nothing matches", costs
+        // except for what we add, which is appended as we go. `run` adds a
+        // hash-set superset test so the usual answer, "nothing matches", costs
         // one lookup; when it might match, the real scan below still decides.
         let batch = run ?? ImportRun()
         if batch.mediaIdentities == nil {
-            let library = (try? modelContext.fetch(FetchDescriptor<MediaItem>()))?.map(identity(of:)) ?? []
+            let known = ((try? modelContext.fetch(FetchDescriptor<MediaItem>())) ?? []).map { ($0.filePath, $0.name) }
+            let library = await Task.detached(priority: .userInitiated) { known.map { identity(path: $0.0, name: $0.1) } }.value
             batch.mediaIdentities = []
             for item in library { batch.noteMedia(item) }
         }
 
-        var thumbnails: [Task<Void, Never>] = []
-        for url in urls {
-            guard let kind = MediaKind.classify(extension: url.pathExtension) else {
-                outcome.unsupported.append(url)
-                continue
-            }
-            onUpdate(url, .importing)
+        for start in stride(from: 0, to: urls.count, by: 100) {
+            if isCancelled() { outcome.wasCancelled = true; break }
+            onProgress(Double(start) / Double(urls.count))
+            let group = Array(urls[start..<min(start + 100, urls.count)])
+            let prepared = await Task.detached(priority: .userInitiated) { group.map(Prepared.init) }.value
 
-            let incoming = identity(of: url)
-            if policy != .keepBoth, !batch.mediaCannotMatch(incoming) {
-                let verdict = DuplicateResolver.verdict(for: incoming,
-                                                       against: batch.mediaIdentities ?? [])
-                if case .identical(let match) = verdict {
-                    outcome.skipped.append(SkippedItem(url: url, matchedOn: match.matchedOn))
-                    onUpdate(url, .success(String(localized: "\(url.lastPathComponent) — already in the library",
-                                                  comment: "Media import status")))
+            var added: [(index: Int, item: MediaItem, file: Prepared)] = []
+            for (offset, file) in prepared.enumerated() {
+                let index = start + offset
+                guard let kind = file.kind else {
+                    outcome.unsupported.append(file.url)
+                    onUpdate(index, .failed(String(localized: "Not a picture, video, sound or PDF", comment: "Media import status")))
                     continue
                 }
+                if policy != .keepBoth, !batch.mediaCannotMatch(file.identity),
+                   case .identical(let match) = DuplicateResolver.verdict(for: file.identity, against: batch.mediaIdentities ?? []) {
+                    outcome.skipped.append(SkippedItem(url: file.url, matchedOn: match.matchedOn))
+                    onUpdate(index, .success(String(localized: "\(file.url.lastPathComponent) — already in the library",
+                                                    comment: "Media import status")))
+                    continue
+                }
+                let item = MediaItem(name: file.url.lastPathComponent, filePath: file.url.path, mediaType: kind.rawValue)
+                item.bookmarkData = file.bookmark
+                modelContext.insert(item)
+                batch.noteMedia(file.identity)
+                added.append((index, item, file))
             }
-
-            let item = MediaItem(name: url.lastPathComponent, filePath: url.path, mediaType: kind.rawValue)
-            modelContext.insert(item)
-            item.createBookmark(from: url)
-
-            // Thumbnails are built off the main thread, through the item's OWN
-            // bookmark (the caller's security scope may be gone by then), and
-            // the batch is saved once when they have all landed. Each used to
-            // be decoded on the main actor and followed by a save of its own.
-            let bookmark = item.bookmarkData
-            thumbnails.append(Task { @MainActor in
-                let data = await Task.detached(priority: .utility) {
-                    await thumbnailData(for: url, kind: kind, bookmark: bookmark)
-                }.value
-                item.thumbnailData = data
-            })
-            MediaPresenter.backfillDurationIfNeeded(item, url: url)
-
-            batch.noteMedia(incoming)
-            outcome.imported.append(item)
-            onUpdate(url, .success(url.lastPathComponent))
-        }
-
-        if !outcome.imported.isEmpty {
-            try? modelContext.save()
-            Notification.Name.postLibraryChange(.media)
-            let pending = thumbnails
-            Task { @MainActor in
-                for task in pending { await task.value }
-                try? modelContext.save()
+            guard !added.isEmpty else { continue }
+            do {
+                try modelContext.save()
+            } catch {
+                // Out of the context, or the next group fails on them again.
+                for (index, item, file) in added {
+                    modelContext.delete(item)
+                    outcome.failures.append((file.url, error.localizedDescription))
+                    onUpdate(index, .failed(error.localizedDescription))
+                }
+                continue
             }
+            outcome.imported += added.map(\.item)
+            for (index, _, file) in added { onUpdate(index, .success(file.url.lastPathComponent)) }
+            describe(added.map { ($0.item, $0.file) }, in: modelContext)
         }
+        if !outcome.imported.isEmpty { Notification.Name.postLibraryChange(.media) }
         return outcome
     }
 
-    /// The thumbnail for a file, read through its bookmark's own scope.
-    nonisolated private static func thumbnailData(for url: URL, kind: MediaKind, bookmark: Data?) async -> Data? {
-        var isStale = false
-        let scoped = bookmark.flatMap {
-            try? URL(resolvingBookmarkData: $0, options: .withSecurityScope, relativeTo: nil,
-                     bookmarkDataIsStale: &isStale)
+    // MARK: Pictures and lengths
+
+    /// The groups still being looked into: one after another, so a folder of a
+    /// thousand videos is not a thousand decoders.
+    private static var description: Task<Void, Never>?
+
+    /// Thumbnails and lengths, after the rows are in the library. Read through
+    /// the item's OWN bookmark: the caller's security scope may be gone by then.
+    private static func describe(_ items: [(MediaItem, Prepared)], in context: ModelContext) {
+        let previous = description
+        description = Task {
+            await previous?.value
+            let files = items.map(\.1)
+            let found = await Task.detached(priority: .utility) {
+                await withTaskGroup(of: (Int, Data?, Double?).self) { group in
+                    var out: [(Int, Data?, Double?)] = []
+                    for (index, file) in files.enumerated() {
+                        if index >= 3, let done = await group.next() { out.append(done) }
+                        group.addTask { await look(into: file, index: index) }
+                    }
+                    for await done in group { out.append(done) }
+                    return out
+                }
+            }.value
+            for (index, thumbnail, seconds) in found {
+                let item = items[index].0
+                guard !item.isDeleted, item.modelContext != nil else { continue }
+                item.thumbnailData = thumbnail
+                if let seconds, seconds.isFinite, seconds > 0 { item.durationSeconds = seconds }
+            }
+            context.saveOrReport()
         }
-        let source = scoped ?? url
+    }
+
+    nonisolated private static func look(into file: Prepared, index: Int) async -> (Int, Data?, Double?) {
+        guard let kind = file.kind else { return (index, nil, nil) }
+        var isStale = false
+        let scoped = file.bookmark.flatMap {
+            try? URL(resolvingBookmarkData: $0, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
+        }
+        let source = scoped ?? file.url
         let accessing = source.startAccessingSecurityScopedResource()
         defer { if accessing { source.stopAccessingSecurityScopedResource() } }
-        return await MediaThumbnailFactory.thumbnailData(for: source, kind: kind)
+        let thumbnail = await MediaThumbnailFactory.thumbnailData(for: source, kind: kind)
+        guard kind == .video || kind == .audio else { return (index, thumbnail, nil) }
+        return (index, thumbnail, try? await AVURLAsset(url: source).load(.duration).seconds)
     }
 
     // MARK: - Identity
 
-    static func identity(of item: MediaItem) -> MediaIdentity {
-        MediaIdentity(resolvedPath: item.filePath,
-                      filename: item.name,
-                      byteSize: byteSize(atPath: item.filePath))
-    }
+    nonisolated static func identity(of url: URL) -> MediaIdentity { identity(path: url.path, name: url.lastPathComponent) }
 
-    static func identity(of url: URL) -> MediaIdentity {
-        MediaIdentity(resolvedPath: url.path,
-                      filename: url.lastPathComponent,
-                      byteSize: byteSize(atPath: url.path))
+    nonisolated private static func identity(path: String, name: String) -> MediaIdentity {
+        MediaIdentity(resolvedPath: path, filename: name, byteSize: byteSize(atPath: path))
     }
 
     /// 0 when the file is gone. The path rule still matches on it; the
     /// name+size rule deliberately will not, since two missing files would
     /// otherwise look like the same one.
-    private static func byteSize(atPath path: String) -> Int {
-        (try? FileManager.default.attributesOfItem(atPath: path)[.size] as? Int) as? Int ?? 0
+    nonisolated private static func byteSize(atPath path: String) -> Int {
+        (try? FileManager.default.attributesOfItem(atPath: path))?[.size] as? Int ?? 0
     }
 }

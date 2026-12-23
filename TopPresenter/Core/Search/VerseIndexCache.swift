@@ -77,6 +77,14 @@ nonisolated struct VerseIndexCache: Codable, Sendable {
         try? FileManager.default.removeItem(at: fileURL(moduleID: moduleID))
     }
 
+    /// Files of Bibles the library does not have.
+    static func sweep(keeping modules: Set<UUID>) {
+        for name in (try? FileManager.default.contentsOfDirectory(atPath: directory.path)) ?? [] where name.hasSuffix(".plist") {
+            guard let id = UUID(uuidString: String(name.dropLast(6))), !modules.contains(id) else { continue }
+            delete(moduleID: id)
+        }
+    }
+
     /// Advanced settings ▸ reindex / delete-all-bibles: wipe every cached index.
     static func deleteAll() {
         try? FileManager.default.removeItem(at: directory)

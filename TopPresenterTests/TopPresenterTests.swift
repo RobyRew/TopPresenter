@@ -4834,7 +4834,7 @@ final class Counter: @unchecked Sendable {
         #expect(relaunched.themes.first?.name == "Persistată")
     }
 
-    @Test func asecondCopyOfAMediaFileInOneRunIsSkipped() throws {
+    @Test func asecondCopyOfAMediaFileInOneRunIsSkipped() async throws {
         let png = Data(base64Encoded:
             "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==")!
         let dir = FileManager.default.temporaryDirectory.appending(path: "m-\(UUID().uuidString)")
@@ -4849,7 +4849,7 @@ final class Counter: @unchecked Sendable {
         try png.write(to: twin)
 
         let ctx = try store([MediaItem.self])
-        let outcome = MediaImportService.importMedia(urls: [file, file, twin], modelContext: ctx,
+        let outcome = await MediaImportService.importMedia(urls: [file, file, twin], modelContext: ctx,
                                                     run: ImportRun())
         #expect(outcome.imported.count == 1, "imported \(outcome.imported.count) — duplicates got through")
         #expect(outcome.skipped.count == 2)
@@ -4893,7 +4893,7 @@ struct CollectionManagementTests {
         try ctx.save()
 
         let actor = LibraryMaintenanceActor(modelContainer: c)
-        let moved = await actor.moveSongs(fromCollection: from.id, toCollection: to.id)
+        let moved = try await actor.moveSongs(fromCollection: from.id, toCollection: to.id)
         #expect(moved == 25)
 
         // Read back on a fresh context — the actor saved on its own.
@@ -4919,7 +4919,7 @@ struct CollectionManagementTests {
         try ctx.save()
 
         let actor = LibraryMaintenanceActor(modelContainer: c)
-        let moved = await actor.moveSongs(fromCollection: from.id, toCollection: UUID())
+        let moved = try await actor.moveSongs(fromCollection: from.id, toCollection: UUID())
         #expect(moved == 0)
 
         let check = ModelContext(c)
@@ -5619,16 +5619,13 @@ struct PaletteSectionOrderTests {
         #expect(s.totalSearches() == 0)
     }
 
-    @Test func clearSearchHistoryLeavesPresentations() {
+    @Test func clearAllForgetsPresentationsAndSearches() {
         let s = makeStore()
         s.record(PresentationEvent(timestamp: .now, sessionID: UUID(), dwellSeconds: 5,
                                    contentType: "song", songKey: "ccli:1", songTitle: "A", verseLabel: "v1"))
         s.recordSearch(query: "test", resultKind: "song", resultTitle: "A", module: "Songs")
-        s.clearSearchHistory()
-        #expect(s.totalSearches() == 0)
+        #expect(s.totalSearches() == 1)
         #expect(s.totalEvents() == 1)
-
-        s.recordSearch(query: "test", resultKind: "song", resultTitle: "A", module: "Songs")
         s.clearAll()
         #expect(s.totalSearches() == 0)
         #expect(s.totalEvents() == 0)
@@ -9549,17 +9546,17 @@ struct PresentationSlideSnapshot: Equatable {
     }
 
     /// G4 for media — plan §4.4.
-    @Test func importingTheSamePhotoTwiceIsANoOp() throws {
+    @Test func importingTheSamePhotoTwiceIsANoOp() async throws {
         let ctx = try makeContext()
         let root = try makeFiles(["fundal.jpg", "clip.mp4"])
         defer { try? FileManager.default.removeItem(at: root) }
         let urls = ["fundal.jpg", "clip.mp4"].map { root.appendingPathComponent($0) }
 
-        let first = MediaImportService.importMedia(urls: urls, modelContext: ctx)
+        let first = await MediaImportService.importMedia(urls: urls, modelContext: ctx)
         #expect(first.imported.count == 2)
         #expect(first.skipped.isEmpty)
 
-        let second = MediaImportService.importMedia(urls: urls, modelContext: ctx)
+        let second = await MediaImportService.importMedia(urls: urls, modelContext: ctx)
         #expect(second.imported.isEmpty)
         #expect(second.skipped.count == 2)
         #expect(try ctx.fetch(FetchDescriptor<MediaItem>()).count == 2,
@@ -9571,12 +9568,12 @@ struct PresentationSlideSnapshot: Equatable {
 
     /// The classifier can say "not media" now, so a stray document in a picked
     /// folder is reported rather than filed as a photo.
-    @Test func aNonMediaFileIsReportedNotImportedAsAnImage() throws {
+    @Test func aNonMediaFileIsReportedNotImportedAsAnImage() async throws {
         let ctx = try makeContext()
         let root = try makeFiles(["notes.docx", "fundal.png"])
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let outcome = MediaImportService.importMedia(
+        let outcome = await MediaImportService.importMedia(
             urls: ["notes.docx", "fundal.png"].map { root.appendingPathComponent($0) },
             modelContext: ctx)
         #expect(outcome.imported.count == 1)
@@ -9585,14 +9582,14 @@ struct PresentationSlideSnapshot: Equatable {
 
     /// `.keepBoth` is a real choice for media — the same picture under two
     /// names is sometimes deliberate — so the policy has to be honoured.
-    @Test func keepBothImportsTheDuplicateAnyway() throws {
+    @Test func keepBothImportsTheDuplicateAnyway() async throws {
         let ctx = try makeContext()
         let root = try makeFiles(["fundal.jpg"])
         defer { try? FileManager.default.removeItem(at: root) }
         let urls = [root.appendingPathComponent("fundal.jpg")]
 
-        _ = MediaImportService.importMedia(urls: urls, modelContext: ctx)
-        let again = MediaImportService.importMedia(urls: urls, modelContext: ctx, policy: .keepBoth)
+        _ = await MediaImportService.importMedia(urls: urls, modelContext: ctx)
+        let again = await MediaImportService.importMedia(urls: urls, modelContext: ctx, policy: .keepBoth)
         #expect(again.imported.count == 1)
         #expect(try ctx.fetch(FetchDescriptor<MediaItem>()).count == 2)
     }

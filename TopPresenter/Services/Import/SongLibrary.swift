@@ -133,34 +133,42 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             var made: [UUID: NSManagedObject] = [:]
             func song(_ id: UUID) throws -> NSManagedObject? { try made[id] ?? one("Song", "id", id as NSUUID) }
 
+            func ordered(_ relation: String, of owner: NSManagedObject) -> [NSManagedObject] {
+                (owner.value(forKey: relation) as? Set<NSManagedObject> ?? [])
+                    .sorted { ($0.value(forKey: "order") as? Int ?? 0) < ($1.value(forKey: "order") as? Int ?? 0) }
+            }
+            /// `relation` holds these rows afterwards. The ones it has are
+            /// written over in order: a replaced song kept its id, but a window
+            /// showing it, or a session row naming its arrangement, was left
+            /// with arrangements that were gone.
             @discardableResult
-            func add(_ version: SongRecord.Version, order: Int, to song: NSManagedObject) -> UUID {
-                let id = UUID()
-                let row = new("SongVersion", version.columns(order: order), id: id)
-                row.setValue(song, forKey: "song")
-                row.setValue(NSSet(array: version.sections.enumerated().map { new("SongSection", $1.columns(order: $0)) }), forKey: "sections")
-                return id
+            func set(_ relation: String, of owner: NSManagedObject, to entity: String, _ columns: [[String: Any]]) -> [NSManagedObject] {
+                let old = ordered(relation, of: owner)
+                for extra in old.dropFirst(columns.count) { context.delete(extra) }
+                let rows = columns.enumerated().map { index, columns in
+                    guard old.indices.contains(index) else { return new(entity, columns) }
+                    old[index].setValuesForKeys(columns)
+                    return old[index]
+                }
+                owner.setValue(NSSet(array: rows), forKey: relation)
+                return rows
+            }
+            func setSections(of version: NSManagedObject, _ sections: [SongRecord.Section]) {
+                set("sections", of: version, to: "SongSection", sections.enumerated().map { $1.columns(order: $0) })
             }
             func fill(_ song: NSManagedObject, with record: SongRecord) throws {
                 song.setValuesForKeys(record.columns())
                 song.setValue(try record.songbook.map(songbook), forKey: "songbook")
-                for relation in ["versions", "verses"] {
-                    for old in song.value(forKey: relation) as? Set<NSManagedObject> ?? [] { context.delete(old) }
-                }
-                for (order, version) in record.versions.enumerated() {
-                    let id = add(version, order: order, to: song)
-                    if order == record.original { song.setValue(id.uuidString, forKey: "originalVersionID") }
-                }
+                let rows = set("versions", of: song, to: "SongVersion", record.versions.enumerated().map { $1.columns(order: $0) })
+                for (row, version) in zip(rows, record.versions) { setSections(of: row, version.sections) }
+                let first = rows.indices.contains(record.original) ? rows[record.original].value(forKey: "id") as? UUID : nil
+                song.setValue(first?.uuidString ?? "", forKey: "originalVersionID")
                 // The flattened copy of the original, which the projector,
                 // sessions and the index read.
                 let original = record.versions.indices.contains(record.original) ? record.versions[record.original].sections : []
-                song.setValue(NSSet(array: original.enumerated().map { order, section in
-                    new("SongVerse", ["label": section.label, "verseType": section.type, "text": section.plainText, "order": order])
-                }), forKey: "verses")
-            }
-            func versions(of song: NSManagedObject) -> [NSManagedObject] {
-                (song.value(forKey: "versions") as? Set<NSManagedObject> ?? [])
-                    .sorted { ($0.value(forKey: "order") as? Int ?? 0) < ($1.value(forKey: "order") as? Int ?? 0) }
+                set("verses", of: song, to: "SongVerse", original.enumerated().map { order, section in
+                    ["label": section.label, "verseType": section.type, "text": section.plainText, "order": order]
+                })
             }
 
             for change in changes {
@@ -172,11 +180,13 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                     made[id] = row
                 case .append(let id, let added, let text):
                     guard let song = try song(id) else { continue }
-                    let base = (versions(of: song).last?.value(forKey: "order") as? Int ?? -1) + 1
+                    let base = (ordered("versions", of: song).last?.value(forKey: "order") as? Int ?? -1) + 1
                     for (offset, version) in added.enumerated() {
                         var version = version
                         if version.name.isEmpty { version.name = "Versiunea \(base + offset + 1)" }
-                        add(version, order: base + offset, to: song)
+                        let row = new("SongVersion", version.columns(order: base + offset))
+                        row.setValue(song, forKey: "song")
+                        setSections(of: row, version.sections)
                     }
                     song.setValue((song.value(forKey: "searchText") as? String ?? "") + " " + text, forKey: "searchText")
                     song.setValue(Date.now, forKey: "modifiedDate")
@@ -186,10 +196,9 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                     song.setValue(Date.now, forKey: "modifiedDate")
                 case .setLines(let id, let index, let lines):
                     guard let song = try song(id) else { continue }
-                    let rows = versions(of: song)
+                    let rows = ordered("versions", of: song)
                     guard rows.indices.contains(index) else { continue }
-                    let sections = (rows[index].value(forKey: "sections") as? Set<NSManagedObject> ?? [])
-                        .sorted { ($0.value(forKey: "order") as? Int ?? 0) < ($1.value(forKey: "order") as? Int ?? 0) }
+                    let sections = ordered("sections", of: rows[index])
                     guard sections.count == lines.count else { continue }
                     for (section, lines) in zip(sections, lines) {
                         section.setValue(tpEncodeJSON(lines, fallback: "[]"), forKey: "linesJSON")

@@ -146,21 +146,34 @@ actor LibraryMaintenanceActor {
     /// The source collection is left in place, empty. Deleting it is a separate
     /// decision, and a separate command — it cascades to its songs, so the two
     /// must never be one gesture.
-    func moveSongs(fromCollection source: UUID, toCollection target: UUID) async -> Int {
-        let modelContext = makeContext()
-        let targetDescriptor = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == target })
-        guard let destination = try? modelContext.fetch(targetDescriptor).first else { return 0 }
-        let songDescriptor = FetchDescriptor<Song>(
-            predicate: #Predicate { $0.collection?.id == source })
-        guard let songs = try? modelContext.fetch(songDescriptor), !songs.isEmpty else { return 0 }
-        for song in songs { song.collection = destination }
-        do {
-            try modelContext.save()
-            return songs.count
-        } catch {
-            modelContext.rollback()
+    func moveSongs(fromCollection source: UUID, toCollection target: UUID) throws -> Int {
+        let context = makeContext()
+        guard let destination = try context.fetch(FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == target })).first else {
             return 0
         }
+        let songs = try context.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.collection?.id == source }))
+        for song in songs { song.collection = destination }
+        try context.save()
+        return songs.count
+    }
+
+    /// What a delete or an import leaves behind: songbooks no song is in any
+    /// more, verse indexes of Bibles that are gone, and the store's own log of
+    /// changes, of which nothing older than an hour is ever read here. That log
+    /// had 2.5 million rows in a library of 54 000 songs.
+    func tidyUp() {
+        let context = makeContext()
+        if SongEditing.open.isEmpty,
+           let empty = try? context.fetch(FetchDescriptor<Songbook>(predicate: #Predicate { $0.songs.isEmpty })), !empty.isEmpty {
+            for book in empty { context.delete(book) }
+            try? context.save()
+        }
+        // The files belong to the library in its usual place, not to one a test opened.
+        let folder = modelContainer.configurations.first?.url.deletingLastPathComponent().standardizedFileURL
+        if folder == URL.applicationSupportDirectory.standardizedFileURL, let modules = try? context.fetch(FetchDescriptor<BibleModule>()) {
+            VerseIndexCache.sweep(keeping: Set(modules.map(\.id)))
+        }
+        try? SwiftDataModelBridge.trimHistory(of: modelContainer, before: .now.addingTimeInterval(-3600))
     }
 
     /// Wipe the whole song library — collections, orphan songs, songbooks.
@@ -236,7 +249,11 @@ actor LibraryMaintenanceActor {
         var outcome = ExportOutcome()
         let listing = makeContext()
         var groups: [(id: UUID?, name: String)] = []
-        let all = (try? listing.fetch(FetchDescriptor<SongCollection>(sortBy: [SortDescriptor(\.name)]))) ?? []
+        let all: [SongCollection]
+        do { all = try listing.fetch(FetchDescriptor(sortBy: [SortDescriptor(\.name)])) } catch {
+            outcome.failures.append(error.localizedDescription)
+            return outcome
+        }
         for collection in all where collectionIDs?.contains(collection.id) ?? true {
             groups.append((collection.id, collection.name))
         }
@@ -249,18 +266,16 @@ actor LibraryMaintenanceActor {
         for (index, group) in groups.enumerated() {
             if await isCancelled() { outcome.wasCancelled = true; break }
             await onProgress(group.name, index)
-            // A context per collection, so one collection's songs are released
-            // before the next is read.
-            let context = makeContext()
-            let songs: [Song]
-            if let id = group.id {
-                songs = (try? context.fetch(FetchDescriptor<Song>(
-                    predicate: #Predicate { $0.collection?.id == id }, sortBy: [SortDescriptor(\.title)]))) ?? []
-            } else {
-                songs = (try? context.fetch(FetchDescriptor<Song>(
-                    predicate: #Predicate { $0.collection == nil }, sortBy: [SortDescriptor(\.title)]))) ?? []
+            let ids: [PersistentIdentifier]
+            do {
+                let wanted: Predicate<Song>
+                if let id = group.id { wanted = #Predicate { $0.collection?.id == id } } else { wanted = #Predicate { $0.collection == nil } }
+                ids = try listing.fetchIdentifiers(FetchDescriptor(predicate: wanted, sortBy: [SortDescriptor(\.title)]))
+            } catch {
+                outcome.failures.append("\(group.name) — \(error.localizedDescription)")
+                continue
             }
-            guard !songs.isEmpty else { continue }
+            guard !ids.isEmpty else { continue }
             let folderName = Self.unique(Self.safeFileName(group.name), used: &usedFolders)
             let subfolder = folder.appendingPathComponent(folderName, isDirectory: true)
             do {
@@ -270,13 +285,23 @@ actor LibraryMaintenanceActor {
                 continue
             }
             var usedNames = Set<String>()
-            for (n, song) in songs.enumerated() {
-                if n % 200 == 0 {
-                    if await isCancelled() { outcome.wasCancelled = true; break }
-                    let fraction = Double(n) / Double(songs.count)
-                    Task { @MainActor in onItemProgress(fraction) }
+            // A context per 200 songs: all the songs of a collection, with
+            // their verses, were in memory until its last file was written.
+            for start in stride(from: 0, to: ids.count, by: 200) {
+                if await isCancelled() { outcome.wasCancelled = true; break }
+                let fraction = Double(start) / Double(ids.count)
+                Task { @MainActor in onItemProgress(fraction) }
+                let chunk = Array(ids[start..<min(start + 200, ids.count)])
+                let context = makeContext()
+                let songs: [Song]
+                do {
+                    songs = try context.fetch(FetchDescriptor<Song>(
+                        predicate: #Predicate { chunk.contains($0.persistentModelID) }, sortBy: [SortDescriptor(\.title)]))
+                } catch {
+                    outcome.failures.append("\(group.name) — \(error.localizedDescription)")
+                    break
                 }
-                autoreleasepool {
+                for song in songs { autoreleasepool {
                     let name = Self.unique(ExportNaming.filename(song.title, format: .song), used: &usedNames)
                     do {
                         try ExportService.exportSongToTopPresenterJSON(song)
@@ -285,7 +310,7 @@ actor LibraryMaintenanceActor {
                     } catch {
                         outcome.failures.append("\(song.title) — \(error.localizedDescription)")
                     }
-                }
+                } }
             }
             if outcome.wasCancelled { break }
         }

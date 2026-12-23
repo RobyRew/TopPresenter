@@ -59,7 +59,7 @@ struct ScheduleView: View {
 
     /// Persist a rename or a new date and tell the index (⌘K lists sessions).
     private func saveSessionDetails() {
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postLibraryChange(.session)
     }
 
@@ -272,7 +272,7 @@ struct ScheduleView: View {
                                 let running = runner.activeScheduleID == schedule.id
                                 let current = running ? runner.currentItemID(context: modelContext) : nil
                                 modelContext.delete(item)
-                                try? modelContext.save()
+                                modelContext.saveOrReport()
                                 if running {
                                     runner.reanchor(to: current == item.id ? nil : current, context: modelContext)
                                 }
@@ -321,7 +321,7 @@ struct ScheduleView: View {
                 if let item = editingItem {
                     item.title = editTitle
                     item.content = editContent
-                    try? modelContext.save()
+                    modelContext.saveOrReport()
                     Notification.Name.postLibraryChange(.session)
                     // The item on the output right now: show the corrected
                     // text, as an edit to a live song does. The old text
@@ -401,7 +401,7 @@ struct ScheduleView: View {
             runner.stop()
         }
         modelContext.delete(schedule)
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postLibraryChange(.session)
     }
 
@@ -427,7 +427,7 @@ struct ScheduleView: View {
         // nothing at all when they were equal, which imported sessions have.
         items.swapAt(idx, target)
         for (position, entry) in items.enumerated() { entry.order = position }
-        try? modelContext.save()
+        modelContext.saveOrReport()
         if running { runner.reanchor(to: current, context: modelContext) }
     }
 
@@ -602,7 +602,7 @@ struct NewScheduleSheet: View {
                         notes: notes
                     )
                     modelContext.insert(schedule)
-                    try? modelContext.save()
+                    modelContext.saveOrReport()
                     // Without this the new session never reached ⌘K or Spotlight.
                     Notification.Name.postLibraryChange(.session)
                     dismiss()

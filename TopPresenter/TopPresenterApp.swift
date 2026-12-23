@@ -115,6 +115,7 @@ struct TopPresenterApp: App {
                     // Session TEXT items resolve {{…}} tokens through the index.
                     sessionRunner.searchIndex = searchIndex
                 }
+                .task { await libraryTasks.tidyUpLater() }
         }
         .modelContainer(sharedModelContainer)
         .defaultSize(width: 1400, height: 900)
@@ -207,6 +208,9 @@ struct MainWindowRoot: View {
             .onReceive(NotificationCenter.default.publisher(for: .bibleWillBeReplaced)) { note in
                 moveSelection(from: note.userInfo?["old"] as? PersistentIdentifier, to: note.userInfo?["id"] as? UUID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .libraryWillDelete)) { note in
+                if let rows = note.userInfo?["rows"] as? DoomedRows { letGo(of: rows) }
+            }
             // System Spotlight result clicked → jump straight to the item.
             .onContinueUserActivity(CSSearchableItemActionType) { activity in
                 guard let raw = activity.userInfo?[CSSearchableItemActivityIdentifier] as? String,
@@ -226,6 +230,22 @@ struct MainWindowRoot: View {
         if let module = try? modelContext.fetch(descriptor).first { libraryManager.selectModule(module) } else { libraryManager.clearBibleSelection() }
     }
 
+    private func letGo(of rows: DoomedRows) {
+        let song = libraryManager.selectedSong
+        switch rows {
+        case .bibles(let ids):
+            if let open = libraryManager.selectedBibleModule, ids.contains(open.id) { libraryManager.clearBibleSelection() }
+            BibleNavigator.shared.invalidate()
+        case .songs(let ids):
+            if let song, ids.contains(song.id) { libraryManager.clearSongSelection() }
+        case .collections(let ids):
+            let shown = [libraryManager.selectedSongCollection?.id, song?.collection?.id].compactMap(\.self)
+            if shown.contains(where: ids.contains) { libraryManager.clearSongSelection() }
+        case .allSongs:
+            libraryManager.clearSongSelection()
+        }
+    }
+
     /// Drop selections whose rows are gone. One indexed count each.
     private func validateSelection() {
         if let module = libraryManager.selectedBibleModule {
@@ -233,24 +253,11 @@ struct MainWindowRoot: View {
             let d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearBibleSelection() }
         }
-        if let song = libraryManager.selectedSong {
-            let id = song.id
-            let d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
-            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearSongSelection() }
-        }
+        libraryManager.rereadSelectedSong()
         if let schedule = libraryManager.selectedSchedule {
             let id = schedule.id
             let d = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.id == id })
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSchedule = nil }
-        }
-        // The version, media item and collection too: other windows kept
-        // reading deleted objects through them.
-        if let version = libraryManager.selectedSongVersion {
-            let id = version.id
-            let d = FetchDescriptor<SongVersion>(predicate: #Predicate { $0.id == id })
-            let gone = (try? modelContext.fetchCount(d)) == 0
-            let foreign = libraryManager.selectedSong.map { song in !song.versions.contains { $0.id == id } } ?? false
-            if gone || foreign { libraryManager.selectedSongVersion = libraryManager.selectedSong?.activeVersion }
         }
         if let item = libraryManager.selectedMediaItem {
             let id = item.id

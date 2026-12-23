@@ -202,9 +202,9 @@ struct BibleExportSheet: View {
             if let failure {
                 appState.showError(String(localized: "Export Failed", comment: "Alert title"), message: failure)
             } else {
-                appState.showSuccess(
+                AppNotices.shared.done(
                     String(localized: "Export Successful", comment: "Alert title"),
-                    message: String(localized: "Successfully exported \"\(name)\" as \(format.displayName).", comment: "Alert message")
+                    String(localized: "Successfully exported \"\(name)\" as \(format.displayName).", comment: "Alert message")
                 )
                 dismiss()
             }

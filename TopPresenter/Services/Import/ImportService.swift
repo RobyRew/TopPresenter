@@ -345,7 +345,7 @@ final class ImportService {
             }
         }
         song.modifiedDate = .now
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postSongChange([song.id])
     }
 }

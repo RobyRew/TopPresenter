@@ -286,7 +286,7 @@ struct CustomSlidesView: View {
                     .foregroundStyle(.tertiary)
                 Spacer()
                 Button {
-                    try? modelContext.save()
+                    modelContext.saveOrReport()
                 } label: {
                     Label(String(localized: "Save", comment: "Button"), systemImage: "square.and.arrow.down")
                 }
@@ -372,7 +372,7 @@ struct CustomSlidesView: View {
             order: (slides.map(\.order).max() ?? -1) + 1
         )
         modelContext.insert(slide)
-        try? modelContext.save()
+        modelContext.saveOrReport()
         selectSlide(slide)
     }
 
@@ -389,7 +389,7 @@ struct CustomSlidesView: View {
             selectedSlide = nil
         }
         modelContext.delete(slide)
-        try? modelContext.save()
+        modelContext.saveOrReport()
     }
 }
 

@@ -1697,7 +1697,8 @@ struct LayoutEditorSheet: View {
             // duration and the library-change notice. This inserted a bare
             // MediaItem of its own, so the same file could be added again and
             // again and the Media grid did not hear about it.
-            _ = MediaImportService.importMedia(urls: [url], modelContext: modelContext)
+            let context = modelContext
+            Task { await MediaImportService.importMedia(urls: [url], modelContext: context) }
         }
     }
 

@@ -275,10 +275,8 @@ struct BibleView: View {
 
     private func deleteBibleModule(_ module: BibleModule) {
         // Off the main thread, and as SQL rather than by faulting in 31 000
-        // verses to throw them away. The runner drops the selection first if
-        // this is the module currently open.
-        libraryTasks.deleteBibleModules([module], searchIndex: searchIndex,
-                                        clearing: libraryManager)
+        // verses to throw them away.
+        libraryTasks.deleteBibleModules([module], searchIndex: searchIndex)
     }
 }
 

@@ -274,7 +274,7 @@ struct AdvancedSettingsTab: View {
             // actor — and the note is written when the job finishes, not while
             // it is still running, so it cannot claim success before there is
             // any.
-            libraryTasks.deleteAllSongs(clearing: libraryManager) { succeeded in
+            libraryTasks.deleteAllSongs { succeeded in
                 lastActionNote = succeeded
                     ? String(localized: "Toate cântecele au fost șterse.", comment: "Advanced note")
                     : String(localized: "Ștergerea nu a putut fi salvată.", comment: "Advanced error")
@@ -290,13 +290,11 @@ struct AdvancedSettingsTab: View {
             // a progress strip and a Stop button.
             let modules = (try? modelContext.fetch(FetchDescriptor<BibleModule>())) ?? []
             VerseIndexCache.deleteAll()
-            libraryTasks.deleteBibleModules(modules, searchIndex: index,
-                                            clearing: libraryManager)
+            libraryTasks.deleteBibleModules(modules, searchIndex: index)
             lastActionNote = String(localized: "Se șterg \(modules.count) Biblii…", comment: "Advanced note")
 
         case .deleteHistory:
-            history.clearAll()
-            lastActionNote = String(localized: "Istoricul a fost șters.", comment: "Advanced note")
+            lastActionNote = history.clearAll() ? String(localized: "Istoricul a fost șters.", comment: "Advanced note") : ""
         }
     }
 }

@@ -570,7 +570,23 @@ final class LibraryManager {
         songRevealSerial &+= 1
     }
 
+    /// Goes up when the open song was written behind this window. SwiftUI is
+    /// not told of that, so what shows the song is made again.
+    private(set) var songRevision = 0
+
+    /// After a change of the library: the open song as it is now.
+    func rereadSelectedSong() {
+        guard songToEdit == nil, let song = selectedSong else { return }
+        let shown = selectedSongVersion?.id, before = song.modifiedDate
+        guard song.modelContext?.currentSong(song.id) != nil else { return clearSongSelection() }
+        let version = song.versions.first { $0.id == shown }
+        guard version == nil || song.modifiedDate != before else { return }
+        selectedSongVersion = version ?? song.activeVersion
+        songRevision &+= 1
+    }
+
     func selectSong(_ song: Song) {
+        song.modelContext?.currentSong(song.id)
         selectedSong = song
         selectedSongVersion = song.activeVersion
         songSlideText = ""

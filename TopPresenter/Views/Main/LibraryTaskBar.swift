@@ -26,36 +26,13 @@ struct LibraryTaskBar: View {
         @Bindable var tasks = tasks
         // Always present (zero-sized when idle) so the alert has a host.
         VStack(spacing: 0) {
-            if tasks.progress.isRunning {
-                running
-            } else if let note = tasks.finishedNote {
-                finished(note)
-            }
+            running
         }
         .alert(String(localized: "Another library task is still running. Try again when it finishes.",
                       comment: "Alert message"),
                isPresented: $tasks.busyNotice) {
             Button(String(localized: "OK", comment: "Alert button"), role: .cancel) {}
         }
-    }
-
-    /// What the job that just ended did, failures included, until dismissed.
-    private func finished(_ note: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Text(note)
-                .font(.callout)
-                .lineLimit(4)
-                .textSelection(.enabled)
-            Spacer(minLength: 12)
-            Button { tasks.dismissNote() } label: { Image(systemName: "xmark.circle.fill") }
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
-                .help(String(localized: "Close", comment: "Button"))
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 9)
-        .background(.regularMaterial)
-        .overlay(alignment: .top) { Divider() }
     }
 
     @ViewBuilder private var running: some View {

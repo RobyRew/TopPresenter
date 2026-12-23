@@ -76,13 +76,19 @@ enum SessionService {
         _ = memoReset
         let remembered = item.itemType != "media"
         if remembered, let hit = missingVerdicts[item.id], hit.payload == item.payloadJSON { return hit.missing }
-        let missing = resolve(item, context: context).isMissing
+        let missing = locate(item, context: context).isMissing
         if remembered { missingVerdicts[item.id] = (item.payloadJSON, missing) }
         return missing
     }
 
     /// Resolve an item's stable reference back to presentable library content.
     static func resolve(_ item: ScheduleItem, context: ModelContext) -> SessionResolution {
+        let found = locate(item, context: context)
+        if case .song(let song, _) = found { context.currentSong(song.id) }
+        return found
+    }
+
+    private static func locate(_ item: ScheduleItem, context: ModelContext) -> SessionResolution {
         guard let resolver = resolvers[item.itemType] else {
             // Unknown kind (from a newer app version) → present the snapshot text.
             return .text(title: item.title, content: item.content)
@@ -98,7 +104,7 @@ enum SessionService {
             + " – " + date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
         let schedule = ServiceSchedule(name: trimmed.isEmpty ? fallback : trimmed, date: date)
         context.insert(schedule)
-        try? context.save()
+        context.saveOrReport()
         Notification.Name.postLibraryChange(.session)
         return schedule
     }
@@ -156,7 +162,7 @@ enum SessionService {
         item.payloadJSON = payload.encodedJSON()
         item.schedule = schedule
         context.insert(item)
-        try? context.save()
+        context.saveOrReport()
         return item
     }
 }
@@ -254,13 +260,19 @@ private struct SongItemResolver: SessionItemResolving {
         let sameTitle = (try? context.fetch(exact)) ?? []
         if let hit = sameTitle.first(where: matchesKey) ?? sameTitle.first { return hit }
         // A title that changed since (case, diacritics, punctuation): narrowed
-        // in the store by its longest word, compared normalized here. This was
-        // a fetch of every song in the library, with a regular expression each.
+        // in the store by its longest words, compared normalized here. By one
+        // word and with a limit of 500 rows, "Domnul meu, Isus" was not found
+        // in a library where 600 titles have "Domnul".
         let normalized = HistoryStore.songKey(ccli: "", title: title, source: "")
-        let words = title.components(separatedBy: CharacterSet.alphanumerics.inverted)
-        guard let word = words.max(by: { $0.count < $1.count }), word.count >= 3 else { return nil }
-        var narrowed = FetchDescriptor<Song>(predicate: #Predicate { $0.title.localizedStandardContains(word) })
-        narrowed.fetchLimit = 500
+        let words = title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
+            .sorted { $0.count > $1.count }
+        guard let first = words.first else { return nil }
+        let second = words.dropFirst().first ?? first, third = words.dropFirst(2).first ?? first
+        var narrowed = FetchDescriptor<Song>(predicate: #Predicate {
+            $0.title.localizedStandardContains(first) && $0.title.localizedStandardContains(second)
+                && $0.title.localizedStandardContains(third)
+        })
+        narrowed.propertiesToFetch = [\.id, \.title]
         return ((try? context.fetch(narrowed)) ?? []).first {
             HistoryStore.songKey(ccli: "", title: $0.title, source: "") == normalized
         }

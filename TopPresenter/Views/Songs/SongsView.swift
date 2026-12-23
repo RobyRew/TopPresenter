@@ -45,7 +45,7 @@ struct SongsView: View {
                 ResizableSplit(storageKey: "split_songs", minLeading: 260, maxFraction: 0.5) {
                     SongListPanel()
                 } trailing: {
-                    SongDetailPanel()
+                    SongDetailPanel().id(libraryManager.songRevision)
                 }
             }
         }
@@ -138,7 +138,7 @@ struct SongsView: View {
             return
         }
         if libraryManager.songCollectionFilter == collection.id { libraryManager.songCollectionFilter = nil }
-        libraryTasks.deleteSongCollections([collection], clearing: libraryManager)
+        libraryTasks.deleteSongCollections([collection])
     }
 }
 
@@ -460,7 +460,7 @@ struct SongListPanel: View {
                 // without a word while an import or export ran.
                 guard !warnIfBusy(String(localized: "Collection not deleted", comment: "Alert title")) else { return }
                 if collectionFilter == col.id { collectionFilter = nil }
-                libraryTasks.deleteSongCollections([col], clearing: libraryManager)
+                libraryTasks.deleteSongCollections([col])
             }
             Button(String(localized: "Cancel", comment: "Alert button"), role: .cancel) {
                 collectionToDelete = nil
@@ -488,9 +488,7 @@ struct SongListPanel: View {
 
     /// Fetch the real @Model for an entry ON DEMAND (selection, menu actions).
     private func withSong(_ id: UUID, _ action: (Song) -> Void) {
-        var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
-        d.fetchLimit = 1
-        if let song = (try? modelContext.fetch(d))?.first { action(song) }
+        if let song = modelContext.currentSong(id) { action(song) }
     }
 
     private var toolbar: some View {
@@ -951,7 +949,7 @@ struct SongListPanel: View {
             withSong(entry.id) { song in
                 song.verified.toggle()
                 song.modifiedDate = .now
-                try? modelContext.save()
+                modelContext.saveOrReport()
                 Notification.Name.postSongChange([song.id])
             }
         } label: {
@@ -965,7 +963,7 @@ struct SongListPanel: View {
                 Button(target.name) {
                     withSong(entry.id) { song in
                         song.collection = target
-                        try? modelContext.save()
+                        modelContext.saveOrReport()
                         Notification.Name.postSongChange([song.id])
                     }
                 }
@@ -985,9 +983,7 @@ struct SongListPanel: View {
 
     /// Optional-returning fetch for closures that need a Song value.
     private func fetchSong(_ id: UUID) -> Song? {
-        var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
-        d.fetchLimit = 1
-        return (try? modelContext.fetch(d))?.first
+        modelContext.currentSong(id)
     }
 
     /// True (after telling the operator) when the library task runner is busy.
@@ -1048,14 +1044,12 @@ struct SongListPanel: View {
     }
 
     private func deleteSong(_ song: Song) {
-        if libraryManager.selectedSong?.id == song.id {
-            libraryManager.selectedSong = nil
-            libraryManager.selectedSongVersion = nil
-            libraryManager.songSlideText = ""
-        }
         let id = song.id
+        guard !SongEditing.refusesDeletion(of: [id]) else { return }
+        if libraryManager.selectedSong?.id == id { libraryManager.songSlideText = "" }
+        Notification.Name.postWillDelete(.songs([id]))
         modelContext.delete(song)
-        try? modelContext.save()
+        modelContext.saveOrReport()
         // Named: the index drops this one entry instead of re-walking the
         // whole library for a single delete.
         Notification.Name.postSongChange([id])
@@ -1675,7 +1669,7 @@ struct SongSlideFilmstrip: View {
         song.rebuildFlattenedCache(in: modelContext)
         song.modifiedDate = .now
         if libraryManager.songSlideText == slide.text { libraryManager.selectSongSlide(text: "", label: "", index: 0, count: 0) }
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postSongChange([song.id])
         presentationManager.refreshLiveSong(song)
     }
@@ -1890,26 +1884,6 @@ func resolveRepeat(versionStyle: String, globalBracket: String, globalCount: Str
     }
 }
 
-/// Song editors pause autosave on the shared main context while open, so
-/// Cancel can undo exactly. Counted: with an editor open in two windows, the
-/// second one to close restored the "off" it had captured from the first, and
-/// autosave stayed off for the rest of the session.
-@MainActor enum EditorAutosavePause {
-    private static var depth = 0
-    private static var saved = true
-
-    static func begin(_ context: ModelContext) {
-        if depth == 0 { saved = context.autosaveEnabled }
-        depth += 1
-        context.autosaveEnabled = false
-    }
-
-    static func end(_ context: ModelContext) {
-        depth = max(depth - 1, 0)
-        if depth == 0 { context.autosaveEnabled = saved }
-    }
-}
-
 /// The songbook of a version: a button that opens a searchable list.
 ///
 /// This was a menu `Picker` over every songbook in the library. A menu is
@@ -2025,6 +1999,8 @@ struct SongEditorSheet: View {
     /// song that only exists because the editor was opened — reverting it to its
     /// empty snapshot would leave an untitled row in the library instead.
     @State private var isNew = false
+    /// Kept apart from `song`, which may be deleted by the time the sheet goes.
+    @State private var editedID = UUID()
     /// `song.title` when the editor opened — tells a canonical-title edit apart
     /// from an edit of the original version's display title.
     @State private var openTitle = ""
@@ -2069,8 +2045,9 @@ struct SongEditorSheet: View {
             // stored when it opened: nothing half-typed reaches the store, and
             // nothing has to be torn down and rebuilt to undo it. Saving first
             // makes that baseline the current state of everything else.
-            try? modelContext.save()
-            EditorAutosavePause.begin(modelContext)
+            modelContext.saveOrReport()
+            editedID = song.id
+            SongEditing.begin(editedID, in: modelContext)
             openTitle = song.title
             ensureVersion()
             openDisplayTitle = song.activeVersion?.displayTitle ?? ""
@@ -2078,7 +2055,7 @@ struct SongEditorSheet: View {
         }
         .onDisappear {
             if !finished, modelContext.hasChanges { undoEdits() }
-            EditorAutosavePause.end(modelContext)
+            SongEditing.end(editedID, in: modelContext)
         }
         .onReceive(NotificationCenter.default.publisher(for: ModelContext.didSave)) { note in
             guard !isSavingHere, (note.object as? ModelContext) === modelContext else { return }
@@ -2833,7 +2810,7 @@ struct SongEditorSheet: View {
         } else if let result = TopPresenterSongImporter.result(fromJSON: openSnapshot) {
             ImportService.applyResult(result, to: song, modelContext: modelContext,
                                       preservesTimestamps: true, preservingVersionIDs: true)
-            try? modelContext.save()
+            modelContext.saveOrReport()
         }
     }
 
@@ -2874,7 +2851,7 @@ struct SongEditorSheet: View {
         libraryManager.selectedSongVersion = nil
         libraryManager.songToEdit = nil
         modelContext.delete(song)
-        try? modelContext.save()
+        modelContext.saveOrReport()
         Notification.Name.postSongChange([id])
     }
 }

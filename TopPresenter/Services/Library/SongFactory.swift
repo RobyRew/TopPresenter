@@ -67,7 +67,7 @@ enum SongFactory {
         let verse = SongVerse(label: section.label, verseType: section.type, text: "", order: 0)
         verse.song = song
 
-        try? context.save()
+        context.saveOrReport()
         return song
     }
 }

@@ -556,10 +556,12 @@ nonisolated enum SongText {
         return Int64(bitPattern: hash)
     }
 
-    /// A CCLI number, or "" for a placeholder: files exported with
-    /// `<ccli>0</ccli>` are not all the same song.
+    /// The digits of a CCLI number: "CCLI Song # 22025" and "22025" are one
+    /// song. "" for a placeholder: files exported with `<ccli>0</ccli>` are
+    /// not all the same song.
     static func ccli(_ raw: String) -> String {
-        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        return value.contains(where: { $0.isNumber && $0 != "0" }) ? value : ""
+        let runs = raw.split { !("0"..."9").contains($0) }
+        let number = runs.max { $0.count < $1.count } ?? ""
+        return number.contains { $0 != "0" } ? String(number) : ""
     }
 }

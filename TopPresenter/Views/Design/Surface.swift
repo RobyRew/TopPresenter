@@ -1,0 +1,79 @@
+//
+//  Surface.swift
+//  TopPresenter
+//
+//  The measures every screen shares, and the one look for things that float
+//  over the content (messages, the task strip, ⌘K, the drop target). Content
+//  itself stays opaque: glass is for what lies on top of it.
+//
+
+import SwiftUI
+
+enum Corner {
+    static let small: CGFloat = 6
+    static let card: CGFloat = 10
+    static let floating: CGFloat = 14
+}
+
+enum Motion {
+    /// A state that answers the pointer: hover, selection, a switch.
+    static let quick = Animation.snappy(duration: 0.18)
+    /// Something that arrives, leaves or changes size.
+    static let standard = Animation.smooth(duration: 0.28)
+}
+
+extension View {
+    /// Liquid Glass where the system has it; the same shape in material, with
+    /// a hairline and a shadow, before macOS 26.
+    @ViewBuilder
+    func floatingSurface<S: InsettableShape>(in shape: S) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular, in: shape)
+        } else {
+            background(.regularMaterial, in: shape)
+                .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
+                .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
+        }
+    }
+
+    /// Moves with `animation`, or not at all with Reduce Motion on.
+    func motion<V: Equatable>(_ animation: Animation, value: V) -> some View {
+        modifier(MotionModifier(animation: animation, value: value))
+    }
+}
+
+private struct MotionModifier<V: Equatable>: ViewModifier {
+    let animation: Animation
+    let value: V
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View { content.animation(reduceMotion ? nil : animation, value: value) }
+}
+
+/// The small capsule that says what something is or in which state: a kind, a
+/// canon, a count, "active".
+struct Badge: View {
+    let text: String
+    var systemImage: String?
+    var tint: Color?
+    /// White on the colour, for the one that is on.
+    var isSolid = false
+
+    init(_ text: String, systemImage: String? = nil, tint: Color? = nil, isSolid: Bool = false) {
+        self.text = text; self.systemImage = systemImage; self.tint = tint; self.isSolid = isSolid
+    }
+
+    var body: some View {
+        HStack(spacing: 3) {
+            if let systemImage { Image(systemName: systemImage).imageScale(.small) }
+            Text(text).monospacedDigit()
+        }
+        .font(.caption2.weight(.medium))
+        .lineLimit(1)
+        .padding(.horizontal, 6)
+        .padding(.vertical, 2)
+        .foregroundStyle(isSolid ? AnyShapeStyle(.white) : tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.secondary))
+        .background(isSolid ? AnyShapeStyle(tint ?? appAccent) : AnyShapeStyle((tint ?? .secondary).opacity(0.14)), in: Capsule())
+        .fixedSize()
+    }
+}

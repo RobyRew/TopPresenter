@@ -17,7 +17,7 @@ import Testing
     let book: BibleBook
     let chapter: BibleChapter
 
-    /// John 3, where 4 and 5 are printed as one verse and 7 is missing.
+    /// John 3, where 4 and 5 are printed as one verse, and 3 and 7 are missing.
     init() throws {
         context = ModelContext(try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
                                                   configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
@@ -60,7 +60,7 @@ import Testing
         let passage = try Gospel().passage(2, 4)
         #expect(passage.text() == "textul 2 textul 4")
         #expect(passage.text(.init(layout: "newLine", showNumbers: true)) == "(2) textul 2\n(4-5) textul 4")
-        #expect(passage.text(.init(customEnabled: true, customText: "{ref} · {n}\n{verses}")) == "Ioan 3:2-5 · 2\ntextul 2 textul 4")
+        #expect(passage.text(.init(customEnabled: true, customText: "{ref} · {n}\n{verses}")) == "Ioan 3:2,4-5 · 2\ntextul 2 textul 4")
         #expect(passage.text(.init(customEnabled: true, customText: "Citim")) == "Citim textul 2 textul 4")
     }
 
@@ -70,7 +70,7 @@ import Testing
         #expect(one.strongs == "G1" && one.runs.map(\.kind) == ["woc"])
         #expect(two.runs.isEmpty, "styles belong to one verse")
         #expect(two.footnotes == "a O notă")
-        #expect(two.crossReferences == "1; Romani 8:28-30; Gen 1:1")
+        #expect(two.crossReferences == "1 Romani 8:28-30; Gen 1:1")
         #expect(one.heading == "Un titlu")
         #expect(try gospel.passage(4).heading == "În mijloc", "a title inside verses printed together")
         #expect(try gospel.passage(6).heading.isEmpty)

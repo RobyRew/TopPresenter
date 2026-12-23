@@ -28,13 +28,18 @@ final class LibraryTaskRunner {
     /// The last finished import, so the sheet can still show its summary after
     /// the job outlived the sheet that started it.
     private(set) var lastSummary: ImportCoordinator.Summary?
-    /// What the last job did, failures included. It was written and read by
-    /// nothing: an export of 0 files or a failed delete ended without a word.
-    /// The task strip shows it until dismissed or until the next job starts.
-    private(set) var lastNote = "" {
-        didSet { finishedNote = lastNote.isEmpty ? nil : lastNote }
+    /// What the last job did, failures included; also said at the foot of the
+    /// window.
+    private(set) var lastNote = ""
+
+    private func say(_ note: String, failed: Bool = false) {
+        lastNote = note
+        // The first line says what happened, the rest names what failed.
+        let lines = note.split(separator: "\n", maxSplits: 1).map(String.init)
+        let title = lines.first ?? "", detail = lines.count > 1 ? lines[1] : ""
+        if failed { AppNotices.shared.failed(title, detail) } else { AppNotices.shared.done(title, detail) }
     }
-    private(set) var finishedNote: String?
+
     /// Set when a job was asked for while another was running; the strip
     /// raises the alert. These requests used to be dropped silently.
     var busyNotice = false
@@ -42,8 +47,6 @@ final class LibraryTaskRunner {
     private(set) var importSerial = 0
     /// The import `lastSummary` belongs to.
     private(set) var lastSummarySerial = 0
-
-    func dismissNote() { finishedNote = nil }
 
     /// True when a job is running, after flagging it for the operator.
     private func refuseWhileBusy() -> Bool {
@@ -102,7 +105,6 @@ final class LibraryTaskRunner {
         // then show the OTHER job's progress and summary as its own.
         guard !isBusy else { return nil }
         lastSummary = nil
-        finishedNote = nil
         importSerial &+= 1
         let serial = importSerial
         progress.begin(.importing, total: files.count)
@@ -124,7 +126,7 @@ final class LibraryTaskRunner {
             let summary = await coordinator.run(files, songCollectionName: collectionName, onUpdate: onUpdate)
             lastSummary = summary
             lastSummarySerial = serial
-            lastNote = summary.headline
+            say(summary.headline, failed: summary.failed > 0)
             progress.end()
             // Name what actually changed, so the search index rebuilds only that.
             // Importing Bibles used to re-walk the whole song library afterwards.
@@ -132,8 +134,16 @@ final class LibraryTaskRunner {
             NotificationCenter.default.post(
                 name: .libraryDidChange, object: nil,
                 userInfo: [Notification.Name.changedKindsKey: Array(kinds)])
+            await makeMaintenance().tidyUp()
         }
         return serial
+    }
+
+    /// Once per launch, when the window has long been up.
+    func tidyUpLater() async {
+        try? await Task.sleep(for: .seconds(30))
+        guard !isBusy, !Task.isCancelled else { return }
+        await makeMaintenance().tidyUp()
     }
 
     // MARK: - Delete
@@ -144,23 +154,11 @@ final class LibraryTaskRunner {
     /// is the only thread allowed to touch those objects; everything after is
     /// the actor's.
     ///
-    /// Pass `libraryManager` whenever one is in scope. The delete runs as SQL
-    /// and never marks the objects deleted, so a selection pointing into a
-    /// module that is about to vanish would survive as a reference to a row
-    /// that does not exist. Clearing it is done HERE, up front and while the
-    /// objects are still valid, so that no call site has to remember the rule.
-    func deleteBibleModules(_ modules: [BibleModule],
-                            searchIndex: SearchIndex?,
-                            clearing libraryManager: LibraryManager? = nil) {
+    func deleteBibleModules(_ modules: [BibleModule], searchIndex: SearchIndex?) {
         guard !modules.isEmpty, !refuseWhileBusy() else { return }
         let ids = modules.map(\.id)
         for id in ids { searchIndex?.moduleDeleted(id) }
-
-        if let libraryManager,
-           let open = libraryManager.selectedBibleModule,
-           ids.contains(open.id) {
-            libraryManager.clearBibleSelection()
-        }
+        Notification.Name.postWillDelete(.bibles(ids))
 
         progress.begin(.deleting, total: ids.count)
         current = Task { [weak self] in
@@ -170,48 +168,48 @@ final class LibraryTaskRunner {
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
-            lastNote = outcome.failures.isEmpty
-                ? String(localized: "\(outcome.deleted) deleted.", comment: "Delete result")
-                : String(localized: "\(outcome.deleted) deleted, \(outcome.failures.count) failed.",
-                         comment: "Delete result")
+            say(Self.note(outcome), failed: !outcome.failures.isEmpty)
             progress.end()
-            NotificationCenter.default.post(
-                name: .libraryDidChange, object: nil,
-                userInfo: [Notification.Name.changedKindsKey: [ImportKind.bible.rawValue]])
+            Notification.Name.postLibraryChange(.bible)
+            await makeMaintenance().tidyUp()
         }
     }
 
+    /// The reasons too: "2 failed" told nobody what to do.
+    private static func note(_ outcome: LibraryMaintenanceActor.DeleteOutcome) -> String {
+        var note = outcome.failures.isEmpty
+            ? String(localized: "\(outcome.deleted) deleted.", comment: "Delete result")
+            : String(localized: "\(outcome.deleted) deleted, \(outcome.failures.count) failed.", comment: "Delete result")
+                + "\n" + outcome.failures.prefix(20).joined(separator: "\n")
+        if outcome.wasCancelled { note = String(localized: "Cancelled — \(note)", comment: "Import summary when stopped part-way") }
+        return note
+    }
+
     /// Move every song from one collection into another, off the main thread.
-    func moveSongs(from source: SongCollection, to target: SongCollection,
-                   onFinish: @escaping @MainActor (Int) -> Void = { _ in }) {
+    func moveSongs(from source: SongCollection, to target: SongCollection) {
         guard !refuseWhileBusy() else { return }
         let sourceID = source.id, targetID = target.id, name = target.name
         progress.begin(.importing, total: 1)
         current = Task { [weak self] in
             guard let self else { return }
             progress.startItem(name)
-            let moved = await makeMaintenance().moveSongs(fromCollection: sourceID,
-                                                          toCollection: targetID)
+            do {
+                let moved = try await makeMaintenance().moveSongs(fromCollection: sourceID, toCollection: targetID)
+                say(String(localized: "\(moved) moved to \(name).", comment: "Move result"))
+            } catch {
+                // It read "0 moved".
+                say(String(localized: "The songs could not be moved: \(error.localizedDescription)", comment: "Move result"), failed: true)
+            }
             progress.finishItem()
-            lastNote = String(localized: "\(moved) moved to \(name).", comment: "Move result")
             progress.end()
-            NotificationCenter.default.post(
-                name: .libraryDidChange, object: nil,
-                userInfo: [Notification.Name.changedKindsKey: [ImportKind.song.rawValue]])
-            onFinish(moved)
+            Notification.Name.postLibraryChange(.song)
         }
     }
 
-    func deleteSongCollections(_ collections: [SongCollection],
-                               clearing libraryManager: LibraryManager? = nil) {
-        guard !collections.isEmpty, !refuseWhileBusy() else { return }
+    func deleteSongCollections(_ collections: [SongCollection]) {
+        guard !collections.isEmpty, !refuseWhileBusy(), !SongEditing.refusesDeletion() else { return }
         let ids = collections.map(\.id)
-
-        if let libraryManager,
-           let open = libraryManager.selectedSongCollection,
-           ids.contains(open.id) {
-            libraryManager.clearSongSelection()
-        }
+        Notification.Name.postWillDelete(.collections(ids))
 
         progress.begin(.deleting, total: ids.count)
         current = Task { [weak self] in
@@ -221,30 +219,31 @@ final class LibraryTaskRunner {
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
-            lastNote = String(localized: "\(outcome.deleted) deleted.", comment: "Delete result")
+            say(Self.note(outcome), failed: !outcome.failures.isEmpty)
             progress.end()
+            await makeMaintenance().tidyUp()
             Notification.Name.postLibraryChange(.song)
         }
     }
 
     /// Wipe the song library. Same treatment as the Bibles: SQL, off the main
     /// thread, reported in the strip.
-    func deleteAllSongs(clearing libraryManager: LibraryManager? = nil,
-                        onFinish: @escaping @MainActor (Bool) -> Void = { _ in }) {
-        guard !refuseWhileBusy() else { return }
-        libraryManager?.clearSongSelection()
+    func deleteAllSongs(onFinish: @escaping @MainActor (Bool) -> Void = { _ in }) {
+        guard !refuseWhileBusy(), !SongEditing.refusesDeletion() else { return onFinish(false) }
+        Notification.Name.postWillDelete(.allSongs)
         progress.begin(.deleting, total: 3)
         current = Task { [weak self] in
             guard let self else { return }
             let outcome = await makeMaintenance().deleteAllSongs(
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) }
             )
-            lastNote = outcome.failures.isEmpty
+            say(outcome.failures.isEmpty
                 ? String(localized: "All songs deleted.", comment: "Delete result")
-                : outcome.failures.joined(separator: "\n")
+                : outcome.failures.joined(separator: "\n"), failed: !outcome.failures.isEmpty)
             progress.end()
             Notification.Name.postLibraryChange(.song)
             onFinish(outcome.failures.isEmpty)
+            await makeMaintenance().tidyUp()
         }
     }
 
@@ -268,10 +267,11 @@ final class LibraryTaskRunner {
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
             // The reasons, not just a count: "2 failed" told nobody what to fix.
-            lastNote = outcome.failures.isEmpty
+            say(outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) exported.", comment: "Export result")
                 : String(localized: "\(outcome.exported) exported, \(outcome.failures.count) failed.",
-                         comment: "Export result") + "\n" + outcome.failures.joined(separator: "\n")
+                         comment: "Export result") + "\n" + outcome.failures.joined(separator: "\n"),
+                failed: !outcome.failures.isEmpty)
             progress.end()
         }
         return true
@@ -304,7 +304,7 @@ final class LibraryTaskRunner {
             if outcome.wasCancelled {
                 note = String(localized: "Cancelled — \(note)", comment: "Import summary when stopped part-way")
             }
-            lastNote = note
+            say(note, failed: !outcome.failures.isEmpty)
             progress.end()
         }
         return true

@@ -288,6 +288,17 @@ nonisolated extension Notification.Name {
     /// Posted on the main thread and answered before the deletion.
     static let bibleWillBeReplaced = Notification.Name("TopPresenter.bibleWillBeReplaced")
 
+    /// Rows are about to go: `userInfo["rows"]` is a `DoomedRows`.
+    static let libraryWillDelete = Notification.Name("TopPresenter.libraryWillDelete")
+
+    /// Every window lets go of what it has selected among them before this
+    /// returns. Bulk deletes run as SQL, which leaves a selected object pointing
+    /// at a row that is gone, and only the window that gave the command used to
+    /// clear its own.
+    static func postWillDelete(_ rows: DoomedRows) {
+        NotificationCenter.default.post(name: .libraryWillDelete, object: nil, userInfo: ["rows": rows])
+    }
+
     /// `userInfo` key on `.libraryDidChange`: the `ImportKind` raw values that
     /// actually changed. Absent means "assume everything", which is what every
     /// poster did before and what any future one gets for free.
@@ -336,4 +347,8 @@ nonisolated extension Notification.Name {
 
     // Help
     static let showKeyboardShortcuts = Notification.Name("TopPresenter.showKeyboardShortcuts")
+}
+
+nonisolated enum DoomedRows: Sendable {
+    case bibles([UUID]), songs([UUID]), collections([UUID]), allSongs
 }

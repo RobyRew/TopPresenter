@@ -490,6 +490,8 @@ struct ImportExportSettingsTab: View {
                 }
             }
 
+            PutAsideLibraries()
+
             // The Export section that was here had three controls (default
             // format, include metadata, pretty-print) that nothing read: there
             // is one export format, and it is always written the same way.

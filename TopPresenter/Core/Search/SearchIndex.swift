@@ -184,7 +184,7 @@ final class SearchIndex {
         // so with this limited to song changes the counts (and the ranking by
         // popularity) stayed those of the last song edit or of launch through
         // a whole service. It returns at once when nothing changed.
-        refreshPresentCounts()
+        await refreshPresentCounts()
         if batch.touchesBibles {
             revalidateVerseCaches()
         }
@@ -260,9 +260,9 @@ final class SearchIndex {
         rankCache = (songsGeneration, rules, ranks)
     }
 
-    private func refreshPresentCounts() {
+    private func refreshPresentCounts() async {
         guard let historyStore else { return }
-        let counts = historyStore.songPresentCounts()
+        let counts = await historyStore.songPresentCounts()
         guard counts != presentCounts else { return }
         presentCounts = counts
         songsGeneration += 1
