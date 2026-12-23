@@ -9,7 +9,7 @@ import { fileName } from './library.mjs';
  * → the report that is also written as _completeness.json.
  */
 export async function run(site, { client, library, options = {}, say = () => {}, control = null }) {
-  const totals = {}, seen = {}, failed = [], empty = [], limit = +(options.limit ?? Infinity);
+  const totals = {}, seen = {}, failed = [], empty = [], incomplete = [], limit = +(options.limit ?? Infinity);
   let read = 0, skipped = 0, stopped = null;
   const items = options.ids ? String(options.ids).split(',').map(id => site.one(id.trim(), options)) : site.list(client, options);
   try {
@@ -25,6 +25,7 @@ export async function run(site, { client, library, options = {}, say = () => {},
       try {
         const result = await site.read(client, item, options);
         if (result) await save(result, item.key); else empty.push(item.key);
+        if (result?.incomplete) incomplete.push(`${item.key}: ${result.incomplete}`);
       } catch (error) {
         if (error instanceof Refused || isFull(error)) throw error;
         failed.push(`${item.key}: ${error.message}`);
@@ -35,15 +36,17 @@ export async function run(site, { client, library, options = {}, say = () => {},
       if (read >= limit) break;
     }
   } catch (error) {
-    if (!(error instanceof Refused) && !isFull(error)) throw error;
+    // Whatever it was, what was read until then is in the report.
     stopped = error.message;
   }
 
   async function save({ document, folder, name, files = [] }, key) {
     await library.save(key, document, folder, name);
+    // By the name the song has got: two songs of one title are two files.
+    const own = library.known.get(String(key)).path.split('/').pop().replace(/\.\w+$/, '');
     for (const file of files) {
       const bytes = await client.bytes(file.url);
-      if (bytes) await library.disk.write([...file.folder.split('/'), file.name].map(fileName).join('/'), bytes);
+      if (bytes) await library.disk.write([...file.folder.split('/').map(fileName), own + file.extension].join('/'), bytes);
       else failed.push(file.url);
     }
   }
@@ -51,9 +54,13 @@ export async function run(site, { client, library, options = {}, say = () => {},
   const listed = Object.fromEntries(Object.entries(seen).map(([of, keys]) => [of, keys.size]));
   const isWhole = !options.ids && limit === Infinity && !stopped;
   const missing = isWhole ? Object.entries(totals).filter(([of, total]) => (listed[of] ?? 0) < total).map(([of, total]) => `${of}: ${listed[of] ?? 0} of ${total}`) : [];
+  // Nothing is deleted: a song that is gone from the site may be one that is sung.
+  const isAll = isWhole && !failed.length && !(site.narrows ?? []).some(name => options[name]);
+  const listedKeys = new Set(Object.values(seen).flatMap(keys => [...keys]));
+  const notListed = isAll ? [...library.known].filter(([id]) => !listedKeys.has(id)).map(([id, { path }]) => ({ id, path })) : [];
   const report = {
     date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
-    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, missing, stopped,
+    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
   };
   await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
   return report;
@@ -65,6 +72,7 @@ const isFull = error => error.code === 'ENOSPC' || error.name === 'QuotaExceeded
 export function summary(report) {
   return [
     `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
-    ...report.missing.map(line => `not all listed: ${line}`), ...report.failed.slice(0, 10), ...(report.stopped ? [report.stopped] : []),
+    ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
+    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
   ];
 }

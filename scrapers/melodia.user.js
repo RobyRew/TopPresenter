@@ -130,7 +130,7 @@ const { fold, words } = modules['lib/text.mjs'];
 const KINDS = {
   verse: 'v verse vers verset verso versul strofa strophe estrofa couplet versszak куплет строфа',
   chorus: 'c r ref refren refrenul refrain refrao chorus cor corul coro estribillo припев приспів',
-  bridge: 'b bridge punte puntea puente pont ponte bruecke brucke мост',
+  bridge: 'b bridge pod punte puntea puente pont ponte bruecke brucke мост',
   prechorus: 'p prechorus prerefren prerefrain prestribillo preestribillo precoro prerefrao',
   intro: 'i intro introducere introduccion introduction introducao introduzione',
   ending: 'e ending end outro final finale coda incheiere',
@@ -147,6 +147,18 @@ const ROMAN = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6, vii: 7, viii: 8 };
  * `rest` starts in the line: chords above it count their columns from there.
  */
 function heading(line) {
+  // "-CHORUS-", "*Refren*", "- refren", "» REFREN ↻": drawn around a heading, not sung.
+  const drawn = line.trim().match(/^[-–—*=~_#»►▶•]+\s*(\p{L}[^-–—*=~_»↻⟳]*?)\s*[-–—*=~_«↻⟳]*$/u);
+  if (drawn && drawn[1] !== line.trim()) {
+    const head = heading(drawn[1]);
+    if (head?.kind && !head.rest) return { ...head, at: line.length };
+  }
+  // "x3 R: Text": how often, before what.
+  const times = line.match(/^\s*(?:[x×]\s*(\d)|(\d)\s*[x×])\s+(?=\p{L})/u);
+  if (times) {
+    const head = heading(line.slice(times[0].length));
+    if (head?.kind) return { ...head, at: head.at + times[0].length, repeat: Math.max(head.repeat, +(times[1] ?? times[2])) };
+  }
   let text = line.trim();
   const wrapped = /^[[(].*[\])]:?$/.test(text) && text.length > 2;
   const inner = wrapped ? text.replace(/^[[(]\s*/, '').replace(/\s*[\])]:?$/, '') : text.replace(/^[#*]+\s*/, '');
@@ -156,7 +168,7 @@ function heading(line) {
   let m = inner.match(/^(\d{1,3})\s*(?:[.)]\s*(?!\d)(.*))?$/s);
   if (m) return whole({ kind: null, number: +m[1], ...rest(m[2] ?? '') });
 
-  m = inner.match(/^(pre[\s-]?)?(\p{L}{1,16})(?!\p{L})(.*)$/su);
+  m = inner.match(/^(pre[\s-]?)?(\p{L}{1,16})(?!\p{L})(.*)$/isu);
   if (!m) return null;
   const word = fold((m[1] ?? '').replace(/[\s-]/g, '') + m[2]);
   const kind = KIND.get(word) ?? (word.startsWith('pre') && KIND.get(word.slice(3)) === 'chorus' ? 'prechorus' : undefined);
@@ -164,11 +176,14 @@ function heading(line) {
   let tail = m[3], number = null, part = '', repeat = 1, marked = false;
   const take = re => { const hit = tail.match(re); if (hit) tail = tail.slice(hit[0].length); return hit; };
 
-  let hit = take(/^\s*(\d{1,3})(?!\s*[x×])([a-z](?!\p{L}))?/iu);
+  let hit = take(/^\s*#?\s*(\d{1,3})(?!\s*[x×])([a-z](?!\p{L}))?/iu);
   if (hit) { number = +hit[1]; part = (hit[2] ?? '').toLowerCase(); }
   else if ((hit = take(/^\s+([ivx]{1,4})(?![\p{L}])/iu)) && ROMAN[hit[1].toLowerCase()]) number = ROMAN[hit[1].toLowerCase()];
   else if (hit) tail = hit[0] + tail;
-  if (take(/^\s*[.:]+/)) marked = true;
+  // Not the ":" of a repeat mark written with a space, ": /".
+  if (take(/^\s*(?:[.:](?!\s*\/{1,2}\s*$)\s*)+/)) marked = true;
+  // "Ref. 2 /: Text"
+  if (marked && number === null && (hit = take(/^\s*(\d{1,2})\s*(?=[.:)]|\/{1,2}\s?:|$)[.:)]*/))) number = +hit[1];
   if ((hit = take(/^\s*\(?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis)\s*\)?(?![\p{L}\d])/iu))) {
     repeat = +(hit[1] ?? hit[2] ?? 2);
     if (take(/^\s*[.:]+/)) marked = true;
@@ -186,7 +201,8 @@ function heading(line) {
 // ── Repeats ─────────────────────────────────────────────────────────────────
 
 const OPEN = /(?:\/{1,2}|\|{1,2}|\[)\s?:/g;
-const CLOSE = /:\s?(?:\/{1,2}|\|{1,2}|\])/g;
+// With spaces between, and not where the slash opens the next one: "zice: /: Text".
+const CLOSE = /:(?:\/{1,2}|\|{1,2}|\]|\s{1,3}(?:\/{1,2}|\|{1,2}|\])(?!\s?:))/g;
 const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(?:\s*(\d{1,2}))?)(?:\s*ori)?\s*\)?`;
 
 /**
@@ -195,12 +211,23 @@ const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(
  * of the whole stanza they made the congregation sing the rest twice too.
  */
 function repeats(lines) {
-  let out = lines.map(raw => {
+  // ". /: Text": what is left of a number.
+  lines = lines.map((line, i) => (i === 0 && /^\s*[.,;]\s+(?=\/|\p{L})/u.test(line.text) && !line.chords?.length ? { ...line, text: line.text.replace(/^\s*[.,;]\s+/, '') } : line));
+  // ";/" and "/;" are ":/" and "/:" with a slip of the finger.
+  if (lines.some(line => /\/;\s*\p{L}/u.test(line.text)) && lines.some(line => /;\/(?![:/])/.test(line.text))) {
+    lines = lines.map(line => ({ ...line, text: line.text.replace(/\/;(?=\s*\p{L})/gu, '/:').replace(/;\/(?![:/])/g, ':/') }));
+  }
+  // "… viață. /X3" under a stanza without marks closes it.
+  const last = lines.at(-1);
+  if (last && /\S\s*\/\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×])\s*$/i.test(last.text) && !lines.some((line, i) => (/[:/|]\s*\S*[:/|]/.test(line.text) || (i < lines.length - 1 && line.text.includes('/'))))) {
+    lines = [...lines.slice(0, -1), { ...last, text: last.text.replace(/\s*\/\s*(\S+\s*\S*)\s*$/, ' :/ $1') }];
+  }
+  let out = colons(lines).map(raw => {
     // "/ … / 2x" is the same thing without its colons.
     const bare = raw.text.match(/^\s*\/(?![:/])\s*(.+?)\s*\/\s*(\d)\s*[x×]\s*$/);
     const line = bare && !raw.chords?.length ? { ...raw, text: `/: ${bare[1]} :/ x${bare[2]}` } : raw;
     // An opening mark that ends a line was meant to close it.
-    const text = line.text.replace(/(?:\/{1,2}|\|{1,2}):\s*$/, m => (/:\s?[/|]/.test(line.text) ? m : ':/'))
+    const text = line.text.replace(ENDS_OPEN, (m, count) => (/:\s?[/|]/.test(line.text.slice(0, -m.length)) ? m : `:/ ${count ?? ''}`.trimEnd()))
       .replace(CLOSE, ':/').replace(OPEN, '/:');
     return shifted(line, text);
   });
@@ -222,7 +249,39 @@ function repeats(lines) {
       return trimmed(shifted(line, text, i === 0 ? line.text.indexOf('/:') : 0, i === 0 ? 2 : 0));
     }).filter(line => line.text || line.chords?.length);
   }
+  // Closed at its very end and opened nowhere: from the beginning, as in a score.
+  if (opens === 0 && closes === 1 && end) {
+    repeat = +(end[1] ?? end[2] ?? end[3] ?? 2);
+    out = out.map(line => (line.text.includes(':/') ? trimmed({ ...line, text: line.text.slice(0, line.text.lastIndexOf(':/')) }) : line)).filter(line => line.text || line.chords?.length);
+  }
   return { lines: out, repeat: Math.min(Math.max(repeat, 1), 20), isUneven: opens !== closes };
+}
+
+const ENDS_OPEN = /(?:\/{1,2}|\|{1,2}):\s*((?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|bis)\s*)?$/i;
+
+/**
+ * "/ Un rând … alt rând /": the marks without their colons, one at the start of
+ * a line and one at the end of the same or a later one. Only when each has its
+ * other half: a slash alone can be anything.
+ */
+function colons(lines) {
+  const START = /^(\s*)\/{1,2}(?=\s*[\p{L}\p{N}„“"'’´])/u, END = /(?<![:/\s])\s*\/{1,2}(?=\s*(?:\(?\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|bis)\s*\)?)?\s*[.,;!]?\s*$)/iu;
+  const opens = /(?:\/{1,2}|\|{1,2})\s?:(?!\s*(?:[x×]?\d?[x×]?\s*)?$)/, closes = /(?::\s{0,3}\/{1,2}|\/{1,2}:\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×])?\s*$)/;
+  const marks = [];
+  lines.forEach(({ text, chords }, i) => {
+    if (chords?.length) return;
+    if (START.test(text)) marks.push({ i, isOpen: true, isBare: true });
+    else if (opens.test(text)) marks.push({ i, isOpen: true });
+    if (closes.test(text)) marks.push({ i, isOpen: false });
+    else if (END.test(text)) marks.push({ i, isOpen: false, isBare: true });
+  });
+  if (marks.length % 2 || marks.some((mark, k) => mark.isOpen !== (k % 2 === 0)) || !marks.some(mark => mark.isBare)) return lines;
+  const out = [...lines];
+  for (const { i, isOpen, isBare } of marks) {
+    if (!isBare) continue;
+    out[i] = { ...out[i], text: isOpen ? out[i].text.replace(START, '$1/:') : out[i].text.replace(END, ' :/') };
+  }
+  return out;
 }
 
 /** `line` with another text; chords at or after `from` move left by `by`. */
@@ -307,18 +366,34 @@ function singleSpaced(lines) {
  */
 function nameChoruses(units, title = '') {
   const has = unit => unit.lines.length > 0;
-  const text = unit => words(unit.lines.map(l => l.text).join(' '));
+  const text = unit => words(repeats(unit.lines).lines.map(l => l.text).join(' '));
+  // Chords and no words: played between two stanzas, and not a part of either.
+  units = units.map((unit, i) => (!unit.kind && unit.number === null && has(unit) && unit.lines.every(l => !l.text.trim())
+    ? { ...unit, kind: i ? 'interlude' : 'intro', isPlayed: true } : unit));
   const seen = new Map();
   for (const unit of units) if (has(unit)) seen.set(text(unit), (seen.get(text(unit)) ?? 0) + 1);
   const isMarked = units.some(u => u.kind === 'chorus');
+  // "E: Isus! Isus!" among the lines of a chorus with verses still to come is
+  // what the others answer, and not how the song ends.
+  const lastVerse = units.findLastIndex(u => u.number !== null && (u.kind === null || u.kind === 'verse'));
+  units = units.reduce((all, unit, i) => {
+    const before = all.at(-1);
+    if (unit.kind === 'ending' && i < lastVerse && has(unit) && before?.kind === 'chorus' && has(before)) all[all.length - 1] = { ...before, lines: [...before.lines, ...unit.lines] };
+    else all.push(unit);
+    return all;
+  }, []);
   const isNumbered = units.some(u => u.number !== null && (u.kind === null || u.kind === 'verse'));
+  const second = title.includes(' - ') ? words(title.split(' - ').slice(1).join(' ')) : '';
+  const isNamed = unit => second.length > 5 && text(unit).startsWith(second);
 
   if (!isNumbered) {
-    const second = title.includes(' - ') ? words(title.split(' - ').slice(1).join(' ')) : '';
+    const marked = units.filter(u => u.kind === 'chorus' && has(u)).map(text);
     return units.map((unit, i) => {
       if (unit.kind || !has(unit)) return unit;
-      const named = second.length > 5 && i > 0 && text(unit).startsWith(second);
-      return !isMarked && (named || seen.get(text(unit)) > 1) ? { ...unit, kind: 'chorus' } : unit;
+      const named = i > 0 && isNamed(unit);
+      // With one marked, perhaps only its last time: the others with its words.
+      const isIt = isMarked ? marked.some(words => words.startsWith(text(unit))) : named || seen.get(text(unit)) > 1;
+      return isIt ? { ...unit, kind: 'chorus' } : unit;
     });
   }
 
@@ -327,17 +402,27 @@ function nameChoruses(units, title = '') {
   let verse = null;
   for (const unit of units) {
     if (unit.number !== null && unit.kind !== 'chorus') { verse = unit; runs.push([]); }
+    else if (unit.isPlayed) continue;
     else if (unit.kind) verse = null;
     else if (verse && has(unit)) runs.at(-1).push(unit);
   }
   const filled = runs.filter(run => run.length);
   const isOnce = filled.length === 1 && filled[0].length <= 2;
-  let last = null, parts = 0;
+  // What the title names after one verse is a chorus after the others too,
+  // where each verse has one with words of its own.
+  const named = filled.find(run => run.some(isNamed)), place = named?.findIndex(isNamed);
+  const beside = new Set(named && filled.every(run => run.length === named.length) ? filled.map(run => run[place]) : []);
+  const first = units.find(u => u.number !== null && (u.kind === null || u.kind === 'verse'));
+  let last = null, parts = 0, isBefore = true;
   return units.map(unit => {
+    if (unit.isPlayed) return unit;
+    if (unit === first) isBefore = false;
     if (unit.number !== null || unit.kind) { last = unit; parts = 0; return unit; }
     if (!has(unit)) return unit;
     const comesBack = seen.get(text(unit)) > 1;
-    if (!isMarked && last && (comesBack || isOnce)) return { ...unit, kind: 'chorus' };
+    if (!isMarked && last && (comesBack || isOnce || isNamed(unit) || beside.has(unit))) return { ...unit, kind: 'chorus' };
+    // Before "1." it is no verse, or there were two first ones.
+    if (isBefore && first?.number === 1) return { ...unit, kind: isMarked || filled.length ? 'intro' : 'chorus' };
     if (!last || last.number === null || last.kind === 'chorus') return unit;
     // Verses of several stanzas: 1, 1b, 1c.
     parts += 1;
@@ -373,7 +458,12 @@ function outline(units, { names = 'ro', order = null, isSung = false } = {}) {
       if (again) sung.push(again.id);
       continue;
     }
-    if (known.has(key)) { sung.push(known.get(key)); continue; }
+    if (known.has(key)) {
+      // Written again with a number of its own: "R: … :/ x3" at the end.
+      const id = known.get(key), before = sections.find(s => s.id === id).repeat ?? 1, now = Math.max(repeat, unit.repeat ?? 1);
+      for (let n = before === 1 ? now : 1; n > 0; n--) sung.push(id);
+      continue;
+    }
     const kind = unit.kind ?? 'verse';
     count[kind] = Math.max((count[kind] ?? 0) + 1, unit.number ?? 0);
     const number = unit.number ?? count[kind];
@@ -403,12 +493,14 @@ function outline(units, { names = 'ro', order = null, isSung = false } = {}) {
     const choruses = sections.filter(s => s.type === 'chorus');
     const verses = sections.filter(s => s.type === 'verse');
     const at = choruses.length === 1 ? sung.indexOf(choruses[0].id) : -1;
-    const others = sections.every(s => ['verse', 'chorus'].includes(s.type));
+    // A bridge after the last verse stays there.
+    const end = sections.findLastIndex(s => s.type === 'verse');
+    const others = sections.slice(0, end + 1).every(s => ['verse', 'chorus'].includes(s.type));
     if (others && at === 1 && verses.length > 1 && sung.filter(id => id === choruses[0].id).length === 1 && sung.length === sections.length) {
       arrangement = verses.flatMap((verse, i) => {
         const next = verses[i + 1];                         // 1, 1b: the chorus after the last part
         return next && meta.get(next.id).number === meta.get(verse.id).number ? [verse.id] : [verse.id, choruses[0].id];
-      });
+      }).concat(sections.slice(end + 1).map(s => s.id));
       inferred = true;
     }
   }
@@ -428,12 +520,14 @@ function find(token, sections, meta) {
   return (pool.find(s => meta.get(s.id).number === number) ?? (number === 1 && pool.length === 1 ? pool[0] : null))?.id ?? null;
 }
 
-/** "Ordine: 1 R 2 R C R" among the lyrics → the order, and the lyrics without it. */
+/** "Ordine: 1 R 2 R C R" or "O: 1 B R 2 B R" among the lyrics → the order, and the lyrics without it. */
 function orderLine(lines) {
   let order = null;
   const kept = lines.filter(line => {
     const m = line.text.match(/^\s*(?:ordinea?|order)(?:\s+\p{L}+)?\s*:\s*(.+)$/iu);
-    const tokens = m?.[1].split(/[\s,;.–-]+/).filter(Boolean) ?? [];
+    // "O: Doamne" is an exclamation: here every one is a number or a capital.
+    const short = m ? null : line.text.match(/^\s*O\s*:\s*((?:(?:\d{1,2}[a-z]?|\p{Lu}\d?)(?:[\s,;.–-]+|$)){3,})$/u);
+    const tokens = (m ?? short)?.[1].split(/[\s,;.–-]+/).filter(Boolean) ?? [];
     if (!tokens.length || !tokens.every(token => /^\p{L}{0,8}\d{0,2}[a-z]?$/iu.test(token))) return true;
     order = tokens;
     return false;
@@ -441,16 +535,31 @@ function orderLine(lines) {
   return { lines: kept, order };
 }
 
+const CREDIT = /^\s*(?:tradus[aă]?\s+de|(?:autor(?:ul)?\s+)?(?:text|versuri|cuvinte|muzic[aă]|melodi[ae]|compozitor|autor|traducere[a]?|traduc[aă]tor|adaptare|copyright|sursa))(?:\s*(?:[,/&]|[șsş]i)\s*(?:text|versuri|cuvinte|muzic[aă]|melodi[ae]|adaptare|traducere))?\s*:\s*\S/iu;
+
+/** Who wrote it and where to hear it, written under the last verse → out of the lyrics. */
+function credits(lines) {
+  const about = [], kept = [];
+  for (const line of lines) {
+    const isLink = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(line.text);
+    if (!isLink && !CREDIT.test(line.text)) { kept.push(line); continue; }
+    // "The English version is here:" above a link.
+    if (isLink && /:\s*$/.test(kept.at(-1)?.text ?? '') && !heading(kept.at(-1).text)) about.push(kept.pop().text.trim());
+    about.push(line.text.trim());
+  }
+  return { lines: kept, about };
+}
+
 /** Text with one line per line → lines, for sites that have no chords. */
 const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ')
   .split('\n').map(text => ({ text: text.replace(/\s+$/, '') }));
-return { heading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, textLines };
+return { heading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
 })();
 
 modules['lib/chords.mjs'] = (() => {
 // Chord charts written as text: a line of chords above its line of lyrics.
 
-const { textLines } = modules['lib/song-text.mjs'];
+const { heading, textLines } = modules['lib/song-text.mjs'];
 
 const SOLFEGE = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
 const QUALITY = /^(?:maj|min|sus|add|dim|aug|omit|no|m|M|[0-9]|[#b♯♭+\-°øΔ△()])*$/;
@@ -472,7 +581,7 @@ function chord(token, { lowerIsMinor = false } = {}) {
     }
     m = part.match(/^([A-H])([#b]?)(.*)$/);
     if (m && QUALITY.test(m[3])) return { root: m[1] + m[2], rest: m[3] };
-    m = part.match(/^([a-h])([#b]?)([0-9]*)$/);
+    m = part.match(/^([a-h])([#b]?)m?([0-9]*)$/);
     return m ? { root: m[1].toUpperCase() + m[2], rest: m[3], isMinor: true } : null;
   };
   const main = read(head);
@@ -480,7 +589,8 @@ function chord(token, { lowerIsMinor = false } = {}) {
   const bass = basses.map(part => (/^[0-9]+$/.test(part) ? part : read(part)));
   if (bass.some(part => part === null)) return null;
   const minor = main.isMinor && (!main.isSolfege || lowerIsMinor) ? 'm' : '';
-  return main.root + minor + main.rest + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
+  // "CM" is C, and "CM7" another chord.
+  return main.root + minor + (main.rest === 'M' ? '' : main.rest) + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
 }
 
 /**
@@ -489,8 +599,15 @@ function chord(token, { lowerIsMinor = false } = {}) {
  * also a word, and is a chord only above lyrics and out at a column.
  */
 function chordLine(line, next = '', options = {}) {
-  const label = line.match(/^\s*((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*:?\s+(?=\S)/i);
-  const body = label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line;
+  let label = line.match(/^\s*[[(]?((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*[\])]?\s*:?\s+(?=\S)/i), isPart = false;
+  if (!label) {
+    // "Refren: G D Em": the chords of a part, beside its name.
+    const head = heading(line);
+    if (head?.kind && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
+  }
+  // "Re min   Sol": one chord in two words, of the same width.
+  const body = (label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line)
+    .replace(/(?<![\p{L}\d#])((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?) (min|maj)(?:or)?(?!\p{L})/giu, (all, root, kind) => (root + (/^min/i.test(kind) ? 'm' : '')).padEnd(all.length));
   const chords = [];
   let repeat = 1;
   for (const m of body.matchAll(/[^\s|]+/g)) {
@@ -501,19 +618,21 @@ function chordLine(line, next = '', options = {}) {
     if (/^(?:7|4|6|9)$/.test(m[0]) && chords.length) { chords.push({ sym: chords.at(-1).sym.match(/^[A-H][#b]?m?/)[0] + m[0], pos: m.index, raw: m[0] }); continue; }
     // "D-A-E": three chords, one token.
     let at = m.index;
-    for (const part of m[0].split(/(?<=[A-Ha-h0-9m#b)])[-–](?=[A-Ha-h])|,/)) {
-      const from = body.indexOf(part, at), sym = part && chord(part.replace(/^[(:]+|[),:]+$/g, ''), options);
+    for (const part of m[0].split(/(?<=[A-Ha-h0-9mM#b)])[-–](?=[A-Ha-h])|,/)) {
+      const from = body.indexOf(part, at), sym = part && chord(part.replace(/^[(:]+|[),:.]+$|(?<=\w)\/+$/g, ''), options);
       if (!part) continue;
       if (!sym) return null;
       chords.push({ sym, pos: from, raw: part });
       at = from + part.length;
     }
   }
-  if (!chords.length) return null;
-  const looksLikeWords = chords.every(c => /^(?:[a-h]|[AE]|Am|La|Mi|Re|Si|la|mi|re|si|do|sol|fa)$/.test(c.raw));
+  // "Amin" is what a Romanian song ends with, and A minor nowhere.
+  if (!chords.length || chords.every(c => /^\W*amin\W*$/i.test(c.raw))) return null;
+  const looksLikeWords = chords.every(c => /^(?:[a-h]m?|[AE]|Am|La|Mi|Re|Si|la|mi|re|si|do|sol|fa)$/.test(c.raw));
   if (chords.length < 2 && looksLikeWords && !(next.trim() && !chordTokensOnly(next) && (line.length - line.trimStart().length > 0 || line.trim().length < 4))) return null;
   // "La mi" as a line of lyrics: solfège words in lower-case prose.
-  return { chords: chords.map(({ sym, pos }) => ({ sym, pos })), label: label ? label[1] : '', repeat };
+  if (isPart && chords.length < 2) return null;
+  return { chords: chords.map(({ sym, pos }) => ({ sym, pos })), label: label ? label[1] : '', isPart, repeat };
 }
 
 const chordTokensOnly = line => line.trim().split(/\s+/).every(token => chord(token));
@@ -532,12 +651,18 @@ function chart(text) {
   for (let i = 0; i < raw.length; i++) {
     const found = raw[i].trim() ? chordLine(raw[i], raw[i + 1] ?? '', options) : null;
     if (!found) { out.push({ text: raw[i] }); continue; }
-    if (found.label) out.push({ text: '' }, { text: `${found.label}:` });
-    const next = raw[i + 1] ?? '';
-    const isOverWords = next.trim() && !chordLine(next, raw[i + 2] ?? '') && !found.label;
+    if (found.isPart) out.push({ text: '' }, { text: found.label });
+    else if (found.label) out.push({ text: '' }, { text: `${found.label}${found.repeat > 1 ? ` x${found.repeat}` : ''}:` });
+    const next = raw[i + 1] ?? '', isAlone = found.label && !found.isPart;
+    // "R: Un rând" has its words behind the heading, and the chords stand above them.
+    const head = heading(next), isOverWords = next.trim() && !chordLine(next, raw[i + 2] ?? '') && !isAlone && !(head?.kind && !head.rest);
     if (isOverWords) { out.push({ text: next, chords: found.chords }); i++; }
-    else out.push({ text: '', chords: found.chords.map((c, k) => ({ ...c, pos: k })) });
-    if (found.label) out.push({ text: '' });
+    else {
+      // "2x Em G D A", played and not sung: written out.
+      const times = isAlone ? 1 : Math.min(found.repeat, 8);
+      out.push({ text: '', chords: Array.from({ length: times }, () => found.chords).flat().map((c, k) => ({ ...c, pos: k })) });
+    }
+    if (isAlone) out.push({ text: '' });
   }
   return out;
 }
@@ -757,6 +882,9 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
 /** The site refuses, or asks for a person: nothing here tries to get past it. */
 class Refused extends Error {}
 
+/** For a page of a list: one that cannot be had is reported, and the others are read. */
+const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
+
 class Client {
   constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
     Object.assign(this, { delay: Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, last: 0, requests: 0 });
@@ -827,7 +955,7 @@ async function viaCurl(url) {
   const at = out.lastIndexOf(mark), [status, wait] = out.subarray(at + mark.length).toString().split(' ');
   return { status: +status, body: new Uint8Array(out.subarray(0, at)), retryAfter: +wait || 0 };
 }
-return { Refused, Client };
+return { Refused, unlessRefused, Client };
 })();
 
 modules['lib/library.mjs'] = (() => {
@@ -901,7 +1029,7 @@ const { fileName } = modules['lib/library.mjs'];
  * → the report that is also written as _completeness.json.
  */
 async function run(site, { client, library, options = {}, say = () => {}, control = null }) {
-  const totals = {}, seen = {}, failed = [], empty = [], limit = +(options.limit ?? Infinity);
+  const totals = {}, seen = {}, failed = [], empty = [], incomplete = [], limit = +(options.limit ?? Infinity);
   let read = 0, skipped = 0, stopped = null;
   const items = options.ids ? String(options.ids).split(',').map(id => site.one(id.trim(), options)) : site.list(client, options);
   try {
@@ -917,6 +1045,7 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
       try {
         const result = await site.read(client, item, options);
         if (result) await save(result, item.key); else empty.push(item.key);
+        if (result?.incomplete) incomplete.push(`${item.key}: ${result.incomplete}`);
       } catch (error) {
         if (error instanceof Refused || isFull(error)) throw error;
         failed.push(`${item.key}: ${error.message}`);
@@ -927,15 +1056,17 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
       if (read >= limit) break;
     }
   } catch (error) {
-    if (!(error instanceof Refused) && !isFull(error)) throw error;
+    // Whatever it was, what was read until then is in the report.
     stopped = error.message;
   }
 
   async function save({ document, folder, name, files = [] }, key) {
     await library.save(key, document, folder, name);
+    // By the name the song has got: two songs of one title are two files.
+    const own = library.known.get(String(key)).path.split('/').pop().replace(/\.\w+$/, '');
     for (const file of files) {
       const bytes = await client.bytes(file.url);
-      if (bytes) await library.disk.write([...file.folder.split('/'), file.name].map(fileName).join('/'), bytes);
+      if (bytes) await library.disk.write([...file.folder.split('/').map(fileName), own + file.extension].join('/'), bytes);
       else failed.push(file.url);
     }
   }
@@ -943,9 +1074,13 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
   const listed = Object.fromEntries(Object.entries(seen).map(([of, keys]) => [of, keys.size]));
   const isWhole = !options.ids && limit === Infinity && !stopped;
   const missing = isWhole ? Object.entries(totals).filter(([of, total]) => (listed[of] ?? 0) < total).map(([of, total]) => `${of}: ${listed[of] ?? 0} of ${total}`) : [];
+  // Nothing is deleted: a song that is gone from the site may be one that is sung.
+  const isAll = isWhole && !failed.length && !(site.narrows ?? []).some(name => options[name]);
+  const listedKeys = new Set(Object.values(seen).flatMap(keys => [...keys]));
+  const notListed = isAll ? [...library.known].filter(([id]) => !listedKeys.has(id)).map(([id, { path }]) => ({ id, path })) : [];
   const report = {
     date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
-    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, missing, stopped,
+    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
   };
   await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
   return report;
@@ -957,7 +1092,8 @@ const isFull = error => error.code === 'ENOSPC' || error.name === 'QuotaExceeded
 function summary(report) {
   return [
     `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
-    ...report.missing.map(line => `not all listed: ${line}`), ...report.failed.slice(0, 10), ...(report.stopped ? [report.stopped] : []),
+    ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
+    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
   ];
 }
 return { run, summary };

@@ -321,6 +321,10 @@ const FOLDERS = {
 const OMITTED = new Set(('40:17:21 40:18:11 40:23:14 41:7:16 41:9:44 41:9:46 41:11:26 41:15:28 42:17:36 42:23:17 43:5:4 44:8:37 44:15:34 44:24:7 44:28:29 '
   + '45:16:24').split(' '));
 
+/** Chapters every edition has of each of the 66 books, whatever its numbering (Joel 3 or 4, Malachi 3 or 4). */
+const CHAPTERS = ('50 40 27 36 34 24 21 4 31 24 22 25 29 36 10 13 10 42 150 31 12 8 66 52 5 48 12 14 3 9 1 4 7 3 3 3 2 14 3 '
+  + '28 16 24 21 28 16 16 13 6 6 4 4 5 3 6 4 3 1 13 5 5 3 5 1 1 1 22').split(' ').map(Number);
+
 const two = n => String(n).padStart(2, '0'), three = n => String(n).padStart(3, '0');
 
 // ── The catalogue in the site's script ──────────────────────────────────────
@@ -404,6 +408,20 @@ function about(html) {
   const text = part => romanian(entities(part.replace(/<br\s*\/?>|<\/(?:p|div|li|h\d|tr|blockquote)>/gi, '\n').replace(/<[^>]+>/g, '')))
     .replace(/[^\S\n]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
   const facts = html.match(/<table[\s\S]*?<\/table>|<blockquote[\s\S]*?<\/blockquote>/i)?.[0] ?? '';
+  if (!facts) {
+    // Written among the rest: "Copyright: …" on a line of its own.
+    const others = text(html).split('\n').filter(line => {
+      const [, label, value] = line.match(/^([^:]{3,30}?)\s*:\s*(\S.*)$/) ?? [];
+      const found = label && Object.keys(LABELS).find(key => key !== 'other' && LABELS[key].test(label));
+      if (found) out[found] ||= value.trim();
+      return !found;
+    });
+    out.languageName = out.languageName.slice(0, 40);
+    out.foreword = others.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    // "Biblia … (2007) - Copyright: X", "… is a registered copyright of X."
+    out.copyright ||= (out.foreword.match(/\bcopyright\s*:\s*([^\n]{3,120})/i) ?? out.foreword.match(/\bcopyright\s+(?:©\s*)?(?:of|by)\s+([^\n.;(]{3,120})/i))?.[1].trim() ?? '';
+    return out;
+  }
   const rows = /^<table/i.test(facts)
     ? [...facts.matchAll(/<tr[^>]*>([\s\S]*?)<\/tr>/gi)].map(m => [...m[1].matchAll(/<t[dh][^>]*>([\s\S]*?)<\/t[dh]>/gi)].map(c => text(c[1])))
     : text(facts).split('\n').map(line => line.match(/^([^:]{3,30}):\s*(.*)$/)?.slice(1) ?? [null, line]);
@@ -436,8 +454,9 @@ const ONE_CHAPTER = [31, 57, 63, 64, 65];
 function targets(value, short) {
   const name = book => short[book - 1] || `Book ${book}`;
   let last = 0;
-  return value.split(';').map(part => part.trim()).filter(Boolean).map(part => {
+  return value.split(';').map(part => part.replace(/[[\](){}]/g, '').replace(/^[\s:]+/, '').trim()).filter(Boolean).map(part => {
     const [book, ...rest] = part.split(':');
+    if (rest.length && !/^\s*\d+\s*$/.test(book)) return part;
     if (rest.length) { last = +book; return `${name(last)} ${rest.join(':')}`; }
     if (!last || !/^\d/.test(part)) return part;
     return ONE_CHAPTER.includes(last) && ONE_CHAPTER.includes(+part) ? `${name(+part)} 1` : `${name(last)} ${part}`;
@@ -447,7 +466,9 @@ function targets(value, short) {
 /** The answers for one book (its verses, and its headings and notes) → the book as the app reads it. */
 function book(site, verses, extras, { language, names, short, references = short }) {
   const isRomanian = language === 'ro', fix = text => (isRomanian ? romanian(text) : text);
-  const clean = html => fix(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ').trim();
+  const clean = html => fix(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
+    // Marks of the notation the text comes from, "xt Lc. 21:38xt*".
+    .replace(/(?<!\p{L})xt (.*?)\s*xt\*/gu, '$1').trim();
   const chapters = new Map(), flags = { hasStrong: false, hasWoc: false, verses: 0, gaps: [] };
   const beside = new Map();                                 // what belongs to each verse
   let title = '';
@@ -472,22 +493,29 @@ function book(site, verses, extras, { language, names, short, references = short
     if (read.hasStrong) flags.hasStrong = true;
     if (read.gloss) out.gloss = fix(read.gloss);
 
-    const notes = [], crossReferences = [];
+    const notes = [], ofHeadings = [], crossReferences = [];
     for (const { kind, index, value } of (beside.get(key) ?? []).sort((a, b) => a.index - b.index)) {
       if (kind === 'x' || kind === 'xt') { const list = targets(value, references); if (list.length) crossReferences.push({ label: kind === 'xt' ? '§' : String(index), targets: list }); continue; }
       let text = clean(value);
       if (kind === 't') {
         // A heading with its footnote still in it, in the notation of the source.
-        const [heading, ...rest] = text.split(/\s*\bf \+ fr [\d:.]+ ft /);
-        if (rest.length) notes.push(rest.join(' '));
-        text = heading.replace(/[*%^]/g, '').replace(/\s+/g, ' ').trim();
-        if (text) into.headings.push({ beforeVerse: number, level: level(text), text });
+        const [heading, ...rest] = text.split(/\s*f \+ fr [\d:.]+ ft /);
+        if (rest.length) ofHeadings.push(rest.join(' ').replace(/\s*f\*\s*$/, ''));
+        // "Un titlu qa Alef": the letter that the verses below begin with.
+        for (const part of heading.replace(/[*%^]/g, '').split(/(?:^|\s)qa\s+(?=\p{Lu})/u)) {
+          text = part.replace(/\s+/g, ' ').trim();
+          if (text) into.headings.push({ beforeVerse: number, level: level(text), text });
+        }
       } else if (text) notes.push(text);
     }
+    const own = notes.length;
+    notes.push(...ofHeadings);
     if (notes.length) out.footnotes = notes.map((text, i) => ({ marker: i < 26 ? String.fromCharCode(97 + i) : String(i + 1), text }));
     if (crossReferences.length) out.crossReferences = crossReferences;
     const extensions = {};
-    if (notes.length && read.notes.length === notes.length) extensions.notesAt = read.notes;
+    if (own && read.notes.length === own) extensions.notesAt = read.notes;
+    const numbered = crossReferences.filter(reference => reference.label !== '§').length;
+    if (numbered && read.references.length === numbered) extensions.referencesAt = read.references;
     if (Object.keys(extensions).length) out._extensions = extensions;
     into.verses.push(out);
   }
@@ -510,7 +538,7 @@ function book(site, verses, extras, { language, names, short, references = short
     book: {
       number: NUMBER[site] ?? site, name: names[index] || title || english, nameEnglish: english,
       abbreviation: short[index] || ENGLISH_SHORT[index] || `B${site}`, abbreviationEnglish: ENGLISH_SHORT[index] ?? (site === 83 ? '2Esd' : `B${site}`),
-      testament: site <= 39 ? 'OT' : site <= 66 ? 'NT' : 'DC', expectedChapters: all.filter(c => c.number > 0).length,
+      testament: site <= 39 ? 'OT' : site <= 66 ? 'NT' : 'DC', expectedChapters: Math.max(CHAPTERS[index] ?? 0, all.filter(c => c.number > 0).length),
       chapters: all.map(({ headings, ...chapter }) => ({ ...chapter, ...(headings.length && { headings }) })),
       _extensions: { ...(site > 66 && { siteNumber: site }), ...(title && { title }) },
     },
@@ -526,8 +554,15 @@ function script(text) {
 function translation(entry, { title = '', article = '' }, books, onSite = null) {
   const told = about(article), sample = books[0].book.chapters[0].verses.slice(0, 8).map(v => v.text).join(' ');
   const language = script(sample) || entry.language, code = entry.code === 'vdcc' ? 'EDC100' : entry.code.toUpperCase();
-  const name = title || entry.name || code, sum = pick => books.reduce((n, b) => n + pick(b), 0);
+  const name = title || entry.name || `${LANGUAGES[language] ?? language} (${code})`, sum = pick => books.reduce((n, b) => n + pick(b), 0);
   const past = new Set(books.map(b => b.book).filter(b => b.testament === 'DC').map(b => b.number));
+  // Which are missing of what every edition has; one with the New Testament
+  // alone is not told that it has no Old one.
+  const have = new Map(books.map(b => [ENGLISH.indexOf(b.book.nameEnglish), new Set(b.book.chapters.map(c => c.number))]));
+  const parts = [[0, 39], [39, 66]].filter(([from, to]) => [...have.keys()].some(i => i >= from && i < to));
+  const wanted = parts.flatMap(([from, to]) => Array.from({ length: to - from }, (_, i) => from + i));
+  const missingBooks = wanted.filter(i => !have.has(i)).map(i => ENGLISH[i]);
+  const missingChapters = wanted.filter(i => have.has(i)).flatMap(i => Array.from({ length: CHAPTERS[i] }, (_, k) => k + 1).filter(n => !have.get(i).has(n)).map(n => `${ENGLISH_SHORT[i]} ${n}`));
   const year = text => +(text?.match(/\((1\d{3}|20\d{2})\b/)?.[1] ?? 0) || null;
   return {
     schemaVersion: '1.0.0', format: 'TopPresenter Bible',
@@ -542,7 +577,8 @@ function translation(entry, { title = '', article = '' }, books, onSite = null) 
     exportInfo: {
       source: 'eBiblia.ro', exportDate: new Date().toISOString(), exporterVersion: VERSION, totalBooks: books.length,
       totalChapters: sum(b => b.book.chapters.length), totalVerses: sum(b => b.book.chapters.reduce((n, c) => n + c.verses.length, 0)),
-      ...(onSite !== null && { versesOnSite: onSite }), ...(books.some(b => b.flags.gaps.length) && { gaps: books.flatMap(b => b.flags.gaps) }),
+      ...(onSite !== null && { versesOnSite: onSite }), ...(missingBooks.length && { missingBooks }), ...(missingChapters.length && { missingChapters }),
+      ...(books.some(b => b.flags.gaps.length) && { gaps: books.flatMap(b => b.flags.gaps) }),
     },
     books: books.map(b => b.book), _extensions: { ebiblia: { id: entry.code } },
   };
@@ -558,7 +594,7 @@ async function ask(client, path) {
   }
   throw failure;
 }
-const askJSON = async (client, path) => JSON.parse(await ask(client, path) || '{}');
+const askJSON = async (client, path, none = {}) => JSON.parse(await ask(client, path) || 'null') ?? none;
 
 let known = null;
 async function load(client) {
@@ -571,6 +607,7 @@ async function load(client) {
 
 const site = {
   name: 'ebiblia.ro', folder: 'Bibles/ebiblia.ro', delay: 1000,
+  narrows: ['language'],
   options: { language: 'only translations in these languages: ro,en,…', unpublished: 'also the ones the site does not list for its readers' },
   id: document => document._extensions?.ebiblia?.id ?? (document.exportInfo?.source === 'eBiblia.ro' ? ({ edc100: 'vdcc' })[document.translation?.code?.toLowerCase()] ?? document.translation?.code?.toLowerCase() : null),
 
@@ -597,23 +634,32 @@ const site = {
     const { translations, names, titles } = await load(client), entry = translations[code];
     if (!entry) throw new Error('no such translation');
     const { language } = entry;
-    const keys = await askJSON(client, `nkeys/eb${code}:*:001:001/`);
+    // By their second verses too: a book whose first one is missing was not asked for.
+    const keys = [...await askJSON(client, `nkeys/eb${code}:*:001:001/`, []), ...await askJSON(client, `nkeys/eb${code}:*:001:002/`, [])];
     const numbers = [...new Set(keys.map(key => +key.slice(0, 2)))].sort((a, b) => a - b);
     const options = { language, names: booksOf(names, code, language), short: booksOf(names, code, language, 'S'), references: names.SBOOKS };
-    const books = [];
+    const books = [], unanswered = [];
     for (const site of numbers) {
       // A request that fails ends the translation: half a Bible is not written.
-      const verses = await askJSON(client, `range/eb${code}:${two(site)}:*/`), extras = await askJSON(client, `range/eb${code}-res:${two(site)}:*/`);
-      const read = book(site, verses, extras, options);
-      if (read) books.push(read);
+      const verses = await askJSON(client, `range/eb${code}:${two(site)}:*/`), extras = await askJSON(client, `range/eb${code}-res:${two(site)}:*/`, null);
+      if (extras === null) unanswered.push(ENGLISH_SHORT[site - 1] ?? site);
+      const read = book(site, verses, extras ?? {}, options);
+      if (!read) throw new Error(`book ${site} is listed and came without verses`);
+      books.push({ ...read, hasExtras: Object.keys(extras ?? {}).length > 0 });
     }
     if (!books.length) return null;
     const article = await ask(client, `get/ebart:b:${code}`), onSite = +(await ask(client, `count/eb${code}:*`)) || null;
     const document = translation(entry, { title: titles[code], article: article ?? '' }, books, onSite);
     const read = books.reduce((n, b) => n + b.flags.verses, 0);
-    if (onSite && read < onSite) client.log(`${code}: ${read} of ${onSite} verses`);
+    // The others have headings or notes: these were not answered, or have none.
+    const without = books.some(b => b.hasExtras) ? books.filter(b => !b.hasExtras).map(b => b.book.nameEnglish) : [];
+    if (without.length) document.exportInfo.withoutNotes = without;
+    const incomplete = [
+      onSite && read < onSite ? `${read} of ${onSite} verses` : '',
+      unanswered.length ? `headings and notes not answered for ${unanswered.length === numbers.length ? 'any book' : unanswered.join(', ')}` : '',
+    ].filter(Boolean).join('; ');
     const { name, code: shown } = document.translation;
-    return { document, folder: FOLDERS[document.translation.language] ?? document.translation.language, name: name.toUpperCase() === shown ? shown : `${shown} — ${name}` };
+    return { document, incomplete, folder: FOLDERS[document.translation.language] ?? document.translation.language, name: name.toUpperCase() === shown ? shown : `${shown} — ${name}` };
   },
 };
 return { default: site, literal, catalogue, about, targets, book, script, translation };
@@ -628,6 +674,9 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
 
 /** The site refuses, or asks for a person: nothing here tries to get past it. */
 class Refused extends Error {}
+
+/** For a page of a list: one that cannot be had is reported, and the others are read. */
+const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
 
 class Client {
   constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
@@ -699,7 +748,7 @@ async function viaCurl(url) {
   const at = out.lastIndexOf(mark), [status, wait] = out.subarray(at + mark.length).toString().split(' ');
   return { status: +status, body: new Uint8Array(out.subarray(0, at)), retryAfter: +wait || 0 };
 }
-return { Refused, Client };
+return { Refused, unlessRefused, Client };
 })();
 
 modules['lib/library.mjs'] = (() => {
@@ -773,7 +822,7 @@ const { fileName } = modules['lib/library.mjs'];
  * → the report that is also written as _completeness.json.
  */
 async function run(site, { client, library, options = {}, say = () => {}, control = null }) {
-  const totals = {}, seen = {}, failed = [], empty = [], limit = +(options.limit ?? Infinity);
+  const totals = {}, seen = {}, failed = [], empty = [], incomplete = [], limit = +(options.limit ?? Infinity);
   let read = 0, skipped = 0, stopped = null;
   const items = options.ids ? String(options.ids).split(',').map(id => site.one(id.trim(), options)) : site.list(client, options);
   try {
@@ -789,6 +838,7 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
       try {
         const result = await site.read(client, item, options);
         if (result) await save(result, item.key); else empty.push(item.key);
+        if (result?.incomplete) incomplete.push(`${item.key}: ${result.incomplete}`);
       } catch (error) {
         if (error instanceof Refused || isFull(error)) throw error;
         failed.push(`${item.key}: ${error.message}`);
@@ -799,15 +849,17 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
       if (read >= limit) break;
     }
   } catch (error) {
-    if (!(error instanceof Refused) && !isFull(error)) throw error;
+    // Whatever it was, what was read until then is in the report.
     stopped = error.message;
   }
 
   async function save({ document, folder, name, files = [] }, key) {
     await library.save(key, document, folder, name);
+    // By the name the song has got: two songs of one title are two files.
+    const own = library.known.get(String(key)).path.split('/').pop().replace(/\.\w+$/, '');
     for (const file of files) {
       const bytes = await client.bytes(file.url);
-      if (bytes) await library.disk.write([...file.folder.split('/'), file.name].map(fileName).join('/'), bytes);
+      if (bytes) await library.disk.write([...file.folder.split('/').map(fileName), own + file.extension].join('/'), bytes);
       else failed.push(file.url);
     }
   }
@@ -815,9 +867,13 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
   const listed = Object.fromEntries(Object.entries(seen).map(([of, keys]) => [of, keys.size]));
   const isWhole = !options.ids && limit === Infinity && !stopped;
   const missing = isWhole ? Object.entries(totals).filter(([of, total]) => (listed[of] ?? 0) < total).map(([of, total]) => `${of}: ${listed[of] ?? 0} of ${total}`) : [];
+  // Nothing is deleted: a song that is gone from the site may be one that is sung.
+  const isAll = isWhole && !failed.length && !(site.narrows ?? []).some(name => options[name]);
+  const listedKeys = new Set(Object.values(seen).flatMap(keys => [...keys]));
+  const notListed = isAll ? [...library.known].filter(([id]) => !listedKeys.has(id)).map(([id, { path }]) => ({ id, path })) : [];
   const report = {
     date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
-    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, missing, stopped,
+    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
   };
   await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
   return report;
@@ -829,7 +885,8 @@ const isFull = error => error.code === 'ENOSPC' || error.name === 'QuotaExceeded
 function summary(report) {
   return [
     `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
-    ...report.missing.map(line => `not all listed: ${line}`), ...report.failed.slice(0, 10), ...(report.stopped ? [report.stopped] : []),
+    ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
+    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
   ];
 }
 return { run, summary };

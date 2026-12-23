@@ -1,6 +1,6 @@
 // Chord charts written as text: a line of chords above its line of lyrics.
 
-import { textLines } from './song-text.mjs';
+import { heading, textLines } from './song-text.mjs';
 
 const SOLFEGE = { do: 'C', re: 'D', mi: 'E', fa: 'F', sol: 'G', la: 'A', si: 'B' };
 const QUALITY = /^(?:maj|min|sus|add|dim|aug|omit|no|m|M|[0-9]|[#b♯♭+\-°øΔ△()])*$/;
@@ -22,7 +22,7 @@ export function chord(token, { lowerIsMinor = false } = {}) {
     }
     m = part.match(/^([A-H])([#b]?)(.*)$/);
     if (m && QUALITY.test(m[3])) return { root: m[1] + m[2], rest: m[3] };
-    m = part.match(/^([a-h])([#b]?)([0-9]*)$/);
+    m = part.match(/^([a-h])([#b]?)m?([0-9]*)$/);
     return m ? { root: m[1].toUpperCase() + m[2], rest: m[3], isMinor: true } : null;
   };
   const main = read(head);
@@ -30,7 +30,8 @@ export function chord(token, { lowerIsMinor = false } = {}) {
   const bass = basses.map(part => (/^[0-9]+$/.test(part) ? part : read(part)));
   if (bass.some(part => part === null)) return null;
   const minor = main.isMinor && (!main.isSolfege || lowerIsMinor) ? 'm' : '';
-  return main.root + minor + main.rest + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
+  // "CM" is C, and "CM7" another chord.
+  return main.root + minor + (main.rest === 'M' ? '' : main.rest) + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
 }
 
 /**
@@ -39,8 +40,15 @@ export function chord(token, { lowerIsMinor = false } = {}) {
  * also a word, and is a chord only above lyrics and out at a column.
  */
 export function chordLine(line, next = '', options = {}) {
-  const label = line.match(/^\s*((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*:?\s+(?=\S)/i);
-  const body = label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line;
+  let label = line.match(/^\s*[[(]?((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*[\])]?\s*:?\s+(?=\S)/i), isPart = false;
+  if (!label) {
+    // "Refren: G D Em": the chords of a part, beside its name.
+    const head = heading(line);
+    if (head?.kind && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
+  }
+  // "Re min   Sol": one chord in two words, of the same width.
+  const body = (label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line)
+    .replace(/(?<![\p{L}\d#])((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?) (min|maj)(?:or)?(?!\p{L})/giu, (all, root, kind) => (root + (/^min/i.test(kind) ? 'm' : '')).padEnd(all.length));
   const chords = [];
   let repeat = 1;
   for (const m of body.matchAll(/[^\s|]+/g)) {
@@ -51,19 +59,21 @@ export function chordLine(line, next = '', options = {}) {
     if (/^(?:7|4|6|9)$/.test(m[0]) && chords.length) { chords.push({ sym: chords.at(-1).sym.match(/^[A-H][#b]?m?/)[0] + m[0], pos: m.index, raw: m[0] }); continue; }
     // "D-A-E": three chords, one token.
     let at = m.index;
-    for (const part of m[0].split(/(?<=[A-Ha-h0-9m#b)])[-–](?=[A-Ha-h])|,/)) {
-      const from = body.indexOf(part, at), sym = part && chord(part.replace(/^[(:]+|[),:]+$/g, ''), options);
+    for (const part of m[0].split(/(?<=[A-Ha-h0-9mM#b)])[-–](?=[A-Ha-h])|,/)) {
+      const from = body.indexOf(part, at), sym = part && chord(part.replace(/^[(:]+|[),:.]+$|(?<=\w)\/+$/g, ''), options);
       if (!part) continue;
       if (!sym) return null;
       chords.push({ sym, pos: from, raw: part });
       at = from + part.length;
     }
   }
-  if (!chords.length) return null;
-  const looksLikeWords = chords.every(c => /^(?:[a-h]|[AE]|Am|La|Mi|Re|Si|la|mi|re|si|do|sol|fa)$/.test(c.raw));
+  // "Amin" is what a Romanian song ends with, and A minor nowhere.
+  if (!chords.length || chords.every(c => /^\W*amin\W*$/i.test(c.raw))) return null;
+  const looksLikeWords = chords.every(c => /^(?:[a-h]m?|[AE]|Am|La|Mi|Re|Si|la|mi|re|si|do|sol|fa)$/.test(c.raw));
   if (chords.length < 2 && looksLikeWords && !(next.trim() && !chordTokensOnly(next) && (line.length - line.trimStart().length > 0 || line.trim().length < 4))) return null;
   // "La mi" as a line of lyrics: solfège words in lower-case prose.
-  return { chords: chords.map(({ sym, pos }) => ({ sym, pos })), label: label ? label[1] : '', repeat };
+  if (isPart && chords.length < 2) return null;
+  return { chords: chords.map(({ sym, pos }) => ({ sym, pos })), label: label ? label[1] : '', isPart, repeat };
 }
 
 const chordTokensOnly = line => line.trim().split(/\s+/).every(token => chord(token));
@@ -82,12 +92,18 @@ export function chart(text) {
   for (let i = 0; i < raw.length; i++) {
     const found = raw[i].trim() ? chordLine(raw[i], raw[i + 1] ?? '', options) : null;
     if (!found) { out.push({ text: raw[i] }); continue; }
-    if (found.label) out.push({ text: '' }, { text: `${found.label}:` });
-    const next = raw[i + 1] ?? '';
-    const isOverWords = next.trim() && !chordLine(next, raw[i + 2] ?? '') && !found.label;
+    if (found.isPart) out.push({ text: '' }, { text: found.label });
+    else if (found.label) out.push({ text: '' }, { text: `${found.label}${found.repeat > 1 ? ` x${found.repeat}` : ''}:` });
+    const next = raw[i + 1] ?? '', isAlone = found.label && !found.isPart;
+    // "R: Un rând" has its words behind the heading, and the chords stand above them.
+    const head = heading(next), isOverWords = next.trim() && !chordLine(next, raw[i + 2] ?? '') && !isAlone && !(head?.kind && !head.rest);
     if (isOverWords) { out.push({ text: next, chords: found.chords }); i++; }
-    else out.push({ text: '', chords: found.chords.map((c, k) => ({ ...c, pos: k })) });
-    if (found.label) out.push({ text: '' });
+    else {
+      // "2x Em G D A", played and not sung: written out.
+      const times = isAlone ? 1 : Math.min(found.repeat, 8);
+      out.push({ text: '', chords: Array.from({ length: times }, () => found.chords).flat().map((c, k) => ({ ...c, pos: k })) });
+    }
+    if (isAlone) out.push({ text: '' });
   }
   return out;
 }

@@ -1,7 +1,8 @@
 // cantaricrestine.ro: every song through the site's own API
 // (https://www.cantaricrestine.ro/documentatie-api.php).
 
-import { nameChoruses, orderLine, outline, stanzas, textLines } from '../lib/song-text.mjs';
+import { credits, nameChoruses, orderLine, outline, stanzas, textLines } from '../lib/song-text.mjs';
+import { unlessRefused } from '../lib/client.mjs';
 import { language, plain, romanian, spelledAsIn, words } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
@@ -25,11 +26,12 @@ export function name(denumire, numar, category) {
 export function song(raw) {
   const lyrics = romanian(raw.descriere ?? '');
   const { title: site, number, suffix } = name(raw.denumire, raw.numar, raw.categoria_simbol);
-  const { lines, order } = orderLine(textLines(lyrics));
+  const { lines: written, about } = credits(textLines(lyrics)), { lines, order } = orderLine(written);
   const shape = outline(nameChoruses(stanzas(lines), site), { order });
   const isEmpty = !shape.sections.length;
   if (isEmpty && !raw.url_fisier) return null;
-  const title = spelledAsIn(site, lyrics) || `Cântarea ${raw.id}`;
+  // The halves of "A - B" stand in the lyrics apart from each other.
+  const title = spelledAsIn(site, lyrics).split(/(\s+[-–]\s+)/).map(half => spelledAsIn(half, lyrics)).join('') || `Cântarea ${raw.id}`;
   // "Aleluia - Slavă Lui": a song known by its first line and by its chorus.
   const halves = title.split(/\s+[-–]\s+/).filter(part => words(part).length > 5);
   const titles = [...(halves.length > 1 ? halves : []), site].filter((t, i, all) => t !== title && all.indexOf(t) === i);
@@ -41,7 +43,7 @@ export function song(raw) {
     song: {
       title, titles, language: spoken, songNumber: number,
       songbook: book && !LISTS.has(raw.categoria_simbol) ? { name: book, number } : null,
-      themes: book && LISTS.has(raw.categoria_simbol) ? [book] : [],
+      themes: book && LISTS.has(raw.categoria_simbol) ? [book] : [], notes: about.join('\n'),
     },
     version: { language: spoken, source: raw.url },
     extra: {
@@ -62,13 +64,14 @@ const page = (options, number) => {
 
 export default {
   name: 'cantaricrestine.ro', folder: 'Songs/cantaricrestine.ro', delay: 1500,
+  narrows: ['book'],
   options: { book: 'only these books, by code: ca,cn,…', ppt: 'also the PowerPoint files; needs --book or --ids' },
   id: document => document.song?._extensions?.cantaricrestine?.id ?? null,
 
   async *list(client, options) {
     let last = 1;
     for (let number = 1; number <= last; number++) {
-      const answer = await client.json(page(options, number));
+      const answer = await client.json(page(options, number)).catch(unlessRefused);
       if (!answer?.paginatie) { yield { failed: `page ${number}` }; continue; }
       last = answer.paginatie.total_pagini ?? 1;
       if (number === 1) yield { total: +answer.paginatie.total_rezultate, of: 'songs' };
@@ -93,7 +96,7 @@ export default {
     const wantsFile = options.ppt && (options.book || options.ids) && raw.url_fisier;
     return {
       document, folder: `TopPresenter Songs/${folder}`, name: base,
-      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `PowerPoint/${folder}`, name: base + (raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt') }] : [],
+      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `PowerPoint/${folder}`, extension: raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt' }] : [],
     };
   },
 };

@@ -5,7 +5,8 @@
 // information (I:) and any verse that stands directly under one of those lines.
 
 import { chart, chordLine, key as readKey, likelyKey } from '../lib/chords.mjs';
-import { heading, nameChoruses, outline, stanzas, textLines } from '../lib/song-text.mjs';
+import { unlessRefused } from '../lib/client.mjs';
+import { credits, heading, nameChoruses, outline, stanzas, textLines } from '../lib/song-text.mjs';
 import { entities, language, plain, romanian, words } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
@@ -17,7 +18,7 @@ const literal = (html, before) => {
   const m = html.match(new RegExp(`${before}\\s*("(?:[^"\\\\]|\\\\.)*")`, 's'));
   try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
 };
-const isNoName = text => /^\W*$|^(?:album|albun|autor)?\s*(?:ne|anec)?(?:cunoscut|unoscut)\.?$|^anonim$|^f[aă]r[aă]\s+(?:alb\w*|volum)$/iu.test(text.trim());
+const isNoName = text => /^\W*$|^(?:album|albun|autor)?\s*(?:necuno\p{L}*|anecunoscut|cunoscut|unoscut)\.?$|^anonim$|^n\s*\/?\s*a\.?$|^unknown(?:\s+(?:album|author|artist))?$|^(?:album|author|artist)\s+unknown$|^f[aă]r[aă]\s+(?:alb\w*|volum)$/iu.test(text.trim());
 
 /** "I:" and "O:" lines, wherever the author put them, out of the lyrics. */
 export function separate(text) {
@@ -32,7 +33,20 @@ export function separate(text) {
     inside = null;
     lyrics.push(line);
   }
-  return { lyrics: lyrics.join('\n'), about: about.filter(Boolean), order: order.join(' ').split(/[\s,;–-]+/).filter(Boolean) };
+  // "Traducere: …" under the last verse, without an "I:".
+  const sung = credits(lyrics.map(text => ({ text })));
+  about.push(...sung.about);
+  return { lyrics: sung.lines.map(line => line.text).join('\n'), about: about.filter(Boolean), order: order.join(' ').split(/[\s,;–-]+/).filter(Boolean) };
+}
+
+const KEY_PART = /(?:^|,)\s*((?:do|re|mi|fa|sol|la|si|[A-H])\s?(?:#|b|diez|bemol)?\s+(?:major|minor))\s*[.,]?\s*(?:$|,)/i;
+const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7 };
+const ORDINAL = { primul: 1, doilea: 2, treilea: 3, patrulea: 4, cincilea: 5 };
+
+/** "Capo 3", "CAPO II", "Capodastru pe fretul 3" → the fret, or 0. */
+function capoOf(line) {
+  const m = line.match(/\bcapo\w*\W{0,3}(?:(?:pe|la|in|în|al|fret\w*|tasta|pozi[tț]ia|transpose)\s+\+?){0,3}(?:(\d{1,2})(?:st|nd|rd|th)?|([IV]{1,3})|(primul|doilea|treilea|patrulea|cincilea))(?![\p{L}\d])/iu);
+  return m ? +(m[1] ?? (m[2] ? ROMAN[m[2].toUpperCase()] : ORDINAL[m[3].toLowerCase()]) ?? 0) : 0;
 }
 
 /** What an "I:" block says of the song, by its labels; the whole of it stays in the notes. */
@@ -49,13 +63,22 @@ export function information(lines) {
     else if (/^titlu(l)? original$/.test(label)) take('original', m[2]);
     else if (/^(gama|tonalitate|tonalitatea|key|ton)$/.test(label)) take('key', readKey(m[2]));
     else if (/^capo/.test(label)) take('capo', m[2].match(/\d+/)?.[0] ?? '');
+    // "29.12.2024, Si major", "Gama Mi bemol"
+    else if (/\b(?:gama|tonalitatea?)\s+(?=(?:do|re|mi|fa|sol|la|si|[A-H])(?!\p{L}))/iu.test(line)) take('key', readKey(line.replace(/^.*?\b(?:gama|tonalitatea?)\s+/i, '')));
+    else if (!m && KEY_PART.test(line)) take('key', readKey(line.match(KEY_PART)[1]));
     else if (!m && /^(?:do|re|mi|fa|sol|la|si|[A-H])\s?(?:#|b|diez|bemol)?\s*(?:M|m|major|minor)?\s*$/i.test(line)) take('key', readKey(line));
     const number = line.match(/c[âa]ntarea\s+(?:nr\.?\s*)?(\d+)/i) ?? line.match(/\bnr\.?\s*(\d+)/i);
     if (number) take('number', number[1]);
-    const capo = line.match(/\bcapo\s*:?\s*(\d{1,2})/i);
-    if (capo) take('capo', capo[1]);
+    if (capoOf(line)) take('capo', String(capoOf(line)));
   }
   return out;
+}
+
+/** og:url repeats what was asked for ("/1504/x"); the link to share has the real one. */
+function address(html) {
+  const own = attribute(html, 'og:url'), at = own.match(/\/(cantece|acorduri)\/(\d+)\//);
+  const shared = at && html.match(new RegExp(`sharer\\.php\\?u=(${HOST.replaceAll('.', '\\.')}/${at[1]}/${at[2]}/[^"&\\s]+)`));
+  return shared?.[1] ?? own;
 }
 
 /** The parts of a page both sections have. */
@@ -73,10 +96,10 @@ function header(html) {
     const at = m[1].match(/^(?:https?:)?\/\/(www|audio)\.resursecrestine\.ro\/(?:(cantece|acorduri|partituri|powerpoint)\/)?(\d+)/);
     if (!at || (at[1] === 'www' && !at[2]) || seen.has(m[1])) continue;
     seen.add(m[1]);
-    related.push({ kind: at[2] ?? 'audio', id: at[3], url: m[1] });
+    related.push({ kind: at[1] === 'audio' ? 'audio' : at[2], id: at[3], url: m[1] });
   }
   return {
-    title: romanian(attribute(html, 'og:title')), url: attribute(html, 'og:url'),
+    title: romanian(attribute(html, 'og:title')), url: address(html),
     author: link('Autor')?.name ?? '', album: link('Album')?.name ?? '', theme: link('Tematica')?.name ?? '',
     addedBy: added ? plain(added[1]) : '', added: added ? `${added[4]}-${added[3]}-${added[2]}` : '', references, related,
     youtube: entities(html.match(/class="youtubeLinkSection"[\s\S]{0,400}?href="([^"]+)"/)?.[1] ?? ''),
@@ -85,16 +108,26 @@ function header(html) {
 
 /** "Kenneth Morris - Traducere RO" → the author, and that this is a translation. */
 function author(name) {
-  const m = name.match(/^(.*?)[\s,-]*\b(?:traducere(?:a)?|trad)\b\.?\s*(?:ro\b|rom[aâ]n[aă]\b)?\s*[:.-]?\s*(.*)$/iu);
-  return m ? { name: m[1].trim(), translator: m[2].trim(), isTranslation: true } : { name, translator: '', isTranslation: false };
+  const m = name.match(/^(.*?)[\s,(-]*(?<!\p{L})trad(?:u[cs]\p{L}*)?(?!\p{L})\.?\s*(?:ro(?!\p{L})|rom[aâ]n[aă](?!\p{L}))?\s*[:.-]?\s*(.*?)\s*\)?$/iu);
+  if (!m) return { name, translator: '', original: '', isTranslation: false };
+  // "(Traducere - RO)" says into what, and "Traducere RO - Blessings" of which song.
+  const who = m[2].replace(/^(?:ro|rom[aâ]n[aă])$/i, '').trim(), isTitle = /^[A-Za-z']{3,}$/.test(who) && /\bro\b|rom[aâ]n[aă]/i.test(name);
+  return { name: m[1].trim(), translator: isTitle ? '' : who, original: isTitle ? who : '', isTranslation: true };
 }
 
 /**
  * What people add to a title for lack of a field: "- Mi maj", "CAPO4 G",
  * "- Acorduri". Kept there, one song had as many titles as it had uploads.
  */
-export function title(text) {
+export function title(text, chords = []) {
   const out = { title: text, key: '', capo: 0 };
+  // "- D", "(Sol)": a letter can also say which version it is, so only when it
+  // is a chord of the song.
+  const tail = text.match(/^(.{3,}?)\s*(?:[-–]\s*((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?m?)|\(\s*((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?m?)\s*\))\s*$/i);
+  const own = tail && readKey(tail[2] ?? tail[3]);
+  if (own && chords.some(sym => sym.match(/^[A-H][#b]?(?:m(?!aj))?/)?.[0] === own)) { out.title = tail[1]; out.key = own; }
+  const scale = out.title.match(/^(.{3,}?)[\s,(-]+gama\s+((?:do|re|mi|fa|sol|la|si|[A-H])\s?(?:#|b|diez|bemol)?\s*(?:major|minor|maj|min|m)?)\s*\)?\s*$/i);
+  if (scale) { out.title = scale[1]; out.key ||= readKey(scale[2]); }
   let m = out.title.match(/^(.{3,}?)[\s,(-]*\bcapo\s*:?\s*(\d{1,2})\b(.*)$/i);
   if (m) { out.capo = +m[2]; out.title = m[1]; out.key = readKey(m[3].replace(/^[\s),-]+/, '').match(/^[A-H][#b]?m?(?=\s|$|\))/)?.[0] ?? ''); }
   m = out.title.match(/^(.{3,}?)\s+[-–(]\s*((?:do|re|mi|fa|sol|la|si)\s?(?:#|b|diez|bemol)?\s+(?:maj|min)\w*)\.?\)?\s*$/i);
@@ -105,7 +138,7 @@ export function title(text) {
 }
 
 function document(section, item, html, { lines, about, order, version = {} }) {
-  const page = header(html), named = title(page.title);
+  const page = header(html), named = title(page.title, lines.flatMap(l => l.chords ?? []).map(c => c.sym));
   const told = information(about);
   const who = author(isNoName(page.author) ? '' : page.author);
   let units = stanzas(lines);
@@ -113,12 +146,16 @@ function document(section, item, html, { lines, about, order, version = {} }) {
   const isCor = unit => unit.word === 'c' || unit.word === 'cor' || unit.word === 'corul';
   if (units.some(isCor) && units.some(u => u.kind === 'chorus' && !isCor(u))) {
     units = units.map(u => (isCor(u) ? { ...u, kind: 'tag', label: u.label.length > 1 ? u.label : 'Cor' } : u));
+  } else {
+    units = units.map(u => (isCor(u) && !u.label ? { ...u, label: `Cor${u.number > 1 ? ` ${u.number}` : ''}` } : u));
   }
   const shape = outline(nameChoruses(units, named.title), { order: order.length ? order : null });
   if (!shape.sections.some(s => s.lines.some(l => l.text))) return null;
 
   const text = shape.sections.flatMap(s => s.lines).map(l => l.text).join('\n');
   const original = named.title.match(/^.+?\s*\(((?!orig|melodi|pe melodi|vers|variant|acord|live|psalm|capo|instr)[^()]*\p{L}\s+\p{L}[^()]*)\)\s*$/iu);
+  // One word in brackets may as well be "(Colind)"; a translation has an original.
+  const oneWord = who.isTranslation && named.title.match(/^.+?\s*\(([A-Za-z']{5,})\)\s*$/);
   const chords = shape.sections.flatMap(s => s.lines).flatMap(l => l.chords ?? []);
   const known = version.key || told.key || named.key;
   const notes = [about.join('\n'), page.references.length ? `Referințe biblice: ${page.references.join('; ')}` : ''].filter(Boolean).join('\n\n');
@@ -128,7 +165,7 @@ function document(section, item, html, { lines, about, order, version = {} }) {
     outline: shape,
     song: {
       title: named.title || item.slug,
-      titles: [told.original, original?.[1]].filter((t, i, all) => t && all.indexOf(t) === i),
+      titles: [told.original, original?.[1], oneWord?.[1], who.original].filter((t, i, all) => t && all.indexOf(t) === i),
       language: spoken, author: who.name, authorWords: told.authorWords, authorMusic: told.authorMusic,
       authorTranslation: told.authorTranslation || who.translator,
       themes: page.theme && !/^diverse$/i.test(page.theme) ? [page.theme] : [],
@@ -166,8 +203,8 @@ export function chordsPage(item, html) {
   const version = {};
   let kept = [];
   for (const line of lyrics.split('\n')) {
-    const capo = line.match(/\bcapo\w*\D{0,8}(\d{1,2})/i), key = line.match(/^\s*(?:key|gama|tonalitate\w*|ton)\s*[:=]?\s+(.+)$/i);
-    if (capo && line.trim().length < 40) version.capo = +capo[1];
+    const capo = capoOf(line), key = line.match(/^\s*(?:key|gama|tonalitate\w*|ton)\s*[:=]?\s+(.+)$/i);
+    if (capo && line.trim().length < 40) version.capo = capo;
     if (key && readKey(key[1])) version.key = readKey(key[1]);
     const isAbout = (capo && line.trim().length < 40) || (key && readKey(key[1]));
     if (!isAbout) { kept.push(line); continue; }
@@ -180,6 +217,7 @@ export function chordsPage(item, html) {
 
 export default {
   name: 'resursecrestine.ro', folder: 'Songs/resursecrestine.ro', delay: 1000,
+  narrows: ['section'],
   options: { section: 'cantece, acorduri or both (both)' },
   id: d => {
     const now = d.song?._extensions?.resursecrestine, before = d.song?._extensions?.resursecrestineAcorduri;
@@ -192,9 +230,13 @@ export default {
   async *list(client, { section = 'both' }) {
     for (const name of section === 'both' ? ['cantece', 'acorduri'] : section.split(',')) {
       let last = 1, total = 0;
-      for (let page = 1; page <= last; page++) {
-        const html = await client.text(`${HOST}/${name}/index-ultimele${page > 1 ? `/pagina/${page}` : ''}`);
-        if (html === null) { yield { failed: `${name}, page ${page}` }; continue; }
+      const again = [];
+      for (let page = 1; page <= last || again.length; page++) {
+        // The pages that did not come, once more at the end.
+        const isSecond = page > last;
+        if (isSecond) page = again.shift();
+        const html = await client.text(`${HOST}/${name}/index-ultimele${page > 1 ? `/pagina/${page}` : ''}`).catch(unlessRefused);
+        if (html === null) { if (isSecond || page === 1) yield { failed: `${name}, page ${page}` }; else again.push(page); if (isSecond) page = last; continue; }
         if (page === 1) {
           total = +(html.match(/displayResults">\s*<strong>\s*([\d.]+)/)?.[1] ?? '0').replace(/\./g, '');
           yield { total, of: name };
@@ -203,6 +245,7 @@ export default {
         for (const m of html.matchAll(new RegExp(`href="(${HOST}/${name}/(\\d+)/([^"]*))"\\s+class="listingTitleLink"`, 'g'))) {
           yield { key: `${name}-${m[2]}`, of: name, section: name, id: m[2], slug: m[3], url: m[1] };
         }
+        if (isSecond) page = last;
       }
     }
   },

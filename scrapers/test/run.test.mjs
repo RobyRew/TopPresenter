@@ -105,6 +105,32 @@ test('a run that was stopped goes on where it was', () => inFolder(async open =>
   assert.deepEqual([report.new, report.skipped], [2, 2]);
 }));
 
+test('files beside two songs of one title are two files', () => inFolder(async (open, folder) => {
+  const site = {
+    ...made(2), one: key => ({ key, of: 'songs' }),
+    read: async (client, { key }) => ({ document: song(key, 'Unu'), folder: 'a', name: 'Unu', files: [{ url: `u${key}`, folder: 'PowerPoint/a', extension: '.ppt' }] }),
+  };
+  for (const ids of ['1,2', '2']) await run(site, { client: { bytes: async url => new TextEncoder().encode(url) }, library: await open(), options: { ids } });
+  assert.deepEqual((await readdir(path.join(folder, 'PowerPoint/a'))).sort(), ['Unu (2).ppt', 'Unu.ppt']);
+  assert.equal(await readFile(path.join(folder, 'PowerPoint/a/Unu (2).ppt'), 'utf8'), 'u2');
+}));
+
+test('what the site no longer lists is named and kept', () => inFolder(async open => {
+  await run(made(5), { client: {}, library: await open() });
+  const report = await run(made(4), { client: {}, library: await open() });
+  assert.deepEqual(report.notListed.map(({ id }) => id), ['5']);
+  assert.equal((await open()).known.size, 4);
+  const some = { ...made(4), narrows: ['book'] };
+  assert.deepEqual((await run(some, { client: {}, library: await open(), options: { book: 'x' } })).notListed, [], 'one book was asked for');
+}));
+
+test('a list that breaks off still leaves a report', () => inFolder(async (open, folder) => {
+  const site = { ...made(3), async *list() { yield { key: '1', of: 'songs' }; throw new Error('500'); } };
+  const report = await run(site, { client: {}, library: await open() });
+  assert.deepEqual([report.new, report.stopped], [1, '500']);
+  assert.equal(JSON.parse(await readFile(path.join(folder, '_completeness.json'), 'utf8')).stopped, '500');
+}));
+
 test('a person can stop it between two songs', () => inFolder(async open => {
   let left = 2;
   const site = made(5), report = await run(site, { client: {}, library: await open(), control: { next: async () => left-- > 0 } });

@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { song as cantaricrestine } from '../sites/cantaricrestine.mjs';
-import { book, catalogue, targets } from '../sites/ebiblia.mjs';
+import ebiblia, { about, book, catalogue, targets, translation } from '../sites/ebiblia.mjs';
 import { page as melodia } from '../sites/melodia.mjs';
-import { chordsPage, lyricsPage } from '../sites/resursecrestine.mjs';
+import { chordsPage, lyricsPage, title as uploadTitle } from '../sites/resursecrestine.mjs';
 import { page as worshiptogether } from '../sites/worshiptogether.mjs';
 
 const text = document => Object.fromEntries(document.song.versions[0].sections.map(s => [s.id, s.lines.map(l => l.text).join(' / ')]));
@@ -95,4 +95,95 @@ test('melodia: one of the two copies of each section, with its chords', () => {
   assert.deepEqual([song.title, song.titles, version.tempo, version.timeSignature], ['Un rând (A Line)', ['A Line'], '70', '3/4']);
   assert.deepEqual(version.sections[0].lines, [{ text: 'Un rând nou', chords: [{ sym: 'F', pos: 3 }, { sym: 'Dm', pos: 8 }] }, { text: 'al doilea' }]);
   assert.equal(version.arrangement, undefined, 'the chorus is sung where the page has it, which is the order of the sections');
+});
+
+test('cantaricrestine: both halves of a title, and who wrote it', () => {
+  const { song } = cantaricrestine({ id: '2', denumire: 'Un rand nou - Refrenul campului', descriere: '1. Un rând nou\r\n\r\nRefrenul câmpului\r\n\r\n2. Alt rând\r\nTraducere: Ana Probă' });
+  assert.equal(song.title, 'Un rând nou - Refrenul câmpului');
+  assert.equal(song.notes, 'Traducere: Ana Probă');
+  assert.ok(!JSON.stringify(text({ song })).includes('Probă'));
+});
+
+test('resursecrestine: what people write in place of a field', () => {
+  const read = (body, title) => lyricsPage(item, page(`<script>window.cantecContent = ${JSON.stringify(body)};</script>`, title)).song;
+  assert.equal(read('I: 29.12. 2024, Si major.\n\n1. Un rând').versions[0].key, 'B');
+  assert.equal(read('I: Gama Mi bemol\n\n1. Un rând').versions[0].key, 'Eb');
+  assert.equal(read('I: Capodastru pe fretul 3\n\n1. Un rând').versions[0].capo, 3);
+  assert.equal(read('I: Capo II\n\n1. Un rând').versions[0].capo, 2);
+  const credited = read('1. Un rând\n\nText: Ion Exemplu\n\nMuzica: Dan Probă');
+  assert.deepEqual([credited.authorWords, credited.authorMusic, credited.versions[0].sections.length], ['Ion Exemplu', 'Dan Probă', 1]);
+  assert.equal(read('1. Un rând\n\nCor: doi trei').versions[0].sections[1].label, 'Cor');
+});
+
+test('resursecrestine: a key at the end of a title only when the chart has it', () => {
+  assert.deepEqual(uploadTitle('Un cântec - D', ['D', 'G']), { title: 'Un cântec', key: 'D', capo: 0 });
+  assert.deepEqual(uploadTitle('Un cântec (Sol)', ['G']), { title: 'Un cântec', key: 'G', capo: 0 });
+  assert.equal(uploadTitle('Un cântec (B)', ['D', 'G']).title, 'Un cântec (B)');
+  assert.deepEqual(uploadTitle('Un cântec Gama Do major', []), { title: 'Un cântec', key: 'C', capo: 0 });
+});
+
+test('resursecrestine: the address with its name, whatever was asked for', () => {
+  const html = page('<a href="https://www.facebook.com/sharer/sharer.php?u=https://www.resursecrestine.ro/cantece/5/un-cantec"></a><script>window.cantecContent = "1. Un rând";</script>').replace('/5/un-cantec">\n', '/5/x">\n');
+  assert.equal(lyricsPage(item, html).song.versions[0].source, 'https://www.resursecrestine.ro/cantece/5/un-cantec');
+});
+
+const forty = Array.from({ length: 80 }, (_, i) => `C${i + 1}`);
+
+test('ebiblia: a note in a heading, and references that are not whole', () => {
+  const read = book(43, { '43:007:053': 'Un verset* aici%' }, { '43:007:053:t1': 'Titluf + fr 7:53 ft O notă f*', '43:007:053:x1': '40:1:1', '43:007:053:f1': 'Altă notă' }, { language: 'ro', names: forty, short: forty });
+  const [chapter] = read.book.chapters, [verse] = chapter.verses;
+  assert.equal(chapter.headings[0].text, 'Titlu');
+  assert.deepEqual(verse.footnotes.map(n => n.text), ['Altă notă', 'O notă']);
+  assert.deepEqual(verse._extensions, { notesAt: [14], referencesAt: [9] });
+  assert.deepEqual(targets('[12:8:3];:66:21:5', forty), ['C12 8:3', 'C66 21:5']);
+});
+
+test('ebiblia: what a translation does not have, and facts without a table', () => {
+  const read = book(65, { '65:001:001': 'Un verset' }, {}, { language: 'ro', names: forty, short: forty });
+  const { exportInfo, translation: said } = translation({ code: 'heb', language: 'ro' }, { article: '<p>Copyright: Ion Exemplu</p><p>Un cuvânt înainte.</p>' }, [read]);
+  assert.equal(exportInfo.missingBooks.length, 26);
+  assert.ok(!exportInfo.missingChapters);
+  assert.equal(said.name, 'Română (HEB)');
+  assert.deepEqual([said.copyright, said.about], ['Ion Exemplu', 'Un cuvânt înainte.']);
+  assert.equal(about('<p>Un cuvânt: și încă unul</p>').foreword, 'Un cuvânt: și încă unul');
+});
+
+test('ebiblia: a copyright inside a sentence, and marks of another notation', () => {
+  assert.equal(about('<p>Biblia de probă (2007) - Copyright: Editura Exemplu</p>').copyright, 'Editura Exemplu');
+  assert.equal(about('<p>The Example Bible is a registered copyright of Example Press. All rights kept.</p>').copyright, 'Example Press');
+  assert.equal(about('<p>O traducere fără nimic despre drepturi</p>').copyright, '');
+  const names = Array.from({ length: 80 }, (_, i) => `Cartea ${i + 1}`);
+  const { book: read } = book(25, { '25:001:001': 'Un verset' }, { '25:001:001:t1': 'Un titlu qa Alef', '25:001:001:f1': 'Vezi xt Lc. 21:38xt* aici' }, { language: 'ro', names, short: names });
+  assert.deepEqual(read.chapters[0].headings.map(h => h.text), ['Un titlu', 'Alef']);
+  assert.deepEqual(read.chapters[0].verses[0].footnotes.map(n => n.text), ['Vezi Lc. 21:38 aici']);
+  assert.equal(read.expectedChapters, 5, 'of the book, not of what came');
+});
+
+test('ebiblia: headings and notes that were not answered are said', async () => {
+  const answers = { 'nkeys/ebx:*:001:001/': '["01:001:001"]', 'range/ebx:01:*/': '{"01:001:001":"Un verset"}', 'count/ebx:*': '1' };
+  const client = {
+    text: async url => {
+      if (url.endsWith('/app/')) return '<script src="js/app.js?1"></script>';
+      if (url.includes('app.js')) return 'app.BIBLES={x:{lang:"ro"}};app.BOOKS=["Geneza"];app.SBOOKS=["Gen"];';
+      return answers[url.split('.net/')[1]] ?? null;
+    },
+  };
+  const { incomplete } = await ebiblia.read(client, { key: 'x' });
+  assert.match(incomplete, /headings and notes not answered for any book/);
+});
+
+test('cantaricrestine: a sung order in one letter', () => {
+  const { song } = cantaricrestine({ id: '3', denumire: 'Un rand', descriere: '1. Unu\r\n\r\nR: Refren\r\n\r\n2. Doi\r\n\r\nB: Punte\r\nO: 1 R 2 R B R' });
+  assert.deepEqual(song.versions[0].arrangement, ['v1', 'c', 'v2', 'c', 'b1', 'c']);
+  assert.ok(!JSON.stringify(text({ song })).includes('O:'));
+});
+
+test('resursecrestine: translated into what, and from which song', () => {
+  const read = who => lyricsPage(item, page(`<script>window.cantecContent = "1. Un rând";</script>`).replace('Ion Exemplu - traducere Ana Probă', who)).song;
+  const said = who => { const song = read(who); return [song.author ?? '', song.authorTranslation ?? '', (song.titles ?? []).join()]; };
+  assert.deepEqual(said('Ion Exemplu (Traducere - RO)'), ['Ion Exemplu', '', '']);
+  assert.deepEqual(said('Ion Exemplu - Traducere RO - Blessings'), ['Ion Exemplu', '', 'Blessings']);
+  assert.deepEqual(said('Ion Exemplu - Traducere RO - Ana Probă'), ['Ion Exemplu', 'Ana Probă', '']);
+  const capo = line => lyricsPage(item, page(`<script>window.cantecContent = ${JSON.stringify(`I: ${line}\n\n1. Un rând`)};</script>`)).song.versions[0].capo;
+  assert.deepEqual(['Capo 4th fret.', 'Capo pe primul fret', 'Capo / Transpose +1'].map(capo), [4, 1, 1]);
 });

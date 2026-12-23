@@ -67,7 +67,7 @@ async function main() {
   // Asked for by name: an answer is owed for each one.
   const empty = options.ids ? report.withoutContent : [];
   if (empty.length) say(`no content at: ${empty.join(', ')}`);
-  return report.stopped || report.failed.length || report.missing.length || empty.length ? 1 : 0;
+  return report.stopped || report.failed.length || report.missing.length || report.incomplete.length || empty.length ? 1 : 0;
 }
 
 main().then(code => { process.exitCode = code; }, error => { console.error(error.message); process.exitCode = 1; });

@@ -7,6 +7,9 @@ const pause = ms => new Promise(done => setTimeout(done, ms));
 /** The site refuses, or asks for a person: nothing here tries to get past it. */
 export class Refused extends Error {}
 
+/** For a page of a list: one that cannot be had is reported, and the others are read. */
+export const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
+
 export class Client {
   constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
     Object.assign(this, { delay: Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, last: 0, requests: 0 });
