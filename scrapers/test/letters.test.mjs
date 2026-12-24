@@ -8,6 +8,7 @@ test('ș and ț in any language, a mark with its letter, and nothing that cannot
   assert.equal(letters('şi ţara ŞI ŢARA'), 'și țara ȘI ȚARA');
   assert.equal(letters('s\u0327i t\u0326ara a\u0306'), 'și țara ă');
   assert.equal(letters('de\u00adspre\u200b Ti\u2011am /: \u2215'), 'despre Ti-am /: /');
+  assert.equal(letters('spune: \u02bdÎn Domnul ne încredem\u02bc'), "spune: 'În Domnul ne încredem'");
   assert.equal(plain('<b>Toţi</b>&nbsp;sfin&#355;ii'), 'Toți sfinții');
 });
 

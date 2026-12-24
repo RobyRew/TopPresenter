@@ -56,7 +56,7 @@ export const letters = text => reread(String(text ?? ''))
   .replace(/[A-Za-z][\u0300-\u036f]+/g, part => part.normalize('NFC'))
   // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
   .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
-  .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bb-\u02bd\u1fef]/g, "'")
   // "glori?ed", "over?ows": two letters printed as one, which were lost.
   .replace(/(?<=\b(?:glori|satis|magni|sancti|cruci|puri|justi))\?(?=e[ds]|er)/gi, 'fi').replace(/(?<=\bover)\?(?=ow)/gi, 'fl').replace(/(?<=\ba)\?(?=ect)/gi, 'ff')
   .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
