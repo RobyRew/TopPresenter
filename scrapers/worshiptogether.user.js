@@ -104,7 +104,7 @@ function romanian(text, within = text, isBible = false) {
     // "§i" is Și where one code page had § in the place of Ş.
     .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
     // "ve?nic", "via?a": the letter was lost before the page was written. Never in an address.
-    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâî])\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
+    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâ]|î\p{L})\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
     // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
     .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
     // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.

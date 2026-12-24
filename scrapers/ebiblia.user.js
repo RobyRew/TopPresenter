@@ -105,7 +105,7 @@ function romanian(text, within = text, isBible = false) {
     // "§i" is Și where one code page had § in the place of Ş.
     .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
     // "ve?nic", "via?a": the letter was lost before the page was written. Never in an address.
-    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâî])\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
+    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâ]|î\p{L})\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
     // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
     .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
     // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
@@ -576,9 +576,15 @@ function targets(value, short) {
   });
 }
 
+/**
+ * TLRC has î for both « and »: "zice: îCare este camera?î". A verb may end in
+ * -rî ("urî", "omorî"), and no other word does today.
+ */
+const quoted = text => text.replace(/(?<!\p{L})î(?=\p{Lu}\p{Ll}|secretele)/gu, '«').replace(/(?<=[?!.,)]|ilor|[^\P{L}r])î(?!\p{L})/gu, '»');
+
 /** The answers for one book (its verses, and its headings and notes) → the book as the app reads it. */
-function book(site, verses, extras, { language, names, short, references = short }) {
-  const fix = language === 'ro' ? text => romanian(text, '', true) : letters;
+function book(site, verses, extras, { language, names, short, references = short, code = '' }) {
+  const fix = language !== 'ro' ? letters : code === 'tlrc' ? text => quoted(romanian(text, '', true)) : text => romanian(text, '', true);
   // A note may quote Hebrew in Latin letters, where ṭ and ī are what they are: `spelled` is for headings.
   const clean = (html, spelled = letters) => spelled(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
     // Marks of the notation the text comes from, "xt Lc. 21:38xt*".
@@ -752,7 +758,7 @@ const site = {
     // By their second verses too: a book whose first one is missing was not asked for.
     const keys = [...await askJSON(client, `nkeys/eb${code}:*:001:001/`, []), ...await askJSON(client, `nkeys/eb${code}:*:001:002/`, [])];
     const numbers = [...new Set(keys.map(key => +key.slice(0, 2)))].sort((a, b) => a - b);
-    const options = { language, names: booksOf(names, code, language), short: booksOf(names, code, language, 'S'), references: names.SBOOKS };
+    const options = { language, names: booksOf(names, code, language), short: booksOf(names, code, language, 'S'), references: names.SBOOKS, code };
     const books = [], unanswered = [];
     for (const site of numbers) {
       // A request that fails ends the translation: half a Bible is not written.
@@ -777,7 +783,7 @@ const site = {
     return { document, incomplete, folder: FOLDERS[document.translation.language] ?? document.translation.language, name: name.toUpperCase() === shown ? shown : `${shown} — ${name}` };
   },
 };
-return { default: site, literal, catalogue, about, targets, book, script, translation };
+return { default: site, literal, catalogue, about, targets, quoted, book, script, translation };
 })();
 
 modules['lib/client.mjs'] = (() => {

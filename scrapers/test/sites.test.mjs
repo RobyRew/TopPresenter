@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { song as cantaricrestine } from '../sites/cantaricrestine.mjs';
-import ebiblia, { about, book, catalogue, targets, translation } from '../sites/ebiblia.mjs';
+import ebiblia, { about, book, catalogue, quoted, targets, translation } from '../sites/ebiblia.mjs';
 import { page as melodia } from '../sites/melodia.mjs';
 import { chordsPage, lyricsPage, title as uploadTitle } from '../sites/resursecrestine.mjs';
 import { page as worshiptogether } from '../sites/worshiptogether.mjs';
@@ -142,6 +142,12 @@ test('ebiblia: a note in a heading, and references that are not whole', () => {
   assert.deepEqual(verse.footnotes.map(n => n.text), ['Altă notă', 'O notă']);
   assert.deepEqual(verse._extensions, { notesAt: [14], referencesAt: [9] });
   assert.deepEqual(targets('[12:8:3];:66:21:5', forty), ['C12 8:3', 'C66 21:5']);
+});
+
+test('ebiblia: the quotation marks of TLRC', () => {
+  assert.equal(quoted('zice: îCare e camera?î” Îl vor omorî și urî, ca îPetruî). îEu sunt Regele iudeilorî”! îȚi'), 'zice: «Care e camera?»” Îl vor omorî și urî, ca «Petru»). «Eu sunt Regele iudeilor»”! «Ți');
+  const verse = code => book(41, { '41:014:014': 'zice: îUnde este?î”' }, {}, { language: 'ro', names: forty, short: forty, code }).book.chapters[0].verses[0].text;
+  assert.deepEqual([verse('tlrc'), verse('vdc')], ['zice: «Unde este?»”', 'zice: îUnde este?î”']);
 });
 
 test('ebiblia: what a translation does not have, and facts without a table', () => {

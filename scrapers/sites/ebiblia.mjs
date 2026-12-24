@@ -177,9 +177,15 @@ export function targets(value, short) {
   });
 }
 
+/**
+ * TLRC has î for both « and »: "zice: îCare este camera?î". A verb may end in
+ * -rî ("urî", "omorî"), and no other word does today.
+ */
+export const quoted = text => text.replace(/(?<!\p{L})î(?=\p{Lu}\p{Ll}|secretele)/gu, '«').replace(/(?<=[?!.,)]|ilor|[^\P{L}r])î(?!\p{L})/gu, '»');
+
 /** The answers for one book (its verses, and its headings and notes) → the book as the app reads it. */
-export function book(site, verses, extras, { language, names, short, references = short }) {
-  const fix = language === 'ro' ? text => romanian(text, '', true) : letters;
+export function book(site, verses, extras, { language, names, short, references = short, code = '' }) {
+  const fix = language !== 'ro' ? letters : code === 'tlrc' ? text => quoted(romanian(text, '', true)) : text => romanian(text, '', true);
   // A note may quote Hebrew in Latin letters, where ṭ and ī are what they are: `spelled` is for headings.
   const clean = (html, spelled = letters) => spelled(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
     // Marks of the notation the text comes from, "xt Lc. 21:38xt*".
@@ -353,7 +359,7 @@ export default {
     // By their second verses too: a book whose first one is missing was not asked for.
     const keys = [...await askJSON(client, `nkeys/eb${code}:*:001:001/`, []), ...await askJSON(client, `nkeys/eb${code}:*:001:002/`, [])];
     const numbers = [...new Set(keys.map(key => +key.slice(0, 2)))].sort((a, b) => a - b);
-    const options = { language, names: booksOf(names, code, language), short: booksOf(names, code, language, 'S'), references: names.SBOOKS };
+    const options = { language, names: booksOf(names, code, language), short: booksOf(names, code, language, 'S'), references: names.SBOOKS, code };
     const books = [], unanswered = [];
     for (const site of numbers) {
       // A request that fails ends the translation: half a Bible is not written.
