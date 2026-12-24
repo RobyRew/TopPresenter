@@ -7,15 +7,15 @@
 // on every song. So are the capo tables, which the site works out from the key.
 
 import { chord, key as readKey } from '../lib/chords.mjs';
-import { elements, linkedData } from '../lib/html.mjs';
+import { elements, linkedData, withoutCode } from '../lib/html.mjs';
 import { outline, stanzas } from '../lib/song-text.mjs';
-import { entities, language, plain, romanian } from '../lib/text.mjs';
+import { entities, isRomanian, language, letters, plain, romanian } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
 const HOST = 'https://melodia.ro';
 
 /** One section's markup → lines, a chord at the letter it is written before. */
-function lines(inner) {
+function lines(inner, fix) {
   return inner.split(/<br\s*\/?>/i).map(raw => {
     let text = '', at = 0;
     const chords = [];
@@ -25,16 +25,16 @@ function lines(inner) {
       if (sym) chords.push({ sym: chord(sym) ?? sym, pos: text.length });
       at = raw.indexOf('>', end) + 1;
     }
-    text = romanian(text + entities(raw.slice(at).replace(/<[^>]+>/g, ''))).replace(/[\n\t\u00a0]/g, ' ').trimEnd();
+    text = fix(text + entities(raw.slice(at).replace(/<[^>]+>/g, ''))).replace(/[\n\t\u00a0]/g, ' ').trimEnd();
     return { text, ...(chords.length && { chords }) };
   });
 }
 
 /** Every time a section is sung is written out, and all of it twice: once for the view without chords. */
-export function units(html) {
+export function units(html, fix = letters) {
   const byKey = new Map();
   for (const element of elements(html, e => e.attributes['data-section-key'] !== undefined)) {
-    const key = element.attributes['data-section-key'], read = lines(element.inner).filter(l => l.text.trim() || l.chords);
+    const key = element.attributes['data-section-key'], read = lines(element.inner, fix).filter(l => l.text.trim() || l.chords);
     const before = byKey.get(key);
     if (!read.length || (before && (before.some(l => l.chords) || !read.some(l => l.chords)))) continue;
     byKey.set(key, read);
@@ -45,12 +45,15 @@ export function units(html) {
 
 const answer = (faq, about) => plain(faq?.mainEntity?.find(q => q.name?.toLowerCase().includes(about))?.acceptedAnswer?.text ?? '');
 
-export function page(slug, html) {
-  const shape = outline(units(html), { isSung: true });
+export function page(slug, whole) {
+  const html = withoutCode(whole);
+  // The song as a whole tells its language, not one line of it.
+  const fix = isRomanian(units(html).flatMap(unit => unit.lines).map(l => l.text).join('\n')) ? text => romanian(text, '') : letters;
+  const shape = outline(units(html, fix), { isSung: true });
   if (!shape.sections.some(s => s.lines.some(l => l.text))) return null;
   const data = linkedData(html), song = data.MusicComposition ?? {}, faq = data.FAQPage, own = elements(html, e => e.attributes['data-song-id'] !== undefined)[0]?.attributes ?? {};
   const dataset = name => elements(html, e => e.attributes[name] !== undefined)[0]?.attributes[name] ?? '';
-  const who = answer(faq, 'cine a scris'), title = romanian(entities(song.name || own['data-song-title'] || slug.replace(/-/g, ' '))).trim();
+  const who = answer(faq, 'cine a scris'), title = fix(entities(song.name || own['data-song-title'] || slug.replace(/-/g, ' '))).trim();
   const music = who.match(/Muzica:\s*([^.]+)/i)?.[1]?.trim() ?? plain(song.composer?.name ?? ''), words = who.match(/Versuri:\s*([^.]+)/i)?.[1]?.trim() ?? '';
   const text = shape.sections.flatMap(s => s.lines).map(l => l.text).join('\n'), spoken = language(text) || (typeof song.inLanguage === 'string' ? song.inLanguage.slice(0, 2) : '');
   const inside = title.match(/\(([^()]*\p{L}\s+\p{L}[^()]*)\)\s*$/u)?.[1] ?? '';
@@ -61,8 +64,8 @@ export function page(slug, html) {
   return songDocument({
     source: 'melodia.ro', outline: shape,
     song: {
-      title, titles: inside ? [inside] : [], language: spoken, authorMusic: romanian(music), authorWords: romanian(words), themes,
-      author: romanian([...new Set([music, words].filter(Boolean))].join(', ')), copyright: plain(html.match(/<span>\s*(All rights reserved[\s\S]*?)<\/span>/i)?.[1] ?? ''),
+      title, titles: inside ? [inside] : [], language: spoken, authorMusic: fix(music), authorWords: fix(words), themes,
+      author: fix([...new Set([music, words].filter(Boolean))].join(', ')), copyright: plain(html.match(/<span>\s*(All rights reserved[\s\S]*?)<\/span>/i)?.[1] ?? ''),
     },
     version: {
       language: spoken, key: readKey(typeof mobile.key === 'string' && mobile.key ? mobile.key : song.musicalKey ?? ''), tempo: dataset('data-bpm'),
@@ -79,7 +82,7 @@ export default {
   name: 'melodia.ro', folder: 'Songs/melodia.ro', delay: 1500, options: {},
   id: document => document.song?._extensions?.melodia?.slug ?? null,
   async *list(client) {
-    const xml = await client.text(`${HOST}/sitemap.xml`);
+    const xml = await client.text(`${HOST}/sitemap.xml`, { isList: true });
     const slugs = new Set([...(xml ?? '').matchAll(/<loc>\s*https?:\/\/melodia\.ro\/cantari\/([^<>?/]+?)\s*<\/loc>/gi)].map(m => entities(m[1])));
     yield { total: slugs.size, of: 'songs' };
     for (const slug of slugs) yield { key: slug, of: 'songs' };
@@ -91,8 +94,13 @@ export default {
     const slug = url.pathname.match(/^\/cantari\/([^/]+)\/?$/)?.[1];
     return slug ? this.one(decodeURIComponent(slug)) : null;
   },
-  async read(client, { key: slug }) {
-    const html = await client.text(`${HOST}/cantari/${slug}`), document = html && page(slug, html);
+  async read(client, item) {
+    const html = await client.text(`${HOST}/cantari/${item.key}`);
+    return html && this.made(item, html);
+  },
+  /** From the page as it is, asked for or open in a browser. */
+  made({ key: slug }, html) {
+    const document = page(slug, html);
     return document ? { document, folder: '', name: document.song.title } : null;
   },
 };

@@ -4,10 +4,10 @@
 // browser of a person who reads the page. Singing the songs in public needs the
 // church's own CCLI licence.
 
-import { chord } from '../lib/chords.mjs';
-import { byClass, elements } from '../lib/html.mjs';
-import { outline, stanzas } from '../lib/song-text.mjs';
-import { entities, language, plain } from '../lib/text.mjs';
+import { bars, chord } from '../lib/chords.mjs';
+import { byClass, elements, withoutCode } from '../lib/html.mjs';
+import { chartHeading, outline, stanzas } from '../lib/song-text.mjs';
+import { entities, language, letters, plain } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
 const HOST = 'https://www.worshiptogether.com';
@@ -28,7 +28,7 @@ export function facts(html) {
   return out;
 }
 
-const text = html => entities(entities(html.replace(/<[^>]+>/g, ''))).replace(/<\/?[a-z][^>]*>|<$/gi, '').replace(/[\u00a0\s]+/g, ' ');
+const text = html => letters(entities(entities(html.replace(/<[^>]+>/g, '')))).replace(/<\/?[a-z][^>]*>|<$/gi, '').replace(/[\u00a0\s]+/g, ' ');
 
 /** The lines of a chart, headings between empty ones as in any other text. */
 export function chartLines(html) {
@@ -41,11 +41,8 @@ export function chartLines(html) {
     if (!parts.some(p => p.note)) {
       // "REPEAT CHORUS", "REPITEN PUENTE": the same words again.
       const again = all.match(/^rep(?:eat|iten?|etir|ita)\s+(.+)$/i);
-      const label = (again?.[1] ?? all).replace(/^mod\.?\s*/i, '');
-      if (again || /^(?:intro|vers|verso|chorus|coro|refr|pr[eé]|bridge|puente|ponte|tag|interl|instr|ending|final|outro|vamp|turn|channel|break|coda|acorde final)/i.test(label)) {
-        out.push({ text: '' }, { text: /^acorde final$/i.test(label) ? 'Final' : label.replace(/pr[eé]\s*-\s*/i, 'Pre-') }, ...(again ? [{ text: '' }] : []));
-        continue;
-      }
+      const label = (again?.[1] ?? all).replace(/^mod\.?\s*/i, '').replace(/^acorde final$/i, 'Final'), heading = chartHeading(label);
+      if (heading) { out.push({ text: '' }, { text: label, heading }, ...(again ? [{ text: '' }] : [])); continue; }
     }
     let words = '';
     const chords = [];
@@ -59,18 +56,15 @@ export function chartLines(html) {
       words += lyric;
     }
     words = words.replace(/\s+$/, '');
-    const bars = words.trim() && words.split(/[\s|/]+/).filter(Boolean).every(token => chord(token));
-    if (bars && !chords.length) {
-      let at = 0;
-      for (const token of words.split(/[\s|]+/).filter(t => chord(t))) { chords.push({ sym: chord(token), pos: at }); at += token.length + 1; }
-      words = '';
-    }
+    const played = chords.length ? null : bars(words);
+    if (played) { chords.push(...played); words = ''; }
     out.push({ text: words, ...(chords.length && { chords }) });
   }
   return out;
 }
 
-export function page(path, html, lang) {
+export function page(path, whole, lang) {
+  const html = withoutCode(whole);
   const lines = chartLines(html);
   if (!lines.length) return null;
   const shape = outline(stanzas(lines), { names: lang === 'en' ? 'en' : lang });
@@ -103,7 +97,7 @@ export default {
   id: document => { const url = document.song?._extensions?.worshipTogether?.url; return url ? new URL(url).pathname.replace(/\/?$/, '/') : null; },
   async *list(client, options) {
     for (const lang of String(options.languages ?? 'en,es,pt').split(',').map(l => l.trim())) {
-      const xml = await client.text(`${HOST}/sitemap-${lang}.xml`);
+      const xml = await client.text(`${HOST}/sitemap-${lang}.xml`, { isList: true });
       const paths = new Set([...(xml ?? '').matchAll(/<loc>\s*https?:\/\/www\.worshiptogether\.com(\/[^<\s]+)\s*<\/loc>/g)].map(m => m[1])
         .filter(path => path.startsWith(PATHS[lang]) && path.split('/').filter(Boolean).length === PATHS[lang].split('/').filter(Boolean).length + 1));
       yield { total: paths.size, of: lang };
@@ -117,8 +111,13 @@ export default {
     const lang = languageOf(url.pathname), path = url.pathname.replace(/\/?$/, '/');
     return path.startsWith(PATHS[lang]) && path.length > PATHS[lang].length ? this.one(path) : null;
   },
-  async read(client, { key }) {
-    const html = await client.text(HOST + key), lang = languageOf(key), document = html && page(key, html, lang);
+  async read(client, item) {
+    const html = await client.text(HOST + item.key);
+    return html && this.made(item, html);
+  },
+  /** From the page as it is, asked for or open in a browser. */
+  made({ key }, html) {
+    const lang = languageOf(key), document = page(key, html, lang);
     return document ? { document, folder: lang, name: `${document.song.title} - ${document.song._extensions.worshipTogether.artists ?? ''}`.replace(/ - $/, '') } : null;
   },
 };

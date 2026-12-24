@@ -4,13 +4,17 @@ import { mkdir, readdir, readFile, rename, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 export class Folder {
-  constructor(root) { this.root = root; }
+  /** `within`: the only folders of it that are read. */
+  constructor(root, within = ['.']) { Object.assign(this, { root, within }); }
 
   async *files() {
-    await mkdir(this.root, { recursive: true });
-    for (const entry of await readdir(this.root, { recursive: true, withFileTypes: true })) {
-      const file = path.join(entry.parentPath, entry.name);
-      if (entry.isFile()) yield { path: path.relative(this.root, file).split(path.sep).join('/'), text: () => readFile(file, 'utf8') };
+    for (const part of this.within) {
+      const folder = path.join(this.root, part);
+      await mkdir(folder, { recursive: true });
+      for (const entry of await readdir(folder, { recursive: true, withFileTypes: true })) {
+        const file = path.join(entry.parentPath, entry.name);
+        if (entry.isFile()) yield { path: path.relative(this.root, file).split(path.sep).join('/'), text: () => readFile(file, 'utf8') };
+      }
     }
   }
 

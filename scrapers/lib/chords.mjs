@@ -34,6 +34,17 @@ export function chord(token, { lowerIsMinor = false } = {}) {
   return main.root + minor + (main.rest === 'M' ? '' : main.rest) + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
 }
 
+/** "| Em / / / | D/F# |", "C // G // Dsus": bars that are played → their chords one after the other, or null. */
+export function bars(text) {
+  const tokens = text.split(/[\s|]+|\/{2,}/).map(token => token.replace(/^\/+|\/+$/g, '')).filter(Boolean), found = [];
+  if (!tokens.length || !tokens.every(token => /^(?:[A-H]|[a-h]#)/.test(token) && chord(token))) return null;
+  // "Amin", "A", "E": words, unless bars are drawn around them.
+  if (!/[|/]/.test(text) && tokens.every(token => /^(?:A|E|Am|Amin)$/.test(token))) return null;
+  let at = 0;
+  for (const token of tokens) { found.push({ sym: chord(token), pos: at }); at += token.length + 1; }
+  return found;
+}
+
 /**
  * The chords of a line that holds nothing else, each at its column; null for a
  * line of lyrics. `next`: the line below. One chord alone ("a", "E", "La") is
@@ -42,9 +53,9 @@ export function chord(token, { lowerIsMinor = false } = {}) {
 export function chordLine(line, next = '', options = {}) {
   let label = line.match(/^\s*[[(]?((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*[\])]?\s*:?\s+(?=\S)/i), isPart = false;
   if (!label) {
-    // "Refren: G D Em": the chords of a part, beside its name.
+    // "Refren: G D Em", "2. G D Em": the chords of a part, beside its name.
     const head = heading(line);
-    if (head?.kind && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
+    if ((head?.kind || head?.number) && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
   }
   // "Re min   Sol": one chord in two words, of the same width.
   const body = (label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line)

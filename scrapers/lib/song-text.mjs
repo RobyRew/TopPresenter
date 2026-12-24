@@ -78,6 +78,27 @@ export function heading(line) {
   return whole({ kind, number, part, repeat, word, label: tail.trim() || word.length === 1 ? '' : text.replace(/^[[(#*\s]+|[\])\s:.]+$/g, ''), ...rest(tail) });
 }
 
+const BESIDE = new Set('half chord chords reprise freely build out up down to same as mod rap together with oh spontaneous espontaneo espontanea y and'.split(' '));
+
+/**
+ * A line that stands where a chart has its headings: "Verse 1 (Agnus Dei)",
+ * "Intro Chorus", "Half-Chorus", "Bridge |2X|" → as `heading`, with the whole of
+ * it for a label; null when it has words no heading has ("Corona de espinas").
+ * `isSure`: the site says that it is one.
+ */
+export function chartHeading(line, { isSure = false } = {}) {
+  const own = heading(line);
+  if (own?.kind && !own.rest) return own;
+  const count = /[(|]?\s*(?:(\d{1,2})\s*[x×]|[x×]\s*(\d{1,2}))\s*[)|]?(?![\p{L}\d])/iu, times = line.match(count);
+  const label = line.replace(count, ' ').replace(/\s+/g, ' ').replace(/^[\s[]+|[\]\s:.<|]+$/g, '');
+  const said = fold(label.replace(/\([^)]*\)?/g, ' ').replace(/pre[\s-]+(?=\p{L})/giu, 'pre')).match(/\p{L}+/gu) ?? [];
+  // "Final Chorus" is a chorus, "Final Chord" an ending.
+  const known = said.filter(word => word.length > 1 && KIND.has(word)), first = known.find(word => KIND.get(word) !== 'ending') ?? known[0];
+  if (!label || (!isSure && (!first || !said.every(word => (word.length > 1 && KIND.has(word)) || word.length === 1 || BESIDE.has(word))))) return null;
+  const number = label.match(/\p{L}\s*(\d{1,2})(?!\d)/u)?.[1];
+  return { kind: KIND.get(first) ?? 'other', number: number ? +number : null, part: '', repeat: +(times?.[1] ?? times?.[2] ?? 1), word: first ?? '', label, rest: '', at: line.length };
+}
+
 // ── Repeats ─────────────────────────────────────────────────────────────────
 
 const OPEN = /(?:\/{1,2}|\|{1,2}|\[)\s?:/g;
@@ -205,7 +226,7 @@ export function stanzas(lines) {
   };
   for (const line of lines) {
     if (!line.text.trim() && !line.chords?.length) { close(); continue; }
-    const head = line.text.trim() ? heading(line.text) : null;
+    const head = line.heading ?? (line.text.trim() ? heading(line.text) : null);
     const starts = head && (head.kind || !open?.lines.length || (head.number > lastNumber && head.number <= lastNumber + 3));
     if (starts) {
       close();
@@ -421,15 +442,16 @@ const CREDIT = /^\s*(?:tradus[aă]?\s+de|(?:autor(?:ul)?\s+)?(?:text|versuri|cuv
 export function credits(lines) {
   const about = [], kept = [];
   for (const line of lines) {
-    const isLink = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(line.text);
+    // Also "https: /youtu. be/…", as an editor left it: no line with an address in it is sung.
+    const isLink = /https?\s*:\s*\/|(?<!\p{L})www\.\s*\p{L}/iu.test(line.text);
     if (!isLink && !CREDIT.test(line.text)) { kept.push(line); continue; }
     // "The English version is here:" above a link.
     if (isLink && /:\s*$/.test(kept.at(-1)?.text ?? '') && !heading(kept.at(-1).text)) about.push(kept.pop().text.trim());
-    about.push(line.text.trim());
+    about.push(line.text.trim().replace(/(https?)\s*:[\s/]*(.*)$/i, (_, scheme, rest) => `${scheme}://${rest.replace(/([./?=])\s+/g, '$1')}`).replace(/^(?:\p{L}|\|)\s*:\s*(?=http)/iu, ''));
   }
   return { lines: kept, about };
 }
 
 /** Text with one line per line → lines, for sites that have no chords. */
-export const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ')
+export const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?|[\v\u2028]/g, '\n').replace(/\u00a0/g, ' ')
   .split('\n').map(text => ({ text: text.replace(/\s+$/, '') }));

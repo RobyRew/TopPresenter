@@ -42,11 +42,75 @@ function entities(text) {
   });
 }
 
-/** One line of text out of a piece of HTML. */
-const plain = html => entities(String(html ?? '').replace(/<[^>]+>/g, ' ')).replace(/[\s\u00a0]+/g, ' ').trim();
+const WINDOWS = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+const byteOf = c => { const at = WINDOWS.indexOf(c); return at < 0 ? c.codePointAt(0) : 0x80 + at; };
+/** What such text comes out as when it was right: anything else is left as it stands. */
+const EXPECTED = /^[\u00a0-\u00ff\u0102\u0103\u0150\u0151\u0152\u0153\u015e\u015f\u0160\u0161\u0162\u0163\u0170\u0171\u0218-\u021b\u2013\u2014\u2018-\u201e\u2022\u2026€ƒ†‡ˆ‰‹›˜™žŽŸ]$/;
 
-/** The letters Romanian is written with: ş and ţ with a comma, not a cedilla. */
-const romanian = text => String(text ?? '').replace(/[\u015e\u015f\u0162\u0163]/g, c => ({ Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' })[c]);
+/** "Â©", "â€œ": characters that were saved as UTF-8 and read as Windows-1252, once or several times. */
+function reread(text) {
+  if (!/[\u00c2-\u00c5\u00c8\u00e2]/.test(text)) return text;
+  // "Ă‚Â©": in between it was taken for Windows-1250, where Ă has the place of Ã.
+  const again = text.replace(/Ă‚(?=Â)/g, 'Â').replace(/[\u00c2-\u00c5\u00c8]([\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ])|\u00e2(?:[\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]){2}/g, part => {
+    const [lead, ...rest] = [...part].map(byteOf);
+    if (rest.some(byte => byte < 0x80 || byte > 0xbf)) return part;
+    const code = rest.reduce((n, byte) => n << 6 | (byte & 0x3f), lead & (rest.length > 1 ? 0x0f : 0x1f)), made = String.fromCodePoint(code);
+    return EXPECTED.test(made) ? made : part;
+  });
+  return again === text ? text : reread(again);
+}
+
+const CEDILLA = { Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' };
+/**
+ * Letters as they are written today, in any language. A letter and its mark are
+ * one character. ş and ţ are what Romanian had while computers had no ș and ț;
+ * no language of these sites is written with them. What cannot be seen (a
+ * hyphen for the end of a line, a space of no width) goes: "de­spre" is not
+ * found by looking for "despre".
+ */
+const letters = text => reread(String(text ?? ''))
+  .replace(/[\u0080-\u009f]/g, c => (/[\u0080-\u009f]/.test(WINDOWS[c.charCodeAt(0) - 0x80]) ? '' : WINDOWS[c.charCodeAt(0) - 0x80]))
+  // What is left of "â€œ" where the first of its three was lost.
+  .replace(/€([œ™“])/g, (_, c) => ({ œ: '“', '™': '’', '“': '–' })[c])
+  .replace(/[A-Za-z][\u0300-\u036f]+/g, part => part.normalize('NFC'))
+  // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
+  .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
+  .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
+
+/** One line of text out of a piece of HTML. */
+const plain = html => letters(entities(String(html ?? '').replace(/<[^>]+>/g, ' '))).replace(/[\s\u00a0]+/g, ' ').trim();
+
+/** Letters of other alphabets and code pages that stand for Romanian ones. */
+const MISTAKEN = {
+  ã: 'ă', Ã: 'Ă', ǎ: 'ă', Ǎ: 'Ă', '\u04d1': 'ă', '\u04d0': 'Ă', ȃ: 'â', Ȃ: 'Â', ȋ: 'î', Ȋ: 'Î', ī: 'î', Ī: 'Î', ï: 'i', Ï: 'I',
+  ā: 'ă', Ā: 'Ă', ắ: 'ă', Ắ: 'Ă', ĩ: 'î', Ĩ: 'Î', ạ: 'a',
+  ṭ: 'ț', Ṭ: 'Ț', ṣ: 'ș', Ṣ: 'Ș', þ: 'ț', Þ: 'Ț', º: 'ș', ª: 'Ș', '´': "'", '′': "'", '`': "'",
+};
+const MISTAKES = new RegExp(`[${Object.keys(MISTAKEN).filter(c => !'ºª'.includes(c)).join('')}]`, 'g');
+/** "meu" and "teu" are Romanian as well, and so is "mã" for who had no ă. */
+const isPortuguese = text => /ão|õe|ães?(?!\p{L})/iu.test(text) || (/\p{L}ãs?(?!\p{L})/iu.test(text) && /(?<!\p{L})(?:é|você|que|uma|com)(?!\p{L})/iu.test(text));
+
+/**
+ * A Romanian text in its own letters. `within`: the whole it is from, for a
+ * title alone does not tell its language; '' when it is known to be Romanian. Not for the notes of a Bible, where
+ * ṭ and ī are Hebrew letters.
+ */
+function romanian(text, within = text) {
+  const today = letters(text);
+  if (within && !isRomanian(within)) return today;
+  return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
+    // "§i" is Și where one code page had § in the place of Ş.
+    .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
+    // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
+    .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
+    // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
+    .replace(/(?<=\p{L})[äàå](?!\p{L})/gu, 'ă').replace(/(?<=\p{L})å(?=\p{L})/gu, 'â').replace(/(?<=\p{L})‚(?=\s|$)/gu, ',')
+    .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
+}
+
+/** Romanian, or too short to tell; and no other language that is known here. */
+const isRomanian = text => !isPortuguese(String(text)) && ['ro', ''].includes(language(String(text).replace(/[ãõÃÕ]/g, 'a')));
 
 const fold = text => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 
@@ -115,7 +179,7 @@ function guess(text) {
   scores.sort((a, b) => b[1] - a[1]);
   return scores[0][1] >= 0.12 && scores[0][1] >= scores[1][1] * 1.4 ? scores[0][0] : '';
 }
-return { entities, plain, romanian, fold, words, spelledAsIn, language };
+return { entities, letters, plain, romanian, isRomanian, fold, words, spelledAsIn, language };
 })();
 
 modules['lib/song-text.mjs'] = (() => {
@@ -197,6 +261,27 @@ function heading(line) {
     return null;                                            // "E" is a word
   }
   return whole({ kind, number, part, repeat, word, label: tail.trim() || word.length === 1 ? '' : text.replace(/^[[(#*\s]+|[\])\s:.]+$/g, ''), ...rest(tail) });
+}
+
+const BESIDE = new Set('half chord chords reprise freely build out up down to same as mod rap together with oh spontaneous espontaneo espontanea y and'.split(' '));
+
+/**
+ * A line that stands where a chart has its headings: "Verse 1 (Agnus Dei)",
+ * "Intro Chorus", "Half-Chorus", "Bridge |2X|" → as `heading`, with the whole of
+ * it for a label; null when it has words no heading has ("Corona de espinas").
+ * `isSure`: the site says that it is one.
+ */
+function chartHeading(line, { isSure = false } = {}) {
+  const own = heading(line);
+  if (own?.kind && !own.rest) return own;
+  const count = /[(|]?\s*(?:(\d{1,2})\s*[x×]|[x×]\s*(\d{1,2}))\s*[)|]?(?![\p{L}\d])/iu, times = line.match(count);
+  const label = line.replace(count, ' ').replace(/\s+/g, ' ').replace(/^[\s[]+|[\]\s:.<|]+$/g, '');
+  const said = fold(label.replace(/\([^)]*\)?/g, ' ').replace(/pre[\s-]+(?=\p{L})/giu, 'pre')).match(/\p{L}+/gu) ?? [];
+  // "Final Chorus" is a chorus, "Final Chord" an ending.
+  const known = said.filter(word => word.length > 1 && KIND.has(word)), first = known.find(word => KIND.get(word) !== 'ending') ?? known[0];
+  if (!label || (!isSure && (!first || !said.every(word => (word.length > 1 && KIND.has(word)) || word.length === 1 || BESIDE.has(word))))) return null;
+  const number = label.match(/\p{L}\s*(\d{1,2})(?!\d)/u)?.[1];
+  return { kind: KIND.get(first) ?? 'other', number: number ? +number : null, part: '', repeat: +(times?.[1] ?? times?.[2] ?? 1), word: first ?? '', label, rest: '', at: line.length };
 }
 
 // ── Repeats ─────────────────────────────────────────────────────────────────
@@ -326,7 +411,7 @@ function stanzas(lines) {
   };
   for (const line of lines) {
     if (!line.text.trim() && !line.chords?.length) { close(); continue; }
-    const head = line.text.trim() ? heading(line.text) : null;
+    const head = line.heading ?? (line.text.trim() ? heading(line.text) : null);
     const starts = head && (head.kind || !open?.lines.length || (head.number > lastNumber && head.number <= lastNumber + 3));
     if (starts) {
       close();
@@ -542,19 +627,20 @@ const CREDIT = /^\s*(?:tradus[aă]?\s+de|(?:autor(?:ul)?\s+)?(?:text|versuri|cuv
 function credits(lines) {
   const about = [], kept = [];
   for (const line of lines) {
-    const isLink = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(line.text);
+    // Also "https: /youtu. be/…", as an editor left it: no line with an address in it is sung.
+    const isLink = /https?\s*:\s*\/|(?<!\p{L})www\.\s*\p{L}/iu.test(line.text);
     if (!isLink && !CREDIT.test(line.text)) { kept.push(line); continue; }
     // "The English version is here:" above a link.
     if (isLink && /:\s*$/.test(kept.at(-1)?.text ?? '') && !heading(kept.at(-1).text)) about.push(kept.pop().text.trim());
-    about.push(line.text.trim());
+    about.push(line.text.trim().replace(/(https?)\s*:[\s/]*(.*)$/i, (_, scheme, rest) => `${scheme}://${rest.replace(/([./?=])\s+/g, '$1')}`).replace(/^(?:\p{L}|\|)\s*:\s*(?=http)/iu, ''));
   }
   return { lines: kept, about };
 }
 
 /** Text with one line per line → lines, for sites that have no chords. */
-const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ')
+const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?|[\v\u2028]/g, '\n').replace(/\u00a0/g, ' ')
   .split('\n').map(text => ({ text: text.replace(/\s+$/, '') }));
-return { heading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
+return { heading, chartHeading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
 })();
 
 modules['lib/client.mjs'] = (() => {
@@ -571,13 +657,14 @@ class Refused extends Error {}
 const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
 
 class Client {
-  constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
-    Object.assign(this, { delay: Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, last: 0, requests: 0 });
+  /** `cache`: pages that came before (lib/cache.mjs). `delay` null: only those, the site is not asked. */
+  constructor({ delay = 1000, retries = 3, log = () => {}, transport = null, cache = null } = {}) {
+    Object.assign(this, { delay: delay === null ? null : Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, cache, last: 0, requests: 0 });
   }
 
-  /** The body of a page, or null when there is no such page. */
-  async text(url) {
-    const bytes = await this.bytes(url);
+  /** The body of a page, or null when there is no such page. `isList`: it says what is new, so an old one is no use. */
+  async text(url, { isList = false } = {}) {
+    const bytes = await this.bytes(url, { isList });
     if (bytes === null) return null;
     const body = new TextDecoder().decode(bytes);
     if (body.length < 40_000 && /<title>[^<]*(?:just a moment|attention required|verific[aă]|are you (?:a )?human)/i.test(body.slice(0, 4000))) {
@@ -586,7 +673,18 @@ class Client {
     return body;
   }
 
-  async bytes(url) {
+  async bytes(url, { isList = false } = {}) {
+    if (this.cache && (!isList || this.delay === null)) {
+      const kept = await this.cache.get(url);
+      if (kept) return kept;
+    }
+    if (this.delay === null) throw new Error(`${url}: not in the cache`);
+    const body = await this.#ask(url);
+    if (body && this.cache) await this.cache.put(url, body);
+    return body;
+  }
+
+  async #ask(url) {
     for (let attempt = 0; ; attempt++) {
       await pause(Math.max(0, this.last + this.delay - Date.now()));
       this.last = Date.now();
@@ -617,8 +715,8 @@ class Client {
     }
   }
 
-  async json(url) {
-    const body = await this.text(url);
+  async json(url, options) {
+    const body = await this.text(url, options);
     return body === null ? null : JSON.parse(body);
   }
 }
@@ -742,7 +840,7 @@ const page = (options, number) => {
 };
 
 const site = {
-  name: 'cantaricrestine.ro', folder: 'Songs/cantaricrestine.ro', delay: 1500,
+  name: 'cantaricrestine.ro', folder: 'Songs', within: ['cantaricrestine.ro'], delay: 1500,
   narrows: ['book'],
   options: { book: 'only these books, by code: ca,cn,…', ppt: 'also the PowerPoint files; needs --book or --ids' },
   id: document => document.song?._extensions?.cantaricrestine?.id ?? null,
@@ -750,7 +848,7 @@ const site = {
   async *list(client, options) {
     let last = 1;
     for (let number = 1; number <= last; number++) {
-      const answer = await client.json(page(options, number)).catch(unlessRefused);
+      const answer = await client.json(page(options, number), { isList: true }).catch(unlessRefused);
       if (!answer?.paginatie) { yield { failed: `page ${number}` }; continue; }
       last = answer.paginatie.total_pagini ?? 1;
       if (number === 1) yield { total: +answer.paginatie.total_rezultate, of: 'songs' };
@@ -774,8 +872,8 @@ const site = {
     // so the files are only fetched for a book or songs that were named.
     const wantsFile = options.ppt && (options.book || options.ids) && raw.url_fisier;
     return {
-      document, folder: `TopPresenter Songs/${folder}`, name: base,
-      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `PowerPoint/${folder}`, extension: raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt' }] : [],
+      document, folder: `cantaricrestine.ro/${folder}`, name: base,
+      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `cantaricrestine.ro-PowerPoint/${folder}`, extension: raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt' }] : [],
     };
   },
 };
@@ -797,6 +895,13 @@ async function content(document) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** How many different lines of words a song has. A page may show only the beginning of one. */
+function lineCount(document) {
+  const lines = (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []);
+  return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
+}
+const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
+
 class Library {
   /** `id`: reads the site's id out of a document. */
   constructor(disk, id) { Object.assign(this, { disk, id, known: new Map(), taken: new Set(), written: 0, updated: 0, same: 0 }); }
@@ -807,9 +912,16 @@ class Library {
       this.taken.add(this.#key(path));
       try {
         const document = JSON.parse(await text()), id = this.id(document);
-        if (id) this.known.set(String(id), { path, hash: await content(document) });
+        if (id) this.known.set(String(id), { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document) });
       } catch { /* not one of ours */ }
     }
+    return this;
+  }
+
+  /** As `open` left it another time. */
+  with(known) {
+    this.known = new Map(known);
+    for (const { path } of this.known.values()) this.taken.add(this.#key(path));
     return this;
   }
 
@@ -818,11 +930,14 @@ class Library {
     const before = this.known.get(String(id)), hash = await content(document);
     const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
     const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
-    if (before?.hash === hash && before.path === wanted) { this.same += 1; return 'same'; }
+    const version = document.exportInfo?.exporterVersion ?? '', isSame = before?.hash === hash && before.path === wanted;
+    if (isSame && before.version === version) { this.same += 1; return 'same'; }
     if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
     await this.disk.write(wanted, JSON.stringify(document, null, 2));
     this.taken.add(this.#key(wanted));
-    this.known.set(String(id), { path: wanted, hash });
+    this.known.set(String(id), { path: wanted, hash, version, lines: lineCount(document) });
+    // Written all the same: --renew goes by the version in the file.
+    if (isSame) { this.same += 1; return 'same'; }
     if (before) { this.updated += 1; return 'updated'; }
     this.written += 1;
     return 'written';
@@ -832,13 +947,14 @@ class Library {
   #key(path) { return path.normalize('NFC').toLowerCase(); }
 
   #free(base, extension, id, own) {
-    const isFree = path => path === own || !this.taken.has(this.#key(path));
+    // Its own name may be on the disk with its accents written apart: the same file all the same.
+    const isFree = path => (own !== undefined && this.#key(path) === this.#key(own)) || !this.taken.has(this.#key(path));
     return isFree(base + extension) ? base + extension : `${base} (${id})${extension}`;
   }
 }
 
 const fileName = name => String(name).replace(/[/\\:?%*|"<>\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120) || 'x';
-return { Library, fileName };
+return { lineCount, Library, fileName };
 })();
 
 modules['lib/run.mjs'] = (() => {
@@ -846,9 +962,10 @@ modules['lib/run.mjs'] = (() => {
 
 const { Refused } = modules['lib/client.mjs'];
 const { fileName } = modules['lib/library.mjs'];
+const { VERSION } = modules['lib/tpsong.mjs'];
 
 /**
- * `options`: ids, limit, new, and the site's own. `control.next()` is awaited
+ * `options`: ids, limit, new, renew, and the site's own. `control.next()` is awaited
  * before every item, and ends the run when it gives false.
  * → the report that is also written as _completeness.json.
  */
@@ -865,7 +982,8 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
       if (seen[of].has(item.key)) continue;
       if (control && !(await control.next())) { stopped = 'stopped'; break; }
       seen[of].add(item.key);
-      if (options.new && library.known.has(String(item.key))) { skipped += 1; continue; }
+      const here = library.known.get(String(item.key));
+      if (here && (options.new || (options.renew && here.version === VERSION))) { skipped += 1; continue; }
       try {
         const result = await site.read(client, item, options);
         if (result) await save(result, item.key); else empty.push(item.key);
@@ -906,7 +1024,7 @@ async function run(site, { client, library, options = {}, say = () => {}, contro
     date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
     new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
   };
-  await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
+  await library.disk.write([site.within?.[0], '_completeness.json'].filter(Boolean).join('/'), JSON.stringify(report, null, 2));
   return report;
 }
 
@@ -928,11 +1046,17 @@ modules['userscript/disk.mjs'] = (() => {
 // one ZIP that is downloaded at the end (everywhere).
 
 class PickedFolder {
-  constructor(handle) { this.handle = handle; }
+  /** `within`: the only folders of it that are read. */
+  constructor(handle, within = null) { Object.assign(this, { handle, within }); }
 
-  async *files(folder = this.handle, prefix = '') {
+  async *files() {
+    if (!this.within) { yield* this.#files(this.handle, ''); return; }
+    for (const part of this.within) yield* this.#files(await this.#folder([part], true), `${part}/`);
+  }
+
+  async *#files(folder, prefix) {
     for await (const [name, entry] of folder.entries()) {
-      if (entry.kind === 'directory') yield* this.files(entry, `${prefix}${name}/`);
+      if (entry.kind === 'directory') yield* this.#files(entry, `${prefix}${name}/`);
       else yield { path: prefix + name, text: async () => (await entry.getFile()).text() };
     }
   }
@@ -1023,25 +1147,9 @@ class Archive {
 return { PickedFolder, crc32, zip, download, Archive };
 })();
 
-modules['userscript/panel.mjs'] = (() => {
-// The panel of a userscript: the open song, or everything the site has. It is
-// the command in a page, with the same modules under it.
+modules['userscript/look.mjs'] = (() => {
+// What the panels of the userscripts look like, and how they are put on a page.
 
-const { Client } = modules['lib/client.mjs'];
-const { fileName, Library } = modules['lib/library.mjs'];
-const { run, summary } = modules['lib/run.mjs'];
-const { Archive, download, PickedFolder } = modules['userscript/disk.mjs'];
-
-const EN = {
-  open: 'Save to TopPresenter', this: 'Save this song', all: 'Everything on this site', choose: 'Choose what to save', search: 'Search', everything: 'All', only: 'Only what is not in the folder yet',
-  start: 'Start', pause: 'Pause', go: 'Continue', stop: 'Stop', close: 'Close', saved: 'Saved', none: 'There is no song on this page.', reading: 'Reading the list…',
-  of: 'of', keep: 'Leave this tab open until it is done.', ready: 'Import the result in TopPresenter with File ▸ Import.',
-};
-const RO = {
-  open: 'Salvează pentru TopPresenter', this: 'Salvează cântarea', all: 'Tot ce are site-ul', choose: 'Alege ce salvezi', search: 'Caută', everything: 'Toate', only: 'Doar ce nu e încă în dosar',
-  start: 'Începe', pause: 'Pauză', go: 'Continuă', stop: 'Oprește', close: 'Închide', saved: 'Salvat', none: 'Pe pagina aceasta nu e nicio cântare.', reading: 'Citesc lista…',
-  of: 'din', keep: 'Lasă fila deschisă până la sfârșit.', ready: 'Importă rezultatul în TopPresenter din Fișier ▸ Import.',
-};
 const STYLE = `
 :host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; color-scheme: light dark;
   --ground: light-dark(#fff, #1f1f22); --text: light-dark(#1d1d1f, #f5f5f7); --quiet: light-dark(#5f5f66, #a1a1a8); --line: light-dark(#d8d8de, #3c3c42); --accent: light-dark(#0062cc, #0a72e0); }
@@ -1058,10 +1166,36 @@ header, .row { display: flex; gap: 8px; align-items: center; } header { justify-
 .list { overflow: auto; min-height: 60px; max-height: 240px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 progress { width: 100%; accent-color: var(--accent); } p { margin: 0; color: var(--quiet); overflow-wrap: anywhere; } [hidden] { display: none !important; }`;
 
+/** An element with its properties and what is in it. */
 const make = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 
+/** In the language of the browser: Romanian or English. */
+const inLanguage = texts => (/^ro/i.test(navigator.language) ? texts.ro : texts.en);
+return { STYLE, make, inLanguage };
+})();
+
+modules['userscript/panel.mjs'] = (() => {
+// The panel of a userscript: the open song, or everything the site has. It is
+// the command in a page, with the same modules under it.
+
+const { Client } = modules['lib/client.mjs'];
+const { fileName, Library } = modules['lib/library.mjs'];
+const { run, summary } = modules['lib/run.mjs'];
+const { Archive, download, PickedFolder } = modules['userscript/disk.mjs'];
+const { inLanguage, make, STYLE } = modules['userscript/look.mjs'];
+
+const EN = {
+  open: 'Save to TopPresenter', this: 'Save this song', all: 'Everything on this site', choose: 'Choose what to save', search: 'Search', everything: 'All', only: 'Only what is not in the folder yet',
+  start: 'Start', pause: 'Pause', go: 'Continue', stop: 'Stop', close: 'Close', saved: 'Saved', none: 'There is no song on this page.', reading: 'Reading the list…',
+  of: 'of', keep: 'Leave this tab open until it is done.', ready: 'Import the result in TopPresenter with File ▸ Import.',
+};
+const RO = {
+  open: 'Salvează pentru TopPresenter', this: 'Salvează cântarea', all: 'Tot ce are site-ul', choose: 'Alege ce salvezi', search: 'Caută', everything: 'Toate', only: 'Doar ce nu e încă în dosar',
+  start: 'Începe', pause: 'Pauză', go: 'Continuă', stop: 'Oprește', close: 'Închide', saved: 'Salvat', none: 'Pe pagina aceasta nu e nicio cântare.', reading: 'Citesc lista…',
+  of: 'din', keep: 'Lasă fila deschisă până la sfârșit.', ready: 'Importă rezultatul în TopPresenter din Fișier ▸ Import.',
+};
 function start(site) {
-  const text = /^ro/i.test(navigator.language) ? RO : EN;
+  const text = inLanguage({ en: EN, ro: RO });
   const host = make('div'), root = host.attachShadow({ mode: 'closed' });
   const say = make('p', { role: 'status' }), bar = make('progress', { hidden: true });
   const client = () => new Client({ delay: site.delay, log: line => { say.textContent = line; } });
@@ -1096,7 +1230,7 @@ function start(site) {
   };
   begin.onclick = () => guarded(begin, async () => {
     // Asked for first: a browser shows the folder dialog only right after a click.
-    const disk = canPick ? new PickedFolder(await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' })) : new Archive(site.name);
+    const disk = canPick ? new PickedFolder(await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' }), site.within) : new Archive(site.name);
     const chosen = [...list.querySelectorAll('input:checked')].map(box => box.value);
     Object.assign(state, { isPaused: false, isStopped: false });
     for (const button of [pause, stop, bar]) button.hidden = false;
@@ -1126,9 +1260,9 @@ function start(site) {
 
   const many = [make('b', { textContent: site.choices ? text.choose : text.all }), search, list, ...(canPick ? [make('label', {}, only, text.only)] : []), make('div', { className: 'row' }, begin, pause, stop)];
   const close = make('button', { textContent: text.close });
-  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close), one, ...(site.isWhole ? many : []), bar, say);
+  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close), one, ...many, bar, say);
   const open = make('button', { className: 'open main', textContent: text.open });
-  open.onclick = () => { panel.hidden = false; open.hidden = true; one.hidden = !here(); close.focus(); if (site.isWhole) guarded(begin, showChoices); };
+  open.onclick = () => { panel.hidden = false; open.hidden = true; one.hidden = !here(); close.focus(); guarded(begin, showChoices); };
   close.onclick = () => { panel.hidden = true; open.hidden = false; open.focus(); };
   // Sites that change the page without loading it again.
   setInterval(() => { if (!panel.hidden) one.hidden = !here(); }, 1000);

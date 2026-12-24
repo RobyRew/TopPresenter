@@ -1,0 +1,81 @@
+// Older files read again without their site. Invented songs only.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { chartHeading } from '../lib/song-text.mjs';
+import { line, spelled, tidy } from '../tidy.mjs';
+
+const older = (source, song) => ({ schemaVersion: '1.0.0', format: 'TopPresenter Song', exportInfo: { source, exportDate: '2026-06-22', exporterVersion: '1.0.0' }, song });
+const section = (id, type, label, ...lines) => ({ id, type, label, order: 0, lines: lines.map(l => (typeof l === 'string' ? { text: l } : l)) });
+
+test('a chord stays at its letter when letters before it change', () => {
+  assert.deepEqual(line({ text: 's\u0327i ca\u0302nt', chords: [{ sym: 'G', pos: 4 }] }), { text: 'și cânt', chords: [{ sym: 'G', pos: 3 }] });
+  assert.deepEqual(line({ text: 'Un rând', chords: [{ sym: 'E<div class="chord">A', pos: 3 }, { sym: '[D', pos: 6 }] }).chords, [{ sym: 'E', pos: 3 }, { sym: 'A', pos: 5 }, { sym: 'D', pos: 6 }]);
+});
+
+test('bars are chords, and words are words', () => {
+  assert.deepEqual(line({ text: '|  Em / / / | D/F# / / / |' }), { text: '', chords: [{ sym: 'Em', pos: 0 }, { sym: 'D/F#', pos: 3 }] });
+  assert.deepEqual(line({ text: 'C // G // D/F#' }).chords.map(c => c.sym), ['C', 'G', 'D/F#']);
+  for (const text of ['A', 'E', 'Amin', 'Amin Amin', 'Da / Da', 'Am un Domn']) assert.deepEqual(line({ text }), { text });
+});
+
+test('headings of a chart', () => {
+  const kind = text => { const h = chartHeading(text); return h && [h.kind, h.number, h.repeat]; };
+  assert.deepEqual(kind('Verse 1 (Agnus Dei)'), ['verse', 1, 1]);
+  assert.deepEqual(kind('Final Chorus'), ['chorus', null, 1]);
+  assert.deepEqual(kind('Bridge |2X|'), ['bridge', null, 2]);
+  assert.deepEqual(kind('Half-Chorus'), ['chorus', null, 1]);
+  for (const text of ['Corona de espinas', 'Final mente libre', 'Tag along with me', 'Versuri noi']) assert.equal(chartHeading(text), null, text);
+});
+
+test('a song of worshiptogether.com: the fields that ran into one another', () => {
+  const { song, exportInfo } = tidy(older('worshiptogether.com', {
+    title: 'A Line', language: 'en', author: 'Ann Example, Ben Sample Theme(s):', copyright: 'copyright/">Copyright', ccliNumber: '1', themes: ['Praise', 'Slow', 'Some Label'],
+    versions: [{ name: '', language: 'en', key: 'G', tempo: '70', arrangement: ['i1', 'v1', 'v2', 'v1'], sections: [
+      section('i1', 'intro', 'Intro', '| G / / / | C |'), section('v1', 'verse', 'Verse 1', 'The first line of it', 'and the second'), section('v2', 'verse', 'Verse', 'Final Chorus', 'You are the one we sing to'),
+    ] }],
+    _extensions: { worshipTogether: { url: 'https://www.worshiptogether.com/songs/a-line/', slug: 'a-line', artists: 'Ann Example', tempoLabel: 'Slow', scripture: 'Psalm 1:1' } },
+  }));
+  assert.deepEqual([song.author, song.copyright, song.themes, song.notes], ['Ann Example, Ben Sample', undefined, ['Praise'], 'Scripture: Psalm 1:1']);
+  assert.deepEqual(song.versions[0].sections.map(s => [s.id, s.label]), [['i', 'Intro'], ['v1', 'Verse 1'], ['c', 'Final Chorus']]);
+  assert.deepEqual(song.versions[0].arrangement, ['i', 'v1', 'c', 'v1']);
+  assert.equal(exportInfo.exporterVersion, '1.0.0', 'its page may still replace it');
+});
+
+test('a song of melodia.ro: letters, language, and nothing the page only gave as an example', () => {
+  const made = tidy(older('melodia.ro', {
+    title: 'Glorie Ţie', language: 'ro', themes: [], author: 'Link">', authorMusic: '', authorWords: '', copyright: '',
+    versions: [{ name: '', language: 'ro', key: 'C', capo: 0, tempo: '', timeSignature: '', source: 'https://melodia.ro/cantari/Glorie-Ţie', arrangement: ['v1', 'c1', 'v2', 'c1'],
+      sections: [section('v1', 'verse', 'Strofa 1', 'Îţi cânt şi azi'), section('c1', 'chorus', 'Refren 1', 'Glorie Ţie'), section('v2', 'verse', 'Strofa 2', 'Un rând nou')] }],
+    _extensions: { melodia: { id: '1', slug: 'Glorie-Ţie', availableCapos: [0], anatomiaEvangheliei: { score: 4 } } },
+  }));
+  assert.deepEqual([made.song.title, made.song.author, made.song._extensions.melodia], ['Glorie Ție', undefined, { id: '1', slug: 'Glorie-Ţie' }]);
+  assert.deepEqual(made.song.versions[0].sections.map(s => s.lines[0].text), ['Îți cânt și azi', 'Glorie Ție', 'Un rând nou']);
+  assert.deepEqual(made.song.versions[0].arrangement, ['v1', 'c', 'v2', 'c']);
+});
+
+test('a Bible: its text in today’s letters, its notes as they are', () => {
+  const bible = spelled({ format: 'TopPresenter Bible', translation: { language: 'ro', name: 'Ediţia' }, books: [{ name: 'Facerea', chapters: [{ number: 1, verses: [{ number: 1, text: 'şi ºi mã', footnotes: [{ marker: 'a', text: 'ebr. ṭov, şi' }] }] }] }] });
+  const [verse] = bible.books[0].chapters[0].verses;
+  assert.deepEqual([bible.translation.name, verse.text, verse.footnotes[0].text], ['Ediția', 'și și mă', 'ebr. ṭov, și']);
+});
+
+test('a second time changes nothing', () => {
+  const sections = [section('v1', 'verse', 'Verse 1', 'The first line of it', 'and the second'), section('c1', 'chorus', 'Chorus 2X', 'You are the one we sing to'), section('b', 'bridge', 'Bridge', 'And we will sing it, x2')];
+  const chart = older('worshiptogether.com', {
+    title: 'A Line', language: 'en', author: 'Ann Example', copyright: '', ccliNumber: '1', themes: [],
+    versions: [{ name: '', language: 'en', key: 'G', tempo: '70', arrangement: ['v1', 'c1', 'b', 'c1'], sections }],
+    _extensions: { worshipTogether: { url: 'https://www.worshiptogether.com/songs/a-line/', slug: 'a-line', artists: 'Ann Example', tempoLabel: 'Slow', scripture: '' } },
+  });
+  const page = older('melodia.ro', {
+    title: 'Glorie Ţie', language: 'ro', themes: [], author: '', authorMusic: '', authorWords: '', copyright: '',
+    versions: [{ name: '', language: 'ro', key: 'C', capo: 0, tempo: '', timeSignature: '', source: '', arrangement: ['v1', 'c1'],
+      sections: [section('v1', 'verse', 'Strofa 1', 'Îţi cânt şi azi', 'cu tot ce am'), section('c1', 'chorus', 'Refren 1', '/: Glorie Ţie, Domnul meu', 'în veci de veci :/ x3')] }],
+    _extensions: { melodia: { id: '1', slug: 'Glorie-Ţie' } },
+  });
+  for (const document of [chart, page]) {
+    const once = tidy(document);
+    assert.ok(once.song.versions[0].sections.some(s => s.repeat > 1));
+    assert.deepEqual(tidy(once), once);
+  }
+});

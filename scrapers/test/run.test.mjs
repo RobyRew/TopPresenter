@@ -5,6 +5,7 @@ import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { Cache } from '../lib/cache.mjs';
 import { Client, Refused } from '../lib/client.mjs';
 import { Folder } from '../lib/disk.mjs';
 import { fileName, Library } from '../lib/library.mjs';
@@ -136,4 +137,26 @@ test('a person can stop it between two songs', () => inFolder(async open => {
   const site = made(5), report = await run(site, { client: {}, library: await open(), control: { next: async () => left-- > 0 } });
   assert.deepEqual(site.asked, ['1', '2']);
   assert.equal(report.stopped, 'stopped');
+}));
+
+test('a page that was kept is not asked for again, and offline nothing is', async () => {
+  const folder = await mkdtemp(path.join(tmpdir(), 'tp-pages-'));
+  try {
+    const cache = new Cache(folder), first = site([{ status: 200, body: bytes('ăî') }]);
+    assert.equal(await new Client({ transport: first.transport, cache }).text('https://example.org/a?token=1&x=2'), 'ăî');
+    // One site wants another number in every request.
+    assert.equal(await new Client({ transport: first.transport, cache }).text('https://example.org/a?token=9&x=2'), 'ăî');
+    assert.equal(first.asked.length, 1);
+    const offline = new Client({ delay: null, transport: first.transport, cache });
+    assert.equal(await offline.text('https://example.org/a?token=5&x=2'), 'ăî');
+    await assert.rejects(async () => { if ((await offline.text('https://example.org/b')) === null) throw new Error('not kept'); });
+    assert.equal(first.asked.length, 1, 'the site was asked while offline');
+  } finally { await rm(folder, { recursive: true }); }
+});
+
+test('a name written with its accents apart is the same file', () => inFolder(async (open, folder, files) => {
+  await writeFile(path.join(folder, 'Ța\u0306ri.tpsong'.normalize('NFD')), JSON.stringify(song('1', 'Țări')));
+  const library = await open();
+  assert.equal(await library.save('1', song('1', 'Țări', 'alt rând'), '', 'Țări'), 'updated');
+  assert.deepEqual((await files()).map(name => name.normalize('NFC')), ['Țări.tpsong']);
 }));

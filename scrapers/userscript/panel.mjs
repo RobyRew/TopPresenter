@@ -5,6 +5,7 @@ import { Client } from '../lib/client.mjs';
 import { fileName, Library } from '../lib/library.mjs';
 import { run, summary } from '../lib/run.mjs';
 import { Archive, download, PickedFolder } from './disk.mjs';
+import { inLanguage, make, STYLE } from './look.mjs';
 
 const EN = {
   open: 'Save to TopPresenter', this: 'Save this song', all: 'Everything on this site', choose: 'Choose what to save', search: 'Search', everything: 'All', only: 'Only what is not in the folder yet',
@@ -16,26 +17,8 @@ const RO = {
   start: 'Începe', pause: 'Pauză', go: 'Continuă', stop: 'Oprește', close: 'Închide', saved: 'Salvat', none: 'Pe pagina aceasta nu e nicio cântare.', reading: 'Citesc lista…',
   of: 'din', keep: 'Lasă fila deschisă până la sfârșit.', ready: 'Importă rezultatul în TopPresenter din Fișier ▸ Import.',
 };
-const STYLE = `
-:host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; color-scheme: light dark;
-  --ground: light-dark(#fff, #1f1f22); --text: light-dark(#1d1d1f, #f5f5f7); --quiet: light-dark(#5f5f66, #a1a1a8); --line: light-dark(#d8d8de, #3c3c42); --accent: light-dark(#0062cc, #0a72e0); }
-* { box-sizing: border-box; font: 13px/1.45 system-ui, sans-serif; color: inherit; }
-button, input { border-radius: 8px; border: 1px solid var(--line); background: transparent; padding: 6px 12px; }
-button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
-button.main { background: var(--accent); border-color: transparent; color: #fff; font-weight: 600; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.open { box-shadow: 0 4px 16px #0004; }
-section { width: 320px; max-height: 70vh; display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 14px; border: 1px solid var(--line);
-  background: var(--ground); color: var(--text); box-shadow: 0 10px 36px #0005; }
-header, .row { display: flex; gap: 8px; align-items: center; } header { justify-content: space-between; } b { font-weight: 600; }
-.row > button { flex: 1; } input[type=search] { width: 100%; } label { display: flex; gap: 8px; align-items: baseline; } label small { color: var(--quiet); }
-.list { overflow: auto; min-height: 60px; max-height: 240px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
-progress { width: 100%; accent-color: var(--accent); } p { margin: 0; color: var(--quiet); overflow-wrap: anywhere; } [hidden] { display: none !important; }`;
-
-const make = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
-
 export function start(site) {
-  const text = /^ro/i.test(navigator.language) ? RO : EN;
+  const text = inLanguage({ en: EN, ro: RO });
   const host = make('div'), root = host.attachShadow({ mode: 'closed' });
   const say = make('p', { role: 'status' }), bar = make('progress', { hidden: true });
   const client = () => new Client({ delay: site.delay, log: line => { say.textContent = line; } });
@@ -70,7 +53,7 @@ export function start(site) {
   };
   begin.onclick = () => guarded(begin, async () => {
     // Asked for first: a browser shows the folder dialog only right after a click.
-    const disk = canPick ? new PickedFolder(await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' })) : new Archive(site.name);
+    const disk = canPick ? new PickedFolder(await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' }), site.within) : new Archive(site.name);
     const chosen = [...list.querySelectorAll('input:checked')].map(box => box.value);
     Object.assign(state, { isPaused: false, isStopped: false });
     for (const button of [pause, stop, bar]) button.hidden = false;
@@ -100,9 +83,9 @@ export function start(site) {
 
   const many = [make('b', { textContent: site.choices ? text.choose : text.all }), search, list, ...(canPick ? [make('label', {}, only, text.only)] : []), make('div', { className: 'row' }, begin, pause, stop)];
   const close = make('button', { textContent: text.close });
-  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close), one, ...(site.isWhole ? many : []), bar, say);
+  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close), one, ...many, bar, say);
   const open = make('button', { className: 'open main', textContent: text.open });
-  open.onclick = () => { panel.hidden = false; open.hidden = true; one.hidden = !here(); close.focus(); if (site.isWhole) guarded(begin, showChoices); };
+  open.onclick = () => { panel.hidden = false; open.hidden = true; one.hidden = !here(); close.focus(); guarded(begin, showChoices); };
   close.onclick = () => { panel.hidden = true; open.hidden = false; open.focus(); };
   // Sites that change the page without loading it again.
   setInterval(() => { if (!panel.hidden) one.hidden = !here(); }, 1000);

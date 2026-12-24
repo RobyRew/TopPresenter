@@ -11,13 +11,14 @@ export class Refused extends Error {}
 export const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
 
 export class Client {
-  constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
-    Object.assign(this, { delay: Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, last: 0, requests: 0 });
+  /** `cache`: pages that came before (lib/cache.mjs). `delay` null: only those, the site is not asked. */
+  constructor({ delay = 1000, retries = 3, log = () => {}, transport = null, cache = null } = {}) {
+    Object.assign(this, { delay: delay === null ? null : Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, cache, last: 0, requests: 0 });
   }
 
-  /** The body of a page, or null when there is no such page. */
-  async text(url) {
-    const bytes = await this.bytes(url);
+  /** The body of a page, or null when there is no such page. `isList`: it says what is new, so an old one is no use. */
+  async text(url, { isList = false } = {}) {
+    const bytes = await this.bytes(url, { isList });
     if (bytes === null) return null;
     const body = new TextDecoder().decode(bytes);
     if (body.length < 40_000 && /<title>[^<]*(?:just a moment|attention required|verific[aă]|are you (?:a )?human)/i.test(body.slice(0, 4000))) {
@@ -26,7 +27,18 @@ export class Client {
     return body;
   }
 
-  async bytes(url) {
+  async bytes(url, { isList = false } = {}) {
+    if (this.cache && (!isList || this.delay === null)) {
+      const kept = await this.cache.get(url);
+      if (kept) return kept;
+    }
+    if (this.delay === null) throw new Error(`${url}: not in the cache`);
+    const body = await this.#ask(url);
+    if (body && this.cache) await this.cache.put(url, body);
+    return body;
+  }
+
+  async #ask(url) {
     for (let attempt = 0; ; attempt++) {
       await pause(Math.max(0, this.last + this.delay - Date.now()));
       this.last = Date.now();
@@ -57,8 +69,8 @@ export class Client {
     }
   }
 
-  async json(url) {
-    const body = await this.text(url);
+  async json(url, options) {
+    const body = await this.text(url, options);
     return body === null ? null : JSON.parse(body);
   }
 }

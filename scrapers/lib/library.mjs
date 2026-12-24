@@ -12,6 +12,13 @@ async function content(document) {
   return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
 }
 
+/** How many different lines of words a song has. A page may show only the beginning of one. */
+export function lineCount(document) {
+  const lines = (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []);
+  return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
+}
+const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
+
 export class Library {
   /** `id`: reads the site's id out of a document. */
   constructor(disk, id) { Object.assign(this, { disk, id, known: new Map(), taken: new Set(), written: 0, updated: 0, same: 0 }); }
@@ -22,9 +29,16 @@ export class Library {
       this.taken.add(this.#key(path));
       try {
         const document = JSON.parse(await text()), id = this.id(document);
-        if (id) this.known.set(String(id), { path, hash: await content(document) });
+        if (id) this.known.set(String(id), { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document) });
       } catch { /* not one of ours */ }
     }
+    return this;
+  }
+
+  /** As `open` left it another time. */
+  with(known) {
+    this.known = new Map(known);
+    for (const { path } of this.known.values()) this.taken.add(this.#key(path));
     return this;
   }
 
@@ -33,11 +47,14 @@ export class Library {
     const before = this.known.get(String(id)), hash = await content(document);
     const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
     const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
-    if (before?.hash === hash && before.path === wanted) { this.same += 1; return 'same'; }
+    const version = document.exportInfo?.exporterVersion ?? '', isSame = before?.hash === hash && before.path === wanted;
+    if (isSame && before.version === version) { this.same += 1; return 'same'; }
     if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
     await this.disk.write(wanted, JSON.stringify(document, null, 2));
     this.taken.add(this.#key(wanted));
-    this.known.set(String(id), { path: wanted, hash });
+    this.known.set(String(id), { path: wanted, hash, version, lines: lineCount(document) });
+    // Written all the same: --renew goes by the version in the file.
+    if (isSame) { this.same += 1; return 'same'; }
     if (before) { this.updated += 1; return 'updated'; }
     this.written += 1;
     return 'written';
@@ -47,7 +64,8 @@ export class Library {
   #key(path) { return path.normalize('NFC').toLowerCase(); }
 
   #free(base, extension, id, own) {
-    const isFree = path => path === own || !this.taken.has(this.#key(path));
+    // Its own name may be on the disk with its accents written apart: the same file all the same.
+    const isFree = path => (own !== undefined && this.#key(path) === this.#key(own)) || !this.taken.has(this.#key(path));
     return isFree(base + extension) ? base + extension : `${base} (${id})${extension}`;
   }
 }

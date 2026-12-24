@@ -2,9 +2,10 @@
 
 import { Refused } from './client.mjs';
 import { fileName } from './library.mjs';
+import { VERSION } from './tpsong.mjs';
 
 /**
- * `options`: ids, limit, new, and the site's own. `control.next()` is awaited
+ * `options`: ids, limit, new, renew, and the site's own. `control.next()` is awaited
  * before every item, and ends the run when it gives false.
  * → the report that is also written as _completeness.json.
  */
@@ -21,7 +22,8 @@ export async function run(site, { client, library, options = {}, say = () => {},
       if (seen[of].has(item.key)) continue;
       if (control && !(await control.next())) { stopped = 'stopped'; break; }
       seen[of].add(item.key);
-      if (options.new && library.known.has(String(item.key))) { skipped += 1; continue; }
+      const here = library.known.get(String(item.key));
+      if (here && (options.new || (options.renew && here.version === VERSION))) { skipped += 1; continue; }
       try {
         const result = await site.read(client, item, options);
         if (result) await save(result, item.key); else empty.push(item.key);
@@ -62,7 +64,7 @@ export async function run(site, { client, library, options = {}, say = () => {},
     date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
     new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
   };
-  await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
+  await library.disk.write([site.within?.[0], '_completeness.json'].filter(Boolean).join('/'), JSON.stringify(report, null, 2));
   return report;
 }
 

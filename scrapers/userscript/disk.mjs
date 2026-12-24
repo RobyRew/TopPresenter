@@ -2,11 +2,17 @@
 // one ZIP that is downloaded at the end (everywhere).
 
 export class PickedFolder {
-  constructor(handle) { this.handle = handle; }
+  /** `within`: the only folders of it that are read. */
+  constructor(handle, within = null) { Object.assign(this, { handle, within }); }
 
-  async *files(folder = this.handle, prefix = '') {
+  async *files() {
+    if (!this.within) { yield* this.#files(this.handle, ''); return; }
+    for (const part of this.within) yield* this.#files(await this.#folder([part], true), `${part}/`);
+  }
+
+  async *#files(folder, prefix) {
     for await (const [name, entry] of folder.entries()) {
-      if (entry.kind === 'directory') yield* this.files(entry, `${prefix}${name}/`);
+      if (entry.kind === 'directory') yield* this.#files(entry, `${prefix}${name}/`);
       else yield { path: prefix + name, text: async () => (await entry.getFile()).text() };
     }
   }

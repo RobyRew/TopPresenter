@@ -23,11 +23,75 @@ export function entities(text) {
   });
 }
 
-/** One line of text out of a piece of HTML. */
-export const plain = html => entities(String(html ?? '').replace(/<[^>]+>/g, ' ')).replace(/[\s\u00a0]+/g, ' ').trim();
+const WINDOWS = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+const byteOf = c => { const at = WINDOWS.indexOf(c); return at < 0 ? c.codePointAt(0) : 0x80 + at; };
+/** What such text comes out as when it was right: anything else is left as it stands. */
+const EXPECTED = /^[\u00a0-\u00ff\u0102\u0103\u0150\u0151\u0152\u0153\u015e\u015f\u0160\u0161\u0162\u0163\u0170\u0171\u0218-\u021b\u2013\u2014\u2018-\u201e\u2022\u2026€ƒ†‡ˆ‰‹›˜™žŽŸ]$/;
 
-/** The letters Romanian is written with: ş and ţ with a comma, not a cedilla. */
-export const romanian = text => String(text ?? '').replace(/[\u015e\u015f\u0162\u0163]/g, c => ({ Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' })[c]);
+/** "Â©", "â€œ": characters that were saved as UTF-8 and read as Windows-1252, once or several times. */
+function reread(text) {
+  if (!/[\u00c2-\u00c5\u00c8\u00e2]/.test(text)) return text;
+  // "Ă‚Â©": in between it was taken for Windows-1250, where Ă has the place of Ã.
+  const again = text.replace(/Ă‚(?=Â)/g, 'Â').replace(/[\u00c2-\u00c5\u00c8]([\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ])|\u00e2(?:[\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]){2}/g, part => {
+    const [lead, ...rest] = [...part].map(byteOf);
+    if (rest.some(byte => byte < 0x80 || byte > 0xbf)) return part;
+    const code = rest.reduce((n, byte) => n << 6 | (byte & 0x3f), lead & (rest.length > 1 ? 0x0f : 0x1f)), made = String.fromCodePoint(code);
+    return EXPECTED.test(made) ? made : part;
+  });
+  return again === text ? text : reread(again);
+}
+
+const CEDILLA = { Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' };
+/**
+ * Letters as they are written today, in any language. A letter and its mark are
+ * one character. ş and ţ are what Romanian had while computers had no ș and ț;
+ * no language of these sites is written with them. What cannot be seen (a
+ * hyphen for the end of a line, a space of no width) goes: "de­spre" is not
+ * found by looking for "despre".
+ */
+export const letters = text => reread(String(text ?? ''))
+  .replace(/[\u0080-\u009f]/g, c => (/[\u0080-\u009f]/.test(WINDOWS[c.charCodeAt(0) - 0x80]) ? '' : WINDOWS[c.charCodeAt(0) - 0x80]))
+  // What is left of "â€œ" where the first of its three was lost.
+  .replace(/€([œ™“])/g, (_, c) => ({ œ: '“', '™': '’', '“': '–' })[c])
+  .replace(/[A-Za-z][\u0300-\u036f]+/g, part => part.normalize('NFC'))
+  // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
+  .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
+  .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
+
+/** One line of text out of a piece of HTML. */
+export const plain = html => letters(entities(String(html ?? '').replace(/<[^>]+>/g, ' '))).replace(/[\s\u00a0]+/g, ' ').trim();
+
+/** Letters of other alphabets and code pages that stand for Romanian ones. */
+const MISTAKEN = {
+  ã: 'ă', Ã: 'Ă', ǎ: 'ă', Ǎ: 'Ă', '\u04d1': 'ă', '\u04d0': 'Ă', ȃ: 'â', Ȃ: 'Â', ȋ: 'î', Ȋ: 'Î', ī: 'î', Ī: 'Î', ï: 'i', Ï: 'I',
+  ā: 'ă', Ā: 'Ă', ắ: 'ă', Ắ: 'Ă', ĩ: 'î', Ĩ: 'Î', ạ: 'a',
+  ṭ: 'ț', Ṭ: 'Ț', ṣ: 'ș', Ṣ: 'Ș', þ: 'ț', Þ: 'Ț', º: 'ș', ª: 'Ș', '´': "'", '′': "'", '`': "'",
+};
+const MISTAKES = new RegExp(`[${Object.keys(MISTAKEN).filter(c => !'ºª'.includes(c)).join('')}]`, 'g');
+/** "meu" and "teu" are Romanian as well, and so is "mã" for who had no ă. */
+const isPortuguese = text => /ão|õe|ães?(?!\p{L})/iu.test(text) || (/\p{L}ãs?(?!\p{L})/iu.test(text) && /(?<!\p{L})(?:é|você|que|uma|com)(?!\p{L})/iu.test(text));
+
+/**
+ * A Romanian text in its own letters. `within`: the whole it is from, for a
+ * title alone does not tell its language; '' when it is known to be Romanian. Not for the notes of a Bible, where
+ * ṭ and ī are Hebrew letters.
+ */
+export function romanian(text, within = text) {
+  const today = letters(text);
+  if (within && !isRomanian(within)) return today;
+  return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
+    // "§i" is Și where one code page had § in the place of Ş.
+    .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
+    // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
+    .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
+    // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
+    .replace(/(?<=\p{L})[äàå](?!\p{L})/gu, 'ă').replace(/(?<=\p{L})å(?=\p{L})/gu, 'â').replace(/(?<=\p{L})‚(?=\s|$)/gu, ',')
+    .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
+}
+
+/** Romanian, or too short to tell; and no other language that is known here. */
+export const isRomanian = text => !isPortuguese(String(text)) && ['ro', ''].includes(language(String(text).replace(/[ãõÃÕ]/g, 'a')));
 
 export const fold = text => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 

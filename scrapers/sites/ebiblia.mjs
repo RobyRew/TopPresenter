@@ -6,7 +6,7 @@
 // and everything else that a Catholic or Orthodox Bible has more.
 
 import { verse } from '../lib/bible-text.mjs';
-import { entities, plain, romanian } from '../lib/text.mjs';
+import { entities, letters, plain, romanian } from '../lib/text.mjs';
 import { VERSION } from '../lib/tpsong.mjs';
 
 const APP = 'https://ebiblia.ro/app/';
@@ -90,7 +90,7 @@ export function catalogue(page, script) {
   if (start < 0) throw new Error('the list of translations is not where it was in the site’s script');
   const bibles = literal(script, start + 'app.BIBLES='.length), names = {};
   for (const m of script.matchAll(/((?:app\.S?BOOKS(?:_\w+)?=)+)\[/g)) {
-    const list = literal(script, m.index + m[1].length).map(romanian);
+    const list = literal(script, m.index + m[1].length).map(name => romanian(name));
     for (const [, key] of m[1].matchAll(/app\.(\w+)=/g)) names[key] = list;
   }
   const menu = {};
@@ -179,8 +179,9 @@ export function targets(value, short) {
 
 /** The answers for one book (its verses, and its headings and notes) → the book as the app reads it. */
 export function book(site, verses, extras, { language, names, short, references = short }) {
-  const isRomanian = language === 'ro', fix = text => (isRomanian ? romanian(text) : text);
-  const clean = html => fix(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
+  const fix = language === 'ro' ? text => romanian(text, '') : letters;
+  // A note may quote Hebrew in Latin letters, where ṭ and ī are what they are: `spelled` is for headings.
+  const clean = (html, spelled = letters) => spelled(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
     // Marks of the notation the text comes from, "xt Lc. 21:38xt*".
     .replace(/(?<!\p{L})xt (.*?)\s*xt\*/gu, '$1').trim();
   const chapters = new Map(), flags = { hasStrong: false, hasWoc: false, verses: 0, gaps: [] };
@@ -189,7 +190,7 @@ export function book(site, verses, extras, { language, names, short, references 
   for (const [key, value] of Object.entries({ ...extras, ...verses })) {
     const m = key.match(/^(\d{2}:\d{3}:\d{3})(?:1|:(xt|x|f|t)(\d+))$/);
     if (!m || typeof value !== 'string' || !value.trim()) continue;
-    if (m[1].endsWith(':000:000')) { if (m[2] === 't') title ||= clean(value); continue; }
+    if (m[1].endsWith(':000:000')) { if (m[2] === 't') title ||= clean(value, fix); continue; }
     if (!beside.has(m[1])) beside.set(m[1], []);
     beside.get(m[1]).push({ kind: m[2] ?? 'heading note', index: +(m[3] ?? 0), value });
   }
@@ -205,12 +206,12 @@ export function book(site, verses, extras, { language, names, short, references 
     if (read.isRich) out.runs = read.runs;
     if (read.hasWoc) { out.hasWordsOfChrist = true; flags.hasWoc = true; }
     if (read.hasStrong) flags.hasStrong = true;
-    if (read.gloss) out.gloss = fix(read.gloss);
+    if (read.gloss) out.gloss = letters(read.gloss);
 
     const notes = [], ofHeadings = [], crossReferences = [];
     for (const { kind, index, value } of (beside.get(key) ?? []).sort((a, b) => a.index - b.index)) {
       if (kind === 'x' || kind === 'xt') { const list = targets(value, references); if (list.length) crossReferences.push({ label: kind === 'xt' ? '§' : String(index), targets: list }); continue; }
-      let text = clean(value);
+      let text = clean(value, kind === 't' ? fix : letters);
       if (kind === 't') {
         // A heading with its footnote still in it, in the notation of the source.
         const [heading, ...rest] = text.split(/\s*f \+ fr [\d:.]+ ft /);
@@ -228,6 +229,7 @@ export function book(site, verses, extras, { language, names, short, references 
     if (crossReferences.length) out.crossReferences = crossReferences;
     const extensions = {};
     if (own && read.notes.length === own) extensions.notesAt = read.notes;
+    if (read.untranslated.length) extensions.untranslated = read.untranslated;
     const numbered = crossReferences.filter(reference => reference.label !== '§').length;
     if (numbered && read.references.length === numbered) extensions.referencesAt = read.references;
     if (Object.keys(extensions).length) out._extensions = extensions;
@@ -261,8 +263,8 @@ export function book(site, verses, extras, { language, names, short, references 
 
 /** Greek or Hebrew text is that, whatever language its glosses are in. */
 export function script(text) {
-  const count = re => (text.match(re) ?? []).length, letters = count(/\p{L}/gu) || 1;
-  return count(/\p{Script=Hebrew}/gu) / letters > 0.5 ? 'ebr' : count(/\p{Script=Greek}/gu) / letters > 0.5 ? 'gr' : '';
+  const count = re => (text.match(re) ?? []).length, all = count(/\p{L}/gu) || 1;
+  return count(/\p{Script=Hebrew}/gu) / all > 0.5 ? 'ebr' : count(/\p{Script=Greek}/gu) / all > 0.5 ? 'gr' : '';
 }
 
 export function translation(entry, { title = '', article = '' }, books, onSite = null) {
@@ -301,10 +303,10 @@ export function translation(entry, { title = '', article = '' }, books, onSite =
 // ── The site ────────────────────────────────────────────────────────────────
 
 /** One of its three servers; the next one when it does not answer. */
-async function ask(client, path) {
+async function ask(client, path, options) {
   let failure;
   for (const host of HOSTS) {
-    try { return await client.text(`${host}/${path}`); } catch (error) { if (error.constructor.name === 'Refused') throw error; failure = error; }
+    try { return await client.text(`${host}/${path}`, options); } catch (error) { if (error.constructor.name === 'Refused') throw error; failure = error; }
   }
   throw failure;
 }
@@ -313,14 +315,14 @@ const askJSON = async (client, path, none = {}) => JSON.parse(await ask(client, 
 let known = null;
 async function load(client) {
   if (known) return known;
-  const page = await client.text(APP), version = page.match(/js\/app\.js\?(\d+)/)?.[1] ?? page.match(/config\.js\?(\d+)/)?.[1] ?? '';
+  const page = await client.text(APP, { isList: true }), version = page.match(/js\/app\.js\?(\d+)/)?.[1] ?? page.match(/config\.js\?(\d+)/)?.[1] ?? '';
   known = catalogue(page, await client.text(`${APP}js/app.js?${version}`));
   known.titles = Object.fromEntries(Object.entries(await askJSON(client, 'range/ebart:b:t:*/')).map(([key, value]) => [key.split(':').pop(), romanian(plain(value))]));
   return known;
 }
 
 export default {
-  name: 'ebiblia.ro', folder: 'Bibles/ebiblia.ro', delay: 1000,
+  name: 'ebiblia.ro', folder: 'Bibles', delay: 1000,
   narrows: ['language'],
   options: { language: 'only translations in these languages: ro,en,…', unpublished: 'also the ones the site does not list for its readers' },
   id: document => document._extensions?.ebiblia?.id ?? (document.exportInfo?.source === 'eBiblia.ro' ? ({ edc100: 'vdcc' })[document.translation?.code?.toLowerCase()] ?? document.translation?.code?.toLowerCase() : null),

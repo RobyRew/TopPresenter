@@ -8,10 +8,12 @@
 //
 // A second run only writes what is new or has changed on the site; with --new it
 // does not even ask for what is already here, which is how to go on after a
-// stop. It ends with _completeness.json: how many the site says it has, how many
+// stop; with --renew it reads what an earlier version of these scrapers wrote,
+// and passes over what this one has. It ends with _completeness.json: how many the site says it has, how many
 // were read, and every one that was not.
 
 import path from 'node:path';
+import { Cache } from './lib/cache.mjs';
 import { Client } from './lib/client.mjs';
 import { Folder } from './lib/disk.mjs';
 import { Library } from './lib/library.mjs';
@@ -20,7 +22,10 @@ import { run, summary } from './lib/run.mjs';
 const SITES = ['cantaricrestine', 'resursecrestine', 'ebiblia', 'melodia', 'worshiptogether'];
 const COMMON = {
   out: 'folder to write to', ids: 'only these, by their id on the site: 1,2,3', limit: 'stop after so many',
-  new: 'pass over what is already in the folder: to go on after a stop',
+  new: 'pass over what is already in the folder: only the newest, or to go on after a stop',
+  renew: 'pass over what this version has written: to read an older library again, in as many goes as it takes',
+  cache: 'a folder that keeps the pages as they came: one that is in it is not asked for again',
+  offline: 'only from the --cache, the site is not asked',
   delay: 'milliseconds between two requests', print: 'show the first one, write nothing',
 };
 
@@ -51,7 +56,9 @@ async function main() {
   const unknown = Object.keys(options).find(key => !(key in COMMON) && !(key in site.options));
   if (unknown) throw new Error(`${name} has no option --${unknown}`);
   const say = text => process.stderr.write(`${text}\n`);
-  const client = new Client({ delay: +(options.delay ?? site.delay), log: say });
+  if (options.offline && !options.cache) throw new Error('--offline needs a --cache');
+  const cache = options.cache ? new Cache(path.resolve(String(options.cache))) : null;
+  const client = new Client({ delay: options.offline ? null : +(options.delay ?? site.delay), log: say, cache });
   if (options.print) {
     for await (const item of options.ids ? [site.one(String(options.ids).split(',')[0].trim(), options)] : site.list(client, options)) {
       const result = item.key === undefined ? null : await site.read(client, item, options);
@@ -60,7 +67,7 @@ async function main() {
     return 1;
   }
   const folder = path.resolve(options.out ?? path.join('ExtraAssets', site.folder));
-  const library = await new Library(new Folder(folder), site.id).open();
+  const library = await new Library(new Folder(folder, site.within), site.id).open();
   say(`${library.known.size} already in ${folder}`);
   const report = await run(site, { client, library, options, say: text => text && say(text) });
   for (const line of summary(report)) say(line);

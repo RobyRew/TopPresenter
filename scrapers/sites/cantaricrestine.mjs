@@ -63,7 +63,7 @@ const page = (options, number) => {
 };
 
 export default {
-  name: 'cantaricrestine.ro', folder: 'Songs/cantaricrestine.ro', delay: 1500,
+  name: 'cantaricrestine.ro', folder: 'Songs', within: ['cantaricrestine.ro'], delay: 1500,
   narrows: ['book'],
   options: { book: 'only these books, by code: ca,cn,…', ppt: 'also the PowerPoint files; needs --book or --ids' },
   id: document => document.song?._extensions?.cantaricrestine?.id ?? null,
@@ -71,7 +71,7 @@ export default {
   async *list(client, options) {
     let last = 1;
     for (let number = 1; number <= last; number++) {
-      const answer = await client.json(page(options, number)).catch(unlessRefused);
+      const answer = await client.json(page(options, number), { isList: true }).catch(unlessRefused);
       if (!answer?.paginatie) { yield { failed: `page ${number}` }; continue; }
       last = answer.paginatie.total_pagini ?? 1;
       if (number === 1) yield { total: +answer.paginatie.total_rezultate, of: 'songs' };
@@ -95,8 +95,8 @@ export default {
     // so the files are only fetched for a book or songs that were named.
     const wantsFile = options.ppt && (options.book || options.ids) && raw.url_fisier;
     return {
-      document, folder: `TopPresenter Songs/${folder}`, name: base,
-      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `PowerPoint/${folder}`, extension: raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt' }] : [],
+      document, folder: `cantaricrestine.ro/${folder}`, name: base,
+      files: wantsFile ? [{ url: encodeURI(decodeURI(raw.url_fisier)), folder: `cantaricrestine.ro-PowerPoint/${folder}`, extension: raw.url_fisier.match(/\.\w{2,4}$/)?.[0] ?? '.ppt' }] : [],
     };
   },
 };

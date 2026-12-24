@@ -18,11 +18,11 @@ const ABOUT = {
   cantaricrestine: 'Songs of cantaricrestine.ro, through its public API: one book or all of them.',
   resursecrestine: 'Lyrics and chord charts of resursecrestine.ro: the open song or all of them.',
   ebiblia: 'Bible translations of ebiblia.ro with their words of Christ, notes, headings, cross-references and Strong’s numbers.',
-  melodia: 'The open song of melodia.ro with its chords, for people who have an account there.',
-  worshiptogether: 'The open song of worshiptogether.com with its chords, key, tempo and CCLI number.',
+  melodia: 'Saves the songs of melodia.ro that you open, with their chords, and shows which ones you do not have yet.',
+  worshiptogether: 'Saves the songs of worshiptogether.com that you open, with chords, key, tempo and CCLI number, and shows which ones you do not have yet.',
 };
 
-async function bundle(entry) {
+async function bundle(entry, panel) {
   const order = [];
   const visit = async file => {
     if (order.some(module => module.file === file)) return;
@@ -37,18 +37,20 @@ async function bundle(entry) {
     if (/^(?:import|export)\b/m.test(body)) throw new Error(`${file}: an import or export this cannot rewrite`);
     order.push({ file, code: `modules['${file}'] = (() => {\n${body.trimEnd()}\nreturn { ${names.join(', ')} };\n})();` });
   };
-  for (const file of [entry, 'userscript/panel.mjs']) await visit(file);
+  for (const file of [entry, panel]) await visit(file);
   return order.map(module => module.code).join('\n\n');
 }
 
 export async function userscript(name) {
   const { default: site } = await import(`./sites/${name}.mjs`);
+  // One site is read whole, of another only what a person opens.
+  const panel = site.isWhole ? 'userscript/panel.mjs' : 'userscript/visits-panel.mjs';
   const header = [
     ['name', `${site.name} → TopPresenter`], ['namespace', `toppresenter.${name}`], ['version', VERSION], ['description', ABOUT[name]],
     ...site.matches.map(match => ['match', match]), ['run-at', 'document-idle'], ['noframes', ''], ['grant', 'none'],
   ].map(([key, value]) => `// @${key.padEnd(12)} ${value}`.trimEnd());
   return `// ==UserScript==\n${header.join('\n')}\n// ==/UserScript==\n\n// Made by build-userscripts.mjs from lib/, sites/ and userscript/: change those.\n\n`
-    + `(() => {\n'use strict';\nconst modules = {};\n\n${await bundle(`sites/${name}.mjs`)}\n\nmodules['userscript/panel.mjs'].start(modules['sites/${name}.mjs'].default);\n})();\n`;
+    + `(() => {\n'use strict';\nconst modules = {};\n\n${await bundle(`sites/${name}.mjs`, panel)}\n\nmodules['${panel}'].start(modules['sites/${name}.mjs'].default);\n})();\n`;
 }
 
 export const SITES = Object.keys(ABOUT);

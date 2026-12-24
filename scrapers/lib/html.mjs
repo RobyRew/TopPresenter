@@ -28,6 +28,9 @@ export function elements(html, test, from = 0) {
 
 export const byClass = (html, name, from) => elements(html, e => e.classes.has(name), from);
 
+/** Without scripts, styles and comments: a script may hold the markup of a page that is still being put together. */
+export const withoutCode = html => html.replace(/<!--[\s\S]*?-->|<(script|style)\b(?![^>]*(?:json|song-data))[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+
 /** The data a page carries for search engines, by its @type. */
 export function linkedData(html) {
   const out = {};

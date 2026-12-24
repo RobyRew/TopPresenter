@@ -43,6 +43,12 @@ test('resursecrestine: chords at their letters', () => {
   assert.deepEqual(line, { text: 'Primul rând nou', chords: [{ sym: 'G', pos: 0 }, { sym: 'D', pos: 8 }] });
   assert.equal(next.chords[0].sym, 'Em');
   assert.equal(document.song.versions[0].capo, 3);
+  // Chords behind the number of a verse, a <br /> somebody typed, and the capo in a whole sentence.
+  const typed = chordsPage(item, page(`<script>x = { songContent: ${JSON.stringify('capodastrul la bara 2 => transpose (2) respectiv D\n1. G       D\nPrimul rând nou\nși încă unul...<br />\n\n2. Cm    Fm     GM\n Al doilea rând nou')} }</script>`, 'Un cântec')).song.versions[0];
+  assert.equal(typed.capo, 2);
+  assert.deepEqual(typed.sections.map(s => [s.id, s.lines.map(l => [l.text, (l.chords ?? []).map(c => c.sym).join(' ')])]), [
+    ['v1', [['Primul rând nou', 'G D'], ['și încă unul...', '']]], ['v2', [['Al doilea rând nou', 'Cm Fm G']]],
+  ]);
   assert.equal(chordsPage(item, page('<script>x = { songContent: "" }</script>')), null);
 });
 

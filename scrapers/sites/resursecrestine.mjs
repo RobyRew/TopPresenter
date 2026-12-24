@@ -20,6 +20,9 @@ const literal = (html, before) => {
 };
 const isNoName = text => /^\W*$|^(?:album|albun|autor)?\s*(?:necuno\p{L}*|anecunoscut|cunoscut|unoscut)\.?$|^anonim$|^n\s*\/?\s*a\.?$|^unknown(?:\s+(?:album|author|artist))?$|^(?:album|author|artist)\s+unknown$|^f[aă]r[aă]\s+(?:alb\w*|volum)$/iu.test(text.trim());
 
+/** The text as it was typed: "<br />" at the end of a line is no word of it. */
+const typed = source => romanian(entities(source).replace(/<\/?(?:br|p|b|i|u|em|strong|span|div|font)\b[^>]*>/gi, ''));
+
 /** "I:" and "O:" lines, wherever the author put them, out of the lyrics. */
 export function separate(text) {
   const lyrics = [], about = [], order = [];
@@ -45,7 +48,7 @@ const ORDINAL = { primul: 1, doilea: 2, treilea: 3, patrulea: 4, cincilea: 5 };
 
 /** "Capo 3", "CAPO II", "Capodastru pe fretul 3" → the fret, or 0. */
 function capoOf(line) {
-  const m = line.match(/\bcapo\w*\W{0,3}(?:(?:pe|la|in|în|al|fret\w*|tasta|pozi[tț]ia|transpose)\s+\+?){0,3}(?:(\d{1,2})(?:st|nd|rd|th)?|([IV]{1,3})|(primul|doilea|treilea|patrulea|cincilea))(?![\p{L}\d])/iu);
+  const m = line.match(/\bcapo\w*\W{0,3}(?:(?:pe|la|in|în|al|fret\w*|tasta|bara|pozi[tț]ia|transpose)\s+\+?){0,3}(?:(\d{1,2})(?:st|nd|rd|th)?|([IV]{1,3})|(primul|doilea|treilea|patrulea|cincilea))(?![\p{L}\d])/iu);
   return m ? +(m[1] ?? (m[2] ? ROMAN[m[2].toUpperCase()] : ORDINAL[m[3].toLowerCase()]) ?? 0) : 0;
 }
 
@@ -189,9 +192,9 @@ function document(section, item, html, { lines, about, order, version = {} }) {
 
 /** A page of /cantece. */
 export function lyricsPage(item, html) {
-  const source = literal(html, 'window\\.cantecContent\\s*=') ?? plain(html.match(/<div class="resized-text"[^>]*>([\s\S]*?)<\/div>/)?.[1]?.replace(/<br\s*\/?>/g, '\n') ?? '');
+  const source = literal(html, 'window\\.cantecContent\\s*=') ?? (html.match(/<div class="resized-text"[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? '').split(/<br\s*\/?>|\n/i).map(plain).join('\n');
   if (!source.trim()) return null;
-  const { lyrics, about, order } = separate(romanian(entities(source)));
+  const { lyrics, about, order } = separate(typed(source));
   return document('cantece', item, html, { lines: textLines(lyrics), about, order });
 }
 
@@ -199,14 +202,15 @@ export function lyricsPage(item, html) {
 export function chordsPage(item, html) {
   const source = literal(html, 'songContent:');
   if (!source?.trim()) return null;
-  const { lyrics, about, order } = separate(romanian(entities(source)));
+  const { lyrics, about, order } = separate(typed(source));
   const version = {};
   let kept = [];
   for (const line of lyrics.split('\n')) {
     const capo = capoOf(line), key = line.match(/^\s*(?:key|gama|tonalitate\w*|ton)\s*[:=]?\s+(.+)$/i);
-    if (capo && line.trim().length < 40) version.capo = capo;
+    const isCapo = capo && (line.trim().length < 40 || /^\W*capo[^,;]{0,90}$/i.test(line));
+    if (isCapo) version.capo = capo;
     if (key && readKey(key[1])) version.key = readKey(key[1]);
-    const isAbout = (capo && line.trim().length < 40) || (key && readKey(key[1]));
+    const isAbout = isCapo || (key && readKey(key[1]));
     if (!isAbout) { kept.push(line); continue; }
     // "The chords as posted by …:" above the capo is about the chart too.
     const before = kept.filter(l => l.trim());
@@ -216,7 +220,7 @@ export function chordsPage(item, html) {
 }
 
 export default {
-  name: 'resursecrestine.ro', folder: 'Songs/resursecrestine.ro', delay: 1000,
+  name: 'resursecrestine.ro', folder: 'Songs', within: ['resursecrestine-songs', 'resursecrestine-acorduri'], delay: 1000,
   narrows: ['section'],
   options: { section: 'cantece, acorduri or both (both)' },
   id: d => {
@@ -235,7 +239,7 @@ export default {
         // The pages that did not come, once more at the end.
         const isSecond = page > last;
         if (isSecond) page = again.shift();
-        const html = await client.text(`${HOST}/${name}/index-ultimele${page > 1 ? `/pagina/${page}` : ''}`).catch(unlessRefused);
+        const html = await client.text(`${HOST}/${name}/index-ultimele${page > 1 ? `/pagina/${page}` : ''}`, { isList: true }).catch(unlessRefused);
         if (html === null) { if (isSecond || page === 1) yield { failed: `${name}, page ${page}` }; else again.push(page); if (isSecond) page = last; continue; }
         if (page === 1) {
           total = +(html.match(/displayResults">\s*<strong>\s*([\d.]+)/)?.[1] ?? '0').replace(/\./g, '');
@@ -263,6 +267,6 @@ export default {
   async read(client, item) {
     const html = await client.text(item.url);
     const document = html && (item.section === 'acorduri' ? chordsPage : lyricsPage)(item, html);
-    return document ? { document, folder: item.section, name: `${document.song.title} ${item.id}` } : null;
+    return document ? { document, folder: item.section === 'acorduri' ? 'resursecrestine-acorduri' : 'resursecrestine-songs', name: `${document.song.title} ${item.id}` } : null;
   },
 };

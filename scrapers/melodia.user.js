@@ -2,7 +2,7 @@
 // @name         melodia.ro → TopPresenter
 // @namespace    toppresenter.melodia
 // @version      3.0.0
-// @description  The open song of melodia.ro with its chords, for people who have an account there.
+// @description  Saves the songs of melodia.ro that you open, with their chords, and shows which ones you do not have yet.
 // @match        https://melodia.ro/*
 // @run-at       document-idle
 // @noframes
@@ -41,11 +41,75 @@ function entities(text) {
   });
 }
 
-/** One line of text out of a piece of HTML. */
-const plain = html => entities(String(html ?? '').replace(/<[^>]+>/g, ' ')).replace(/[\s\u00a0]+/g, ' ').trim();
+const WINDOWS = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
+const byteOf = c => { const at = WINDOWS.indexOf(c); return at < 0 ? c.codePointAt(0) : 0x80 + at; };
+/** What such text comes out as when it was right: anything else is left as it stands. */
+const EXPECTED = /^[\u00a0-\u00ff\u0102\u0103\u0150\u0151\u0152\u0153\u015e\u015f\u0160\u0161\u0162\u0163\u0170\u0171\u0218-\u021b\u2013\u2014\u2018-\u201e\u2022\u2026€ƒ†‡ˆ‰‹›˜™žŽŸ]$/;
 
-/** The letters Romanian is written with: ş and ţ with a comma, not a cedilla. */
-const romanian = text => String(text ?? '').replace(/[\u015e\u015f\u0162\u0163]/g, c => ({ Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' })[c]);
+/** "Â©", "â€œ": characters that were saved as UTF-8 and read as Windows-1252, once or several times. */
+function reread(text) {
+  if (!/[\u00c2-\u00c5\u00c8\u00e2]/.test(text)) return text;
+  // "Ă‚Â©": in between it was taken for Windows-1250, where Ă has the place of Ã.
+  const again = text.replace(/Ă‚(?=Â)/g, 'Â').replace(/[\u00c2-\u00c5\u00c8]([\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ])|\u00e2(?:[\u0080-\u00bf]|[€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ]){2}/g, part => {
+    const [lead, ...rest] = [...part].map(byteOf);
+    if (rest.some(byte => byte < 0x80 || byte > 0xbf)) return part;
+    const code = rest.reduce((n, byte) => n << 6 | (byte & 0x3f), lead & (rest.length > 1 ? 0x0f : 0x1f)), made = String.fromCodePoint(code);
+    return EXPECTED.test(made) ? made : part;
+  });
+  return again === text ? text : reread(again);
+}
+
+const CEDILLA = { Ş: 'Ș', ş: 'ș', Ţ: 'Ț', ţ: 'ț' };
+/**
+ * Letters as they are written today, in any language. A letter and its mark are
+ * one character. ş and ţ are what Romanian had while computers had no ș and ț;
+ * no language of these sites is written with them. What cannot be seen (a
+ * hyphen for the end of a line, a space of no width) goes: "de­spre" is not
+ * found by looking for "despre".
+ */
+const letters = text => reread(String(text ?? ''))
+  .replace(/[\u0080-\u009f]/g, c => (/[\u0080-\u009f]/.test(WINDOWS[c.charCodeAt(0) - 0x80]) ? '' : WINDOWS[c.charCodeAt(0) - 0x80]))
+  // What is left of "â€œ" where the first of its three was lost.
+  .replace(/€([œ™“])/g, (_, c) => ({ œ: '“', '™': '’', '“': '–' })[c])
+  .replace(/[A-Za-z][\u0300-\u036f]+/g, part => part.normalize('NFC'))
+  // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
+  .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
+  .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
+
+/** One line of text out of a piece of HTML. */
+const plain = html => letters(entities(String(html ?? '').replace(/<[^>]+>/g, ' '))).replace(/[\s\u00a0]+/g, ' ').trim();
+
+/** Letters of other alphabets and code pages that stand for Romanian ones. */
+const MISTAKEN = {
+  ã: 'ă', Ã: 'Ă', ǎ: 'ă', Ǎ: 'Ă', '\u04d1': 'ă', '\u04d0': 'Ă', ȃ: 'â', Ȃ: 'Â', ȋ: 'î', Ȋ: 'Î', ī: 'î', Ī: 'Î', ï: 'i', Ï: 'I',
+  ā: 'ă', Ā: 'Ă', ắ: 'ă', Ắ: 'Ă', ĩ: 'î', Ĩ: 'Î', ạ: 'a',
+  ṭ: 'ț', Ṭ: 'Ț', ṣ: 'ș', Ṣ: 'Ș', þ: 'ț', Þ: 'Ț', º: 'ș', ª: 'Ș', '´': "'", '′': "'", '`': "'",
+};
+const MISTAKES = new RegExp(`[${Object.keys(MISTAKEN).filter(c => !'ºª'.includes(c)).join('')}]`, 'g');
+/** "meu" and "teu" are Romanian as well, and so is "mã" for who had no ă. */
+const isPortuguese = text => /ão|õe|ães?(?!\p{L})/iu.test(text) || (/\p{L}ãs?(?!\p{L})/iu.test(text) && /(?<!\p{L})(?:é|você|que|uma|com)(?!\p{L})/iu.test(text));
+
+/**
+ * A Romanian text in its own letters. `within`: the whole it is from, for a
+ * title alone does not tell its language; '' when it is known to be Romanian. Not for the notes of a Bible, where
+ * ṭ and ī are Hebrew letters.
+ */
+function romanian(text, within = text) {
+  const today = letters(text);
+  if (within && !isRomanian(within)) return today;
+  return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
+    // "§i" is Și where one code page had § in the place of Ş.
+    .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
+    // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
+    .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
+    // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
+    .replace(/(?<=\p{L})[äàå](?!\p{L})/gu, 'ă').replace(/(?<=\p{L})å(?=\p{L})/gu, 'â').replace(/(?<=\p{L})‚(?=\s|$)/gu, ',')
+    .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
+}
+
+/** Romanian, or too short to tell; and no other language that is known here. */
+const isRomanian = text => !isPortuguese(String(text)) && ['ro', ''].includes(language(String(text).replace(/[ãõÃÕ]/g, 'a')));
 
 const fold = text => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 
@@ -114,7 +178,7 @@ function guess(text) {
   scores.sort((a, b) => b[1] - a[1]);
   return scores[0][1] >= 0.12 && scores[0][1] >= scores[1][1] * 1.4 ? scores[0][0] : '';
 }
-return { entities, plain, romanian, fold, words, spelledAsIn, language };
+return { entities, letters, plain, romanian, isRomanian, fold, words, spelledAsIn, language };
 })();
 
 modules['lib/song-text.mjs'] = (() => {
@@ -196,6 +260,27 @@ function heading(line) {
     return null;                                            // "E" is a word
   }
   return whole({ kind, number, part, repeat, word, label: tail.trim() || word.length === 1 ? '' : text.replace(/^[[(#*\s]+|[\])\s:.]+$/g, ''), ...rest(tail) });
+}
+
+const BESIDE = new Set('half chord chords reprise freely build out up down to same as mod rap together with oh spontaneous espontaneo espontanea y and'.split(' '));
+
+/**
+ * A line that stands where a chart has its headings: "Verse 1 (Agnus Dei)",
+ * "Intro Chorus", "Half-Chorus", "Bridge |2X|" → as `heading`, with the whole of
+ * it for a label; null when it has words no heading has ("Corona de espinas").
+ * `isSure`: the site says that it is one.
+ */
+function chartHeading(line, { isSure = false } = {}) {
+  const own = heading(line);
+  if (own?.kind && !own.rest) return own;
+  const count = /[(|]?\s*(?:(\d{1,2})\s*[x×]|[x×]\s*(\d{1,2}))\s*[)|]?(?![\p{L}\d])/iu, times = line.match(count);
+  const label = line.replace(count, ' ').replace(/\s+/g, ' ').replace(/^[\s[]+|[\]\s:.<|]+$/g, '');
+  const said = fold(label.replace(/\([^)]*\)?/g, ' ').replace(/pre[\s-]+(?=\p{L})/giu, 'pre')).match(/\p{L}+/gu) ?? [];
+  // "Final Chorus" is a chorus, "Final Chord" an ending.
+  const known = said.filter(word => word.length > 1 && KIND.has(word)), first = known.find(word => KIND.get(word) !== 'ending') ?? known[0];
+  if (!label || (!isSure && (!first || !said.every(word => (word.length > 1 && KIND.has(word)) || word.length === 1 || BESIDE.has(word))))) return null;
+  const number = label.match(/\p{L}\s*(\d{1,2})(?!\d)/u)?.[1];
+  return { kind: KIND.get(first) ?? 'other', number: number ? +number : null, part: '', repeat: +(times?.[1] ?? times?.[2] ?? 1), word: first ?? '', label, rest: '', at: line.length };
 }
 
 // ── Repeats ─────────────────────────────────────────────────────────────────
@@ -325,7 +410,7 @@ function stanzas(lines) {
   };
   for (const line of lines) {
     if (!line.text.trim() && !line.chords?.length) { close(); continue; }
-    const head = line.text.trim() ? heading(line.text) : null;
+    const head = line.heading ?? (line.text.trim() ? heading(line.text) : null);
     const starts = head && (head.kind || !open?.lines.length || (head.number > lastNumber && head.number <= lastNumber + 3));
     if (starts) {
       close();
@@ -541,19 +626,20 @@ const CREDIT = /^\s*(?:tradus[aă]?\s+de|(?:autor(?:ul)?\s+)?(?:text|versuri|cuv
 function credits(lines) {
   const about = [], kept = [];
   for (const line of lines) {
-    const isLink = /^\s*(?:https?:\/\/|www\.)\S+\s*$/i.test(line.text);
+    // Also "https: /youtu. be/…", as an editor left it: no line with an address in it is sung.
+    const isLink = /https?\s*:\s*\/|(?<!\p{L})www\.\s*\p{L}/iu.test(line.text);
     if (!isLink && !CREDIT.test(line.text)) { kept.push(line); continue; }
     // "The English version is here:" above a link.
     if (isLink && /:\s*$/.test(kept.at(-1)?.text ?? '') && !heading(kept.at(-1).text)) about.push(kept.pop().text.trim());
-    about.push(line.text.trim());
+    about.push(line.text.trim().replace(/(https?)\s*:[\s/]*(.*)$/i, (_, scheme, rest) => `${scheme}://${rest.replace(/([./?=])\s+/g, '$1')}`).replace(/^(?:\p{L}|\|)\s*:\s*(?=http)/iu, ''));
   }
   return { lines: kept, about };
 }
 
 /** Text with one line per line → lines, for sites that have no chords. */
-const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?/g, '\n').replace(/\u00a0/g, ' ')
+const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?|[\v\u2028]/g, '\n').replace(/\u00a0/g, ' ')
   .split('\n').map(text => ({ text: text.replace(/\s+$/, '') }));
-return { heading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
+return { heading, chartHeading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
 })();
 
 modules['lib/chords.mjs'] = (() => {
@@ -593,6 +679,17 @@ function chord(token, { lowerIsMinor = false } = {}) {
   return main.root + minor + (main.rest === 'M' ? '' : main.rest) + bass.map(part => '/' + (typeof part === 'string' ? part : part.root + part.rest)).join('');
 }
 
+/** "| Em / / / | D/F# |", "C // G // Dsus": bars that are played → their chords one after the other, or null. */
+function bars(text) {
+  const tokens = text.split(/[\s|]+|\/{2,}/).map(token => token.replace(/^\/+|\/+$/g, '')).filter(Boolean), found = [];
+  if (!tokens.length || !tokens.every(token => /^(?:[A-H]|[a-h]#)/.test(token) && chord(token))) return null;
+  // "Amin", "A", "E": words, unless bars are drawn around them.
+  if (!/[|/]/.test(text) && tokens.every(token => /^(?:A|E|Am|Amin)$/.test(token))) return null;
+  let at = 0;
+  for (const token of tokens) { found.push({ sym: chord(token), pos: at }); at += token.length + 1; }
+  return found;
+}
+
 /**
  * The chords of a line that holds nothing else, each at its column; null for a
  * line of lyrics. `next`: the line below. One chord alone ("a", "E", "La") is
@@ -601,9 +698,9 @@ function chord(token, { lowerIsMinor = false } = {}) {
 function chordLine(line, next = '', options = {}) {
   let label = line.match(/^\s*[[(]?((?:intro|final|outro|interludiu|interlude|instrumental|solo|coda|ending)\w*)\s*[\])]?\s*:?\s+(?=\S)/i), isPart = false;
   if (!label) {
-    // "Refren: G D Em": the chords of a part, beside its name.
+    // "Refren: G D Em", "2. G D Em": the chords of a part, beside its name.
     const head = heading(line);
-    if (head?.kind && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
+    if ((head?.kind || head?.number) && head.rest && head.at > 1) { label = [line.slice(0, head.at), line.slice(0, head.at).trim()]; isPart = true; }
   }
   // "Re min   Sol": one chord in two words, of the same width.
   const body = (label ? ' '.repeat(label[0].length) + line.slice(label[0].length) : line)
@@ -692,7 +789,7 @@ function likelyKey(chords) {
   }
   return best.name;
 }
-return { chord, chordLine, untabbed, chart, key, likelyKey };
+return { chord, bars, chordLine, untabbed, chart, key, likelyKey };
 })();
 
 modules['lib/html.mjs'] = (() => {
@@ -726,6 +823,9 @@ function elements(html, test, from = 0) {
 
 const byClass = (html, name, from) => elements(html, e => e.classes.has(name), from);
 
+/** Without scripts, styles and comments: a script may hold the markup of a page that is still being put together. */
+const withoutCode = html => html.replace(/<!--[\s\S]*?-->|<(script|style)\b(?![^>]*(?:json|song-data))[^>]*>[\s\S]*?<\/\1\s*>/gi, '');
+
 /** The data a page carries for search engines, by its @type. */
 function linkedData(html) {
   const out = {};
@@ -734,7 +834,7 @@ function linkedData(html) {
   }
   return out;
 }
-return { attributes, elements, byClass, linkedData };
+return { attributes, elements, byClass, withoutCode, linkedData };
 })();
 
 modules['lib/tpsong.mjs'] = (() => {
@@ -780,15 +880,15 @@ modules['sites/melodia.mjs'] = (() => {
 // on every song. So are the capo tables, which the site works out from the key.
 
 const { chord, key: readKey } = modules['lib/chords.mjs'];
-const { elements, linkedData } = modules['lib/html.mjs'];
+const { elements, linkedData, withoutCode } = modules['lib/html.mjs'];
 const { outline, stanzas } = modules['lib/song-text.mjs'];
-const { entities, language, plain, romanian } = modules['lib/text.mjs'];
+const { entities, isRomanian, language, letters, plain, romanian } = modules['lib/text.mjs'];
 const { songDocument } = modules['lib/tpsong.mjs'];
 
 const HOST = 'https://melodia.ro';
 
 /** One section's markup → lines, a chord at the letter it is written before. */
-function lines(inner) {
+function lines(inner, fix) {
   return inner.split(/<br\s*\/?>/i).map(raw => {
     let text = '', at = 0;
     const chords = [];
@@ -798,16 +898,16 @@ function lines(inner) {
       if (sym) chords.push({ sym: chord(sym) ?? sym, pos: text.length });
       at = raw.indexOf('>', end) + 1;
     }
-    text = romanian(text + entities(raw.slice(at).replace(/<[^>]+>/g, ''))).replace(/[\n\t\u00a0]/g, ' ').trimEnd();
+    text = fix(text + entities(raw.slice(at).replace(/<[^>]+>/g, ''))).replace(/[\n\t\u00a0]/g, ' ').trimEnd();
     return { text, ...(chords.length && { chords }) };
   });
 }
 
 /** Every time a section is sung is written out, and all of it twice: once for the view without chords. */
-function units(html) {
+function units(html, fix = letters) {
   const byKey = new Map();
   for (const element of elements(html, e => e.attributes['data-section-key'] !== undefined)) {
-    const key = element.attributes['data-section-key'], read = lines(element.inner).filter(l => l.text.trim() || l.chords);
+    const key = element.attributes['data-section-key'], read = lines(element.inner, fix).filter(l => l.text.trim() || l.chords);
     const before = byKey.get(key);
     if (!read.length || (before && (before.some(l => l.chords) || !read.some(l => l.chords)))) continue;
     byKey.set(key, read);
@@ -818,12 +918,15 @@ function units(html) {
 
 const answer = (faq, about) => plain(faq?.mainEntity?.find(q => q.name?.toLowerCase().includes(about))?.acceptedAnswer?.text ?? '');
 
-function page(slug, html) {
-  const shape = outline(units(html), { isSung: true });
+function page(slug, whole) {
+  const html = withoutCode(whole);
+  // The song as a whole tells its language, not one line of it.
+  const fix = isRomanian(units(html).flatMap(unit => unit.lines).map(l => l.text).join('\n')) ? text => romanian(text, '') : letters;
+  const shape = outline(units(html, fix), { isSung: true });
   if (!shape.sections.some(s => s.lines.some(l => l.text))) return null;
   const data = linkedData(html), song = data.MusicComposition ?? {}, faq = data.FAQPage, own = elements(html, e => e.attributes['data-song-id'] !== undefined)[0]?.attributes ?? {};
   const dataset = name => elements(html, e => e.attributes[name] !== undefined)[0]?.attributes[name] ?? '';
-  const who = answer(faq, 'cine a scris'), title = romanian(entities(song.name || own['data-song-title'] || slug.replace(/-/g, ' '))).trim();
+  const who = answer(faq, 'cine a scris'), title = fix(entities(song.name || own['data-song-title'] || slug.replace(/-/g, ' '))).trim();
   const music = who.match(/Muzica:\s*([^.]+)/i)?.[1]?.trim() ?? plain(song.composer?.name ?? ''), words = who.match(/Versuri:\s*([^.]+)/i)?.[1]?.trim() ?? '';
   const text = shape.sections.flatMap(s => s.lines).map(l => l.text).join('\n'), spoken = language(text) || (typeof song.inLanguage === 'string' ? song.inLanguage.slice(0, 2) : '');
   const inside = title.match(/\(([^()]*\p{L}\s+\p{L}[^()]*)\)\s*$/u)?.[1] ?? '';
@@ -834,8 +937,8 @@ function page(slug, html) {
   return songDocument({
     source: 'melodia.ro', outline: shape,
     song: {
-      title, titles: inside ? [inside] : [], language: spoken, authorMusic: romanian(music), authorWords: romanian(words), themes,
-      author: romanian([...new Set([music, words].filter(Boolean))].join(', ')), copyright: plain(html.match(/<span>\s*(All rights reserved[\s\S]*?)<\/span>/i)?.[1] ?? ''),
+      title, titles: inside ? [inside] : [], language: spoken, authorMusic: fix(music), authorWords: fix(words), themes,
+      author: fix([...new Set([music, words].filter(Boolean))].join(', ')), copyright: plain(html.match(/<span>\s*(All rights reserved[\s\S]*?)<\/span>/i)?.[1] ?? ''),
     },
     version: {
       language: spoken, key: readKey(typeof mobile.key === 'string' && mobile.key ? mobile.key : song.musicalKey ?? ''), tempo: dataset('data-bpm'),
@@ -852,7 +955,7 @@ const site = {
   name: 'melodia.ro', folder: 'Songs/melodia.ro', delay: 1500, options: {},
   id: document => document.song?._extensions?.melodia?.slug ?? null,
   async *list(client) {
-    const xml = await client.text(`${HOST}/sitemap.xml`);
+    const xml = await client.text(`${HOST}/sitemap.xml`, { isList: true });
     const slugs = new Set([...(xml ?? '').matchAll(/<loc>\s*https?:\/\/melodia\.ro\/cantari\/([^<>?/]+?)\s*<\/loc>/gi)].map(m => entities(m[1])));
     yield { total: slugs.size, of: 'songs' };
     for (const slug of slugs) yield { key: slug, of: 'songs' };
@@ -864,239 +967,17 @@ const site = {
     const slug = url.pathname.match(/^\/cantari\/([^/]+)\/?$/)?.[1];
     return slug ? this.one(decodeURIComponent(slug)) : null;
   },
-  async read(client, { key: slug }) {
-    const html = await client.text(`${HOST}/cantari/${slug}`), document = html && page(slug, html);
+  async read(client, item) {
+    const html = await client.text(`${HOST}/cantari/${item.key}`);
+    return html && this.made(item, html);
+  },
+  /** From the page as it is, asked for or open in a browser. */
+  made({ key: slug }, html) {
+    const document = page(slug, html);
     return document ? { document, folder: '', name: document.song.title } : null;
   },
 };
 return { default: site, units, page };
-})();
-
-modules['lib/client.mjs'] = (() => {
-// One request at a time, with a pause between them, and an end to it when a
-// site says no.
-
-const NAME = 'TopPresenter-Scraper/3.0';
-const pause = ms => new Promise(done => setTimeout(done, ms));
-
-/** The site refuses, or asks for a person: nothing here tries to get past it. */
-class Refused extends Error {}
-
-/** For a page of a list: one that cannot be had is reported, and the others are read. */
-const unlessRefused = error => { if (error instanceof Refused) throw error; return null; };
-
-class Client {
-  constructor({ delay = 1000, retries = 3, log = () => {}, transport = null } = {}) {
-    Object.assign(this, { delay: Math.max(delay, 300), retries, log, transport: transport ?? viaFetch, last: 0, requests: 0 });
-  }
-
-  /** The body of a page, or null when there is no such page. */
-  async text(url) {
-    const bytes = await this.bytes(url);
-    if (bytes === null) return null;
-    const body = new TextDecoder().decode(bytes);
-    if (body.length < 40_000 && /<title>[^<]*(?:just a moment|attention required|verific[aă]|are you (?:a )?human)/i.test(body.slice(0, 4000))) {
-      throw new Refused(`${new URL(url).host} shows a page for people only: stopped.`);
-    }
-    return body;
-  }
-
-  async bytes(url) {
-    for (let attempt = 0; ; attempt++) {
-      await pause(Math.max(0, this.last + this.delay - Date.now()));
-      this.last = Date.now();
-      this.requests += 1;
-      let answer;
-      try { answer = await this.transport(url); } catch (error) {
-        if (this.transport === viaFetch && typeof process !== 'undefined' && (error.cause?.code ?? '') === 'EBADF') {
-          // Node without a network of its own (a macOS that keeps it out).
-          this.transport = viaCurl;
-          attempt -= 1;
-          continue;
-        }
-        if (attempt >= this.retries) throw new Error(`${url}: ${error.cause?.code ?? error.message}`);
-        await pause(1000 * 2 ** attempt);
-        continue;
-      }
-      const { status, body, retryAfter } = answer;
-      if (status === 404 || status === 410) return null;
-      if (status === 429 && attempt < this.retries && retryAfter && retryAfter <= 300) {
-        this.log(`the site asks to wait ${retryAfter} s`);
-        await pause(retryAfter * 1000);
-        continue;
-      }
-      if (status === 401 || status === 403 || status === 429) throw new Refused(`${new URL(url).host} answered ${status}: stopped. Use the userscript in your own browser, or ask the site.`);
-      if (status >= 200 && status < 300) return body;
-      if (attempt >= this.retries) throw new Error(`${url}: ${status}`);
-      await pause(1000 * 2 ** attempt);
-    }
-  }
-
-  async json(url) {
-    const body = await this.text(url);
-    return body === null ? null : JSON.parse(body);
-  }
-}
-
-async function viaFetch(url) {
-  // A browser sets its own name, and refuses to have it changed.
-  const headers = typeof window === 'undefined' ? { 'User-Agent': NAME } : {};
-  // In a userscript the page is asked for as the person who reads it.
-  const answer = await fetch(url, { headers, credentials: 'same-origin' });
-  return { status: answer.status, body: new Uint8Array(await answer.arrayBuffer()), retryAfter: +answer.headers.get('retry-after') || 0 };
-}
-
-async function viaCurl(url) {
-  const { execFile } = await import('node:child_process');
-  const mark = '\n--toppresenter--';
-  const out = await new Promise((done, fail) => execFile('/usr/bin/curl',
-    ['-sSL', '--compressed', '--max-time', '120', '-A', NAME, '-w', `${mark}%{http_code} %header{retry-after}`, '--', url],
-    { maxBuffer: 1 << 28, encoding: 'buffer' }, (error, stdout, stderr) => (error ? fail(new Error(String(stderr).trim() || error.message)) : done(stdout))));
-  const at = out.lastIndexOf(mark), [status, wait] = out.subarray(at + mark.length).toString().split(' ');
-  return { status: +status, body: new Uint8Array(out.subarray(0, at)), retryAfter: +wait || 0 };
-}
-return { Refused, unlessRefused, Client };
-})();
-
-modules['lib/library.mjs'] = (() => {
-// What a site is saved into. A song is known by its id on the site, never by
-// its file name: two songs of one book with the same title overwrote each
-// other, and a song that was renamed on the site became a second file.
-//
-// The disk is given: a folder for the command (lib/disk.mjs), a folder or an
-// archive in the browser (userscript/disk.mjs). Paths are relative, with "/".
-
-/** What a file says, without when it was made. */
-async function content(document) {
-  const { exportInfo, ...rest } = document;
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rest)));
-  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
-}
-
-class Library {
-  /** `id`: reads the site's id out of a document. */
-  constructor(disk, id) { Object.assign(this, { disk, id, known: new Map(), taken: new Set(), written: 0, updated: 0, same: 0 }); }
-
-  async open() {
-    for await (const { path, text } of this.disk.files()) {
-      if (!/\.(?:tpsong|tpbible)$/i.test(path)) continue;
-      this.taken.add(this.#key(path));
-      try {
-        const document = JSON.parse(await text()), id = this.id(document);
-        if (id) this.known.set(String(id), { path, hash: await content(document) });
-      } catch { /* not one of ours */ }
-    }
-    return this;
-  }
-
-  /** "written", "updated" or "same". Files are never deleted here. */
-  async save(id, document, folder, name) {
-    const before = this.known.get(String(id)), hash = await content(document);
-    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
-    const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
-    if (before?.hash === hash && before.path === wanted) { this.same += 1; return 'same'; }
-    if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
-    await this.disk.write(wanted, JSON.stringify(document, null, 2));
-    this.taken.add(this.#key(wanted));
-    this.known.set(String(id), { path: wanted, hash });
-    if (before) { this.updated += 1; return 'updated'; }
-    this.written += 1;
-    return 'written';
-  }
-
-  // The usual macOS volume does not tell "Domnul" from "domnul".
-  #key(path) { return path.normalize('NFC').toLowerCase(); }
-
-  #free(base, extension, id, own) {
-    const isFree = path => path === own || !this.taken.has(this.#key(path));
-    return isFree(base + extension) ? base + extension : `${base} (${id})${extension}`;
-  }
-}
-
-const fileName = name => String(name).replace(/[/\\:?%*|"<>\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120) || 'x';
-return { Library, fileName };
-})();
-
-modules['lib/run.mjs'] = (() => {
-// One site into one library, for the command and for the userscripts.
-
-const { Refused } = modules['lib/client.mjs'];
-const { fileName } = modules['lib/library.mjs'];
-
-/**
- * `options`: ids, limit, new, and the site's own. `control.next()` is awaited
- * before every item, and ends the run when it gives false.
- * → the report that is also written as _completeness.json.
- */
-async function run(site, { client, library, options = {}, say = () => {}, control = null }) {
-  const totals = {}, seen = {}, failed = [], empty = [], incomplete = [], limit = +(options.limit ?? Infinity);
-  let read = 0, skipped = 0, stopped = null;
-  const items = options.ids ? String(options.ids).split(',').map(id => site.one(id.trim(), options)) : site.list(client, options);
-  try {
-    for await (const item of items) {
-      if (item.total !== undefined) { totals[item.of] = item.total; say(`${item.of}: ${item.total} on the site`, { total: Object.values(totals).reduce((a, b) => a + b, 0) }); continue; }
-      if (item.failed) { failed.push(item.failed); continue; }
-      const of = item.of ?? 'all';
-      seen[of] ??= new Set();
-      if (seen[of].has(item.key)) continue;
-      if (control && !(await control.next())) { stopped = 'stopped'; break; }
-      seen[of].add(item.key);
-      if (options.new && library.known.has(String(item.key))) { skipped += 1; continue; }
-      try {
-        const result = await site.read(client, item, options);
-        if (result) await save(result, item.key); else empty.push(item.key);
-        if (result?.incomplete) incomplete.push(`${item.key}: ${result.incomplete}`);
-      } catch (error) {
-        if (error instanceof Refused || isFull(error)) throw error;
-        failed.push(`${item.key}: ${error.message}`);
-      }
-      read += 1;
-      say(null, { done: read + skipped });
-      if (read % 100 === 0) say(`  ${read} read, ${library.written} new, ${library.updated} changed`);
-      if (read >= limit) break;
-    }
-  } catch (error) {
-    // Whatever it was, what was read until then is in the report.
-    stopped = error.message;
-  }
-
-  async function save({ document, folder, name, files = [] }, key) {
-    await library.save(key, document, folder, name);
-    // By the name the song has got: two songs of one title are two files.
-    const own = library.known.get(String(key)).path.split('/').pop().replace(/\.\w+$/, '');
-    for (const file of files) {
-      const bytes = await client.bytes(file.url);
-      if (bytes) await library.disk.write([...file.folder.split('/').map(fileName), own + file.extension].join('/'), bytes);
-      else failed.push(file.url);
-    }
-  }
-
-  const listed = Object.fromEntries(Object.entries(seen).map(([of, keys]) => [of, keys.size]));
-  const isWhole = !options.ids && limit === Infinity && !stopped;
-  const missing = isWhole ? Object.entries(totals).filter(([of, total]) => (listed[of] ?? 0) < total).map(([of, total]) => `${of}: ${listed[of] ?? 0} of ${total}`) : [];
-  // Nothing is deleted: a song that is gone from the site may be one that is sung.
-  const isAll = isWhole && !failed.length && !(site.narrows ?? []).some(name => options[name]);
-  const listedKeys = new Set(Object.values(seen).flatMap(keys => [...keys]));
-  const notListed = isAll ? [...library.known].filter(([id]) => !listedKeys.has(id)).map(([id, { path }]) => ({ id, path })) : [];
-  const report = {
-    date: new Date().toISOString(), site: site.name, onSite: totals, listed, requests: client.requests,
-    new: library.written, changed: library.updated, unchanged: library.same, skipped, withoutContent: empty, failed, incomplete, missing, notListed, stopped,
-  };
-  await library.disk.write('_completeness.json', JSON.stringify(report, null, 2));
-  return report;
-}
-
-const isFull = error => error.code === 'ENOSPC' || error.name === 'QuotaExceededError';
-
-/** The report in one line, and what a person has to know under it. */
-function summary(report) {
-  return [
-    `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
-    ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
-    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
-  ];
-}
-return { run, summary };
 })();
 
 modules['userscript/disk.mjs'] = (() => {
@@ -1104,11 +985,17 @@ modules['userscript/disk.mjs'] = (() => {
 // one ZIP that is downloaded at the end (everywhere).
 
 class PickedFolder {
-  constructor(handle) { this.handle = handle; }
+  /** `within`: the only folders of it that are read. */
+  constructor(handle, within = null) { Object.assign(this, { handle, within }); }
 
-  async *files(folder = this.handle, prefix = '') {
+  async *files() {
+    if (!this.within) { yield* this.#files(this.handle, ''); return; }
+    for (const part of this.within) yield* this.#files(await this.#folder([part], true), `${part}/`);
+  }
+
+  async *#files(folder, prefix) {
     for await (const [name, entry] of folder.entries()) {
-      if (entry.kind === 'directory') yield* this.files(entry, `${prefix}${name}/`);
+      if (entry.kind === 'directory') yield* this.#files(entry, `${prefix}${name}/`);
       else yield { path: prefix + name, text: async () => (await entry.getFile()).text() };
     }
   }
@@ -1199,25 +1086,9 @@ class Archive {
 return { PickedFolder, crc32, zip, download, Archive };
 })();
 
-modules['userscript/panel.mjs'] = (() => {
-// The panel of a userscript: the open song, or everything the site has. It is
-// the command in a page, with the same modules under it.
+modules['userscript/look.mjs'] = (() => {
+// What the panels of the userscripts look like, and how they are put on a page.
 
-const { Client } = modules['lib/client.mjs'];
-const { fileName, Library } = modules['lib/library.mjs'];
-const { run, summary } = modules['lib/run.mjs'];
-const { Archive, download, PickedFolder } = modules['userscript/disk.mjs'];
-
-const EN = {
-  open: 'Save to TopPresenter', this: 'Save this song', all: 'Everything on this site', choose: 'Choose what to save', search: 'Search', everything: 'All', only: 'Only what is not in the folder yet',
-  start: 'Start', pause: 'Pause', go: 'Continue', stop: 'Stop', close: 'Close', saved: 'Saved', none: 'There is no song on this page.', reading: 'Reading the list…',
-  of: 'of', keep: 'Leave this tab open until it is done.', ready: 'Import the result in TopPresenter with File ▸ Import.',
-};
-const RO = {
-  open: 'Salvează pentru TopPresenter', this: 'Salvează cântarea', all: 'Tot ce are site-ul', choose: 'Alege ce salvezi', search: 'Caută', everything: 'Toate', only: 'Doar ce nu e încă în dosar',
-  start: 'Începe', pause: 'Pauză', go: 'Continuă', stop: 'Oprește', close: 'Închide', saved: 'Salvat', none: 'Pe pagina aceasta nu e nicio cântare.', reading: 'Citesc lista…',
-  of: 'din', keep: 'Lasă fila deschisă până la sfârșit.', ready: 'Importă rezultatul în TopPresenter din Fișier ▸ Import.',
-};
 const STYLE = `
 :host { all: initial; position: fixed; right: 16px; bottom: 16px; z-index: 2147483000; color-scheme: light dark;
   --ground: light-dark(#fff, #1f1f22); --text: light-dark(#1d1d1f, #f5f5f7); --quiet: light-dark(#5f5f66, #a1a1a8); --line: light-dark(#d8d8de, #3c3c42); --accent: light-dark(#0062cc, #0a72e0); }
@@ -1234,85 +1105,351 @@ header, .row { display: flex; gap: 8px; align-items: center; } header { justify-
 .list { overflow: auto; min-height: 60px; max-height: 240px; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
 progress { width: 100%; accent-color: var(--accent); } p { margin: 0; color: var(--quiet); overflow-wrap: anywhere; } [hidden] { display: none !important; }`;
 
+/** An element with its properties and what is in it. */
 const make = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
 
-function start(site) {
-  const text = /^ro/i.test(navigator.language) ? RO : EN;
-  const host = make('div'), root = host.attachShadow({ mode: 'closed' });
-  const say = make('p', { role: 'status' }), bar = make('progress', { hidden: true });
-  const client = () => new Client({ delay: site.delay, log: line => { say.textContent = line; } });
-  const here = () => site.at?.(new URL(location.href), document) ?? null;
+/** In the language of the browser: Romanian or English. */
+const inLanguage = texts => (/^ro/i.test(navigator.language) ? texts.ro : texts.en);
+return { STYLE, make, inLanguage };
+})();
 
-  // The song on the page.
-  const one = make('button', { className: 'main', textContent: text.this });
-  one.onclick = () => guarded(one, async () => {
-    const item = here(), result = item && await site.read(client(), item, {});
-    if (!result) { say.textContent = text.none; return; }
-    download([JSON.stringify(result.document, null, 2)], `${fileName(result.name)}.${result.document.format === 'TopPresenter Bible' ? 'tpbible' : 'tpsong'}`, 'application/json');
-    say.textContent = `${text.saved}: ${result.name}`;
-  });
+modules['lib/library.mjs'] = (() => {
+// What a site is saved into. A song is known by its id on the site, never by
+// its file name: two songs of one book with the same title overwrote each
+// other, and a song that was renamed on the site became a second file.
+//
+// The disk is given: a folder for the command (lib/disk.mjs), a folder or an
+// archive in the browser (userscript/disk.mjs). Paths are relative, with "/".
 
-  // Many of them.
-  const search = make('input', { type: 'search', placeholder: text.search, hidden: true, ariaLabel: text.search }), list = make('div', { className: 'list', hidden: true });
-  const only = make('input', { type: 'checkbox', checked: true }), canPick = typeof window.showDirectoryPicker === 'function';
-  const begin = make('button', { textContent: text.start, className: 'main' }), pause = make('button', { textContent: text.pause, hidden: true }), stop = make('button', { textContent: text.stop, hidden: true });
-  const state = { isPaused: false, isStopped: false, wake: null };
-  const control = { async next() { while (state.isPaused && !state.isStopped) await new Promise(done => { state.wake = done; }); return !state.isStopped; } };
-  pause.onclick = () => { state.isPaused = !state.isPaused; pause.textContent = state.isPaused ? text.go : text.pause; if (!state.isPaused) state.wake?.(); };
-  stop.onclick = () => { state.isStopped = true; state.wake?.(); };
-  search.oninput = () => { const wanted = search.value.toLowerCase(); for (const row of list.children) row.hidden = !row.textContent.toLowerCase().includes(wanted); };
+/** What a file says, without when it was made. */
+async function content(document) {
+  const { exportInfo, ...rest } = document;
+  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(rest)));
+  return [...new Uint8Array(digest)].map(byte => byte.toString(16).padStart(2, '0')).join('');
+}
 
-  let choices = null;
-  const showChoices = async () => {
-    if (!site.choices || choices) return;
-    say.textContent = text.reading;
-    choices = await site.choices(client());
-    list.append(...choices.items.map(({ key, name, note = '' }) => make('label', {}, make('input', { type: 'checkbox', value: key }), make('span', { textContent: name }), make('small', { textContent: note }))));
-    list.hidden = false; search.hidden = choices.items.length < 12; say.textContent = '';
-  };
-  begin.onclick = () => guarded(begin, async () => {
-    // Asked for first: a browser shows the folder dialog only right after a click.
-    const disk = canPick ? new PickedFolder(await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' })) : new Archive(site.name);
-    const chosen = [...list.querySelectorAll('input:checked')].map(box => box.value);
-    Object.assign(state, { isPaused: false, isStopped: false });
-    for (const button of [pause, stop, bar]) button.hidden = false;
-    bar.removeAttribute('value'); say.textContent = text.keep;
-    window.addEventListener('beforeunload', hold);
-    try {
-      const library = await new Library(disk, site.id).open();
-      const options = { ...(chosen.length && { [choices.option]: chosen.join(',') }), ...(canPick && only.checked && { new: true }) };
-      let total = options.ids ? chosen.length : 0;
-      const report = await run(site, { client: client(), library, options, control, say: (_, at) => {
-        if (at?.total) total = at.total;
-        if (at?.done !== undefined) { if (total) { bar.max = total; bar.value = at.done; } say.textContent = `${at.done} ${text.of} ${total || '…'}. ${text.keep}`; }
-      } });
-      await disk.finish();
-      say.textContent = [...summary(report), ...(report.new + report.changed ? [text.ready] : [])].join('\n'); say.style.whiteSpace = 'pre-wrap';
-    } finally {
-      window.removeEventListener('beforeunload', hold);
-      for (const button of [pause, stop, bar]) button.hidden = true;
-      pause.textContent = text.pause;
+/** How many different lines of words a song has. A page may show only the beginning of one. */
+function lineCount(document) {
+  const lines = (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []);
+  return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
+}
+const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
+
+class Library {
+  /** `id`: reads the site's id out of a document. */
+  constructor(disk, id) { Object.assign(this, { disk, id, known: new Map(), taken: new Set(), written: 0, updated: 0, same: 0 }); }
+
+  async open() {
+    for await (const { path, text } of this.disk.files()) {
+      if (!/\.(?:tpsong|tpbible)$/i.test(path)) continue;
+      this.taken.add(this.#key(path));
+      try {
+        const document = JSON.parse(await text()), id = this.id(document);
+        if (id) this.known.set(String(id), { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document) });
+      } catch { /* not one of ours */ }
     }
-  });
-  const hold = event => event.preventDefault();
-  async function guarded(button, work) {
-    button.disabled = true;
-    try { await work(); } catch (error) { if (error.name !== 'AbortError') say.textContent = error.message; } finally { button.disabled = false; }
+    return this;
   }
 
-  const many = [make('b', { textContent: site.choices ? text.choose : text.all }), search, list, ...(canPick ? [make('label', {}, only, text.only)] : []), make('div', { className: 'row' }, begin, pause, stop)];
-  const close = make('button', { textContent: text.close });
-  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close), one, ...(site.isWhole ? many : []), bar, say);
-  const open = make('button', { className: 'open main', textContent: text.open });
-  open.onclick = () => { panel.hidden = false; open.hidden = true; one.hidden = !here(); close.focus(); if (site.isWhole) guarded(begin, showChoices); };
-  close.onclick = () => { panel.hidden = true; open.hidden = false; open.focus(); };
-  // Sites that change the page without loading it again.
-  setInterval(() => { if (!panel.hidden) one.hidden = !here(); }, 1000);
-  root.append(make('style', { textContent: STYLE }), open, panel);
+  /** As `open` left it another time. */
+  with(known) {
+    this.known = new Map(known);
+    for (const { path } of this.known.values()) this.taken.add(this.#key(path));
+    return this;
+  }
+
+  /** "written", "updated" or "same". Files are never deleted here. */
+  async save(id, document, folder, name) {
+    const before = this.known.get(String(id)), hash = await content(document);
+    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
+    const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
+    const version = document.exportInfo?.exporterVersion ?? '', isSame = before?.hash === hash && before.path === wanted;
+    if (isSame && before.version === version) { this.same += 1; return 'same'; }
+    if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
+    await this.disk.write(wanted, JSON.stringify(document, null, 2));
+    this.taken.add(this.#key(wanted));
+    this.known.set(String(id), { path: wanted, hash, version, lines: lineCount(document) });
+    // Written all the same: --renew goes by the version in the file.
+    if (isSame) { this.same += 1; return 'same'; }
+    if (before) { this.updated += 1; return 'updated'; }
+    this.written += 1;
+    return 'written';
+  }
+
+  // The usual macOS volume does not tell "Domnul" from "domnul".
+  #key(path) { return path.normalize('NFC').toLowerCase(); }
+
+  #free(base, extension, id, own) {
+    // Its own name may be on the disk with its accents written apart: the same file all the same.
+    const isFree = path => (own !== undefined && this.#key(path) === this.#key(own)) || !this.taken.has(this.#key(path));
+    return isFree(base + extension) ? base + extension : `${base} (${id})${extension}`;
+  }
+}
+
+const fileName = name => String(name).replace(/[/\\:?%*|"<>\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120) || 'x';
+return { lineCount, Library, fileName };
+})();
+
+modules['userscript/visits.mjs'] = (() => {
+// For a site that wants people and no programs: a song is saved when a person
+// opens it. It is read from the page as it stands in the browser, and the site
+// is asked for nothing: no list, no second request, no page that turns itself.
+//
+// What is in the folder is remembered by the browser, so a page with a list can
+// show which songs of it are new without reading 27 000 files again.
+
+const { Library, lineCount } = modules['lib/library.mjs'];
+
+const wait = request => new Promise((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
+
+/** `known`: a song each, by its id on the site. `kept`: the folder, and what comes next. */
+class Memory {
+  async #store(name, mode) {
+    this.base ??= (() => {
+      const request = indexedDB.open('toppresenter', 1);
+      request.onupgradeneeded = () => { request.result.createObjectStore('known'); request.result.createObjectStore('kept'); };
+      return wait(request);
+    })();
+    return (await this.base).transaction(name, mode).objectStore(name);
+  }
+  async get(key) { return wait((await this.#store('kept', 'readonly')).get(key)); }
+  async set(key, value) { await wait((await this.#store('kept', 'readwrite')).put(value, key)); }
+  async known() {
+    const store = await this.#store('known', 'readonly'), [keys, values] = await Promise.all([wait(store.getAllKeys()), wait(store.getAll())]);
+    return new Map(keys.map((key, i) => [key, values[i]]));
+  }
+  async learn(entries, { isAll = false } = {}) {
+    const store = await this.#store('known', 'readwrite');
+    if (isAll) store.clear();
+    for (const [id, entry] of entries) store.put(entry, id);
+    await new Promise((done, fail) => { store.transaction.oncomplete = done; store.transaction.onerror = () => fail(store.transaction.error); });
+  }
+}
+
+class Visits {
+  /** `disk(folder)`: writes into it; with null, gives the file to the browser to save. */
+  constructor(site, { memory = new Memory(), disk, locks = globalThis.navigator?.locks } = {}) {
+    Object.assign(this, { site, memory, disk, locks, folder: null, known: new Map(), next: [] });
+  }
+
+  async open() {
+    this.folder = await this.memory.get('folder') ?? null;
+    this.next = await this.memory.get('next') ?? [];
+    this.known = await this.memory.known();
+    return this;
+  }
+
+  /** The folder may be written to without asking again. A browser that forgot it wants a click first. */
+  async isReady() { return !this.folder?.queryPermission || await this.folder.queryPermission({ mode: 'readwrite' }) === 'granted'; }
+  async allow() { return this.folder.requestPermission({ mode: 'readwrite' }).then(answer => answer === 'granted'); }
+
+  /** Learns which songs are in a folder. `files` has the shape of `disk.files()`. */
+  async learn(disk, folder = null) {
+    const library = await new Library(disk, this.site.id).open();
+    await this.memory.learn(library.known, { isAll: true });
+    if (folder) await this.memory.set('folder', folder);
+    this.folder = folder ?? this.folder;
+    this.known = library.known;
+    await this.#queue([]);
+    return library.known.size;
+  }
+
+  /**
+   * The song of a page once it stands still, or null: read twice with the same
+   * words, and not those of the page before. A site that changes its page in
+   * place has the new address before it has the new song.
+   */
+  settled(item, html) {
+    const key = String(item.key), result = this.read(item, html);
+    if (this.seen?.key !== key) this.seen = { key, words: null, before: this.seen?.words ?? null };
+    const words = result && JSON.stringify([result.document.song.title, result.document.song.versions.map(v => v.sections)]);
+    const isSettled = words !== null && words === this.seen.words && words !== this.seen.before;
+    this.seen.words = words;
+    return isSettled ? result : null;
+  }
+
+  read(item, html) { return this.site.made(item, html); }
+
+  /**
+   * Writes what was read → "written", "updated" or "same"; "less" when the file
+   * holds clearly more of the song: a page shows a visitor who is not signed in
+   * only the beginning, and that must not take the place of the whole.
+   */
+  async save(item, result, { isSure = false } = {}) {
+    const write = async () => {
+      // Another tab may have saved one since.
+      const library = new Library(this.disk(this.folder), this.site.id).with(await this.memory.known());
+      const before = library.known.get(String(item.key));
+      if (!isSure && lineCount(result.document) < (before?.lines ?? 0) * 0.6) return 'less';
+      const state = await library.save(item.key, result.document, result.folder, result.name);
+      await this.memory.learn([[String(item.key), library.known.get(String(item.key))]]);
+      this.known = library.known;
+      await this.#queue(this.next.filter(url => String(this.site.at(new URL(url))?.key) !== String(item.key)));
+      return state;
+    };
+    const state = this.locks ? await this.locks.request('toppresenter', write) : await write();
+    return { state, title: result.document.song.title };
+  }
+
+  /** What the links of a page lead to: [link, isNew] of each song, and the new ones wait their turn. */
+  async look(links) {
+    const found = [], fresh = [];
+    for (const link of links) {
+      const url = new URL(link.href), item = this.site.at(url);
+      if (!item) continue;
+      const isNew = !this.known.has(String(item.key));
+      found.push([link, isNew]);
+      if (isNew) fresh.push(url.origin + url.pathname);
+    }
+    const next = [...new Set([...this.next, ...fresh])];
+    if (next.length !== this.next.length) await this.#queue(next);
+    return found;
+  }
+
+  async #queue(next) { this.next = next; await this.memory.set('next', next); }
+}
+return { Memory, Visits };
+})();
+
+modules['userscript/visits-panel.mjs'] = (() => {
+// The panel for a site that is read by people only (visits.mjs): it saves the
+// songs a person opens, marks in a list those that are not in the folder yet,
+// and has a button for the next of them. Every page is opened by a click.
+
+const { download, PickedFolder } = modules['userscript/disk.mjs'];
+const { inLanguage, make, STYLE } = modules['userscript/look.mjs'];
+const { Visits } = modules['userscript/visits.mjs'];
+
+const TEXTS = {
+  en: {
+    open: 'TopPresenter', this: 'Save this song', auto: 'Save every song I open', folder: 'Choose the folder…', change: 'Another folder…', have: 'Show which songs I have…', next: 'Next new song', close: 'Close',
+    allow: 'Go on saving', saved: 'Saved', changed: 'Saved again, it has changed', same: 'Already in the folder', none: 'There is no song on this page.', reading: 'Reading the folder…', isNew: 'new',
+    less: 'The file in the folder has more of this song than the page shows. It was kept. Are you signed in?', sure: 'The page shows less of this song than the file in the folder has. Save it over the file all the same?',
+    knows: n => `${n} songs in the folder`, waiting: n => `${n} new ones waiting`, here: n => `${n} new on this page`,
+    how: 'Open the songs you want: each one is saved as you open it. The script opens no page by itself, for the site turns programs away.',
+    where: 'Choose the folder with the songs of this site, or an empty one.', gone: 'The browser wants to be asked again before it writes to the folder.',
+  },
+  ro: {
+    open: 'TopPresenter', this: 'Salvează cântarea', auto: 'Salvează fiecare cântare pe care o deschid', folder: 'Alege dosarul…', change: 'Alt dosar…', have: 'Arată ce cântări am deja…', next: 'Următoarea cântare nouă', close: 'Închide',
+    allow: 'Continuă salvarea', saved: 'Salvată', changed: 'Salvată din nou, s-a schimbat', same: 'Este deja în dosar', none: 'Pe pagina aceasta nu e nicio cântare.', reading: 'Citesc dosarul…', isNew: 'nouă',
+    less: 'Fișierul din dosar are mai mult din cântare decât arată pagina. A rămas neschimbat. Ești autentificat?', sure: 'Pagina arată mai puțin din cântare decât are fișierul din dosar. O salvez totuși peste el?',
+    knows: n => `${n} cântări în dosar`, waiting: n => `${n} noi la rând`, here: n => `${n} noi pe pagină`,
+    how: 'Deschide cântările dorite: fiecare se salvează când o deschizi. Scriptul nu deschide singur nicio pagină, fiindcă site-ul respinge programele.',
+    where: 'Alege dosarul cu cântările acestui site sau unul gol.', gone: 'Browserul vrea acordul tău înainte să scrie din nou în dosar.',
+  },
+};
+const MARK = 'data-toppresenter';
+const MARKS = text => `a[${MARK}=new]::after { content: "${text.isNew}"; margin-inline-start: .5em; padding: 0 .45em; border-radius: 1em; background: #0062cc; color: #fff; font: 600 11px/1.6 system-ui, sans-serif; }
+a[${MARK}=here]::after { content: "✓"; margin-inline-start: .4em; color: #2a8a3e; font: 600 12px/1 system-ui, sans-serif; }`;
+
+/** A file each, for a browser that does not let a page write into a folder. */
+const downloads = {
+  async *files() {},
+  async write(path, data) { download([data], path.split('/').pop(), 'application/json'); },
+  async move() {},
+};
+
+async function start(site) {
+  const text = inLanguage(TEXTS), canPick = typeof window.showDirectoryPicker === 'function';
+  const visits = await new Visits(site, { disk: folder => (folder ? new PickedFolder(folder) : downloads) }).open();
+  // On from the start where there is a folder: a download for every page is not what anyone expects.
+  const setting = 'toppresenter.auto', isAuto = () => (localStorage.getItem(setting) ?? (canPick ? 'yes' : 'no')) === 'yes';
+
+  const host = make('div'), root = host.attachShadow({ mode: 'closed' });
+  const say = make('p', { role: 'status' }), about = make('p'), count = make('p');
+  const one = make('button', { className: 'main', textContent: text.this }), next = make('button', { textContent: text.next });
+  const allow = make('button', { className: 'main', textContent: text.allow, hidden: true }), folder = make('button');
+  const auto = make('input', { type: 'checkbox', checked: isAuto() }), close = make('button', { textContent: text.close });
+  const files = make('input', { type: 'file', multiple: true, webkitdirectory: true, hidden: true });
+  const opener = make('button', { className: 'open main', textContent: text.open });
+  const panel = make('section', { hidden: true, ariaLabel: 'TopPresenter' }, make('header', {}, make('b', { textContent: `${site.name} → TopPresenter` }), close),
+    about, one, make('label', {}, auto, text.auto), allow, next, folder, files, count, say);
+
+  const here = () => site.at(new URL(location.href));
+  const songLinks = () => [...document.querySelectorAll('a[href]')].filter(link => link.href.startsWith(location.origin));
+  let marked = 0, saved = '';
+
+  function show() {
+    one.hidden = !here();
+    folder.textContent = !canPick ? text.have : visits.folder ? text.change : text.folder;
+    about.textContent = canPick && !visits.folder ? text.where : text.how;
+    next.hidden = !visits.next.length;
+    count.textContent = [visits.known.size ? text.knows(visits.known.size) : '', marked ? text.here(marked) : '', visits.next.length ? text.waiting(visits.next.length) : ''].filter(Boolean).join(' · ');
+    opener.textContent = [saved ? `✓ ${saved}` : text.open, marked ? text.here(marked) : ''].filter(Boolean).join(' · ');
+  }
+  async function guarded(button, work) {
+    button.disabled = true;
+    try { await work(); } catch (error) { if (error.name !== 'AbortError') { say.textContent = error.message; open(); } } finally { button.disabled = false; show(); }
+  }
+  function open() { panel.hidden = false; opener.hidden = true; }
+
+  async function save(item, isAsked) {
+    if (!isAsked && canPick && !visits.folder) return false;
+    if (!(await visits.isReady())) {
+      if (!isAsked) { allow.hidden = false; say.textContent = text.gone; open(); return true; }
+      if (!(await visits.allow())) return true;
+      allow.hidden = true;
+    }
+    const html = document.documentElement.outerHTML, read = isAsked ? visits.read(item, html) : visits.settled(item, html);
+    if (!read) { if (isAsked) say.textContent = text.none; return false; }
+    let result = await visits.save(item, read);
+    if (result.state === 'less' && isAsked && window.confirm(text.sure)) result = await visits.save(item, read, { isSure: true });
+    if (result.state === 'less') { say.textContent = text.less; open(); return true; }
+    say.textContent = `${{ written: text.saved, updated: text.changed, same: text.same }[result.state]}: ${result.title}`;
+    saved = result.title;
+    await mark();
+    return true;
+  }
+
+  one.onclick = () => guarded(one, async () => {
+    if (canPick && !visits.folder) await choose();
+    const item = here();
+    if (item) await save(item, true);
+  });
+  allow.onclick = () => guarded(allow, async () => { const item = here(); if (item) await save(item, true); else allow.hidden = await visits.allow(); });
+  next.onclick = () => { const [url] = visits.next; if (url) location.href = url; };
+  auto.onchange = () => { localStorage.setItem(setting, auto.checked ? 'yes' : 'no'); page = null; };
+  const learn = async (disk, chosen) => { say.textContent = text.reading; const known = await visits.learn(disk, chosen); say.textContent = text.knows(known); await mark(); };
+  async function choose() { const chosen = await window.showDirectoryPicker({ mode: 'readwrite', id: 'toppresenter' }); await learn(new PickedFolder(chosen), chosen); }
+  folder.onclick = () => (canPick ? guarded(folder, choose) : files.click());
+  files.onchange = () => guarded(folder, () => learn({ async *files() { for (const file of files.files) yield { path: file.webkitRelativePath.split('/').slice(1).join('/'), text: () => file.text() }; } }));
+
+  async function mark() {
+    const found = await visits.look(songLinks());
+    const fresh = new Set();
+    for (const [link, isNew] of found) {
+      link.setAttribute(MARK, isNew ? 'new' : 'here');
+      if (isNew) fresh.add(link.href);
+    }
+    marked = fresh.size;
+    show();
+  }
+
+  // A page is looked at when it is another one, and again while it fills up: the
+  // words of a song may come after the page.
+  let page = null, tries = 0, links = 0, isBusy = false;
+  const look = async () => {
+    if (isBusy) return;
+    isBusy = true;
+    try {
+      if (page !== location.href) { page = location.href; tries = 30; links = -1; marked = 0; saved = ''; show(); }
+      const item = here();
+      if (tries > 0 && item && auto.checked) { tries -= 1; if (await save(item, false)) tries = 0; }
+      const now = songLinks().length;
+      if (now !== links) { links = now; if (visits.folder || visits.known.size) await mark(); }
+    } catch (error) { tries = 0; say.textContent = error.message; } finally { isBusy = false; }
+  };
+
+  opener.onclick = () => { open(); close.focus(); };
+  close.onclick = () => { panel.hidden = true; opener.hidden = false; show(); opener.focus(); };
+  root.append(make('style', { textContent: STYLE }), opener, panel);
+  document.head.append(make('style', { textContent: MARKS(text) }));
   document.body.append(host);
+  await look();
+  setInterval(look, 1000);
 }
 return { start };
 })();
 
-modules['userscript/panel.mjs'].start(modules['sites/melodia.mjs'].default);
+modules['userscript/visits-panel.mjs'].start(modules['sites/melodia.mjs'].default);
 })();

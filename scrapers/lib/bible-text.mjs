@@ -5,15 +5,21 @@ import { entities } from './text.mjs';
 
 const SILENT = new Set(['script', 'sup']);
 const SILENT_CLASS = /\b(?:xSym|fSym|x|f|cmp[123]|tp|noCopy)\b/;
+/**
+ * Signs an edition prints beside its words: "✱" and "←" for a word of the
+ * original that has none of its own in the translation, "✡" at a verse. Read
+ * aloud or projected they are nothing.
+ */
+const SIGNS = /[✱✡⬩←→●○◊★☆]+/gu;
 const NO_SPACE_AFTER = /[(\[{«„“‘¿¡\s]$/u;
 const NO_SPACE_BEFORE = /^[,.;·:!?)\]}”’\u05c3\u05be]/u;
 
 /** "7225" → "H7225": a bare number is Hebrew in the Old Testament and Greek after it. */
 const strongs = (value, book) => value.trim().split(/[\s,]+/).filter(Boolean).map(n => (/^\d/.test(n) ? (book <= 39 ? 'H' : 'G') + n : n.toUpperCase())).join(' ');
 
-/** `{text, runs, gloss, hasStrong, hasWoc, isRich, notes, references}`; the last two are places in the text. */
+/** `{text, runs, gloss, hasStrong, hasWoc, isRich, notes, references, untranslated}`; notes and references are places in the text. */
 export function verse(html, { book = 1, keepsSpaces = false } = {}) {
-  const runs = [], open = [], marks = [], glosses = [];
+  const runs = [], open = [], marks = [], glosses = [], untranslated = [];
   let silent = 0, woc = 0, added = 0, capture = null, word = null, letters = 0;
 
   const say = (text, extra = {}) => {
@@ -41,7 +47,7 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
       if (word) continue;                                   // between the parts of an interlinear word
       for (const piece of entities(words).split(/([*%^])/)) {
         if (/^[*%^]$/.test(piece)) marks.push({ isReference: piece === '*', letters });
-        else if (piece) say(piece);
+        else if (piece.replace(SIGNS, '')) say(piece.replace(SIGNS, ''));
       }
       continue;
     }
@@ -76,9 +82,9 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
       else if (text) say(text);
     }
     if (entry.isWord) {
-      const { wd: text = '', sr, mf: morph } = word, gloss = word.ro || word.en || '';
+      const { wd = '', sr, mf: morph } = word, gloss = word.ro || word.en || '', text = wd.replace(SIGNS, '').trim();
       word = null;
-      if (!text && !gloss) continue;
+      if (!text && !gloss) { if (wd && sr) untranslated.push({ letters, strong: strongs(sr, book), ...(morph && { morph }) }); continue; }
       const before = runs.at(-1)?.text ?? '';
       const space = before && text && !NO_SPACE_AFTER.test(before) && !NO_SPACE_BEFORE.test(text) ? ' ' : '';
       say(space + text, { isWord: true, ...(sr && { strong: strongs(sr, book) }), ...(morph && { morph }), ...(gloss && { gloss }) });
@@ -93,6 +99,7 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
   return {
     text, gloss: glosses.join(' ').replace(/\s+([,.;:!?])/g, '$1'), hasStrong, hasWoc,
     isRich: hasStrong || hasWoc || tidy.some(run => run.kind || run.gloss), runs: tidy,
+    untranslated: untranslated.map(({ letters, ...rest }) => ({ at: place(letters), ...rest })),
     notes: marks.filter(m => !m.isReference).map(m => place(m.letters)), references: marks.filter(m => m.isReference).map(m => place(m.letters)),
   };
 }
