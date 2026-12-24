@@ -14,6 +14,7 @@ struct BibleSettings: View {
     @AppStorage("showBookCategoryLabels") private var showsLabels = true
     @AppStorage("bibleBooksAbbreviated") private var isAbbreviated = false
     @AppStorage("bibleBooksLargeText") private var isLarge = false
+    @AppStorage("bibleViewMode") private var booksMode = "list"
     @AppStorage(BibleBookLocalization.NameMode.settingKey) private var bookNameMode = BibleBookLocalization.NameMode.translation.rawValue
 
     var body: some View {
@@ -29,11 +30,18 @@ struct BibleSettings: View {
                 Text(String(localized: "Afișează cărțile în", comment: "Setting label"))
                 Text(String(localized: "„Limba traducerii” potrivește lista cu textul de lângă ea și cu referința de pe ecran. Alege limba aplicației dacă nu citești limba traducerii. Referința proiectată urmează întotdeauna traducerea.", comment: "Setting hint"))
             }
-            SettingToggle(String(localized: "Nume prescurtate", comment: "Setting label"),
-                          hint: String(localized: "Butoanele arată „Gen”, „1Împ” în loc de numele întreg — mai multe cărți pe ecran, mai puțin derulat. Numele complet rămâne în tooltip.", comment: "Setting hint"),
-                          isOn: $isAbbreviated)
+            Picker(String(localized: "Listă sau grilă", comment: "View mode picker"), selection: $booksMode) {
+                Text(String(localized: "Listă", comment: "View mode")).tag("list")
+                Text(String(localized: "Grilă", comment: "View mode")).tag("grid")
+            }
+            // Of the grid: in the list there is room for the whole name.
+            if booksMode == "grid" {
+                SettingToggle(String(localized: "Nume prescurtate", comment: "Setting label"),
+                              hint: String(localized: "Butoanele arată „Gen”, „1Împ” în loc de numele întreg — mai multe cărți pe ecran, mai puțin derulat. Numele complet rămâne în tooltip.", comment: "Setting hint"),
+                              isOn: $isAbbreviated)
+            }
             // A whole name would not fit at this size.
-            if isAbbreviated {
+            if booksMode == "grid", isAbbreviated {
                 SettingToggle(String(localized: "Text mai mare", comment: "Setting label"),
                               hint: String(localized: "Prescurtările se scriu mult mai mare, lizibile de la distanță.", comment: "Setting hint"), isOn: $isLarge)
             }
@@ -47,7 +55,7 @@ struct BibleSettings: View {
                         Label { Text(category.localizedName).lineLimit(1) } icon: {
                             RoundedRectangle(cornerRadius: 3).fill(category.color).frame(width: 20, height: 14)
                         }
-                        .font(.callout)
+                        .font(.system(size: 13))
                     }
                 }
             }

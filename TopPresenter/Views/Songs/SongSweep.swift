@@ -33,14 +33,24 @@ nonisolated struct SongSweepInput: Sendable {
     let noSongbookLabel: String
 }
 
+/// One run of the list: an A-Z initial, a book, a language, or the pins.
+nonisolated struct SongGroup: Identifiable, Equatable, Sendable {
+    let key: String
+    let songs: [SongIndexEntry]
+    var id: String { key }
+}
+
 nonisolated enum SongSweep {
     /// Sentinel group key for the session pins — \u{0} can never collide with
     /// an A-Z initial, book name, or language code.
     static let pinnedGroupKey = "\u{0}pinned"
 
     struct Result: Sendable {
-        let groups: [SongListPanel.SongGroup]
+        let groups: [SongGroup]
         let count: Int
+        /// Words were looked for: the best match is first, whatever the order
+        /// of the list is.
+        var isRanked = false
     }
 
     /// nil when `isCancelled` turned true part-way.
@@ -81,14 +91,14 @@ nonisolated enum SongSweep {
         }
         if isCancelled() { return nil }
         let groups = group(entries, input: input, searching: !tokens.isEmpty)
-        return Result(groups: groups, count: entries.count)
+        return Result(groups: groups, count: entries.count, isRanked: !tokens.isEmpty)
     }
 
     /// Grouped by the sort key (A-Z initial / book / language / artist
     /// initial). Pinned songs float into one group on top, and appear only
     /// there. While searching, one flat section keeps the ranking visible.
     static func group(_ entries: [SongIndexEntry], input: SongSweepInput,
-                      searching: Bool) -> [SongListPanel.SongGroup] {
+                      searching: Bool) -> [SongGroup] {
         var pinned: [SongIndexEntry] = []
         var rest: [SongIndexEntry] = []
         if input.pinned.isEmpty {
@@ -98,10 +108,10 @@ nonisolated enum SongSweep {
                 if input.pinned.contains(e.id) { pinned.append(e) } else { rest.append(e) }
             }
         }
-        var groups: [SongListPanel.SongGroup] = []
-        if !pinned.isEmpty { groups.append(SongListPanel.SongGroup(key: pinnedGroupKey, songs: pinned)) }
+        var groups: [SongGroup] = []
+        if !pinned.isEmpty { groups.append(SongGroup(key: pinnedGroupKey, songs: pinned)) }
         if input.sortKey == .recent || searching {
-            groups.append(SongListPanel.SongGroup(key: "", songs: rest))
+            groups.append(SongGroup(key: "", songs: rest))
             return groups
         }
         func keyFor(_ e: SongIndexEntry) -> String {
@@ -120,14 +130,14 @@ nonisolated enum SongSweep {
             if map[k] == nil { order.append(k); map[k] = [] }
             map[k]?.append(e)
         }
-        return groups + order.map { SongListPanel.SongGroup(key: $0, songs: map[$0] ?? []) }
+        return groups + order.map { SongGroup(key: $0, songs: map[$0] ?? []) }
     }
 
     /// First letter (diacritic-folded) for an A-Z heading; "#" for anything
     /// else. Same answer as the regular expression it replaces, which was
     /// compiled once per song per sweep.
     static func initialLetter(_ s: String) -> String {
-        guard let c = s.trimmingCharacters(in: .whitespaces).first else { return "#" }
+        guard let c = SongOrdering.sortable(s).first(where: { !$0.isWhitespace }) else { return "#" }
         let u = String(c).folding(options: .diacriticInsensitive, locale: nil).uppercased()
         return u.unicodeScalars.contains { (65...90).contains($0.value) } ? u : "#"
     }

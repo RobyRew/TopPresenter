@@ -67,6 +67,19 @@ def translatable(key: str) -> bool:
     return bool(re.search(r"[^\W\d_]{2,}", stripped, re.UNICODE))
 
 
+def unit_of(localization: dict | None) -> dict:
+    """The text of one language. A text with a number in it has one for each plural
+    form of the language; `other` is the one every language has, and a form that is
+    not translated counts for the whole."""
+    localization = localization or {}
+    forms = ((localization.get("variations") or {}).get("plural") or {})
+    if not forms:
+        return localization.get("stringUnit") or {}
+    units = [(form or {}).get("stringUnit") or {} for form in forms.values()]
+    unfinished = [unit for unit in units if unit.get("state") != "translated" or not unit.get("value")]
+    return unfinished[0] if unfinished else (forms.get("other") or {}).get("stringUnit") or {}
+
+
 def untranslated(code: str) -> list[str]:
     """Translatable keys with no usable entry for `code`."""
     data = json.loads(CATALOG.read_text(encoding="utf-8"))
@@ -74,7 +87,7 @@ def untranslated(code: str) -> list[str]:
     for key, entry in (data.get("strings") or {}).items():
         if not translatable(key):
             continue
-        unit = ((entry.get("localizations") or {}).get(code) or {}).get("stringUnit") or {}
+        unit = unit_of((entry.get("localizations") or {}).get(code))
         if unit.get("state") != "translated" or not unit.get("value"):
             missing.append(key)
     return missing
@@ -89,8 +102,7 @@ def coverage() -> tuple[dict[str, int], int]:
         for code, unit in (entry.get("localizations") or {}).items():
             if code not in counts:
                 continue
-            state = (unit.get("stringUnit") or {}).get("state")
-            value = (unit.get("stringUnit") or {}).get("value")
+            state, value = unit_of(unit).get("state"), unit_of(unit).get("value")
             if state == "translated" and value:
                 counts[code] += 1
     return counts, total

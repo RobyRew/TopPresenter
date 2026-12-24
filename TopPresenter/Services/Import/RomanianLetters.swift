@@ -14,19 +14,37 @@
 import Foundation
 
 nonisolated struct RomanianLetters: Sendable {
-    private let isRomanian: Bool
+    private var isRomanian: Bool
+    /// Its words have them: a name with ã in it is written the same way.
+    private let isMixed: Bool
     /// A language that has ş itself: nothing is changed.
     let isLeft: Bool
 
     /// Written with ş to this day.
-    private static let turkic: Set<String> = ["tr", "az", "tk", "ku", "kmr", "tt", "crh", "gag"]
+    private static let turkic: Set<String> = ["tr", "az", "tk", "ku", "tt", "tur", "aze", "azj", "azb", "tuk", "kur", "kmr", "tat", "crh", "gag", "diq", "zza"]
 
     /// `sample`: of a text that says it is Romanian, for many Portuguese songs
     /// do; "não" would become "năo".
     init(language: String, sample: String = "") {
         let code = BibleLanguageDetection.normalize(language)
         isLeft = Self.turkic.contains(code)
-        isRomanian = code == "ro" && !sample.contains("ão") && !sample.contains("õ")
+        isRomanian = code == "ro" && !Self.isPortuguese(sample)
+        isMixed = isRomanian && sample.contains { "ãÃþÞº".contains($0) }
+    }
+
+    /// Of a whole Bible: a verse out of a hundred with "ão" is a slip.
+    init(language: String, verses: Int, portuguese: Int) {
+        self.init(language: language, sample: portuguese * 10 > verses ? "ão" : "")
+    }
+
+    static func isPortuguese(_ text: String) -> Bool { text.contains("ão") || text.contains("õ") || text.contains("ÃO") || text.contains("Õ") }
+
+    /// Who wrote it, or whose it is: "João", "São Paulo" and "Þorsteinn" stay
+    /// what they are, also beside a Romanian text.
+    func name(_ text: String) -> String {
+        var letters = self
+        letters.isRomanian = isMixed && !Self.isPortuguese(text)
+        return letters(text)
     }
 
     func callAsFunction(_ text: String) -> String {
@@ -88,24 +106,25 @@ nonisolated extension SongRecord {
     mutating func useTodaysLetters() {
         let sample = versions.map(\.text).joined(separator: "\n")
         let letters = RomanianLetters(language: language, sample: sample)
-        for field in [\Self.title, \.author, \.copyright, \.tags, \.style, \.authorWords, \.authorMusic, \.authorTranslation, \.notes] {
-            self[keyPath: field] = letters(self[keyPath: field])
-        }
+        for field in [\Self.title, \.tags, \.style, \.notes] { self[keyPath: field] = letters(self[keyPath: field]) }
+        for field in [\Self.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation] { self[keyPath: field] = letters.name(self[keyPath: field]) }
         (titles, themes, collection) = (letters.each(of: titles), letters.each(of: themes), collection.map { letters($0) })
         if let book = songbook {
+            let letters = letters.ofBook(book.language)
             songbook = Songbook(name: letters(book.name), publisher: letters(book.publisher), language: book.language, year: book.year)
         }
-        for index in versions.indices { versions[index].useTodaysLetters(language: language, sample: sample) }
+        for index in versions.indices { versions[index].useTodaysLetters(language: language) }
     }
 }
 
 nonisolated extension SongRecord.Version {
-    fileprivate mutating func useTodaysLetters(language other: String, sample: String) {
-        let letters = RomanianLetters(language: language.isEmpty ? other : language, sample: sample)
-        for field in [\Self.name, \.displayTitle, \.author, \.copyright, \.source, \.style, \.authorWords, \.authorMusic, \.authorTranslation,
-                      \.songbookName, \.notes] {
-            self[keyPath: field] = letters(self[keyPath: field])
-        }
+    /// By its own words: one that is Portuguese says nothing about the others.
+    /// Where it was taken from is an address, and stays.
+    fileprivate mutating func useTodaysLetters(language other: String) {
+        let letters = RomanianLetters(language: language.isEmpty ? other : language, sample: text)
+        for field in [\Self.name, \.displayTitle, \.style, \.notes] { self[keyPath: field] = letters(self[keyPath: field]) }
+        for field in [\Self.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation] { self[keyPath: field] = letters.name(self[keyPath: field]) }
+        songbookName = letters.ofBook("")(songbookName)
         (titles, themes) = (letters.each(of: titles), letters.each(of: themes))
         for section in sections.indices {
             sections[section].label = letters(sections[section].label)
@@ -115,6 +134,10 @@ nonisolated extension SongRecord.Version {
 }
 
 nonisolated extension RomanianLetters {
+    /// A book holds songs of many hands: only ş and ţ, and the same in the book
+    /// itself and where a song names it, or the two are not one book any more.
+    func ofBook(_ language: String) -> RomanianLetters { RomanianLetters(language: isLeft ? "tr" : RomanianLetters(language: language).isLeft ? language : "") }
+
     /// The translations of a line are in languages of their own.
     func lines(_ lines: [SongLine]) -> [SongLine] {
         lines.map { line in
@@ -130,19 +153,20 @@ nonisolated extension Song {
     /// Of a song that was typed, or pasted from an old document.
     func useTodaysLetters() {
         let sample = versions.flatMap(\.sections).map(\.plainText).joined(separator: "\n")
-        func correct<T: AnyObject>(_ object: T, _ letters: RomanianLetters, _ fields: [ReferenceWritableKeyPath<T, String>]) {
+        func correct<T: AnyObject>(_ object: T, _ letters: RomanianLetters, _ fields: [ReferenceWritableKeyPath<T, String>], areNames: Bool = false) {
             for field in fields {
-                let new = letters(object[keyPath: field])
+                let new = areNames ? letters.name(object[keyPath: field]) : letters(object[keyPath: field])
                 if !new.utf8.elementsEqual(object[keyPath: field].utf8) { object[keyPath: field] = new }
             }
         }
         let letters = RomanianLetters(language: language, sample: sample)
-        correct(self, letters, [\.title, \.author, \.copyright, \.tags, \.titlesJSON, \.themesJSON, \.style, \.authorWords, \.authorMusic,
-                                \.authorTranslation, \.notes])
+        correct(self, letters, [\.title, \.tags, \.titlesJSON, \.themesJSON, \.style, \.notes])
+        correct(self, letters, [\.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation], areNames: true)
         for version in versions {
-            let letters = version.language.isEmpty ? letters : RomanianLetters(language: version.language, sample: sample)
-            correct(version, letters, [\.name, \.displayTitle, \.author, \.copyright, \.titlesJSON, \.themesJSON, \.style, \.authorWords,
-                                       \.authorMusic, \.authorTranslation, \.songbookName, \.notes])
+            let letters = RomanianLetters(language: version.language.isEmpty ? language : version.language, sample: version.sections.map(\.plainText).joined(separator: "\n"))
+            correct(version, letters, [\.name, \.displayTitle, \.titlesJSON, \.themesJSON, \.style, \.notes])
+            correct(version, letters, [\.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation], areNames: true)
+            correct(version, letters.ofBook(""), [\.songbookName])
             for section in version.sections {
                 correct(section, letters, [\.label])
                 let lines = section.lines, new = letters.lines(lines)
@@ -156,7 +180,13 @@ nonisolated extension BibleImportResult {
     /// The words of the translation. Of what is beside them, notes and the
     /// text about it, only ş and ţ: ã may be a letter of another language there.
     mutating func useTodaysLetters() {
-        let letters = RomanianLetters(language: language), marks = RomanianLetters(language: letters.isLeft ? language : "")
+        // Portuguese Bibles are marked "ro" too.
+        var verses = 0, portuguese = 0
+        for text in books.lazy.flatMap(\.chapters).flatMap(\.verses).lazy.map(\.text) where text.contains("ã") || text.contains("Ã") {
+            verses += 1
+            if RomanianLetters.isPortuguese(text) { portuguese += 1 }
+        }
+        let letters = RomanianLetters(language: language, verses: verses, portuguese: portuguese), marks = RomanianLetters(language: letters.isLeft ? language : "")
         moduleName = letters(moduleName)
         description = marks(description)
         (nameLocal, copyright, about, textSource) = (letters(nameLocal), marks(copyright), marks(about), marks(textSource))

@@ -19,6 +19,37 @@ import Testing
 @Suite("Output — displays that come and go")
 struct OutputDisplayTests {
     /// Something on the output, on a projector beside the operator's laptop.
+    /// Slides are cut and drawn for the screen people look at. Without one they
+    /// were made for the laptop, and stood differently on the projector.
+    @Test func withoutAScreenTheSlidesAreForTheLastOne() {
+        let displays = TestDisplays("laptop"), store = makeTestDefaults()
+        #expect(makeTestManager(store, displays: displays).displays.picture.frame.size == CGSize(width: 1920, height: 1080))
+        displays.all.append(OutputDisplay(id: "projector", frame: CGRect(x: 0, y: 0, width: 1024, height: 768)))
+        let pm = makeTestManager(store, displays: displays)
+        pm.displaysChanged()
+        #expect(pm.displays.picture.frame.size == CGSize(width: 1024, height: 768))
+        displays.unplug("projector")
+        pm.displaysChanged()
+        #expect(pm.displays.picture.frame.size == CGSize(width: 1024, height: 768))
+        #expect(!pm.isSeen)
+        #expect(makeTestManager(store, displays: displays).displays.picture.aspectRatio == 1024.0 / 768)
+        pm.chosenDisplay = "laptop"
+        #expect(pm.displays.picture.frame.size == CGSize(width: 320, height: 180), "it is the screen now")
+        #expect(pm.isSeen)
+    }
+
+    /// macOS kept a sidebar of 140 points, and sets it again whatever the
+    /// narrowest one is.
+    @Test func aSidebarThatIsTooNarrowIsForgotten() {
+        let store = makeTestDefaults()
+        func name(_ window: Int) -> String { "NSSplitView Subview Frames main-control-AppWindow-\(window), SidebarNavigationSplitView" }
+        store.set(["0.000000, 0.000000, 140.000000, 900.000000, NO, NO", "141.000000, 0.000000, 1259.000000, 900.000000, NO, NO"], forKey: name(1))
+        store.set(["0.000000, 0.000000, 240.000000, 900.000000, NO, NO", "241.000000, 0.000000, 1159.000000, 900.000000, NO, NO"], forKey: name(2))
+        SavedSidebar.dropNarrow(in: store)
+        #expect(store.object(forKey: name(1)) == nil)
+        #expect(store.object(forKey: name(2)) != nil)
+    }
+
     private func live(_ action: OutputDisplays.ChangeAction) -> (PresentationManager, TestDisplays) {
         let displays = TestDisplays("laptop", "projector"), pm = makeTestManager(displays: displays)
         pm.displays.onChange = action
@@ -229,6 +260,94 @@ struct OutputDisplayTests {
         #expect(pm.displays.target.id == "beamer")
     }
 
+    /// A slide was shown on the laptop alone, then the projector was connected:
+    /// held on the display of the app, the next one covered that.
+    @Test func theFirstProjectorIsForTheOutputWithoutAsking() {
+        for action in OutputDisplays.ChangeAction.allCases {
+            let displays = TestDisplays("laptop"), pm = makeTestManager(displays: displays)
+            pm.displays.onChange = action
+            pm.showCustomText(text: "Unu", title: "Unu")
+            #expect(!pm.isSeen)
+            change(pm, displays) { $0.plug("projector") }
+            #expect(pm.displays.prompt == nil)
+            #expect(pm.displays.target.id == "projector")
+            #expect(pm.displays.isPlaced)
+            #expect(pm.isSeen)
+        }
+    }
+
+    /// Hiding the words moved the background to the other display, and the words
+    /// came back there.
+    @Test func hidingTheWordsKeepsTheDisplay() {
+        let (pm, displays) = live(.ask)
+        change(pm, displays) { $0.plug("television") }
+        pm.answer(.leave)
+        pm.clearOutput()
+        #expect(pm.displays.target.id == "projector")
+        #expect(pm.showHidden())
+        #expect(pm.displays.target.id == "projector")
+        pm.clearOutput()
+        change(pm, displays) { $0.unplug("projector") }
+        #expect(pm.displays.target.id == "television")
+        pm.chosenDisplay = "laptop"
+        #expect(pm.displays.target.id == "laptop")
+    }
+
+    /// ⇧⌘P on a laptop alone allowed the output to cover the app from then on.
+    @Test func showingAgainWithoutAProjectorCoversNothing() {
+        let displays = TestDisplays("laptop"), pm = makeTestManager(displays: displays)
+        pm.answer(.move)
+        pm.showCustomText(text: "Unu", title: "Unu")
+        #expect(pm.displays.hasNone)
+        pm.hideOutputNow()
+        #expect(pm.isPutAway)
+        pm.answer(.move)
+        #expect(!pm.isPutAway)
+        #expect(pm.displays.hasNone)
+        change(pm, displays) { $0.plug("projector") }
+        #expect(pm.isSeen)
+        #expect(pm.displays.target.id == "projector")
+    }
+
+    /// Held on the laptop since the cable came out, the next slides covered the
+    /// app, with another projector connected.
+    @Test func withTheWordsHiddenTheLaptopLetsGo() {
+        let (pm, displays) = live(.doNothing)
+        change(pm, displays) { $0.unplug("projector") }
+        change(pm, displays) { $0.plug("beamer") }
+        #expect(pm.displays.target.id == "laptop")
+        pm.clearOutput()
+        #expect(pm.displays.target.id == "beamer")
+    }
+
+    /// A television was connected while the words were hidden: the background
+    /// went there, and the words after it.
+    @Test func withTheWordsHiddenItStaysOnItsProjector() {
+        let (pm, displays) = live(.ask)
+        pm.clearOutput()
+        change(pm, displays) { $0.plug("television") }
+        #expect(pm.displays.target.id == "projector")
+        #expect(pm.displays.prompt == nil)
+        #expect(pm.showHidden())
+        #expect(pm.displays.target.id == "projector")
+        pm.chosenDisplay = "television"
+        #expect(pm.displays.target.id == "television")
+    }
+
+    /// "Show again" with the projector there said for good that the app may be
+    /// covered.
+    @Test func showingAgainDoesNotAllowCoveringTheApp() {
+        let (pm, displays) = live(.ask)
+        pm.hideOutputNow()
+        pm.answer(.move)
+        #expect(!pm.isPutAway)
+        change(pm, displays) { $0.unplug("projector") }
+        pm.answer(.leave)
+        pm.showCustomText(text: "Doi", title: "Doi")
+        #expect(pm.displays.hasNone)
+        #expect(!pm.isSeen)
+    }
+
     /// Its text came from the internet seconds later, over the app and the
     /// question what to do.
     @Test func aSlideStillBeingFilledInDoesNotComeAfterItsDisplayWent() async throws {
@@ -281,6 +400,7 @@ struct OutputStateTests {
         pm.setText(for: "text") { $0.fontSize = 60 }
         pm.setTransition(\.transitionChangeRaw, to: "blur", in: "text")
         pm.background.colorHex = "102030"
+        pm.updateScreen()
         pm.setFrozen(true)
 
         pm.setText(for: "text") { $0.fontSize = 20 }
@@ -294,6 +414,10 @@ struct OutputStateTests {
         #expect(pm.look(in: "text").text.fontSize == 20, "the operator goes on working")
 
         pm.setFrozen(false)
+        #expect(pm.outputLook.text.fontSize == 60, "the slide that is there keeps the look it was shown with")
+        #expect(pm.isOutOfDate)
+        pm.updateScreen()
+        #expect(!pm.isOutOfDate)
         #expect(pm.outputLook.text.fontSize == 20)
         #expect(!pm.outputLook.isVisible(.verseContent))
         #expect(pm.outputLook.background.config.colorHex == "FFFFFF")
@@ -310,7 +434,7 @@ struct OutputStateTests {
         #expect(!pm.liveContent.isLive)
     }
 
-    @Test func anEditOfTheLiveSongComesOnceTheOutputIsNotFrozen() throws {
+    @Test func anEditOfTheLiveSongWaitsForTheOperator() throws {
         let context = ModelContext(try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
                                                       configurations: ModelConfiguration(isStoredInMemoryOnly: true)))
         let song = SongFactory.create(title: "Mare ești Tu", context: context)
@@ -325,7 +449,13 @@ struct OutputStateTests {
         pm.refreshLiveSong(song)
         #expect(pm.liveContent.mainText == "întâi")
         pm.setFrozen(false)
+        #expect(pm.liveContent.mainText == "întâi")
+        #expect(pm.isOutOfDate)
+        let shownAt = pm.liveContent.shownAt
+        pm.updateScreen()
         #expect(pm.liveContent.mainText == "apoi")
+        #expect(pm.liveContent.shownAt == shownAt, "nothing new was shown")
+        #expect(!pm.isOutOfDate)
         #expect(pm.liveSongID == song.id)
     }
 
@@ -342,15 +472,19 @@ struct OutputStateTests {
         #expect(pm.outputProfileKey == "text", "what goes, goes with its own effect")
     }
 
-    /// Words corrected while their slide is live, black or frozen.
+    /// Words corrected while their slide is live, black or frozen. Under black
+    /// nobody sees them change, so they are there when it is taken away.
     @Test func aCorrectedSlideChangesWhereItIs() async {
         let pm = makeTestManager(), id = UUID()
         func correct(_ text: String) async {
             pm.refreshLiveSlide(id, title: "Anunț", subtitle: "", content: text, context: nil)
-            for _ in 0..<100 where pm.liveContent.mainText != text { await Task.yield() }
+            for _ in 0..<100 { await Task.yield() }
         }
         pm.presentCustomSlide(title: "Anunț", content: "la 6", slideID: id, context: nil)
         let shownAt = pm.liveContent.shownAt
+        await correct("la 6½")
+        #expect(pm.liveContent.mainText == "la 6")
+        #expect(pm.isOutOfDate)
         pm.setBlack(true)
         await correct("la 7")
         #expect(pm.liveContent.mainText == "la 7")
@@ -362,7 +496,20 @@ struct OutputStateTests {
         await correct("la 8")
         #expect(pm.liveContent.mainText == "la 7")
         pm.setFrozen(false)
+        #expect(pm.liveContent.mainText == "la 7")
+        pm.updateScreen()
         #expect(pm.liveContent.mainText == "la 8")
+
+        // Hidden to correct it, it comes back corrected.
+        await correct("la 8½")
+        pm.clearOutput()
+        #expect(pm.showHidden())
+        #expect(pm.liveContent.mainText == "la 8½")
+        pm.clearOutput()
+        await correct("la 8¾")
+        #expect(!pm.liveContent.isLive)
+        #expect(pm.showHidden())
+        #expect(pm.liveContent.mainText == "la 8¾")
 
         // Not live any more: nothing is shown.
         pm.showCustomText(text: "Altul", title: "Altul")
@@ -473,6 +620,8 @@ struct OutputStateTests {
         var options = pm.contentOptions(for: "bible")
         options.multiVerseShowNumbers.toggle()
         pm.setContentOptions(options, for: "bible")
+        #expect(pm.liveContent.mainText == before)
+        pm.updateScreen()
         #expect(pm.liveContent.mainText != before)
         #expect(pm.liveContent.shownAt == shownAt)
         #expect(pm.bibleLiveAnchor?.verseEnd == 2)
@@ -480,8 +629,9 @@ struct OutputStateTests {
         pm.toggleBlack()
         options.multiVerseShowNumbers.toggle()
         pm.setContentOptions(options, for: "bible")
+        pm.updateScreen()
         #expect(pm.liveContent.mainText == before)
-        #expect(pm.isBlackScreen, "a change of the theme took the black away")
+        #expect(pm.isBlackScreen, "a change of the look took the black away")
     }
 
     /// What was there for a moment only was passed over, and is not said to

@@ -238,6 +238,8 @@ extension PresentationManager {
         var enabled: Bool = false
         var showColor: Bool = false
         var colorHex: String = "000000"
+        /// Where the colour goes to, from the top down; empty: it is one colour.
+        var endColorHex: String = ""
         var opacity: Double = 1.0
         var useImage: Bool = false
         var imageBookmark: Data? = nil
@@ -246,6 +248,9 @@ extension PresentationManager {
         var mediaTypeRaw: String = "image"
 
         init() {}
+
+        /// One, or two from the top to the bottom.
+        var colors: [Color] { [colorHex, endColorHex].compactMap { $0.isEmpty ? nil : Color(hex: $0) } }
 
         /// The one all presenters share, on a first start: no colour and no
         /// picture, and black once a colour is wanted.
@@ -260,6 +265,7 @@ extension PresentationManager {
             self = .common
             showColor = defaults.bool(forKey: "pm_backgroundEnabled")
             colorHex = defaults.string(forKey: "pm_backgroundColorHex") ?? colorHex
+            endColorHex = defaults.string(forKey: "pm_backgroundEndColorHex") ?? ""
             opacity = defaults.object(forKey: "pm_backgroundOpacity") as? Double ?? opacity
             useImage = defaults.bool(forKey: "pm_useBackgroundImage")
             // Older versions stored the path, and the oldest nothing else.
@@ -272,6 +278,7 @@ extension PresentationManager {
         func store(in defaults: UserDefaults) {
             defaults.set(showColor, forKey: "pm_backgroundEnabled")
             defaults.set(colorHex, forKey: "pm_backgroundColorHex")
+            defaults.set(endColorHex, forKey: "pm_backgroundEndColorHex")
             defaults.set(opacity, forKey: "pm_backgroundOpacity")
             defaults.set(useImage, forKey: "pm_useBackgroundImage")
             defaults.set(imageBookmark, forKey: "pm_backgroundImageBookmark")
@@ -289,6 +296,7 @@ extension PresentationManager {
             enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
             showColor = try c.decodeIfPresent(Bool.self, forKey: .showColor) ?? false
             colorHex = try c.decodeIfPresent(String.self, forKey: .colorHex) ?? "000000"
+            endColorHex = try c.decodeIfPresent(String.self, forKey: .endColorHex) ?? ""
             opacity = try c.decodeIfPresent(Double.self, forKey: .opacity) ?? 1.0
             useImage = try c.decodeIfPresent(Bool.self, forKey: .useImage) ?? false
             imageBookmark = try c.decodeIfPresent(Data.self, forKey: .imageBookmark)

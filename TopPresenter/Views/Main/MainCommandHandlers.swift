@@ -23,11 +23,12 @@ struct MainCommandHandlers: ViewModifier {
                                    kinds: Set((note.userInfo?["kinds"] as? [String] ?? []).compactMap(ImportKind.init)))
             }
             .onKeyWindowNotification(.exportBible) { _ in sheet = .exportBible }
-            .onKeyWindowNotification(.openLayoutEditor) { _ in sheet = .themeEditor }
             .onKeyWindowNotification(.showKeyboardShortcuts) { _ in sheet = .shortcuts }
             .modifier(Navigation(showsQuickSearch: $showsQuickSearch))
-            .onKeyWindowNotification(.startPresentation) { _ in
-                openWindow(id: WindowIdentifiers.presentation, value: "main")
+            // The window of the output is there from the start; this makes it
+            // again. Where it is, `PresentationCommandRouter` brings it back.
+            .onReceive(NotificationCenter.default.publisher(for: .startPresentation)) { _ in
+                if !pm.window.exists { openWindow(id: WindowIdentifiers.presentation, value: "main") }
             }
     }
 
@@ -48,11 +49,6 @@ struct MainCommandHandlers: ViewModifier {
                     appState.selectedSidebarItem = action.module
                 }
                 .onKeyWindowNotification(.quickSearch) { _ in open() }
-                // The Bible module has no search field of its own: a reference
-                // is typed in the palette.
-                .onKeyWindowNotification(.focusSearch) { _ in
-                    if appState.selectedSidebarItem == .bible, !showsQuickSearch { open() }
-                }
         }
 
         private func open() { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch = true } }

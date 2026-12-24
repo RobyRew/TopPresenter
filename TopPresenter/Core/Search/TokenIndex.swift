@@ -250,7 +250,7 @@ nonisolated struct TokenIndex: TokenLookup, Codable {
         var out = Set<Int32>()
         for (ti, t) in tokens.enumerated() {
             // Prefix semantics: only the first count+maxDistance scalars matter.
-            guard t.count >= q.count - maxDistance else { continue }
+            guard t.count >= q.count - maxDistance, Self.mayBe(q, t.unicodeScalars.first?.value, maxDistance) else { continue }
             let tScalars = t.unicodeScalars.prefix(q.count + maxDistance).map(\.value)
             if Self.prefixDistanceWithin(q, tScalars, maxDistance) {
                 out.formUnion(postings[ti])
@@ -279,6 +279,10 @@ nonisolated struct TokenIndex: TokenLookup, Codable {
         }
         return prev.min().map { $0 <= d } ?? false
     }
+
+    /// With two mistakes the first letter has to be right: "predica" found
+    /// "ridica" in 646 verses.
+    static func mayBe(_ q: [UInt32], _ first: UInt32?, _ d: Int) -> Bool { d < 2 || q.first == first }
 
     /// Allowed edit distance per query-token length (short tokens never fuzz).
     static func fuzzyDistance(for token: String) -> Int {

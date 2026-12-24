@@ -102,3 +102,10 @@ enum SongFacts {
         return book
     }
 }
+
+extension Song {
+    /// The arrangement that says key, tempo and language: itself only when it
+    /// is marked so, else the original, as on the output. An arrangement keeps
+    /// the key it was imported with also after the original's was corrected.
+    func facts(of version: SongVersion?) -> SongVersion? { version?.overridesMetadata == true ? version : (activeVersion ?? version) }
+}

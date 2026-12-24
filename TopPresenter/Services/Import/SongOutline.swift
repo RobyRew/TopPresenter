@@ -250,6 +250,25 @@ nonisolated struct SongOutline {
         return number.flatMap { wanted in same.first { numbers[$0]?.number == wanted } } ?? (number == nil ? same.last : nil)
     }
 
+    /// A song sheet writes its chorus once, after the first verse or above it,
+    /// and means after every verse. Where a section comes back, the file gives
+    /// the order itself.
+    mutating func returnToChorus() {
+        let keys = sections.map(\.sectionKey), kinds = keys.map { numbers[$0]?.kind }
+        guard sung == keys, let chorus = kinds.firstIndex(of: .chorus), chorus == kinds.lastIndex(of: .chorus),
+              let last = kinds.lastIndex(of: .verse), last > chorus,
+              kinds[..<chorus].allSatisfy({ $0 == .verse }), Set(keys[..<chorus].map { numbers[$0]?.number }).count <= 1,
+              kinds[(chorus + 1)...last].allSatisfy({ $0 == .verse }) else { return }
+        var order = chorus == 0 ? [keys[0]] : []
+        for place in keys.indices.prefix(last + 1) where place != chorus {
+            order.append(keys[place])
+            // "2a" and "2b" are one verse.
+            let next = keys.indices.contains(place + 1) && place + 1 != chorus ? numbers[keys[place + 1]] : nil
+            if next?.kind != .verse || next?.number != numbers[keys[place]]?.number { order.append(keys[chorus]) }
+        }
+        sung = order + keys[(last + 1)...]
+    }
+
     /// Empty when the sections are simply sung from the first to the last.
     var arrangement: [String] { sung == sections.map(\.sectionKey) ? [] : sung }
 

@@ -5,13 +5,54 @@
 //  The title of a main window and of its tab.
 //
 
+import SwiftData
 import SwiftUI
+
+/// The window says which page it is and what is on it. Its tab says what is
+/// open there: with four of them, "Songs" four times tells nothing apart.
+struct PageTitle: ViewModifier {
+    let page: AppState.SidebarItem
+    @Environment(LibraryManager.self) private var library
+    @Query(sort: \SongCollection.name) private var collections: [SongCollection]
+    @Environment(\.modelContext) private var context
+    @State private var window: NSWindow?
+    @State private var detail = ""
+
+    func body(content: Content) -> some View {
+        let tab = WindowTitle.title(of: page, in: library, collections: collections, file: file)
+        content
+            .navigationTitle(page == .schedule ? library.selectedSchedule?.name ?? String(localized: "Services", comment: "Sidebar section") : page.localizedName)
+            .navigationSubtitle(detail)
+            .onPreferenceChange(PageDetail.self) { detail = $0 }
+            .background(WindowReader(window: $window))
+            .onChange(of: tab, initial: true) { window?.tab.title = tab }
+            .onChange(of: window) { window?.tab.title = tab }
+    }
+}
+
+extension PageTitle {
+    /// The picture, video, sound or presentation that is open.
+    private var file: MediaItem? {
+        let open = page == .media ? library.openMedia : page == .customSlides ? library.openDeck : nil
+        return open.flatMap { context.model(MediaItem.self, id: $0) }
+    }
+}
+
+/// The line under the title of the window: how many there are.
+struct PageDetail: PreferenceKey {
+    static let defaultValue = ""
+    static func reduce(value: inout String, nextValue: () -> String) { if value.isEmpty { value = nextValue() } }
+}
+
+extension View {
+    func pageDetail(_ text: String) -> some View { preference(key: PageDetail.self, value: text) }
+}
 
 enum WindowTitle {
     /// Automatic tab title: the section type plus the active selection, e.g.
     /// "Bible - (EDC100) Ediția Dumitru Cornilescu Centenară",
     /// "Songs - Înaintea Ta venim", "Media - Image · banner.jpg".
-    static func title(of module: AppState.SidebarItem, in libraryManager: LibraryManager, collections: [SongCollection]) -> String {
+    static func title(of module: AppState.SidebarItem, in libraryManager: LibraryManager, collections: [SongCollection], file: MediaItem? = nil) -> String {
         let section = module.localizedName
         func titled(_ detail: String?) -> String {
             guard let detail, !detail.isEmpty else { return section }
@@ -36,8 +77,9 @@ enum WindowTitle {
             if let song = libraryManager.selectedSong { return titled(song.title) }
             return titled(collections.first { $0.id == libraryManager.songCollectionFilter }?.name)
         case .media:
-            guard let item = libraryManager.selectedMediaItem else { return section }
-            return titled("\(mediaTypeLabel(item.mediaType)) · \(item.name)")
+            return titled(file.map { "\((MediaKind(rawValue: $0.mediaType) ?? .image).filterLabel) · \($0.name)" })
+        case .customSlides:
+            return titled(file?.name)
         case .schedule:
             guard let s = libraryManager.selectedSchedule else { return section }
             return titled(scheduleTabDetail(name: s.name, date: s.date))
@@ -52,15 +94,5 @@ enum WindowTitle {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let day = date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated).year())
         return trimmed.isEmpty ? day : "\(trimmed) – \(day)"
-    }
-
-    /// Friendly, localized label for a media item's type.
-    private static func mediaTypeLabel(_ type: String) -> String {
-        switch type {
-        case "image": return String(localized: "Image", comment: "Media type")
-        case "audio": return String(localized: "Audio", comment: "Media type")
-        case "video": return String(localized: "Video", comment: "Media type")
-        default: return type.capitalized
-        }
     }
 }

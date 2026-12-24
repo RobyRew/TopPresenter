@@ -380,6 +380,7 @@ import SwiftData
         let pm = makeTestManager()
         pm.showMedia(.video, url: URL(fileURLWithPath: "/tmp/Anunț.mov"))
         pm.setSourceRaw("reference", for: .reference, in: "media")
+        pm.updateScreen()
         #expect(pm.outputLook.text(of: .reference, pm.liveContent.slide) == "Anunț")
     }
 

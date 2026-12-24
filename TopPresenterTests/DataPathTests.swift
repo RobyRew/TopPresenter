@@ -13,11 +13,6 @@ import Foundation
 import SwiftData
 @testable import TopPresenter
 
-private func memoryContainer() throws -> ModelContainer {
-    try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
-                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-}
-
 private func entry(_ title: String, id: UUID = UUID(), author: String = "", language: String = "ro",
                    collection: UUID? = nil, modified: TimeInterval = 0, blob: String? = nil) -> SongIndexEntry {
     SongIndexEntry(id: id, title: title, author: author, language: language, songNumber: "",
@@ -523,9 +518,9 @@ struct SessionRunnerAnchorTests {
         }
         try ctx.save()
 
-        let runner = SessionRunner()
-        runner.start(schedule, context: ctx)
-        runner.jump(toItem: 2, context: ctx)
+        let cues = makeCues(ctx), runner = cues.runner
+        cues.show(schedule)
+        cues.show(schedule, at: 2)
         let current = runner.currentItemID(context: ctx)
         #expect(current == items[2].id)
 
@@ -552,7 +547,7 @@ struct SessionRunnerAnchorTests {
         }
         try ctx.save()
         func item(_ title: String) throws -> ScheduleItem { try #require(schedule.items.first { $0.title == title }) }
-        let runner = SessionRunner()
+        let cues = makeCues(ctx), runner = cues.runner
         func delete(_ title: String) throws {
             let gone = try item(title)
             runner.reorder(schedule, moving: [gone.id], context: ctx) {
@@ -560,7 +555,7 @@ struct SessionRunnerAnchorTests {
                 try? ctx.save()
             }
         }
-        runner.start(schedule, at: 2, context: ctx)
+        cues.show(schedule, at: 2)
         try delete("C")
         #expect(runner.isBetweenItems)
         try delete("A")
@@ -569,9 +564,9 @@ struct SessionRunnerAnchorTests {
 
         let d = try item("D"), e = try item("E")
         runner.reorder(schedule, moving: [e.id], context: ctx) { (d.order, e.order) = (e.order, d.order) }
-        runner.next(context: ctx)
+        cues.showNext()
         #expect(runner.currentItemID(context: ctx) == e.id, "an item put into the gap is the next one")
-        runner.previous(context: ctx)
+        cues.showPreceding()
         #expect(runner.currentItemID(context: ctx) == (try item("B")).id)
     }
 }

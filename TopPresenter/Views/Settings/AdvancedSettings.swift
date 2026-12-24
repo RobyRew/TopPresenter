@@ -14,9 +14,8 @@ import SwiftData
 struct AdvancedSettings: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SearchIndex.self) private var index
-    @Environment(LibraryManager.self) private var libraryManager
     @Environment(HistoryStore.self) private var history
-    @Environment(AppState.self) private var appState
+    let close: () -> Void
     @Environment(LibraryTaskRunner.self) private var libraryTasks
     @Environment(PresentationManager.self) private var presentationManager
 
@@ -90,13 +89,13 @@ struct AdvancedSettings: View {
             } header: {
                 Text(String(localized: "Indexare", comment: "Advanced section"))
             } footer: {
-                Text(String(localized: "Șterge cache-urile de căutare (memorie + disc + Spotlight) și reconstruiește indexul din bibliotecă. Indexarea rulează oricum automat la import — folosește doar dacă rezultatele par greșite.", comment: "Advanced footer"))
+                SettingsNote(String(localized: "Șterge cache-urile de căutare (memorie + disc + Spotlight) și reconstruiește indexul din bibliotecă. Indexarea rulează oricum automat la import — folosește doar dacă rezultatele par greșite.", comment: "Advanced footer"))
             }
 
             Section {
                 if presentationManager.themes.isEmpty {
                     Text(String(localized: "Nicio temă salvată.", comment: "Advanced empty"))
-                        .font(.callout).foregroundStyle(.secondary)
+                        .font(.system(size: 13)).foregroundStyle(Palette.secondary)
                 } else {
                     ForEach(presentationManager.themes) { theme in
                         Toggle(isOn: Binding(
@@ -135,14 +134,14 @@ struct AdvancedSettings: View {
                     if !themeDeleteBlockers.isEmpty {
                         Text(String(localized: "Încă folosite de: \(themeDeleteBlockers.joined(separator: ", "))",
                                     comment: "Advanced note"))
-                            .font(.caption).foregroundStyle(.orange)
+                            .font(.system(size: 12)).foregroundStyle(Palette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } header: {
                 Text(String(localized: "Teme", comment: "Advanced section"))
             } footer: {
-                Text(String(localized: "Șterge teme salvate fără să treci prin galeria din editor. O temă folosită de un prezentator nu se șterge — îți spune care.", comment: "Advanced footer"))
+                SettingsNote(String(localized: "Șterge teme salvate fără să treci prin galeria din editor. O temă folosită de un prezentator nu se șterge — îți spune care.", comment: "Advanced footer"))
             }
 
             Section {
@@ -165,19 +164,14 @@ struct AdvancedSettings: View {
                 Text(String(localized: "Date (ireversibil)", comment: "Advanced section"))
             } footer: {
                 if !lastActionNote.isEmpty {
-                    Text(lastActionNote).font(.caption).foregroundStyle(.secondary)
+                    Text(lastActionNote).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
             }
 
             Section {
-                Button {
-                    appState.advancedSettingsUnlocked = false
-                } label: {
-                    Label(String(localized: "Ascunde meniul avansat", comment: "Advanced button"),
-                          systemImage: "eye.slash")
-                }
+                Button(String(localized: "Hide this page", comment: "Advanced button"), systemImage: "eye.slash", action: close)
             } footer: {
-                Text(String(localized: "Meniul se ascunde automat când părăsești Setările și reapare cu 10 click-uri rapide pe butonul Setări din bara laterală.", comment: "Advanced footer"))
+                SettingsNote(String(localized: "It is hidden again when the settings are closed. Ten quick clicks on the version number under Updates bring it back.", comment: "Advanced footer"))
             }
         }
         .alert(
@@ -240,7 +234,7 @@ struct AdvancedSettings: View {
         isWorking = true
         lastActionNote = ""
         Task {
-            await index.reindexEverything(activeModuleID: libraryManager.selectedBibleModule?.id)
+            await index.reindexEverything(activeModuleID: index.activeVerseModuleID)
             isWorking = false
             lastActionNote = String(localized: "Reindexare pornită — se termină în fundal.", comment: "Advanced note")
         }

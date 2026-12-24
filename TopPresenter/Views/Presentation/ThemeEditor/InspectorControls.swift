@@ -71,7 +71,7 @@ struct InspectorSlider: View {
         InspectorRow(title, reset: reset) {
             // Not `step:` — see `snapped`.
             Slider(value: $value.snapped(step), in: range) { Text(title) }
-            Text(unit.text(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 46, alignment: .trailing)
+            Text(unit.text(value)).monospacedDigit().foregroundStyle(Palette.secondary).frame(width: 46, alignment: .trailing)
         }
     }
 }
@@ -82,7 +82,34 @@ struct InspectorHint: View {
     init(_ text: String) { self.text = text }
 
     var body: some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        Text(text).font(.system(size: 12)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// Rows that fold away. The heading stands over them like every other one.
+struct FoldingSection<Rows: View>: View {
+    let title: String
+    @Binding var isExpanded: Bool
+    var hint = ""
+    @ViewBuilder let rows: Rows
+
+    var body: some View {
+        Section {
+            if isExpanded { rows }
+        } header: {
+            Button { withAnimation(Motion.standard) { isExpanded.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text(title)
+                    Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundStyle(Palette.secondary)
+                        .rotationEffect(.degrees(isExpanded ? 90 : 0))
+                    Spacer(minLength: 0)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+        } footer: {
+            if isExpanded, !hint.isEmpty { InspectorHint(hint) }
+        }
     }
 }
 
@@ -106,6 +133,7 @@ struct TransitionEffectRow: View {
             Button(String(localized: "Previzualizează efectul pe canvas", comment: "Tooltip"), systemImage: "play.circle") { preview(raw) }
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
                 .help(String(localized: "Previzualizează efectul pe canvas", comment: "Tooltip"))
         }
     }

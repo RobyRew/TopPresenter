@@ -109,10 +109,20 @@ final class OutputDisplays {
     /// The display the output was taken off by unplugging it.
     private var lost: OutputDisplay.ID?
 
+    /// What the slides are drawn for. With no display for them it is the size of
+    /// the last one there was, not of the display the app is on: a service made
+    /// on a laptop was cut for the laptop and stood differently on the projector.
+    var picture: OutputDisplay {
+        guard hasNone else { return target }
+        return OutputDisplay(id: "", frame: CGRect(origin: .zero, size: lastSize ?? OutputDisplay.assumed.frame.size))
+    }
+    private var lastSize: CGSize?
+
     @ObservationIgnored private let source: DisplaySource
     @ObservationIgnored private let defaults: UserDefaults
     private static let chosenKey = "pm_outputDisplay"
     private static let actionKey = "pm_screenDisconnectAction"
+    private static let sizeKey = "pm_lastOutputSize"
 
     init(source: DisplaySource, defaults: UserDefaults) {
         self.source = source
@@ -120,6 +130,7 @@ final class OutputDisplays {
         all = source.displays()
         chosen = defaults.string(forKey: Self.chosenKey)
         onChange = defaults.string(forKey: Self.actionKey).flatMap(ChangeAction.init) ?? .ask
+        if let size = defaults.string(forKey: Self.sizeKey).map(NSSizeFromString), size.width > 0, size.height > 0 { lastSize = size }
     }
 
     private func connected(_ id: OutputDisplay.ID?) -> OutputDisplay? { id.flatMap { id in all.first { $0.id == id } } }
@@ -131,26 +142,67 @@ final class OutputDisplays {
     /// or it is on the display the app is on.
     var targetIsOperators: Bool { all.count <= 1 || target.id == source.operatorDisplay() }
 
+    /// The operator said that the output may cover the only display there is.
+    private var mayCoverApp = false
+    /// There is no display for the output: only the one the app is on, and nobody
+    /// chose that one.
+    var hasNone: Bool { all.count <= 1 && connected(chosen) == nil && !mayCoverApp }
+    /// The answer to `.lost`: on the display that is left. Said while there are
+    /// two, it was still in force when the projector was unplugged later, and
+    /// the next slide covered the app.
+    func stayOnWhatIsLeft() { mayCoverApp = all.count <= 1 }
+
     /// The window is where the output belongs.
     var isPlaced: Bool { placedOn == target.id }
     /// The window fills `target` now.
-    func placed() { placedOn = target.id }
+    func placed() {
+        placedOn = target.id
+        guard !hasNone, target.frame.size != lastSize else { return }
+        lastSize = target.frame.size
+        defaults.set(NSStringFromSize(target.frame.size), forKey: Self.sizeKey)
+    }
 
-    /// Nothing is on the output any more: it goes back to where it belongs.
-    func release() {
+    /// The words were taken off, or nothing was on it when a display changed. It
+    /// stays on the display it was held on, for as long as that is there: given
+    /// up here, hiding the words moved the background to another screen, and
+    /// the words came back on that one.
+    ///
+    /// Not on the display of the app, when there is another: the next slide
+    /// covered the app there, with a projector connected.
+    func emptied() {
+        if connected(heldOn) == nil || (all.count > 1 && heldOn == source.operatorDisplay()) { heldOn = nil }
+        lost = nil
+        prompt = nil
+    }
+
+    /// Another one was chosen: nothing holds it any more.
+    private func release() {
+        mayCoverApp = false
         heldOn = nil
         lost = nil
         prompt = nil
     }
 
     /// A display came, went or changed its size. `isShowing`: something is on
-    /// the output, black included.
-    func update(isShowing: Bool) -> Step {
-        let before = Set(all.map(\.id))
+    /// the output, black included. `wasUsed`: something was, and its background
+    /// is there still.
+    func update(isShowing: Bool, wasUsed: Bool = false) -> Step {
+        let before = Set(all.map(\.id)), hadNone = hasNone
         all = source.displays()
+        if all.count > 1 { mayCoverApp = false }
         guard isShowing else {
-            release()
+            emptied()
+            // With the words hidden, the background went to the display that was
+            // connected last, and the words after it.
+            if wasUsed, heldOn == nil, connected(chosen) == nil, let placedOn, connected(placedOn) != nil, placedOn != source.operatorDisplay(), !before.contains(target.id) { heldOn = placedOn }
             return .place
+        }
+        // The first one there is for the output. It was nowhere until now, so
+        // there is nothing to ask and nothing to hold: held on the display of
+        // the app, the next slide covered that, and the projector stayed empty.
+        if hadNone, !hasNone, lost == nil {
+            heldOn = nil
+            return .placeAndShow
         }
         if case let .found(id)? = prompt, connected(id) == nil { prompt = nil }
         if let placedOn, connected(placedOn) == nil { return lose(placedOn) }
@@ -179,9 +231,13 @@ final class OutputDisplays {
             // left before asking, it covered the app and this very question.
             prompt = .lost
             return .hide
-        case .moveToAvailable: return .placeAndShow
+        case .moveToAvailable:
+            stayOnWhatIsLeft()
+            return .placeAndShow
         case .goBlack: return .hideAndBlack
-        case .doNothing: return .place
+        case .doNothing:
+            stayOnWhatIsLeft()
+            return .place
         }
     }
 

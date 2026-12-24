@@ -1,0 +1,116 @@
+//
+//  PagePictures.swift
+//  TopPresenter
+//
+//  What the cards of a PDF, of the files and of the slides with live data show:
+//  made when a card asks for it, and kept.
+//
+
+import AppKit
+import Observation
+
+/// The pages of the PDFs, small.
+@MainActor
+final class PagePictures {
+    static let shared = PagePictures()
+
+    /// One page. Observed on its own: a page that arrives draws its card again
+    /// and not the other forty.
+    @Observable
+    final class Page { fileprivate(set) var picture: NSImage? }
+
+    private struct Key: Hashable { let url: URL, written: Date?, page: Int }
+    private var pages: [Key: Page] = [:]
+    private var order: [Key] = []
+    /// The last one asked for is made first: it is the one being looked at.
+    private var waiting: [Key] = []
+    private var isWorking = false
+    private static let cap = 240
+
+    func picture(of url: URL, page: Int) -> NSImage? {
+        let key = Key(url: url, written: Self.written(url), page: page)
+        if let known = pages[key] { return known.picture }
+        let new = Page()
+        pages[key] = new
+        order.append(key)
+        if order.count > Self.cap { pages[order.removeFirst()] = nil }
+        waiting.append(key)
+        work()
+        return new.picture
+    }
+
+    /// When the file was changed last: exported again under the same name, its
+    /// pages are others.
+    static func written(_ url: URL) -> Date? { try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
+
+    private func work() {
+        guard !isWorking, let key = waiting.popLast() else { return }
+        isWorking = true
+        Task {
+            // A picture of AppKit does not cross threads; the bitmap does.
+            let bitmap = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                let opened = key.url.startAccessingSecurityScopedResource()
+                defer { if opened { key.url.stopAccessingSecurityScopedResource() } }
+                return PDFPageRenderer.render(url: key.url, page: key.page, maxPixels: 900)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+            }.value
+            pages[key]?.picture = bitmap.map { NSImage(cgImage: $0, size: .zero) }
+            isWorking = false
+            work()
+        }
+    }
+}
+
+extension MediaItem {
+    nonisolated(unsafe) private static let decoded = NSCache<NSString, NSImage>()
+
+    /// The small picture that was made when it was imported, decoded once.
+    @MainActor var thumbnail: NSImage? {
+        guard let data = thumbnailData else { return nil }
+        let key = "\(id)-\(data.count)" as NSString
+        if let hit = Self.decoded.object(forKey: key) { return hit }
+        guard let image = NSImage(data: data) else { return nil }
+        Self.decoded.setObject(image, forKey: key)
+        return image
+    }
+
+    /// What a card shows of it.
+    @MainActor func picture(page: Int) -> NSImage? {
+        guard mediaType == MediaKind.document.rawValue, let url = resolvedURL else { return thumbnail }
+        return PagePictures.shared.picture(of: url, page: page) ?? (page == 0 ? thumbnail : nil)
+    }
+}
+
+/// The words of a slide with its live data in them, as they were at most a
+/// minute ago. The output reads them anew when the slide is shown.
+@MainActor
+final class FilledSlides {
+    static let shared = FilledSlides()
+
+    struct Words: Hashable { var title: String, subtitle: String, content: String }
+
+    @Observable
+    final class Filled {
+        fileprivate(set) var words: Words
+        @ObservationIgnored fileprivate var read = Date.distantPast
+        fileprivate init(_ words: Words) { self.words = words }
+    }
+
+    private var filled: [Words: Filled] = [:]
+
+    func words(_ raw: Words, context: SlideTokenContext?) -> Words {
+        guard let context, [raw.title, raw.subtitle, raw.content].contains(where: SlideTemplate.containsTokens) else { return raw }
+        if filled.count > 200 { filled.removeAll() }
+        // Until it was read, without the braces.
+        let known = filled[raw] ?? Filled(raw)
+        filled[raw] = known
+        if known.read.timeIntervalSinceNow < -60 {
+            known.read = .now
+            Task {
+                let new = await SlideTokenResolver.resolveSlide(title: raw.title, subtitle: raw.subtitle, content: raw.content, context: context)
+                let words = Words(title: new.title, subtitle: new.subtitle, content: new.content)
+                if known.words != words { known.words = words }
+            }
+        }
+        return known.words
+    }
+}

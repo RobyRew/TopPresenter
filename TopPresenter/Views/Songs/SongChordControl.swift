@@ -2,22 +2,13 @@
 //  SongChordControl.swift
 //  TopPresenter
 //
-//  Compact transpose / capo control shown in the song detail header for songs that
-//  carry chords. DISPLAY-ONLY: it never edits the stored song — it drives
+//  The key a song with chords is played in, and the capo. DISPLAY-ONLY: it never edits the stored song — it drives
 //  PresentationManager's ephemeral chord state (transpose semitones + capo), which
 //  the chords casetá renders live on the output. Surfaces capo suggestions and the
 //  recommended keys captured from the scrapers' `_extensions`.
 //
 
 import SwiftUI
-
-/// True when any version of the song has at least one chord.
-func songHasChords(_ song: Song) -> Bool {
-    for v in song.versions {
-        for s in v.sections where s.lines.contains(where: { !$0.chords.isEmpty }) { return true }
-    }
-    return false
-}
 
 struct SongChordControl: View {
     let song: Song
@@ -30,7 +21,7 @@ struct SongChordControl: View {
 
     private var songKey: String { song.chordKey }
     private var originalKey: String {
-        if let k = version?.key, !k.isEmpty { return k }
+        if let key = song.facts(of: version)?.key, !key.isEmpty { return key }
         return song.key
     }
     private var semitones: Int { pm.chordSetting(for: songKey).semitones }
@@ -72,20 +63,16 @@ struct SongChordControl: View {
 
     var body: some View {
         Button { showPopover = true } label: {
-            HStack(spacing: 4) {
-                Image(systemName: "guitars.fill").font(.caption2)
-                Text(chipLabel).font(.caption)
+            HStack(spacing: 5) {
+                Image(systemName: "guitars").foregroundStyle(isChanged ? AnyShapeStyle(appAccent) : AnyShapeStyle(.primary))
+                Text(chipLabel)
             }
-            .padding(.horizontal, 8).padding(.vertical, 3)
-            .background((semitones != 0 || capo > 0) ? AnyShapeStyle(appAccent.opacity(0.18)) : AnyShapeStyle(.quaternary), in: Capsule())
-            .lineLimit(1)
         }
-        .buttonStyle(.plain)
         .help(String(localized: "Acorduri și transpunere", comment: "Tooltip"))
-        .popover(isPresented: $showPopover, arrowEdge: .bottom) {
-            popover.padding(14).frame(width: 290)
-        }
+        .popover(isPresented: $showPopover, arrowEdge: .bottom) { popover }
     }
+
+    private var isChanged: Bool { semitones != 0 || capo > 0 }
 
     private var chipLabel: String {
         var s = soundingKey.isEmpty ? String(localized: "Acorduri", comment: "Chords chip") : soundingKey
@@ -97,103 +84,77 @@ struct SongChordControl: View {
     // MARK: Popover
 
     private var popover: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Label(String(localized: "Acorduri", comment: "Popover title"), systemImage: "guitars.fill")
-                    .font(.headline)
-                Spacer()
-                if semitones != 0 || capo > 0 {
-                    Button(String(localized: "Resetează", comment: "Reset transpose")) {
-                        pm.setChordTranspose(semitones: 0, capo: 0, forSongKey: songKey)
-                    }
-                    .controlSize(.small)
+        PopoverFrame(title: String(localized: "Acorduri", comment: "Popover title")) {
+            HStack(spacing: 12) {
+                step(String(localized: "Un semiton mai jos", comment: "Transpose button"), "minus", by: -1).disabled(semitones <= -11)
+                VStack(spacing: 2) {
+                    Text(soundingKey.isEmpty ? "—" : soundingKey).font(.system(size: 24, weight: .bold))
+                    Text(String(format: "%+d", semitones) + " " + String(localized: "semitonuri", comment: "semitones"))
+                        .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
                 }
+                .frame(maxWidth: .infinity)
+                step(String(localized: "Un semiton mai sus", comment: "Transpose button"), "plus", by: 1).disabled(semitones >= 11)
             }
+            .padding(12)
+            .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
 
-            if !originalKey.isEmpty {
-                HStack {
-                    Text(String(localized: "Ton original", comment: "Original key")).foregroundStyle(.secondary)
-                    Spacer()
-                    Text(originalKey).fontWeight(.semibold)
-                }.font(.caption)
-            }
-
-            // Transpose
-            VStack(alignment: .leading, spacing: 6) {
-                Text(String(localized: "Transpune", comment: "Transpose")).font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Button(String(localized: "Un semiton mai jos", comment: "Transpose button"), systemImage: "minus.circle.fill") { bump(-1) }
-                        .help(String(localized: "Un semiton mai jos", comment: "Transpose button"))
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).disabled(semitones <= -11)
-                    Spacer()
-                    VStack(spacing: 0) {
-                        Text(soundingKey.isEmpty ? "—" : soundingKey)
-                            .font(.title3.bold()).foregroundStyle(appAccent)
-                        Text(String(format: "%+d", semitones) + " " + String(localized: "semitonuri", comment: "semitones"))
-                            .font(.caption2).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(String(localized: "Un semiton mai sus", comment: "Transpose button"), systemImage: "plus.circle.fill") { bump(1) }
-                        .help(String(localized: "Un semiton mai sus", comment: "Transpose button"))
-                        .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).disabled(semitones >= 11)
-                }
-                Menu {
-                    ForEach(ChordTransposer.keyWheel, id: \.self) { k in
-                        Button { setSounding(k) } label: {
-                            if k == soundingKey { Label(k, systemImage: "checkmark") } else { Text(k) }
+            VStack(spacing: 4) {
+                if !originalKey.isEmpty {
+                    SettingRow(title: String(localized: "Ton original", comment: "Original key")) { Text(originalKey).fontWeight(.semibold) }
+                    SettingRow(title: String(localized: "Tonul de acum", comment: "Chords — the key it is played in now")) {
+                        Picker(String(localized: "Tonul de acum", comment: "Chords — the key it is played in now"), selection: Binding(get: { soundingKey }, set: { setSounding($0) })) {
+                            // Its own spelling may not be one of the wheel.
+                            if !ChordTransposer.keyWheel.contains(soundingKey) { Text(soundingKey).tag(soundingKey) }
+                            ForEach(ChordTransposer.keyWheel, id: \.self) { Text($0).tag($0) }
                         }
+                        .fixedSize()
                     }
-                } label: {
-                    Text(String(localized: "Alege tonul…", comment: "Pick key")).font(.caption)
                 }
-                .menuStyle(.borderlessButton).fixedSize()
-                .disabled(originalKey.isEmpty)
-            }
-
-            // Capo
-            Stepper(value: capoBinding, in: 0...11) {
-                HStack {
-                    Text(String(localized: "Capo", comment: "Capo"))
-                    if capo > 0, !shapeKey.isEmpty {
-                        Text(String(localized: "forme în \(shapeKey)", comment: "shapes in key"))
-                            .font(.caption).foregroundStyle(.secondary)
+                SettingRow(title: String(localized: "Capo", comment: "Capo")) {
+                    HStack(spacing: 8) {
+                        if capo > 0, !shapeKey.isEmpty {
+                            Text(String(localized: "forme în \(shapeKey)", comment: "shapes in key")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        }
+                        Text("\(capo)").fontWeight(.semibold).monospacedDigit()
+                        Stepper(String(localized: "Capo", comment: "Capo"), value: capoBinding, in: 0...11)
                     }
-                    Spacer()
-                    Text("\(capo)").fontWeight(.semibold)
+                }
+                SettingRow(title: String(localized: "Arată acordurile pe ecran", comment: "Show chords on output")) {
+                    Toggle(String(localized: "Arată acordurile pe ecran", comment: "Show chords on output"), isOn: chordsVisibleBinding).toggleStyle(.switch).controlSize(.small)
                 }
             }
-            .font(.callout)
 
             if !soundingKey.isEmpty {
                 let suggestions = ChordTransposer.capoSuggestions(forSoundingKey: soundingKey)
                 if !suggestions.isEmpty {
                     chipRow(String(localized: "Capo sugerat", comment: "Suggested capo"),
-                            items: suggestions.map { s in (label: "Capo \(s.capo) · \(s.shapeKey)", action: { capoBinding.wrappedValue = s.capo }) })
+                            items: suggestions.map { s in (label: "\(s.capo) · \(s.shapeKey)", isOn: s.capo == capo, action: { capoBinding.wrappedValue = s.capo }) })
                 }
             }
-
             if !recommendedKeys.isEmpty {
                 chipRow(String(localized: "Tonalități recomandate", comment: "Recommended keys"),
-                        items: recommendedKeys.map { k in (label: k, action: { setSounding(k) }) })
+                        items: recommendedKeys.map { k in (label: k, isOn: k == soundingKey, action: { setSounding(k) }) })
             }
-
-            Divider()
-            Toggle(String(localized: "Arată acordurile pe ecran", comment: "Show chords on output"), isOn: chordsVisibleBinding)
-                .font(.caption).toggleStyle(.switch).controlSize(.mini)
             Text(String(localized: "Doar afișare — nu modifică acordurile salvate.", comment: "Display-only note"))
-                .font(.caption2).foregroundStyle(.tertiary)
+                .font(.system(size: 12)).foregroundStyle(Palette.secondary)
+        } corner: {
+            if isChanged {
+                Button(String(localized: "Resetează", comment: "Reset transpose")) { pm.setChordTranspose(semitones: 0, capo: 0, forSongKey: songKey) }.buttonStyle(.quiet)
+            }
         }
     }
 
-    @ViewBuilder
-    private func chipRow(_ title: String, items: [(label: String, action: () -> Void)]) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(.secondary)
+    private func step(_ title: String, _ systemImage: String, by delta: Int) -> some View {
+        Button(title, systemImage: systemImage) { bump(delta) }.labelStyle(.iconOnly).buttonStyle(.smallTile).help(title)
+    }
+
+    private func chipRow(_ title: String, items: [(label: String, isOn: Bool, action: () -> Void)]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 12)).foregroundStyle(Palette.secondary)
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
                     ForEach(Array(items.enumerated()), id: \.offset) { _, item in
-                        Button(item.label, action: item.action)
-                            .buttonStyle(.bordered).controlSize(.small)
+                        Button(item.label, action: item.action).buttonStyle(.tile(isOn: item.isOn))
                     }
                 }
             }

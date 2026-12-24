@@ -2,17 +2,14 @@
 //  QuickSearchPalette.swift
 //  TopPresenter
 //
-//  ⌘K — Spotlight-style command palette. The search itself (PaletteSearch.run)
-//  executes ONCE per keystroke in a DETACHED task over an immutable snapshot —
-//  body only renders `hits` state, so typing stays instant on 60k songs +
-//  whole Bibles. Typo-tolerant (fuzzy token fallback), highlighted matches,
-//  recents on empty query. Enter opens/navigates; ⌘Enter presents LIVE.
+//  ⌘K: one field for songs, passages, whole Bibles, files and services. It
+//  lies over the list and the stage; the output column beside it stays usable.
+//  ⏎ makes what is found the next slide, or adds it to the service it was
+//  opened from.
 //
 
-import SwiftUI
 import SwiftData
-
-// MARK: - Palette
+import SwiftUI
 
 struct QuickSearchPalette: View {
     /// THE show/hide spring — every `showQuickSearch`/`isPresented` flip must
@@ -23,13 +20,13 @@ struct QuickSearchPalette: View {
 
     @Environment(\.modelContext) private var modelContext
     @Environment(SearchIndex.self) private var index
-    @Environment(LibraryManager.self) private var libraryManager
+    @Environment(LibraryManager.self) private var library
     @Environment(PresentationManager.self) private var pm
-    @Environment(AudioPlayerManager.self) private var audioPlayerManager
-    @Environment(VideoPlayerService.self) private var videoPlayerService
+    @Environment(Cues.self) private var cues
     @Environment(AppState.self) private var appState
     @Environment(HistoryStore.self) private var history
     @Environment(PinStore.self) private var pinStore
+    @AppStorage(VerseCut.blockKey) private var block = 1
 
     @Binding var isPresented: Bool
 
@@ -49,24 +46,48 @@ struct QuickSearchPalette: View {
     /// Set when a result was opened/presented this session — a dismiss with a
     /// typed query and NO commit logs the search as "abandoned".
     @State private var didCommitSearch = false
-    /// Transient „added to session” confirmation in the footer (⌥↩ keeps the
-    /// palette open so several items can be stacked in one go).
-    @State private var sessionNote = ""
-    @State private var sessionNoteTask: Task<Void, Never>?
+    /// What was just added; the palette stays open for the next one.
+    @State private var added: Added?
+    /// Of the place in the Bible that was typed.
+    @State private var referenceFacts = ""
+    /// How high the page under it is.
+    @State private var room = NSApp.keyWindow?.contentLayoutRect.height ?? 800
+    @State private var preview: Preview?
+    /// Recent ones that were deleted since.
+    @State private var gone: Set<String> = []
     @FocusState private var fieldFocused: Bool
-
 
     private let recents = PaletteRecentsStore.shared
 
-    // MARK: Display model (cheap mapping over `hits` state — NO searching here)
+    /// The chosen result as it will look.
+    private struct Preview {
+        let id: String
+        let cue: Cue
+        /// "Verse 1–4 · Chorus · Bridge"
+        var parts = ""
+        var facts = ""
+    }
+
+    /// What went into a service last. It stays there until the next one: whoever
+    /// adds five things sees that each arrived, and once.
+    private struct Added {
+        let service: ServiceSchedule
+        let item: UUID
+        let words: String
+    }
+
+    private var service: ServiceSchedule? { appState.addsTo }
+
+    // MARK: - What is shown (a cheap mapping of `hits`; nothing is searched here)
 
     private var isQueryEmpty: Bool { query.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// A number alone is the number of a song.
+    private var isByNumber: Bool { !isQueryEmpty && query.trimmingCharacters(in: .whitespaces).allSatisfy(\.isNumber) }
 
     private var sections: [PaletteSection] {
         var out: [PaletteSection] = []
         var idx = 0
-        func add(_ id: String, _ title: String, _ results: [PaletteResult],
-                 total: Int? = nil, collapsed: Int = .max) {
+        func add(_ id: String, _ title: String, _ results: [PaletteResult], total: Int? = nil, collapsed: Int = .max) {
             guard !results.isEmpty else { return }
             let total = total ?? results.count
             let expanded = expandedSections.contains(id)
@@ -75,75 +96,65 @@ struct QuickSearchPalette: View {
                 defer { idx += 1 }
                 return PaletteRowItem(flatIndex: idx, result: r)
             }
-            out.append(PaletteSection(
-                id: id, title: title, rows: rows, total: total,
-                expanded: expanded,
-                expandable: results.count > min(collapsed, results.count) || expanded,
-                truncated: expanded && total > results.count
-            ))
+            out.append(PaletteSection(id: id, title: title, rows: rows, total: total, expanded: expanded,
+                                      expandable: results.count > min(collapsed, results.count) || expanded,
+                                      truncated: expanded && total > results.count))
         }
 
         if isQueryEmpty {
-            add("recents", String(localized: "Recente", comment: "Palette section"),
-                recents.items.map { .recent($0) })
+            // A service does not go into a service.
+            add("recents", String(localized: "Recente", comment: "Palette section"), recents.items.map { .recent($0) }.filter { !gone.contains($0.id) && (service == nil || $0.canJoinSession) })
             return out
         }
         // PRIORITY ORDER is CONTEXT-AWARE (paletteSectionOrder): the module
         // this tab is in floats its own kind right under the pinned reference
         // row — Bible tabs list verses above songs, Songs tabs the opposite.
         // Display-only: ranking inside each section is untouched.
+        let translation = library.selectedBibleModule?.abbreviation ?? ""
         let specs: [(id: String, title: String, results: [PaletteResult], total: Int, collapsed: Int)] = [
             ("ref", String(localized: "Referință biblică", comment: "Palette section"),
-             hits.reference.map { [PaletteResult.reference($0)] } ?? [], hits.reference == nil ? 0 : 1, .max),
+             // A whole book is somewhere to go, and nothing for a service.
+             hits.reference.flatMap { service != nil && $0.isBookOnly ? nil : [PaletteResult.reference($0)] } ?? [], hits.reference == nil ? 0 : 1, .max),
             ("songs", String(localized: "Cântece", comment: "Palette section"),
              hits.songsByTitle.map { .song($0) }, hits.songsByTitleTotal, 8),
-            ("verses",
-             String(localized: "Versete (\(libraryManager.selectedBibleModule?.abbreviation ?? ""))", comment: "Palette section"),
+            ("verses", String(localized: "Versete (\(translation))", comment: "Palette section"),
              hits.verses.map { .verse($0) }, hits.versesTotal, 6),
             ("songContent", String(localized: "Cântece – potrivire în versuri", comment: "Palette section"),
              hits.songsByContent.map { .song($0) }, hits.songsByContentTotal, 6),
             ("media", String(localized: "Media", comment: "Palette section"),
              hits.media.map { .media($0) }, hits.mediaTotal, 5),
-            ("sessions", String(localized: "Sesiuni", comment: "Palette section"),
-             hits.sessions.map { .session($0) }, hits.sessionsTotal, 5),
+            ("sessions", String(localized: "Services", comment: "Palette section"),
+             service == nil ? hits.sessions.map { .session($0) } : [], hits.sessionsTotal, 5),
         ]
-        let order = paletteSectionOrder(context: appState.selectedSidebarItem.rawValue)
-        // The boosted section (first after the pinned reference) gets a taller
+        // What is added to a service is a song far more often than a service.
+        let order = paletteSectionOrder(context: service == nil ? appState.selectedSidebarItem.rawValue : "", hits: hits)
+        // The boosted section (first beside the reference) gets a taller
         // collapsed slice before needing „Arată mai multe".
-        let boostedID = order.dropFirst().first
-        for spec in specs.sorted(by: {
-            (order.firstIndex(of: $0.id) ?? order.count) < (order.firstIndex(of: $1.id) ?? order.count)
-        }) {
-            add(spec.id, spec.title, spec.results, total: spec.total,
-                collapsed: spec.id == boostedID ? max(spec.collapsed, 8) : spec.collapsed)
+        let boostedID = order.first { $0 != "ref" }
+        for spec in specs.sorted(by: { (order.firstIndex(of: $0.id) ?? order.count) < (order.firstIndex(of: $1.id) ?? order.count) }) {
+            add(spec.id, spec.title, spec.results, total: spec.total, collapsed: spec.id == boostedID ? max(spec.collapsed, 8) : spec.collapsed)
         }
         return out
     }
 
-    private var flatResults: [PaletteResult] {
-        sections.flatMap { $0.rows.map(\.result) }
-    }
+    private var flatResults: [PaletteResult] { sections.flatMap { $0.rows.map(\.result) } }
 
     private var selectedResult: PaletteResult? {
         let flat = flatResults
-        guard !flat.isEmpty else { return nil }
-        return flat[min(selectedIndex, flat.count - 1)]
+        return flat.isEmpty ? nil : flat[min(selectedIndex, flat.count - 1)]
     }
 
     /// Search results are stale while `hits.query` lags the typed query.
-    private var isSearching: Bool {
-        !isQueryEmpty && hits.query != query.trimmingCharacters(in: .whitespacesAndNewlines)
-    }
+    private var isSearching: Bool { !isQueryEmpty && hits.query != query.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    // MARK: Body
+    // MARK: - Body
 
     var body: some View {
         ZStack {
             // Layered transitions: the dim always FADES (it covers the whole
             // window — scaling it from the panel's corner read as a black
             // sheet sliding in from the side), only the PANEL gets the scale.
-            Color.black.opacity(0.3)
-                .ignoresSafeArea()
+            Color.black.opacity(0.35)
                 .onTapGesture { dismiss() }
                 .transition(.opacity)
 
@@ -152,48 +163,39 @@ struct QuickSearchPalette: View {
             // 480-pt slab with the content floating loose inside it.
             VStack(spacing: 0) {
                 searchField
-                Divider()
-                if isQueryEmpty && recents.items.isEmpty {
-                    idleHint
-                } else if flatResults.isEmpty {
-                    if isSearching {
-                        ProgressView().controlSize(.small)
-                            .frame(maxWidth: .infinity, minHeight: 150)
-                    } else {
-                        noResults
+                Rectangle().fill(Palette.hairline).frame(height: 1)
+                if flatResults.isEmpty {
+                    Group {
+                        if isQueryEmpty { idleHint } else if isSearching { ProgressView().controlSize(.small) } else { noResults }
                     }
+                    .frame(maxWidth: .infinity, minHeight: 170)
                 } else {
-                    // Fixed results height (Spotlight-style) — the panel keeps
-                    // one stable size while typing instead of jumping around.
+                    // One height while typing, instead of jumping around.
                     HStack(spacing: 0) {
-                        resultsList
-                            .frame(width: 396)
-                        Divider()
-                        previewPane
-                            .frame(maxWidth: .infinity)
+                        resultsList.frame(maxWidth: .infinity)
+                        Rectangle().fill(Palette.hairline).frame(width: 1)
+                        side.frame(width: 296)
                     }
-                    .frame(height: 356)
+                    .frame(height: min(max(room - 170, 430), 640))
                 }
-                Divider()
-                footerBar
+                foot
             }
-            .frame(width: 700)
-            .clipShape(RoundedRectangle(cornerRadius: Corner.floating, style: .continuous))
+            .frame(maxWidth: 780)
+            .background(Palette.panel.opacity(0.6))
+            .clipShape(.rect(cornerRadius: Corner.floating, style: .continuous))
             .floatingSurface(in: RoundedRectangle(cornerRadius: Corner.floating, style: .continuous))
-            .padding(.top, 100)
+            .padding(.top, 12).padding(.horizontal, 16)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            // The scale anchors near the toolbar's search capsule so opening
-            // reads as the field expanding down into the palette.
-            .transition(.scale(scale: 0.92, anchor: UnitPoint(x: 0.85, y: 0))
-                .combined(with: .opacity))
+            .transition(.scale(scale: 0.94, anchor: .top).combined(with: .opacity))
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
         .onAppear {
             fieldFocused = true
             // Make sure the active translation's verse index is (being) built.
-            if let moduleID = libraryManager.selectedBibleModule?.id {
-                index.indexVerses(moduleID: moduleID)
-            }
+            if let moduleID = library.selectedBibleModule?.id { index.indexVerses(moduleID: moduleID) }
+            gone = Set(recents.items.map { PaletteResult.recent($0) }.filter { !isThere($0) }.map(\.id))
         }
+        .onDisappear { appState.searchIsClosed() }
         // THE search executor: one detached run per (debounced) keystroke or
         // index generation bump. body never computes results itself.
         .task(id: "\(query)#\(index.generation)") {
@@ -205,37 +207,42 @@ struct QuickSearchPalette: View {
             // next letter supersedes it.
             try? await Task.sleep(for: .milliseconds(120))
             guard !Task.isCancelled else { return }
-            let snapshot = index.snapshot(verseModule: libraryManager.selectedBibleModule?.id)
-            let result = await Task.detached(priority: .userInitiated) {
-                PaletteSearch.run(trimmed, in: snapshot)
-            }.value
+            let snapshot = index.snapshot(verseModule: library.selectedBibleModule?.id)
+            let result = await Task.detached(priority: .userInitiated) { PaletteSearch.run(trimmed, in: snapshot) }.value
             guard !Task.isCancelled else { return }
             show(result)
+        }
+        // The slide is read from the library: not for every row that ↓ passes.
+        .task(id: selectedResult?.id) {
+            try? await Task.sleep(for: .milliseconds(90))
+            if !Task.isCancelled { preview = selectedResult.flatMap(makePreview) }
         }
         .onKeyPress(.escape) { dismiss(); return .handled }
         .onKeyPress(.downArrow) { moveSelection(+1); return .handled }
         .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
         .onKeyPress(keys: [.return], phases: .down) { press in
-            // The results still belong to an earlier query (the debounce or
-            // the detached search has not caught up): search what was typed,
-            // now. A quick ⌘↩ after „ioan 3:16" projected 3:1, the previous
-            // query's top row.
-            if isSearching {
-                let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-                show(PaletteSearch.run(trimmed, in: index.snapshot(verseModule: libraryManager.selectedBibleModule?.id)))
-            }
             // Handled with nothing to open too: let go, the key pressed Show in
-            // the panel behind the palette.
-            guard let result = selectedResult else { return .handled }
-            if press.modifiers.contains(.option) {
-                addToSession(result)
-            } else if press.modifiers.contains(.command) {
-                present(result)
-            } else {
-                open(result)
-            }
+            // the column beside the palette.
+            guard let result = chosenNow() else { return .handled }
+            if press.modifiers.contains(.option) { add(result) } else if press.modifiers.contains(.command) { showNow(result) } else { first(result) }
             return .handled
         }
+    }
+
+    /// What a key acts on. The results may still belong to an earlier query (the
+    /// debounce or the detached search has not caught up): what was typed is
+    /// searched now. A quick ⌘↩ after „ioan 3:16" projected 3:1, the previous
+    /// query's top row.
+    private func chosenNow() -> PaletteResult? {
+        if isSearching {
+            show(PaletteSearch.run(query.trimmingCharacters(in: .whitespacesAndNewlines), in: index.snapshot(verseModule: library.selectedBibleModule?.id)))
+        }
+        return selectedResult
+    }
+
+    /// ⌘O, or a click on its button: that means the row that is seen.
+    private func openChosen(_ result: PaletteResult) {
+        if NSApp.currentEvent?.type != .keyDown { open(result) } else if let now = chosenNow() { open(now) }
     }
 
     /// Keyboard navigation: moves the selection and requests a MINIMAL scroll.
@@ -256,6 +263,7 @@ struct QuickSearchPalette: View {
         let chosen = isSameQuery && hasChosen ? selectedResult?.id : nil
         if !isSameQuery { expandedSections = [] }
         hits = found
+        referenceFacts = found.reference.map(facts) ?? ""
         choose(chosen)
     }
 
@@ -268,34 +276,69 @@ struct QuickSearchPalette: View {
         scrollTarget = selectedResult?.id
     }
 
-    // MARK: Pieces
+    // MARK: - The field
 
     private var searchField: some View {
         HStack(spacing: 12) {
-            Image(systemName: "magnifyingglass")
-                .font(.title2.weight(.medium))
-                .foregroundStyle(.secondary)
-            TextField(
-                String(localized: "Cântece, Ioan 3:16, versete, media, sesiuni…", comment: "Palette placeholder"),
-                text: $query
-            )
-            .textFieldStyle(.plain)
-            .font(.title2)
-            .focused($fieldFocused)
-
+            Image(systemName: "magnifyingglass").font(.system(size: 18, weight: .medium)).foregroundStyle(Palette.secondary)
+            TextField(String(localized: "Song, number, verse…", comment: "Palette placeholder"), text: $query)
+                .textFieldStyle(.plain).font(.system(size: 20)).focused($fieldFocused)
             if index.isBuilding || isSearching {
-                ProgressView().controlSize(.small)
-                    .help(String(localized: "Se caută…", comment: "Tooltip"))
+                ProgressView().controlSize(.small).help(String(localized: "Se caută…", comment: "Tooltip"))
             }
             if !query.isEmpty {
                 Button(String(localized: "Golește căutarea", comment: "Tooltip"), systemImage: "xmark.circle.fill") { query = "" }
-                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(.tertiary)
+                    .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Palette.secondary)
                     .help(String(localized: "Golește căutarea", comment: "Tooltip"))
+            }
+            if service != nil {
+                Button { dismiss() } label: {
+                    HStack(spacing: 6) {
+                        Text(String(localized: "Done", comment: "Button"))
+                        KeyHint("esc")
+                    }
+                }
+                .buttonStyle(.smallTile)
             }
         }
         .padding(.horizontal, 18)
-        .padding(.vertical, 15)
+        .frame(height: 58)
     }
+
+    // MARK: - The foot: the service it adds to
+
+    @ViewBuilder private var foot: some View {
+        if let target = service ?? added?.service {
+            HStack(spacing: 6) {
+                Image(systemName: "calendar").foregroundStyle(Palette.secondary)
+                Text(target.name).fontWeight(.semibold).truncationMode(.tail)
+                Text(verbatim: "· " + String(localized: "\(target.items.count) items", comment: "Of a service")).foregroundStyle(Palette.secondary).fixedSize()
+                Spacer(minLength: 12)
+                if let added {
+                    Image(systemName: "checkmark").fontWeight(.semibold)
+                    Text(String(localized: "Added: \(added.words)", comment: "Palette — what was just put in the service")).truncationMode(.middle)
+                    Button(String(localized: "Undo", comment: "Button"), action: takeBack).buttonStyle(QuietButtonStyle(height: 24)).fixedSize()
+                } else {
+                    Text(String(localized: "What you add goes here", comment: "Palette — beside the name of a service")).foregroundStyle(Palette.secondary)
+                }
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .padding(.leading, 18).padding(.trailing, 10)
+            .frame(height: 36)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+            .motion(Motion.quick, value: added?.item)
+        }
+    }
+
+    private func takeBack() {
+        guard let added else { return }
+        if let item = added.service.items.first(where: { $0.id == added.item }) { cues.runner.remove(item, from: added.service, context: modelContext) }
+        self.added = nil
+        fieldFocused = true
+    }
+
+    // MARK: - The list
 
     private var resultsList: some View {
         ScrollViewReader { proxy in
@@ -304,308 +347,280 @@ struct QuickSearchPalette: View {
                     ForEach(sections) { section in
                         sectionHeader(section)
                         ForEach(section.rows) { row in
-                            PaletteRow(result: row.result,
-                                       isSelected: row.flatIndex == selectedIndex,
-                                       highlightTokens: hits.tokens)
-                                // Scroll anchor = the ForEach identity (result
-                                // id). NEVER tag rows with the flat INDEX — an
-                                // index-based identity override made lazy rows
-                                // show one result's content under another
-                                // section's header while results changed.
+                            // Scroll anchor = the ForEach identity (result id).
+                            // NEVER tag rows with the flat INDEX — an index-based
+                            // identity override made lazy rows show one result's
+                            // content under another section's header while
+                            // results changed.
+                            PaletteRow(result: row.result, isChosen: row.flatIndex == selectedIndex, words: hits.tokens, isByNumber: isByNumber, facts: factsInRow(row.result))
                                 .id(row.id)
-                                .contentShape(Rectangle())
-                                .onTapGesture { selectedIndex = row.flatIndex; open(row.result) }
+                                .onTapGesture(count: 2) { first(row.result) }
+                                .simultaneousGesture(TapGesture().onEnded { selectedIndex = row.flatIndex; hasChosen = true })
                                 .onHover { inside in
                                     guard inside, NSEvent.mouseLocation != restingPointer else { return }
                                     selectedIndex = row.flatIndex
                                     hasChosen = true
                                 }
-                                .contextMenu { rowContextMenu(row.result) }
+                                .contextMenu { menu(row.result) }
                         }
                         if section.truncated {
-                            Text(String(localized: "afișate \(section.rows.count) din \(section.total) — rafinează căutarea",
-                                        comment: "Palette truncation note"))
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                                .padding(.horizontal, 16)
-                                .padding(.vertical, 5)
+                            Text(String(localized: "afișate \(section.rows.count) din \(section.total) — rafinează căutarea", comment: "Palette truncation note"))
+                                .font(.system(size: 11)).foregroundStyle(Palette.secondary).padding(.horizontal, 10).padding(.vertical, 5)
                         }
                     }
                     if index.isIndexingVerses, !isQueryEmpty {
                         HStack(spacing: 6) {
                             ProgressView().controlSize(.mini)
-                            Text(String(localized: "Se indexează versetele…", comment: "Palette note"))
-                                .font(.caption2).foregroundStyle(.tertiary)
+                            Text(String(localized: "Se indexează versetele…", comment: "Palette note")).font(.system(size: 11)).foregroundStyle(Palette.secondary)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 6)
+                        .padding(.horizontal, 10).padding(.vertical, 6)
                     }
                 }
-                .padding(.vertical, 6)
+                .padding(.horizontal, 10).padding(.bottom, 28)
+            }
+            // No row is cut in half at the lower edge.
+            .mask {
+                VStack(spacing: 0) {
+                    Color.black
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom).frame(height: 28)
+                }
             }
             // Keyboard-only autoscroll: minimal movement (anchor nil), never
             // re-centering, never fired by hover/click.
-            .onChange(of: scrollTarget) { _, target in
-                if let target { proxy.scrollTo(target, anchor: nil) }
-            }
+            .onChange(of: scrollTarget) { _, target in if let target { proxy.scrollTo(target, anchor: nil) } }
         }
     }
 
     private func sectionHeader(_ section: PaletteSection) -> some View {
         HStack(spacing: 6) {
-            Text(section.title)
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(.secondary)
+            Text(section.title).font(.system(size: 11, weight: .semibold))
+            if section.id != "ref", section.id != "recents" { Text(verbatim: section.total.formatted()).font(.system(size: 11).monospacedDigit()) }
             Spacer(minLength: 4)
-            Text(String(localized: "\(section.total) rezultate", comment: "Palette section count"))
-                .font(.caption)
-                .foregroundStyle(.tertiary)
             if section.expandable {
-                Button {
-                    if section.expanded {
-                        expandedSections.remove(section.id)
-                    } else {
-                        expandedSections.insert(section.id)
-                    }
+                Button(section.expanded ? String(localized: "Mai puține", comment: "Palette collapse") : String(localized: "Arată mai multe", comment: "Palette expand")) {
+                    if section.expanded { expandedSections.remove(section.id) } else { expandedSections.insert(section.id) }
                     selectedIndex = min(selectedIndex, max(flatResults.count - 1, 0))
-                } label: {
-                    HStack(spacing: 3) {
-                        Text(section.expanded
-                             ? String(localized: "Mai puține", comment: "Palette collapse")
-                             : String(localized: "Arată mai multe", comment: "Palette expand"))
-                        Image(systemName: section.expanded ? "chevron.up" : "chevron.down")
-                    }
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(QuietButtonStyle(height: 22))
             }
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 10)
-        .padding(.bottom, 3)
+        .foregroundStyle(Palette.secondary)
+        .padding(.leading, 10)
+        .frame(height: 22)
+        .padding(.top, 10).padding(.bottom, 2)
     }
 
-    @ViewBuilder
-    private var previewPane: some View {
+    // MARK: - The side: how it will look, and what to do with it
+
+    /// Everything at one height, whatever is chosen: the hand does not look for
+    /// the button anew with each row.
+    @ViewBuilder private var side: some View {
         if let result = selectedResult {
-            VStack(alignment: .leading, spacing: 0) {
-                // Header: tinted icon chip + title + kind.
-                HStack(alignment: .top, spacing: 11) {
-                    Image(systemName: result.iconName)
-                        .font(.title3.weight(.medium))
-                        .foregroundStyle(result.tint)
-                        .frame(width: 36, height: 36)
-                        .background(result.tint.opacity(0.14),
-                                    in: RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(result.titleText)
-                            .font(.body.weight(.semibold))
-                            .lineLimit(2)
-                        Text(result.kindLabel)
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-
-                Divider().padding(.vertical, 11)
-
-                switch result {
-                case .song(let e):
-                    VStack(alignment: .leading, spacing: 8) {
-                        if !e.author.isEmpty { previewMeta("person", e.author) }
-                        if !e.songbookName.isEmpty { previewMeta("book.closed", e.songbookName) }
-                        if e.versionCount > 1 {
-                            previewMeta("square.stack",
-                                        String(localized: "\(e.versionCount) versiuni", comment: "Palette preview"))
-                        }
-                        if !e.firstLine.isEmpty {
-                            Text(e.firstLine)
-                                .font(.callout)
-                                .italic()
-                                .foregroundStyle(.secondary)
-                                .lineLimit(5)
-                                .padding(10)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .background(.quaternary.opacity(0.4),
-                                            in: RoundedRectangle(cornerRadius: Corner.small, style: .continuous))
-                        }
-                    }
-                case .verse(let v):
-                    Text(paletteHighlight(v.text, tokens: hits.tokens,
-                                          highlightFont: .body.weight(.semibold)))
-                        .font(.body)
-                        .foregroundStyle(.secondary)
-                        .lineSpacing(3)
-                        .lineLimit(11)
-                case .reference:
-                    if case .passage(let passage) = result.target, let found = verses(of: passage) {
-                        Text(found.text(.init(showNumbers: true)))
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(3)
-                            .lineLimit(11)
-                    }
-                case .media(let m):
-                    previewMeta("tag", MediaKind.label(m.mediaType))
-                case .session(let s):
-                    previewMeta("calendar", s.date.formatted(date: .complete, time: .omitted))
-                case .recent(let r):
-                    if !r.subtitle.isEmpty {
-                        Text(r.subtitle)
-                            .font(.body)
-                            .foregroundStyle(.secondary)
-                            .lineSpacing(3)
-                            .lineLimit(11)
+            let shape = RoundedRectangle(cornerRadius: Corner.slide, style: .continuous)
+            let preview = preview.flatMap { $0.id == result.id ? $0 : nil }
+            VStack(alignment: .leading, spacing: 10) {
+                ZStack {
+                    if let preview {
+                        SlidePicture(key: preview.cue.key, slide: preview.cue.values).aspectRatio(pm.displays.picture.aspectRatio, contentMode: .fit)
+                    } else if !result.canJoinSession {
+                        Image(systemName: result.iconName).font(.system(size: 28)).foregroundStyle(Palette.secondary)
                     }
                 }
+                .frame(width: 264, height: 149)
+                .background(Color.primary.opacity(0.05))
+                .clipShape(shape)
+                .overlay { shape.strokeBorder(Palette.hairline) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(result.titleText).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                    let facts = preview?.facts ?? "", detail = facts.isEmpty ? factsInRow(result) : facts
+                    Text(detail.isEmpty ? result.subtitleText : detail).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(preview?.parts.isEmpty == false ? 1 : 2)
+                    if let parts = preview?.parts, !parts.isEmpty { Text(parts).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).help(parts) }
+                }
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .frame(height: 72, alignment: .top)
+                actions(result)
                 Spacer(minLength: 0)
             }
             .padding(16)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        } else {
-            Color.clear
         }
     }
 
-    private func previewMeta(_ icon: String, _ text: String) -> some View {
-        HStack(spacing: 7) {
-            Image(systemName: icon)
-                .font(.subheadline)
-                .foregroundStyle(.tertiary)
-                .frame(width: 14)
-            Text(text)
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-        }
-    }
-
-    private var idleHint: some View {
-        VStack(spacing: 16) {
-            Text(String(localized: "Caută în toată biblioteca", comment: "Palette hint title"))
-                .font(.title3.weight(.semibold))
-                .foregroundStyle(.secondary)
-            HStack(spacing: 8) {
-                hintChip("music.note", String(localized: "Cântece", comment: "Palette hint chip"), .purple)
-                hintChip("book.fill", "Ioan 3:16", .blue)
-                hintChip("text.quote", String(localized: "Versete", comment: "Palette hint chip"), .green)
-                hintChip("photo.on.rectangle", "Media", .orange)
-                hintChip("list.bullet.rectangle", String(localized: "Sesiuni", comment: "Palette hint chip"), .teal)
+    @ViewBuilder private func actions(_ result: PaletteResult) -> some View {
+        let adds = result.canJoinSession, addsFirst = adds && service != nil
+        VStack(spacing: 8) {
+            Button { first(result) } label: {
+                HStack { Text(firstName(result)); Spacer(); KeyHint("⏎", isOnFill: true) }.padding(.horizontal, 6)
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 36))
+            if isSlide(result) {
+                action(String(localized: "Show now", comment: "Menu"), "⌘⏎") { showNow(result) }
+                if addsFirst { action(String(localized: "Make it next", comment: "Menu — the first slide of an item"), "") { makeNext(result) } }
+            }
+            if adds, !addsFirst { action(addName(result), "⌥⏎") { add(result) } }
+            // ⌘O opens whatever is chosen, also where Return does the same.
+            if isSlide(result) || addsFirst {
+                action(String(localized: "Deschide", comment: "Palette key hint"), "⌘O") { openChosen(result) }.keyboardShortcut("o", modifiers: .command)
+            } else {
+                Button("") { openChosen(result) }.keyboardShortcut("o", modifiers: .command).frame(width: 0, height: 0).opacity(0).accessibilityHidden(true)
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 38)
     }
 
-    private func hintChip(_ icon: String, _ label: String, _ tint: Color) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: icon).font(.caption).foregroundStyle(tint)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+    private func action(_ title: String, _ key: String, _ perform: @escaping () -> Void) -> some View {
+        Button(action: perform) { HStack { Text(title); Spacer(); KeyHint(key) }.padding(.horizontal, 6) }.buttonStyle(TileButtonStyle(height: 32))
+    }
+
+    /// "31 verses · EDC100", "50 chapters · EDC100", the words of a verse: what
+    /// is there, not what Return would do.
+    private func facts(of match: BibleReferenceMatch) -> String {
+        guard let module = library.selectedBibleModule else { return "" }
+        if match.isBookOnly {
+            let count = BibleNavigator.shared.chapterCounts(moduleID: module.id, in: modelContext)[match.bookNumber] ?? 0
+            return [String(localized: "\(count) capitole", comment: "Chapter count"), module.shortName].joined(separator: " · ")
         }
-        .padding(.horizontal, 9)
-        .padding(.vertical, 5)
-        .background(.quaternary.opacity(0.5), in: Capsule())
+        guard let passage = verses(of: PalettePassage(book: match.bookNumber, chapter: match.chapter, verses: match.verses)) else { return module.shortName }
+        return match.verses == nil ? [String(localized: "\(passage.verses.count) verses", comment: "Verse count"), module.shortName].joined(separator: " · ") : String(passage.verses.map(\.text).joined(separator: " ").prefix(120))
+    }
+
+    private func factsInRow(_ result: PaletteResult) -> String { if case .reference = result { referenceFacts } else { "" } }
+
+    private var idleHint: some View {
+        VStack(spacing: 8) {
+            Text(String(localized: "Caută în toată biblioteca", comment: "Palette hint title")).font(.system(size: 15, weight: .semibold))
+            Text(String(localized: "A few words of a song, its number, “John 3:16”, a word of the Bible, a file.", comment: "Palette hint")).font(.system(size: 13)).foregroundStyle(Palette.secondary)
+        }
+        .multilineTextAlignment(.center).padding(24)
     }
 
     private var noResults: some View {
-        ContentUnavailableView {
-            Label(String(localized: "Niciun rezultat pentru „\(query)”", comment: "Palette empty"), systemImage: "magnifyingglass")
-        } description: {
-            Text(String(localized: "Am căutat și cu toleranță la greșeli de scriere", comment: "Palette empty note"))
+        VStack(spacing: 8) {
+            Text(String(localized: "Niciun rezultat pentru „\(query)”", comment: "Palette empty")).font(.system(size: 15, weight: .semibold))
+            Text(String(localized: "Am căutat și cu toleranță la greșeli de scriere", comment: "Palette empty note")).font(.system(size: 13)).foregroundStyle(Palette.secondary)
         }
-        .frame(height: 190)
+        .multilineTextAlignment(.center).padding(24)
     }
 
-    private var footerBar: some View {
-        HStack(spacing: 14) {
-            keyHint("↩", String(localized: "Deschide", comment: "Palette key hint"))
-            keyHint("⌘↩", String(localized: "Proiectează", comment: "Palette key hint"))
-            keyHint("⌥↩", String(localized: "La sesiune", comment: "Palette key hint"))
-            keyHint("↑↓", String(localized: "Navighează", comment: "Palette key hint"))
-            Spacer()
-            if !sessionNote.isEmpty {
-                Text(sessionNote)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                    .transition(.opacity)
-            }
-            keyHint("esc", String(localized: "Închide", comment: "Palette key hint"))
-        }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 7)
-        .background(.quaternary.opacity(0.25))
-    }
+    // MARK: - What a result stands for
 
-    private func keyHint(_ key: String, _ label: String) -> some View {
-        HStack(spacing: 5) {
-            KeyCap(key)
-            Text(label).font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: Passages
-
-    private func book(of passage: PalettePassage) -> BibleBook? {
-        libraryManager.selectedBibleModule?.book(canon: passage.canon, number: passage.book)
-    }
+    private func book(of passage: PalettePassage) -> BibleBook? { library.selectedBibleModule?.book(canon: passage.canon, number: passage.book) }
 
     /// In the translation this window shows, from the library: the index may
     /// still hold the one before it, and then a recent passage was projected
     /// from that one, later not at all.
     private func verses(of passage: PalettePassage) -> BiblePassage? {
-        libraryManager.selectedBibleModule?.passage(in: book(of: passage), chapter: passage.chapter, verses: passage.verses)
+        library.selectedBibleModule?.passage(in: book(of: passage), chapter: passage.chapter, verses: passage.verses)
+    }
+
+    /// A book, a chapter and a service are somewhere to go, not a slide: ⌘↩ on
+    /// „Ps 119" put 176 verses on screen at once.
+    private func isSlide(_ result: PaletteResult) -> Bool {
+        switch result.target {
+        case .song, .media: true
+        case .passage(let passage): passage.verses != nil
+        case .session, nil: false
+        }
+    }
+
+    private func source(of result: PaletteResult) -> CueSource? {
+        switch result.target {
+        case .song(let id): return .song(id, version: nil, slide: 0)
+        case .media(let id): return .media(id, page: 0)
+        case .passage(let passage): return passage.verses == nil ? nil : verses(of: passage).flatMap { pm.reading(of: $0, block: block) }
+        case .session, nil: return nil
+        }
+    }
+
+    private func makePreview(_ result: PaletteResult) -> Preview? {
+        // A book or a chapter is no slide; it shows the one it begins with.
+        var source = source(of: result)
+        if source == nil, case .passage(let passage) = result.target { source = verses(of: passage).flatMap { pm.reading(of: $0, block: block) } }
+        guard let source, let cue = cues.cue(source) else { return nil }
+        var preview = Preview(id: result.id, cue: cue)
+        switch result.target {
+        case .song(let id):
+            guard let song = modelContext.model(Song.self, id: id) else { break }
+            let slides = SongSlideCache.slides(for: song, version: song.activeVersion)
+            preview.parts = slides.parts.summary
+            preview.facts = [song.author, String(localized: "\(slides.count) slides", comment: "Slide count"),
+                             song.versions.count > 1 ? String(localized: "\(song.versions.count) arrangements", comment: "Tooltip — of a song") : ""].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .passage: preview.facts = library.selectedBibleModule?.name ?? ""
+        default: break
+        }
+        return preview
     }
 
     private func sayMissing(_ result: PaletteResult) {
         AppNotices.shared.failed(String(localized: "Pasajul nu este în această traducere", comment: "Notice"),
-                                 [result.titleText, libraryManager.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
+                                 [result.titleText, library.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
     }
 
-    // MARK: Actions
+    /// Whether the library still has it. A passage is looked for in the open
+    /// translation, which may be another one tomorrow.
+    private func isThere(_ result: PaletteResult) -> Bool {
+        switch result.target {
+        case .song(let id): modelContext.model(Song.self, id: id) != nil
+        case .media(let id): modelContext.model(MediaItem.self, id: id) != nil
+        case .session(let id): modelContext.model(ServiceSchedule.self, id: id) != nil
+        case .passage, nil: true
+        }
+    }
 
-    /// Enter — NAVIGATE to the item (safe during a service).
+    // MARK: - Doing it
+
+    /// A whole chapter is many slides: the button says so.
+    private func addName(_ result: PaletteResult) -> String {
+        if case .passage(let passage) = result.target, passage.verses == nil { return String(localized: "Add chapter \(passage.chapter) to the service", comment: "Button") }
+        return String(localized: "Add to the service", comment: "Button")
+    }
+
+    private func firstName(_ result: PaletteResult) -> String {
+        if service != nil, result.canJoinSession { return addName(result) }
+        return isSlide(result) ? String(localized: "Make it next", comment: "Menu — the first slide of an item") : String(localized: "Deschide", comment: "Palette key hint")
+    }
+
+    /// ⏎ and the blue button.
+    private func first(_ result: PaletteResult) {
+        if service != nil, result.canJoinSession { add(result) } else if isSlide(result) { makeNext(result) } else { open(result) }
+    }
+
+    /// The next Show brings it. Nothing changes on the screen, and the page
+    /// behind stays where it is.
+    private func makeNext(_ result: PaletteResult) {
+        guard let source = source(of: result) else { return sayMissing(result) }
+        cues.choose(source, among: row(of: result))
+        finish(result)
+    }
+
+    private func showNow(_ result: PaletteResult) {
+        guard isSlide(result) else { return open(result) }
+        guard let source = source(of: result) else { return sayMissing(result) }
+        guard cues.show(source, among: row(of: result)) else { return }
+        finish(result)
+    }
+
+    private func row(of result: PaletteResult) -> [UUID]? { if case .media(let id) = result.target { [id] } else { nil } }
+
     private func open(_ result: PaletteResult) {
         switch result.target {
         case .song(let id):
             appState.selectedSidebarItem = .songs
-            withModel(Song.self, id: id) { libraryManager.openSong($0) }
+            if let song = modelContext.model(Song.self, id: id) { library.openSong(song) }
         case .media(let id):
-            appState.selectedSidebarItem = .media
-            withModel(MediaItem.self, id: id) { libraryManager.selectedMediaItem = $0 }
+            guard let item = modelContext.model(MediaItem.self, id: id) else { return }
+            appState.selectedSidebarItem = item.mediaType == MediaKind.document.rawValue ? .customSlides : .media
+            library.open(item)
         case .session(let id):
             appState.selectedSidebarItem = .schedule
-            withModel(ServiceSchedule.self, id: id) { libraryManager.selectedSchedule = $0 }
+            if let service = modelContext.model(ServiceSchedule.self, id: id) { library.selectedSchedule = service }
         case .passage(let passage):
-            guard navigateBible(to: passage) else { return sayMissing(result) }
+            guard let found = verses(of: passage) else { return sayMissing(result) }
+            appState.selectedSidebarItem = .bible
+            // The whole range, so the next Show brings what was asked for; it
+            // used to select only the first verse of „1 Cor 13:4-7".
+            library.openVerses(passage.verses, in: found.chapter)
+            if let source = source(of: result) { cues.choose(source) }
         case nil:
             return
-        }
-        finish(result)
-    }
-
-    /// ⌘Enter — PRESENT the item live, right from the palette.
-    private func present(_ result: PaletteResult) {
-        switch result.target {
-        case .song(let id):
-            withModel(Song.self, id: id) { song in
-                libraryManager.openSong(song)
-                SongActions.projectFirstSlide(of: song, library: libraryManager, pm: pm)
-            }
-        case .media(let id):
-            withModel(MediaItem.self, id: id) { item in
-                if !MediaPresenter.present(item, pm: pm, video: videoPlayerService, audio: audioPlayerManager) { MediaPresenter.reportUnavailable(item) }
-            }
-        case .passage(let passage):
-            // A book or a whole chapter is somewhere to go, not one slide:
-            // ⌘↩ on „Ps 119" put 176 verses on screen at once.
-            guard passage.verses != nil else { return open(result) }
-            guard let found = verses(of: passage) else { return sayMissing(result) }
-            pm.show(found)
-        case .session, nil:
-            return open(result)
         }
         finish(result)
     }
@@ -617,62 +632,31 @@ struct QuickSearchPalette: View {
 
     private func remember(_ result: PaletteResult) {
         recordSearchCommit(result)
-        var recent = result.recent(subtitle: Self.jumpHint, reference: { $0.label(book: $0.bookDisplayName) })
+        var recent = result.recent(subtitle: String(localized: "Sari la pasaj", comment: "Palette row subtitle"), reference: { $0.label(book: $0.bookDisplayName) })
         if case .passage(let passage) = result.target, recent.canon == nil { recent.canon = book(of: passage)?.canonicalNumber }
         recents.record(recent)
     }
 
-    private static var jumpHint: String { String(localized: "Sari la pasaj", comment: "Palette row subtitle") }
+    // MARK: - Adding to a service
 
-    /// Navigate the Bible browser to a passage in the active module; false when
-    /// it is not in there.
-    private func navigateBible(to passage: PalettePassage) -> Bool {
-        guard let found = verses(of: passage), let first = found.verses.first else { return false }
-        appState.selectedSidebarItem = .bible
-        libraryManager.selectBook(found.book)
-        libraryManager.selectChapter(found.chapter)
-        // The whole range, so the next Show projects what was asked for; it
-        // used to select only the first verse of „1 Cor 13:4-7".
-        if passage.verses != nil {
-            libraryManager.selectVerse(first)
-            if found.verses.count > 1 { libraryManager.selectedVerses = found.verses }
+    @ViewBuilder private func menu(_ result: PaletteResult) -> some View {
+        if isSlide(result) {
+            Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { makeNext(result) }
+            Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { showNow(result) }
         }
-        return true
-    }
-
-    private func withModel<T: IdentifiableByUUID>(_ type: T.Type, id: UUID, _ action: (T) -> Void) {
-        if let model = modelContext.model(type, id: id) { action(model) }
-    }
-
-    // MARK: „Adaugă la sesiune” (right-click / ⌥↩)
-
-    @ViewBuilder
-    fileprivate func rowContextMenu(_ result: PaletteResult) -> some View {
-        // Pinning was only reachable from the Songs browser, so finding a song
-        // by search and wanting it to hand for the rest of the service meant
-        // finding it a second time in the list.
-        if let songID = pinnableSongID(result) {
-            Button { pinStore.togglePin(songID) } label: {
-                Label(pinStore.isPinned(songID)
-                        ? String(localized: "Anulează fixarea", comment: "Context menu — unpin song")
-                        : String(localized: "Fixează sus", comment: "Context menu — pin song for this session"),
-                      systemImage: pinStore.isPinned(songID) ? "pin.slash" : "pin")
-            }
-            Divider()
+        Button(String(localized: "Deschide", comment: "Palette key hint"), systemImage: "arrow.up.forward") { open(result) }
+        if case .song(let id) = result.target {
+            Button(pinStore.isPinned(id) ? String(localized: "Anulează fixarea", comment: "Context menu — unpin song") : String(localized: "Fixează sus", comment: "Context menu — pin song for this session"),
+                   systemImage: pinStore.isPinned(id) ? "pin.slash" : "pin") { pinStore.togglePin(id) }
         }
         if result.canJoinSession {
-            AddToSessionMenu(draft: { sessionDraft(for: result) }, added: { noteAdded(result, to: $0) })
+            Divider()
+            AddToServiceMenu { draft(for: result) }
         }
     }
 
-    /// The song a row stands for, when it stands for one.
-    private func pinnableSongID(_ result: PaletteResult) -> UUID? {
-        if case .song(let id) = result.target { id } else { nil }
-    }
-
-    /// Library-linked draft for a palette result (same payloads the Schedule
-    /// composer stamps) — nil when the kind can't land in a session.
-    private func sessionDraft(for result: PaletteResult) -> SessionItemDraft? {
+    /// nil when the kind can't stand in a service, or is gone.
+    private func draft(for result: PaletteResult) -> SessionItemDraft? {
         switch result.target {
         case .song(let id): modelContext.currentSong(id).map { .song($0, version: nil) }
         case .media(let id): modelContext.model(MediaItem.self, id: id).map { .media($0) }
@@ -681,45 +665,31 @@ struct QuickSearchPalette: View {
         }
     }
 
-    /// ⌥↩ — the palette STAYS OPEN so several items can be stacked into a
-    /// session in one go; the footer says where each went.
-    private func addToSession(_ result: PaletteResult) {
-        guard let draft = sessionDraft(for: result) else {
+    /// The palette STAYS OPEN so several items can be added in one go; the
+    /// foot says what went where, and the words are marked for the next ones.
+    private func add(_ result: PaletteResult) {
+        guard let draft = draft(for: result) else {
             if case .passage = result.target { sayMissing(result) }
             return
         }
-        var latest = FetchDescriptor<ServiceSchedule>(sortBy: [SortDescriptor(\.date, order: .reverse)])
-        latest.fetchLimit = 1
-        let target = libraryManager.selectedSchedule ?? (try? modelContext.fetch(latest))?.first
-            ?? SessionService.createSession(name: "", context: modelContext)
-        guard SessionService.append(draft, to: target, context: modelContext) != nil else { return }
-        noteAdded(result, to: target)
-    }
-
-    private func noteAdded(_ result: PaletteResult, to schedule: ServiceSchedule) {
+        let target = service ?? library.selectedSchedule ?? SessionService.upcoming(in: modelContext) ?? SessionService.createSession(name: "", context: modelContext)
+        guard let item = SessionService.append(draft, to: target, context: modelContext) else { return }
         // The recents are in a new order now, and may be what is shown.
         let chosen = selectedResult?.id
         remember(result)
         if isQueryEmpty { choose(chosen) }
-        withAnimation(Motion.quick) {
-            sessionNote = String(localized: "„\(result.titleText)” → \(schedule.name) ✓", comment: "Palette session note")
-        }
-        sessionNoteTask?.cancel()
-        sessionNoteTask = Task {
-            try? await Task.sleep(for: .seconds(2.5))
-            guard !Task.isCancelled else { return }
-            withAnimation(Motion.standard) { sessionNote = "" }
-        }
+        let count = cues.runner.slideCount(of: item, context: modelContext)
+        added = Added(service: target, item: item.id, words: [item.displayTitle, count > 1 ? String(localized: "\(count) slides", comment: "Of an item of a service") : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+        NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil)
     }
 
-    // MARK: ⌘K search log (History ▸ Căutări)
+    // MARK: - The log (History ▸ Searches)
 
     /// One row per COMMITTED result; never per keystroke.
     private func recordSearchCommit(_ result: PaletteResult) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        history.recordSearch(query: q, resultKind: result.kindName, resultTitle: result.titleText,
-                             module: appState.selectedSidebarItem.rawValue)
+        history.recordSearch(query: q, resultKind: result.kindName, resultTitle: result.titleText, module: appState.selectedSidebarItem.rawValue)
         didCommitSearch = true
     }
 
@@ -728,13 +698,9 @@ struct QuickSearchPalette: View {
         // opened → log as "abandoned".
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         if !q.isEmpty, !didCommitSearch {
-            history.recordSearch(query: q, resultKind: "abandoned", resultTitle: "",
-                                 module: appState.selectedSidebarItem.rawValue)
+            history.recordSearch(query: q, resultKind: "abandoned", resultTitle: "", module: appState.selectedSidebarItem.rawValue)
         }
         didCommitSearch = false
         withAnimation(Self.showHideAnimation) { isPresented = false }
-        query = ""
-        hits = .none
-        selectedIndex = 0
     }
 }

@@ -16,19 +16,20 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshots/bible.png" width="900" alt="The Bible module: books, chapters, verses, and a live preview of what the projector shows">
+  <img src="docs/screenshots/bible.png" width="900" alt="The Bible page: the chapter with its slides drawn in the text, and beside it what people see and what comes next">
 </p>
 
 ---
 
 ## What it does
 
-Put scripture, lyrics, images, video and PDF slides on a projector, and control how all of it looks from one place.
+Put scripture, lyrics, images, video and PDF slides on a projector. The window has the same three parts on every page: where you are, what is there, and the output column with **what people see** (red) and **what comes next** (blue).
 
-- **Read and project any Bible.** 70 translations available as a free download, in 17 languages — or bring your own from OSIS, Zefania, MySword, USFM and Unbound. Modules that carry them show Strong's numbers in the reader and an interlinear grid on the output.
-- **Sing from a real song library.** Multiple versions per song, inline chords, live transpose, bilingual lines, and imports from OpenSong, OpenLyrics, ChordPro, plain text and PowerPoint.
-- **Design the look once.** A theme covers every presenter at once — Bible, Songs, Slides, Media — and travels between machines as a single file.
-- **Nothing freezes.** Importing seventy Bibles or deleting them runs in the background with a progress bar you can cancel, while you keep working.
+- **Read and project any Bible.** 70 translations available as a free download, in 17 languages, or bring your own from OSIS, Zefania, MySword, USFM and Unbound. Modules that carry them show Strong's numbers in the reader and an interlinear grid on the output.
+- **Sing from a real song library.** Several versions of a song, inline chords, live transpose, bilingual lines, a row with the parts of the song under keys (1, 2, C, P), and imports from OpenSong, OpenLyrics, ChordPro, plain text and PowerPoint.
+- **Look around while something is on the screen.** Opening another song or chapter changes nothing people see. A click on a slide makes it next, the space bar shows it.
+- **Design the look once.** A look covers Bible, songs, presentations and media at once and travels between machines as a single file.
+- **Large libraries in the background.** Importing seventy Bibles or deleting them runs beside your work, with progress and a Stop button.
 
 ## Install
 
@@ -39,19 +40,19 @@ Then get the content:
 | | |
 |---|---|
 | [**Bible Library**](https://github.com/RobyRew/TopPresenter/releases/tag/bibles-1) | 70 translations, 17 languages, 1.7M verses |
-| [**Themes**](https://github.com/RobyRew/TopPresenter/releases/tag/themes-1) | 21 themes — photo, motion and plain-colour backgrounds |
+| [**Looks**](https://github.com/RobyRew/TopPresenter/releases/tag/themes-1) | 21 looks — photo, motion and plain-colour backgrounds |
 
-Unzip, then **Import** → choose the folder. Subfolders are scanned, and nothing is added until you confirm.
+Unzip, then **File ▸ Import** (`⌘I`) → choose the folder. Subfolders are scanned, and nothing is added until you confirm.
 
 ---
 
-## The theme editor
+## The look editor
 
 <p align="center">
-  <img src="docs/screenshots/theme-editor.png" width="820" alt="The theme editor: a canvas with draggable text boxes, the box list, and layout controls">
+  <img src="docs/screenshots/theme-editor.png" width="820" alt="The look editor: the list of boxes, the slide with boxes that can be dragged, and their settings">
 </p>
 
-Every box on screen is yours to place, style and stack. Boxes are **fixed** — text flows inside them, so a long verse never shoves your reference off the slide.
+The editor has a window of its own, so a service can go on beside it. Every box on screen is yours to place, style and stack. Boxes are **fixed** — text flows inside them, so a long verse never shoves your reference off the slide.
 
 <details>
 <summary><b>What you can put in a box, and how it can look</b></summary>
@@ -75,13 +76,13 @@ Undo and redo cover every layout change, grouped per gesture.
 </details>
 
 <details>
-<summary><b>Per-presenter profiles</b></summary>
+<summary><b>One look, four kinds of slides</b></summary>
 
 <br>
 
-Bible, Songs, Custom Slides and Media each keep their own boxes, styles, backgrounds and transitions. The output always renders the profile belonging to whatever is live, so switching from a verse to a song restyles the screen without you touching anything.
+Bible, songs, presentations and media each keep their own boxes, styles, background and transitions. The screen always takes those of what it shows, so going from a verse to a song changes how it looks without you touching anything. One kind can take the boxes of another, or a look of its own.
 
-Copy a layout from one presenter to another with one click when you want them to match.
+A changed look reaches the screen with the next slide, or at once with **Update the screen**.
 
 </details>
 
@@ -105,7 +106,7 @@ One screen for everything. Drop a file, a folder, a folder of folders, or a mix 
 | **Bible** | TopPresenter Bible (`.tpbible`) · OSIS XML · Zefania XML · MySword SQLite · USFM (file or folder) · Unbound Bible |
 | **Songs** | TopPresenter Song (`.tpsong`, `.tpsongcollection`) · OpenSong XML · OpenLyrics XML · ChordPro (`.cho`, `.crd`, `.chordpro`) · Plain text · PowerPoint (`.pptx`, `.ppt`) |
 | **Media** | Images (jpg, png, gif, heic, tiff, bmp, webp, svg) · Audio (mp3, wav, aac, m4a, flac, ogg, aiff) · Video (mp4, mov, mkv, webm, m4v) · **PDF** |
-| **Documents** | Themes (`.tptheme`) · Sessions (`.tpschedule`) · Slides (`.tpslides`) |
+| **Documents** | Looks (`.tptheme`) · Services (`.tpschedule`) · Presentations (`.tpslides`) |
 
 Everything TopPresenter writes, it can read back without losing a field — including the parts most formats drop: red-letter words of Christ, section headings, footnotes, cross-references, Strong's numbers, poetry indentation, song versions, chord positions and bilingual lines.
 
@@ -127,13 +128,13 @@ Importing the same file twice is a no-op. Every kind of content is matched on id
 </details>
 
 <details>
-<summary><b>Why it no longer freezes</b></summary>
+<summary><b>How large imports and deletions run</b></summary>
 
 <br>
 
-Importing and deleting run on a background actor with their own database context, and report into a strip at the bottom of the window with elapsed time, an estimate, and a Stop button. You can close the import sheet and keep working; the job carries on.
+They run on a background actor with their own database context, and report into a strip at the bottom of the window with elapsed time, an estimate and a Stop button. The import sheet can be closed meanwhile; the job carries on.
 
-Bulk deletes run as SQL rather than by loading every row into memory first — measured on a real Bible, that is **7.97s → 0.17s** per module.
+Bulk deletes run as SQL rather than by loading every row into memory first; for one Bible that took 0.17 s where it had taken 7.97 s.
 
 </details>
 
@@ -141,7 +142,9 @@ Bulk deletes run as SQL rather than by loading every row into memory first — m
 
 ## Presenting
 
-The output window is transparent and borderless, opens on whichever screen you choose, and shows nothing at all when idle — no logo, no placeholder, no chrome.
+The output window is transparent and borderless, opens on the display you choose in the **Room** menu, and shows nothing at all when idle: no logo, no placeholder.
+
+The column on the right is the same on every page. Above, the slide people see; below it the next one, which is simply what follows (the next slide of the song, the next verses, the next item of the service) until you choose another. A corrected word or a changed look waits for the next slide too.
 
 <details>
 <summary><b>Controls and shortcuts</b></summary>
@@ -150,21 +153,25 @@ The output window is transparent and borderless, opens on whichever screen you c
 
 | Key | |
 |---|---|
-| `Return` | Show the selection |
-| `← →` | Previous / next verse or slide |
-| `Escape` | Clear the output |
-| `⌘B` | Black screen |
-| `⌘F` | Freeze |
-| `⌘⎋` | Panic — drop the output off the screen immediately |
-| `⌘+` `⌘−` `⌘0` | Larger, smaller, the size of the theme |
-| `⌘K` | Quick search across Bible, songs and slides |
+| `Space` `→` `Return` `Page Down` | Show what is next |
+| `←` `Page Up` | Back |
+| `B` or `⌘B` | Black |
+| `H` or `Escape` | Hide the text, keep the background (in a field, `Escape` empties it) |
+| `F` or `⌘F` | Freeze: people keep seeing what they see |
+| `⌘⎋` | Take the output off the display |
+| `1`–`9` `C` `P` `G` | The part of a song: make it next |
+| `⌘→` | Skip the next slide, or return to what follows |
+| `⌘K` | Search: `Return` makes it next, `⌘Return` shows it, `⌥Return` adds it to the service, `⌘O` opens it |
+| `⌘1`–`⌘5` | Bible · Songs · Media · Services · Presentations |
+| `⌥←` `⌥→` / `⌥↑` `⌥↓` | Chapter / book |
+| `⌘+` `⌘−` `⌘0` | Size of the slides on the page; on the Bible page, of the letters |
+| `⌥⌘+` `⌥⌘−` `⌥⌘0` | Size of the text on the screen |
+| `⌘N` | New service |
 | `⌘T` | New tab |
-| `⌘1`–`⌘5` | Bible · Songs · Media · Schedule · Custom Slides |
-| `⌘Y` | Presentation history |
-| `⌘+click` | Select multiple verses |
-| double-click | Present immediately |
+| `⌘Y` | History |
+| `⇧⌘K` | All shortcuts |
 
-**Single display?** The output hides itself whenever it would cover your own screen, and comes back on Show.
+**A single display?** The output does not cover the app unless you choose that display in the Room menu.
 
 </details>
 
@@ -173,11 +180,11 @@ The output window is transparent and borderless, opens on whichever screen you c
 
 <br>
 
-**Tabs** (`⌘T`) — each tab holds its own module, Bible translation and selection, and is titled by what it contains (*Bible - (RO) EDC100 - Ioan 3:16*). One output, driven by whichever tab presses Show.
+**Tabs** (`⌘T`): each tab has its own page, translation and selection, and is titled by what it holds (*Bible - (RO) EDC100 - Ioan 3:16*). There is one output for all of them.
 
-**History** (`⌘Y`) — a record of everything the congregation actually saw: which songs, which passages, how many times, in which service. Verses are only logged after a few seconds on screen, so scrubbing does not pollute it. Kept in its own database, with its own CSV and JSON export.
+**History** (`⌘Y`): what people actually saw, by day, by song, by passage and by service, with how many times. Verses are noted after a few seconds on the screen, so stepping through does not fill it. It has a database of its own, with export to CSV and JSON.
 
-**Quick search** (`⌘K`) — Bible, songs and slides at once. Type `John 3:16` or `Gen 1:1-3` to jump straight to a passage. Everything is indexed in Spotlight too.
+**Search** (`⌘K`): songs by title or by any words in them, verses, presentations, media and services. `John 3:16` or `Gen 1:1-3` leads straight to the passage. The library is in Spotlight too.
 
 </details>
 
@@ -186,10 +193,10 @@ The output window is transparent and borderless, opens on whichever screen you c
 ## Songs
 
 <p align="center">
-  <img src="docs/screenshots/songs.png" width="880" alt="The song library: an indexed list, the slides a song splits into, and a live preview rendered with the current theme">
+  <img src="docs/screenshots/songs.png" width="880" alt="The songs page: the list, the parts of the song, and its slides as they will be on the screen">
 </p>
 
-Sections split into slides automatically, a heading without words makes none, and the preview on the right is your actual theme — what you see is what the projector gets.
+Sections are cut into slides by the number of lines you set, and every slide is drawn with the look it will have on the screen.
 
 <details>
 <summary><b>Versions, chords and the editor</b></summary>
@@ -198,11 +205,11 @@ Sections split into slides automatically, a heading without words makes none, an
 
 A song is a group of renditions, not a single text. Each version carries its own title, authors, language, key, capo, tempo, copyright, CCLI number, songbook, style, themes and notes — inheriting the original's values until you decide otherwise.
 
-The editor has what is known about the song on the left and its words on the right: a strip of its slides above the section cards, which you can reorder, duplicate and mark `×N`. The order they are sung in is a list of its own. Nothing is stored before Done. There is a **Verified** flag for songs you have checked, a filter for it, and a change log per song.
+The editor has a window of its own, with what is known about the song on the left and its words on the right: a strip of its slides above the section cards, which you can reorder, duplicate and mark `×N`. The order they are sung in is a list of its own. Nothing is stored before Done. There is a **Verified** flag for songs you have checked, a filter for it, and a change log per song.
 
-Slides split at whatever line count you set, with repeat markers (`/: :/`, `‖: :‖`, `(×2)`, *bis*) drawn the way the theme says.
+Slides split at whatever line count you set, with repeat markers (`/: :/`, `‖: :‖`, `(×2)`, *bis*) drawn the way the look says.
 
-The browser handles a real library — list or grid, indexed search, sort by title, artist, songbook, language or recency, and filters for collection, language, media and verified-only.
+A list or cards, an indexed search, order by title, artist, songbook, language or recency, and filters for collection, language, media and verified songs.
 
 </details>
 
@@ -236,15 +243,15 @@ A second run writes only what is new or has changed; `--new` goes on where a sto
 ## Everything else
 
 <details>
-<summary><b>Media, PDF, schedules and slides</b></summary>
+<summary><b>Media, presentations and services</b></summary>
 
 <br>
 
-**Media** is referenced where it lives, never copied into a library folder, so nothing is duplicated on disk. Grid with thumbnails, type filter, audio player with speed and seek, video looping, and *Reveal in Finder*.
+**Media** is referenced where it lives, never copied into a library folder, so nothing is twice on the disk. Photos, video and sound are on one page, with thumbnails, a player with speed, position and looping, and *Reveal in Finder*.
 
-**PDF** is presented a page at a time. The arrows beside Present turn pages on the live output instead of skipping to the next file. Export slides from Keynote or PowerPoint as PDF to show them here.
+**Presentations** hold your own slides and PDFs, a page at a time. Own slides are free text with places that fill themselves in: a verse, a song, the date, a countdown, or a value from the network, which falls back to the last one it had. Keynote and PowerPoint files are shown by exporting them as PDF.
 
-**Schedules** hold a service running order you can go live from. **Custom slides** are free text, with tokens that can pull in live or even remote content — a dead network can never fail a presentation, only fall back to the last good value.
+**Services** are a running order of songs, passages, files, texts and black. Showing the first slide starts the service, the next one follows by itself, and an item added in the middle finds its place.
 
 </details>
 
@@ -257,7 +264,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1235 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1270 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|
@@ -272,7 +279,7 @@ Contributions welcome — see below.
 
 Six document types are registered with macOS, each with its own Finder icon and openable by double-click: `.tpbible` `.tpsong` `.tpsongcollection` `.tpslides` `.tpschedule` `.tptheme`. They are all JSON underneath, so you can read, diff and edit them with ordinary tools.
 
-The app updates itself. Settings ▸ Actualizări has a **Stable / Beta** channel switch: Stable receives only numbered releases; Beta also receives the `-beta.N` builds that precede them. The choice is remembered.
+The app updates itself. Settings ▸ Updates has a **Stable / Beta** channel switch: Stable receives only numbered releases; Beta also receives the `-beta.N` builds that precede them. The choice is remembered.
 
 </details>
 
@@ -281,10 +288,14 @@ The app updates itself. Settings ▸ Actualizări has a **Stable / Beta** channe
 
 <br>
 
-- Stage display — next slide, clock, speaker notes
+[`docs/MASTER-PLAN.md`](docs/MASTER-PLAN.md) has the whole plan, in this order:
+
+- Scenes with layers, used again in every place
+- Several screens, each with its own content or the same one shown another way (words in the hall, chords for the band)
+- Cameras and sound
+- Streaming to several platforms at once, wide and tall, with one chat
+- PowerPoint files presented as they are
 - Remote control from a phone or tablet
-- NDI / Syphon output for video mixers
-- Cloud sync for themes and libraries
 
 </details>
 
@@ -321,7 +332,7 @@ Select the **TopPresenter** scheme and run (`⌘R`). Requires macOS 15.7+ and Xc
 xcodebuild -scheme TopPresenter -destination 'platform=macOS' test -only-testing:TopPresenterTests
 ```
 
-Design decisions and the rules that are easy to break live in [`AGENTS.md`](AGENTS.md).
+Design decisions and the rules that are easy to break live in [`AGENTS.md`](AGENTS.md), the design language in [`docs/DESIGN.md`](docs/DESIGN.md).
 
 </details>
 
@@ -346,20 +357,24 @@ python3 scripts/i18n_coverage.py --check  # fails if the table is stale
 
 ```
 TopPresenter/
-├── Core/          PresentationManager (state, profiles, themes, transitions),
-│                  commands, search, Spotlight, updates
-├── Models/        BibleModule, Song, MediaItem, Schedule, LiveContent
+├── Core/          PresentationManager (what is on the screen, looks, transitions),
+│   │              commands, Spotlight, history, updates
+│   ├── Output/    what is next (`Cues`), cutting verses and songs into slides
+│   └── Search/    the song catalogue and the index behind ⌘K
+├── Models/        BibleModule, Song, MediaItem, ServiceSchedule, PresentationSlide
 ├── Services/
 │   ├── Import/    the format catalog, scanner, duplicate resolver, coordinator,
 │   │              and one importer per format
 │   ├── Export/    the native formats and their naming
 │   ├── Library/   background delete, export and progress
 │   ├── Media/     import, presenting, PDF rendering
-│   └── Sessions/  service schedules
+│   └── Sessions/  the running order of a service
 ├── Views/
-│   ├── Main/      window, sidebar, preview panels, tabs, import sheet
-│   ├── Presentation/  output window, theme editor, text and media boxes
-│   └── …          one folder per module
+│   ├── Main/      window, sidebar, toolbar, tabs, the list for large libraries
+│   ├── Design/    colours, measures, buttons, cards, sheets
+│   ├── Output/    the output column and its dock
+│   ├── Presentation/  the output window, the look editor, text and media boxes
+│   └── …          one folder per page
 └── scripts/       theme pack builder, background generator, i18n coverage
 ```
 

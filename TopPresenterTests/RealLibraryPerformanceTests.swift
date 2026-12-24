@@ -365,7 +365,7 @@ struct RealLibraryPerformanceTests {
                            note: "paid once per chapter, not per frame") {
                     lm.selectedChapter = nil
                     lm.selectedChapter = chapter
-                    for _ in 0..<4 { _ = lm.canAdvanceToNextChapter }
+                    for _ in 0..<4 { _ = lm.hasChapterAfter }
                 }
             }
         }

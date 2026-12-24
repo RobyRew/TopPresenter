@@ -65,6 +65,13 @@ nonisolated enum PDFPageRenderer {
         withDocument(at: url) { $0.pageCount } ?? 0
     }
 
+    /// The same, away from the main thread: a list asks for every file it has.
+    @concurrent static func pages(of url: URL) async -> Int {
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        return pageCount(of: url)
+    }
+
     /// Render one page, scaled so its LONG edge is `maxPixels`.
     ///
     /// - Parameter page: zero-based.

@@ -22,6 +22,12 @@ enum LiveSource: Equatable {
     case document(URL, page: Int, count: Int)
 }
 
+/// One slide of a service.
+struct ServicePlace: Hashable, Sendable {
+    var item: UUID
+    var slide = 0
+}
+
 @dynamicMemberLookup
 struct LiveContent: Equatable {
     enum ContentType: String {
@@ -31,6 +37,9 @@ struct LiveContent: Equatable {
     /// nil: nothing is on the output.
     private(set) var source: LiveSource?
     var slide = PresentationManager.SlideValues()
+    /// Where it was taken from, where that was said: an item of a service, a file
+    /// of the library. The same song shown from its own page is another source.
+    var cue: CueSource?
 
     init() {}
 
@@ -75,7 +84,7 @@ extension PresentationManager.SlideValues {
     /// An arrangement says these things itself only when it is marked so; else
     /// they are those of the original.
     mutating func take(_ song: Song, version: SongVersion?) {
-        let facts = version?.overridesMetadata == true ? version : (song.activeVersion ?? version)
+        let facts = song.facts(of: version)
         func pick(_ own: String?, _ ofSong: String?) -> String { own.flatMap { $0.isEmpty ? nil : $0 } ?? ofSong ?? "" }
         reference = pick(facts?.displayTitle, song.title)
         songAuthor = pick(facts?.author, song.author)
@@ -98,7 +107,7 @@ extension PresentationManager.SlideValues {
     /// A file of the library, before it is shown: with `picture`, or its small one.
     init(_ item: MediaItem, picture: NSImage? = nil) {
         self.init(mediaKind: MediaKind(rawValue: item.mediaType) ?? .image, url: item.resolvedURL, name: item.name,
-                  image: picture ?? item.thumbnailData.flatMap(NSImage.init(data:)))
+                  image: picture ?? item.thumbnail)
     }
 }
 

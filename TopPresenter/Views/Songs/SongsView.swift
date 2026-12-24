@@ -2,51 +2,69 @@
 //  SongsView.swift
 //  TopPresenter
 //
-//  Created by Cosmin Calin on 14/03/2026.
+//  The songs of the library, and the slides of the one that is open.
 //
 
 import SwiftData
 import SwiftUI
 
-/// The song library beside the song that is selected.
 struct SongsView: View {
-    @Environment(LibraryTaskRunner.self) private var libraryTasks
-    @Environment(LibraryManager.self) private var libraryManager
+    static let modeKey = "songsViewMode"
+    @AppStorage(modeKey) private var mode = "list"
+    @Environment(LibraryTaskRunner.self) private var tasks
+    @Environment(LibraryManager.self) private var library
+    @Environment(Cues.self) private var cues
+    @Environment(\.modelContext) private var context
     @Query(sort: \SongCollection.name) private var collections: [SongCollection]
+    @State private var rows = SongListRows()
 
     var body: some View {
-        @Bindable var library = libraryManager
         Group {
             if collections.isEmpty {
-                ContentUnavailableView {
-                    Label(String(localized: "No Song Collections", comment: "Empty state title"), systemImage: "music.note.list")
-                } description: {
-                    Text(String(localized: "Import songs to get started.\nSupported: .tpsong, OpenSong, OpenLyrics, ChordPro, PowerPoint, plain text.", comment: "Empty state message"))
-                } actions: {
-                    Button(String(localized: "Import Songs", comment: "Button"), systemImage: "square.and.arrow.down") { Notification.Name.postImport(.song) }
-                        .buttonStyle(.borderedProminent)
-                    Button(String(localized: "Cântec nou", comment: "Button — create a song"), systemImage: "plus", action: createSong)
+                EmptyStage(title: String(localized: "No songs yet", comment: "Empty state title"),
+                           text: String(localized: "Import files of TopPresenter, OpenSong, OpenLyrics, ChordPro or PowerPoint, or plain text. You can also drop them on this window.", comment: "Empty state message"),
+                           systemImage: "music.note.list") {
+                    Button(String(localized: "Import songs…", comment: "Menu")) { Notification.Name.postImport(.song) }.buttonStyle(.primary)
+                    Button(String(localized: "New song…", comment: "Menu"), action: newSong).buttonStyle(.tile)
                 }
-                .controlSize(.large)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Palette.stage)
             } else {
-                ResizableSplit(storageKey: "split_songs", minLeading: 260, maxFraction: 0.5) { SongListPanel() } trailing: {
-                    SongDetailPanel().id(libraryManager.songRevision)
+                let isWall = mode == "grid" && library.selectedSong == nil
+                ListAndStage(isListOnly: isWall) {
+                    SongList(isWall: isWall, list: rows, collections: collections, newSong: newSong)
+                } stage: {
+                    if let song = library.selectedSong {
+                        SongStage(song: song, version: library.selectedSongVersion ?? song.activeVersion).id(library.songRevision)
+                    } else {
+                        EmptyStage(title: String(localized: "Choose a song", comment: "Placeholder"),
+                                   text: String(localized: "Its slides appear here. Double-click a song to show it at once.", comment: "Placeholder message"), systemImage: "music.note")
+                    }
                 }
             }
         }
-        .sheet(item: $library.songEditor) { SongEditorSheet(request: $0) }
+        .pageKeys(PageKeys(choosePart: choosePart, step: { by, _ in step(by: by) }))
         .onLibraryAction(of: .songs) { action in
             switch action {
-            case .newSong: createSong()
-            case .exportSongs: SongExport.askForFolder(nil, tasks: libraryTasks)
+            case .newSong: newSong()
+            case .exportSongs: SongExport.askForFolder(nil, tasks: tasks)
             default: break
             }
         }
     }
 
-    /// An empty song, in the collection the list shows, open in the editor.
-    private func createSong() {
-        libraryManager.songEditor = SongEditRequest(collection: libraryManager.songCollectionFilter)
+    /// An empty one, in the collection the list shows, open in the editor.
+    private func newSong() { library.newSong() }
+
+    private func step(by step: Int) {
+        guard let id = rows.song(beside: library.selectedSong?.id, by: step), let song = context.model(Song.self, id: id) else { return }
+        library.selectSong(song)
+    }
+
+    private func choosePart(_ key: String) -> Bool {
+        guard let song = library.selectedSong else { return false }
+        let version = library.selectedSongVersion ?? song.activeVersion, slides = SongSlideCache.slides(for: song, version: version)
+        guard let slide = slides.next(forKey: key, after: cues.lastPlace(of: song, version: version, in: slides)) else { return false }
+        cues.choose(.song(song.id, version: version?.id, slide: slide), slide: slides[slide])
+        return true
     }
 }

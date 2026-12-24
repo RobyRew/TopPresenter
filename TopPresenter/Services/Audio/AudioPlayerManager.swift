@@ -9,7 +9,10 @@ import SwiftUI
 import AVFoundation
 import Observation
 
+// Written out: `isolated deinit` needs it when a release build is read by the
+// tests, which do not share the app's default isolation.
 @Observable
+@MainActor
 final class AudioPlayerManager {
     // MARK: - State
     var isPlaying: Bool = false

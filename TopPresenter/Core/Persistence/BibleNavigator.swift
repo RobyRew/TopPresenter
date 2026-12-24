@@ -66,6 +66,7 @@ final class BibleNavigator {
     @ObservationIgnored private var chapterNumbers: [UUID: [Int: [Int]]] = [:]  // module → book → chapters
     @ObservationIgnored private var chapterCounts: [UUID: [Int: Int]] = [:]     // module → book → count
     @ObservationIgnored private var bookNumbers: [UUID: [Int]] = [:]
+    @ObservationIgnored private var bookEntries: [UUID: [BookIndexEntry]] = [:]
     @ObservationIgnored private var modulesByAbbreviation: [String: BibleModule] = [:]
     @ObservationIgnored private var observer: (any NSObjectProtocol)?
     @ObservationIgnored private var prefetchTask: Task<Void, Never>?
@@ -110,6 +111,7 @@ final class BibleNavigator {
             let evicted = moduleOrder.removeFirst()
             bookCache = bookCache.filter { $0.key.moduleID != evicted }
             chapterNumbers.removeValue(forKey: evicted)
+            bookEntries.removeValue(forKey: evicted)
             chapterCounts.removeValue(forKey: evicted)
             bookNumbers.removeValue(forKey: evicted)
             passageOrder.removeAll { $0.moduleID == evicted }
@@ -119,6 +121,7 @@ final class BibleNavigator {
 
     /// Drop every cached object and spine. Called whenever Bibles change.
     func invalidate() {
+        bookEntries.removeAll()
         moduleOrder.removeAll()
         prefetchTask?.cancel()
         passages.removeAll()
@@ -214,6 +217,19 @@ final class BibleNavigator {
         guard let found = (try? context.fetch(d))?.first else { return nil }
         bookCache[key] = found
         return found
+    }
+
+    /// The books as the reader of references takes them. How many verses a
+    /// chapter has is left out: that would load the whole translation.
+    func bookEntries(moduleID: UUID, in context: ModelContext) -> [BookIndexEntry] {
+        if let hit = bookEntries[moduleID] { return hit }
+        let counts = chapterCounts(moduleID: moduleID, in: context)
+        let entries = (module(id: moduleID, in: context)?.books ?? []).sorted { $0.bookNumber < $1.bookNumber }.map {
+            BookIndexEntry(moduleID: moduleID, bookNumber: $0.bookNumber, name: $0.name, folded: searchFold($0.name),
+                           abbreviationFolded: searchFold($0.abbreviation), chapterCount: counts[$0.bookNumber] ?? 0)
+        }
+        bookEntries[moduleID] = entries
+        return entries
     }
 
     /// Chapter numbers present in one book, ascending.

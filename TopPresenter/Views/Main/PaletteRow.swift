@@ -2,7 +2,7 @@
 //  PaletteRow.swift
 //  TopPresenter
 //
-//  What ⌘K found, and how a row of it looks.
+//  What the search finds, as rows.
 //
 
 import SwiftUI
@@ -30,23 +30,20 @@ enum PaletteResult {
 extension PaletteResult {
     var iconName: String {
         switch self {
-        case .reference: return "book.fill"
+        case .reference: return "book"
         case .song: return "music.note"
         case .verse: return "text.quote"
         case .media(let m): return (MediaKind(rawValue: m.mediaType) ?? .image).systemImage
-        case .session: return "list.bullet.rectangle"
-        case .recent(let r): return PaletteRow.icon(forKind: r.kind)
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .reference: return .blue
-        case .song: return .purple
-        case .verse: return .green
-        case .media: return .orange
-        case .session: return .teal
-        case .recent: return .gray
+        case .session: return "calendar"
+        case .recent(let r):
+            return switch r.kind {
+            case "song": "music.note"
+            case "verse": "text.quote"
+            case "reference": "book"
+            case "media": "photo.on.rectangle"
+            case "session": "calendar"
+            default: "clock"
+            }
         }
     }
 
@@ -54,8 +51,7 @@ extension PaletteResult {
         switch self {
         case .reference(let r): return r.label(book: r.bookDisplayName)
         case .song(let e): return e.title
-        case .verse(let v):
-            return "\(BibleBookLocalization.localizedName(for: v.bookName)) \(v.chapter):\(v.number)"
+        case .verse(let v): return "\(BibleBookLocalization.localizedReference("\(v.bookName) \(v.chapter):\(v.number)"))"
         case .media(let m): return m.name
         case .session(let s): return s.name
         case .recent(let r): return r.title
@@ -65,27 +61,19 @@ extension PaletteResult {
     var subtitleText: String {
         switch self {
         case .reference(let r):
-            return r.isBookOnly
-                ? String(localized: "Deschide cartea", comment: "Palette row subtitle")
-                : String(localized: "Sari la pasaj", comment: "Palette row subtitle")
-        case .song(let e): return e.author.isEmpty ? e.collectionName : e.author
-        case .verse(let v): return String(v.text.prefix(90))
+            return r.bookName
+        case .song(let e): return [e.songbookName.isEmpty ? String(localized: "Fără carte", comment: "No songbook") : e.songbookName, e.author, e.opening].filter { !$0.isEmpty }.joined(separator: " · ")
+        case .verse(let v): return String(v.text.prefix(120))
         case .media(let m): return MediaKind.label(m.mediaType)
         case .session(let s): return s.date.formatted(date: .abbreviated, time: .omitted)
         case .recent(let r): return r.subtitle
         }
     }
 
-    /// Small kind label for the preview header.
-    var kindLabel: String {
-        switch self {
-        case .reference: return String(localized: "Referință", comment: "Palette kind")
-        case .song: return String(localized: "Cântec", comment: "Palette kind")
-        case .verse: return String(localized: "Verset", comment: "Palette kind")
-        case .media: return String(localized: "Media", comment: "Palette kind")
-        case .session: return String(localized: "Sesiune", comment: "Palette kind")
-        case .recent: return String(localized: "Recent", comment: "Palette kind")
-        }
+    /// Where a song stands: people say the book and the number.
+    var place: (number: String, book: String)? {
+        guard case .song(let e) = self, !e.songNumber.isEmpty else { return nil }
+        return (e.songNumber, e.songbookName)
     }
 }
 
@@ -103,23 +91,21 @@ struct PaletteSection: Identifiable {
     /// TOTAL matches in the index (can exceed what was carried to the UI).
     let total: Int
     let expanded: Bool
-    /// More rows available than shown (collapsed) — or collapsible (expanded).
+    /// More rows available than shown (collapsed), or collapsible (expanded).
     let expandable: Bool
     /// Expanded, but the index holds more than the carried 50.
     let truncated: Bool
 }
 
-/// Accent + heavier weight on every (folded) occurrence of the query tokens.
+/// Heavier and in full ink wherever a (folded) word of the search stands.
 /// `range(of:options:)` handles diacritics natively („marire” finds „Mărire”).
 func paletteHighlight(_ text: String, tokens: [String], highlightFont: Font) -> AttributedString {
     var attr = AttributedString(text)
     for tok in tokens where tok.count >= 2 {
         var start = text.startIndex
-        while start < text.endIndex,
-              let r = text.range(of: tok, options: [.caseInsensitive, .diacriticInsensitive],
-                                 range: start..<text.endIndex) {
+        while start < text.endIndex, let r = text.range(of: tok, options: [.caseInsensitive, .diacriticInsensitive], range: start..<text.endIndex) {
             if let ar = Range(r, in: attr) {
-                attr[ar].foregroundColor = appAccent
+                attr[ar].foregroundColor = Palette.ink
                 attr[ar].font = highlightFont
             }
             start = r.upperBound
@@ -130,54 +116,34 @@ func paletteHighlight(_ text: String, tokens: [String], highlightFont: Font) -> 
 
 struct PaletteRow: View {
     let result: PaletteResult
-    let isSelected: Bool
-    let highlightTokens: [String]
+    let isChosen: Bool
+    let words: [String]
+    /// A number was typed: the book and number are what tells the rows apart.
+    var isByNumber = false
+    /// Of a place in the Bible, from the translation that is open.
+    var facts = ""
 
     var body: some View {
+        let place = result.place, book = place.map { [$0.book, $0.number].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""
+        let swaps = isByNumber && !(place?.book ?? "").isEmpty
         HStack(spacing: 10) {
-            Image(systemName: result.iconName)
-                .font(.body.weight(.medium))
-                .foregroundStyle(result.tint)
-                .frame(width: 28, height: 28)
-                .background(result.tint.opacity(isSelected ? 0.22 : 0.13),
-                            in: RoundedRectangle(cornerRadius: Corner.small, style: .continuous))
-
+            KindIcon(systemImage: result.iconName, size: 30)
             VStack(alignment: .leading, spacing: 1) {
-                Text(paletteHighlight(result.titleText, tokens: highlightTokens,
-                                      highlightFont: .body.weight(.bold)))
-                    .font(.body.weight(.medium))
-                    .lineLimit(1)
-                let subtitle = result.subtitleText
-                if !subtitle.isEmpty {
-                    Text(paletteHighlight(subtitle, tokens: highlightTokens,
-                                          highlightFont: .subheadline.weight(.bold)))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                Text(paletteHighlight(swaps ? book : result.titleText, tokens: words, highlightFont: .system(size: 13, weight: .bold))).font(.system(size: 13, weight: .medium))
+                let second = swaps ? result.titleText : facts.isEmpty ? result.subtitleText : facts
+                if !second.isEmpty {
+                    Text(paletteHighlight(second, tokens: words, highlightFont: .system(size: 12, weight: .semibold))).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
             }
-            Spacer(minLength: 4)
-            if isSelected {
-                Image(systemName: "return")
-                    .font(.caption.weight(.semibold))
-                    .foregroundStyle(.tertiary)
-            }
+            Spacer(minLength: 8)
+            if let place, !swaps { Text(place.number).font(.system(size: 13, weight: .semibold).monospacedDigit()).fixedSize() }
         }
+        .lineLimit(1)
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .background(isSelected ? appHighlight.opacity(0.2) : .clear,
-                    in: RoundedRectangle(cornerRadius: Corner.small, style: .continuous))
-        .padding(.horizontal, 8)
-    }
-
-    static func icon(forKind kind: String) -> String {
-        switch kind {
-        case "song": return "music.note"
-        case "verse": return "text.quote"
-        case "reference": return "book.fill"
-        case "media": return "photo.on.rectangle"
-        case "session": return "list.bullet.rectangle"
-        default: return "clock.arrow.circlepath"
-        }
+        .frame(height: 46)
+        .background(isChosen ? Palette.chosen : .clear, in: .rect(cornerRadius: Corner.control, style: .continuous))
+        .contentShape(.rect)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
     }
 }

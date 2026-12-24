@@ -100,7 +100,9 @@ nonisolated enum SlideDeckSong {
                     return (String(title), Int(digits).map(String.init) ?? String(digits))
                 }
             }
-            return (file, "")
+            // "- Rămâi cu noi", with the number left out.
+            let title = String(file.drop { " .-–_".contains($0) })
+            return (title.isEmpty ? file : title, "")
         }
         let document = documentTitle.trimmingCharacters(in: .whitespaces)
         if !generic.contains(document.lowercased()) { return (document, "") }

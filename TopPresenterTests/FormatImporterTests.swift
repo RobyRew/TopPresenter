@@ -811,6 +811,11 @@ import SwiftData
         #expect(result.verses[0].verseType == "chorus")
         #expect(result.verses[0].text.contains("La la la"))
         #expect(result.verses[1].text.contains("Strofa a doua"))
+
+        // The number of the song left out, its dash kept.
+        let dashed = dir.appendingPathComponent("- Rămâi cu noi.pptx")
+        try zip.write(to: dashed)
+        #expect(try await PowerPointSongImporter().parse(fileURL: dashed).title == "Rămâi cu noi")
     }
 
     @Test func powerPointDedupsRepeatedChorusIntoArrangement() async throws {

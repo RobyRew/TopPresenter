@@ -8,53 +8,40 @@
 import SwiftData
 import SwiftUI
 
-struct BoxList: View {
+struct BoxList<Last: View>: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(\.modelContext) private var modelContext
     @Query(sort: \MediaItem.importDate, order: .reverse) private var library: [MediaItem]
 
     @Binding var selection: BoxIdentity?
+    /// Not while something other than a box is chosen.
+    let isShown: Bool
+    /// What lies under all of them.
+    @ViewBuilder let last: Last
     @State private var renaming: BoxIdentity?
     /// Kept, for someone who always wants both.
     @AppStorage("mediaBoxAlsoImportsToLibrary") private var alsoImports = false
 
-    private static let rowHeight: CGFloat = 26
-
     var body: some View {
         let boxes = pm.orderedBoxTokens().reversed().compactMap(boxIdentity(fromToken:))
         VStack(spacing: 0) {
-            List(selection: $selection) {
-                ForEach(boxes, id: \.self) { BoxListRow(identity: $0, remove: remove) }
-                    .onMove { from, to in
-                        var order = boxes
-                        order.move(fromOffsets: from, toOffset: to)
-                        pm.setBoxOrder(order.reversed().map { boxToken(for: $0) })
-                    }
+            PanelHeading(String(localized: "On the slide", comment: "Heading — the boxes of a look")) { add }
+            List {
+                ForEach(boxes, id: \.self) { box in
+                    BoxListRow(identity: box, isOpen: isShown && selection == box, open: { selection = box }, remove: remove)
+                        .contextMenu { BoxActionsMenu(identity: box, selection: $selection, renaming: $renaming) }
+                        .modifier(PanelRow())
+                }
+                .onMove { from, to in
+                    var order = boxes
+                    order.move(fromOffsets: from, toOffset: to)
+                    pm.setBoxOrder(order.reversed().map { boxToken(for: $0) })
+                }
+                last.modifier(PanelRow())
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, Self.rowHeight)
-            .contextMenu(forSelectionType: BoxIdentity.self) { chosen in
-                if let box = chosen.first { BoxActionsMenu(identity: box, selection: $selection, renaming: $renaming) }
-            }
-            .onDeleteCommand { if let selection { remove(selection) } }
-            .frame(height: CGFloat(min(max(boxes.count, 2), 6)) * (Self.rowHeight + 2) + 6)
-            HStack(spacing: 8) {
-                add
-                Spacer()
-                Button(String(localized: "Anulează ultima modificare", comment: "Tooltip"), systemImage: "arrow.uturn.backward") { pm.undoLayout() }
-                    .disabled(!pm.canUndoLayout)
-                    .keyboardShortcut("z", modifiers: .command)
-                    .help(String(localized: "Anulează ultima modificare", comment: "Tooltip"))
-                Button(String(localized: "Refă modificarea anulată", comment: "Tooltip"), systemImage: "arrow.uturn.forward") { pm.redoLayout() }
-                    .disabled(!pm.canRedoLayout)
-                    .keyboardShortcut("z", modifiers: [.command, .shift])
-                    .help(String(localized: "Refă modificarea anulată", comment: "Tooltip"))
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.borderless)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 8)
+            .environment(\.defaultMinListRowHeight, 1)
         }
         .renameBoxAlert($renaming)
     }
@@ -97,8 +84,8 @@ struct BoxList: View {
                 }
             }
         }
-        .labelStyle(.titleAndIcon)
-        .menuStyle(.button)
+        .labelStyle(.iconOnly)
+        .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden)
         .fixedSize()
     }
 
@@ -110,34 +97,70 @@ struct BoxList: View {
     }
 }
 
+private struct PanelRow: ViewModifier {
+    func body(content: Content) -> some View {
+        content.listRowInsets(EdgeInsets(top: 1, leading: 10, bottom: 1, trailing: 10)).listRowSeparator(.hidden).listRowBackground(Color.clear)
+    }
+}
+
+/// Something that can be chosen in the panel: grey while it is open.
+struct LayerRow<End: View>: View {
+    let title: String
+    let systemImage: String
+    let isOpen: Bool
+    let open: () -> Void
+    @ViewBuilder let end: End
+    @State private var isPointed = false
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).foregroundStyle(Palette.secondary).frame(width: 18)
+            Text(title).lineLimit(1)
+            Spacer(minLength: 4)
+            end
+        }
+        .font(.system(size: 13))
+        .padding(.leading, 8).padding(.trailing, 6).frame(height: 32)
+        .background(isOpen ? Palette.chosen : isPointed ? Palette.hover : .clear, in: .rect(cornerRadius: Corner.control, style: .continuous))
+        .contentShape(.rect)
+        .onHover { isPointed = $0 }
+        .onTapGesture(perform: open)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(isOpen ? [.isButton, .isSelected] : .isButton)
+    }
+}
+
 /// Its own view, so that moving one box does not draw the whole editor again.
 private struct BoxListRow: View {
     @Environment(PresentationManager.self) private var pm
     let identity: BoxIdentity
+    let isOpen: Bool
+    let open: () -> Void
     let remove: (BoxIdentity) -> Void
     @State private var isPointed = false
 
     var body: some View {
         let isVisible = pm.isBoxVisible(identity)
-        HStack(spacing: 8) {
-            BoxColorSwatch(identity: identity)
-            Image(systemName: boxIcon(for: identity, pm: pm)).foregroundStyle(.secondary).frame(width: 16)
-            Text(boxLabel(for: identity, pm: pm)).lineLimit(1).foregroundStyle(isVisible ? .primary : .secondary)
-            Spacer(minLength: 4)
-            if isPointed {
-                Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash") { remove(identity) }
-                    .help(identity.isBuiltIn
-                          ? String(localized: "Elimină caseta. O găsești din nou la „Adaugă o casetă”.", comment: "Tooltip")
-                          : String(localized: "Șterge caseta", comment: "Tooltip"))
+        LayerRow(title: boxLabel(for: identity, pm: pm), systemImage: boxIcon(for: identity, pm: pm), isOpen: isOpen, open: open) {
+            Group {
+                if isPointed {
+                    Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash") { remove(identity) }
+                        .help(identity.isBuiltIn
+                              ? String(localized: "Elimină caseta. O găsești din nou la „Adaugă o casetă”.", comment: "Tooltip")
+                              : String(localized: "Șterge caseta", comment: "Tooltip"))
+                }
+                if isPointed || !isVisible {
+                    Button(isVisible ? String(localized: "Ascunde caseta", comment: "Tooltip") : String(localized: "Afișează caseta", comment: "Tooltip"),
+                           systemImage: isVisible ? "eye" : "eye.slash") { pm.toggleBoxVisibility(identity) }
+                        .help(isVisible ? String(localized: "Ascunde caseta", comment: "Tooltip") : String(localized: "Afișează caseta", comment: "Tooltip"))
+                }
+                BoxColorSwatch(identity: identity)
             }
-            Button(isVisible ? String(localized: "Ascunde caseta", comment: "Tooltip") : String(localized: "Afișează caseta", comment: "Tooltip"),
-                   systemImage: isVisible ? "eye" : "eye.slash") { pm.toggleBoxVisibility(identity) }
-                .foregroundStyle(isVisible ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
-                .help(isVisible ? String(localized: "Ascunde caseta", comment: "Tooltip") : String(localized: "Afișează caseta", comment: "Tooltip"))
+            .foregroundStyle(Palette.secondary)
         }
+        .foregroundStyle(isVisible ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.secondary))
         .labelStyle(.iconOnly)
         .buttonStyle(.borderless)
-        .contentShape(Rectangle())
         .onHover { isPointed = $0 }
         .help(boxSourceDescription(for: identity, pm: pm))
     }

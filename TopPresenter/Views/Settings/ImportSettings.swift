@@ -14,14 +14,14 @@ struct ImportSettings: View {
     var body: some View {
         PutAsideLibraries(libraries: putAside)
         Section {
-            LabeledContent(String(localized: "Old Romanian letters in the library", comment: "Settings row")) {
-                Button(String(localized: "Correct", comment: "Button — replaces old Romanian letters")) { tasks.correctLetters() }
+            LabeledContent(String(localized: "Songs and Bibles that are here already", comment: "Settings row")) {
+                Button(String(localized: "Correct", comment: "Button — replaces old Romanian letters, separates lines, removes template text")) { tasks.correctLetters() }
                     .disabled(tasks.isBusy)
             }
         } header: {
-            Label(String(localized: "Romanian letters", comment: "Settings section"), systemImage: "character.textbox")
+            Label(String(localized: "Letters and lines", comment: "Settings section"), systemImage: "character.textbox")
         } footer: {
-            Text(String(localized: "Writes ș and ț where older files have ş and ţ, in songs and Bibles. Files are corrected as they are imported.", comment: "Settings info"))
+            SettingsNote(String(localized: "Writes ș and ț where older files have ş and ţ, separates the lines of PowerPoint songs that an earlier version ran together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported.", comment: "Settings info"))
         }
         // From `ImportCatalog`, so the list is what the importer accepts.
         ForEach(ImportKind.allCases) { kind in
@@ -45,7 +45,7 @@ struct ImportSettings: View {
         }
         Section {
         } footer: {
-            Text(String(localized: "The TopPresenter formats are the only ones that survive a round trip whole — cross-references, footnotes, section headings and all.", comment: "Settings info"))
+            SettingsNote(String(localized: "The TopPresenter formats are the only ones that survive a round trip whole — cross-references, footnotes, section headings and all.", comment: "Settings info"))
         }
         .task { putAside = await PutAsideLibraries.find() }
     }

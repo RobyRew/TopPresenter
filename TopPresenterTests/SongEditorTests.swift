@@ -165,10 +165,10 @@ final class SongEditorTests {
         let song = try storedSong()
         let session = try open(song)
         library.editSong(song)
-        #expect(library.songEditor == nil)
+        #expect(library.songEditor == SongEditRequest(song: song.id), "the window that has it comes to the front")
         session.end()
-        library.editSong(song)
-        #expect(library.songEditor?.song == song.id)
+        let again = try #require(SongEditSession(SongEditRequest(song: song.id), main: context))
+        again.end()
         #expect(SongEditSession(SongEditRequest(song: UUID()), main: context) == nil)
     }
 

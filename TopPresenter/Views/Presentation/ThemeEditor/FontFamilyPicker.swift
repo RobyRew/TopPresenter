@@ -30,8 +30,6 @@ struct FontFamilyPicker: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSPopUpButton {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.controlSize = .small
-        button.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         button.target = context.coordinator
         button.action = #selector(Coordinator.selectionChanged(_:))
         // With one item in the menu the intrinsic width is the current font's

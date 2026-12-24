@@ -34,7 +34,8 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         // The title typed over the song is the title, not its first verse.
         if stanzas.count > 1, stanzas[0].count == 1, SongText.key(stanzas[0][0]) == SongText.key(fallbackTitle) { stanzas.removeFirst() }
 
-        let outline = SongOutline(units(stanzas.map(songLines)))
+        var outline = SongOutline(units(stanzas.map(songLines)))
+        outline.returnToChorus()
         let version = SongImportVersion(name: "Original", source: "Plain Text", arrangement: outline.arrangement, sections: outline.sections)
         return SongImportResult(
             title: fallbackTitle.isEmpty ? "Untitled" : fallbackTitle, author: "", copyright: "", ccliNumber: "", key: "",
@@ -88,6 +89,16 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         return units
     }
 
+    /// "2. Cm  Fm  G", "Refren: G D Em": the name of a part, and the chords of
+    /// the line below it at their columns. Read as words, they were projected.
+    private static func chordsBehindHeading(_ line: String) -> (name: String, chords: [SongChord])? {
+        guard let heading = SongHeading(line.trimmingCharacters(in: .whitespaces)), !heading.rest.isEmpty,
+              let range = line.range(of: heading.rest, options: .backwards),
+              let chords = ChordLine.read(heading.rest), chords.count > 1 else { return nil }
+        let name = line[..<range.lowerBound]
+        return (name.trimmingCharacters(in: .whitespaces), chords.map { SongChord(sym: $0.sym, pos: $0.pos + name.count) })
+    }
+
     /// Puts a line of chords over the line of words below it.
     private static func songLines(_ lines: [String]) -> [SongLine] {
         var out: [SongLine] = []
@@ -99,6 +110,12 @@ nonisolated final class PlainTextSongImporter: SongImporter {
         }
         for line in lines {
             if let read = ChordLine.read(line) { flush(); chords = read; continue }
+            if let (name, read) = chordsBehindHeading(line) {
+                flush()
+                out.append(SongLine(text: name))
+                chords = read
+                continue
+            }
             let leading = line.prefix(while: \.isWhitespace).count
             let words = line.trimmingCharacters(in: .whitespaces)
             out.append(SongLine(text: words, chords: chords.map {

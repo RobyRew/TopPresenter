@@ -436,7 +436,7 @@ extension PresentationManager {
     func removeUnusedMedia(ofTheme id: UUID) {
         let files = FileManager.default, folder = themeMediaFolder(of: id)
         guard let parts = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        let looks = themes.map(\.payload) + [currentLook] + (undoSteps + redoSteps).map(\.payload) + [frozenLook, themePreview].compactMap { $0?.payload }
+        let looks = themes.map(\.payload) + [currentLook] + (undoSteps + redoSteps).map(\.payload) + [shownLook, themePreview].compactMap { $0?.payload }
         func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
         // Deleted while a package of it was copied, the theme came back without
         // the files copied until then.

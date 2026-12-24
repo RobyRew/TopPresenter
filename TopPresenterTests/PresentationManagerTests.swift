@@ -145,17 +145,17 @@ struct PresentationManagerTests {
     /// catalog emits no .lproj at all and every build stays green regardless.
     @Test func translatedResourcesResolveAtRuntime() throws {
         for (code, key, expected) in [
-            ("es", "Clear Output", "Limpiar salida"),
-            ("fr", "Clear Output", "Effacer la sortie"),
-            ("de", "Black Screen", "Schwarzbild"),
+            ("es", "Hide text", "Sin texto"),
+            ("fr", "Hide text", "Sans texte"),
+            ("de", "Black", "Schwarz"),
             ("ru", "Delete", "Удалить"),
             ("ro", "Freeze", "Îngheață"),
-            ("en", "Editor de Teme…", "Theme Editor…"),   // Romanian key, English override
+            ("en", "Editează", "Edit"),   // Romanian key, English override
             // The regression this guards against: adding an English override to a
             // Romanian-authored key must NOT make Romanian fall through to it. With
             // no `ro` entry the lookup has to return the key itself — the Romanian
             // source — not the English translation.
-            ("ro", "Editor de Teme…", "Editor de Teme…"),
+            ("ro", "Editează", "Editează"),
             ("ro", "%lld capitole", "%lld capitole"),
         ] {
             let path = try #require(Bundle.main.path(forResource: code, ofType: "lproj"),

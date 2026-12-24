@@ -2,187 +2,136 @@
 //  KeyboardShortcutsSheet.swift
 //  TopPresenter
 //
-//  Created by Cosmin Calin on 17/03/2026.
+//  Every key there is. A row that is also in a menu has the menu's name: what
+//  is read here is what is looked for there.
 //
 
 import SwiftUI
 
-/// A sheet displaying all available keyboard shortcuts.
 struct KeyboardShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
+    private struct Group: Identifiable {
+        let title: String
+        let keys: [Key]
+        var id: String { title }
+        init(_ title: String, _ keys: [Key]) { (self.title, self.keys) = (title, keys) }
+    }
+
+    private struct Key: Identifiable {
+        let keys: [String]
+        let does: String
+        var id: String { does }
+        init(_ keys: String, _ does: String) { (self.keys, self.does) = (keys.split(separator: " ").map(String.init), does) }
+    }
+
+    // Typed and apart: one literal of all of them took the compiler minutes.
+    private let show: Group = {
+        let keys: [Key] = [
+            Key("space → ⏎", String(localized: "Show the next slide", comment: "Shortcut")),
+            Key("←", String(localized: "Back to the slide before", comment: "Shortcut")),
+            Key("B", String(localized: "Black", comment: "Control button")),
+            Key("H", String(localized: "Hide text", comment: "Button — the words leave the output, the background stays")),
+            Key("F", String(localized: "Freeze", comment: "Control button")),
+            Key("⇧ ⌘ P", String(localized: "Put on the screen", comment: "Menu item — opens the output window")),
+            Key("⌘ esc", String(localized: "Take off the screen", comment: "Room menu — hides the output window")),
+        ]
+        return Group(String(localized: "On the screen", comment: "Shortcut section"), keys)
+    }()
+
+    private let choose: Group = {
+        let keys: [Key] = [
+            Key("1 … 9", String(localized: "A verse of the song", comment: "Shortcut — a part of a song becomes the next slide")),
+            Key("C", String(localized: "The chorus", comment: "Shortcut — a part of a song becomes the next slide")),
+            Key("P", String(localized: "The pre-chorus", comment: "Shortcut — a part of a song becomes the next slide")),
+            Key("G", String(localized: "The bridge", comment: "Shortcut — a part of a song becomes the next slide")),
+            Key("⌘ →", String(localized: "Skip to the next item, or return to it", comment: "Shortcut")),
+            Key("↑ ↓", String(localized: "The row above or below", comment: "Shortcut")),
+            Key("⇧ ↑ ↓", String(localized: "Extinde selecția versetelor", comment: "Shortcut")),
+            Key("⌥ ← →", String(localized: "The chapter before or after", comment: "Shortcut")),
+            Key("⌥ ↑ ↓", String(localized: "The book before or after", comment: "Shortcut")),
+        ]
+        return Group(String(localized: "Make it next", comment: "Menu — the first slide of an item"), keys)
+    }()
+
+    private let find: Group = {
+        let keys: [Key] = [
+            Key("⌘ K", String(localized: "Quick Search", comment: "Menu item")),
+            Key("⌘ ⏎", String(localized: "Show now", comment: "Menu")),
+            Key("⌥ ⏎", String(localized: "Add to the service", comment: "Button")),
+            Key("⌘ O", String(localized: "Deschide", comment: "Palette key hint")),
+            Key("⌘ L", String(localized: "Focus Search", comment: "Menu item")),
+        ]
+        return Group(String(localized: "Search", comment: "Shortcut section"), keys)
+    }()
+
+    private let go: Group = {
+        var keys: [Key] = AppState.SidebarItem.numbered.enumerated().map { place, page in Key("⌘ \(place + 1)", page.localizedName) }
+        keys.append(Key("⌘ Y", String(localized: "Presentation History", comment: "Menu item")))
+        keys.append(Key("⌘ ,", String(localized: "Settings", comment: "Shortcut")))
+        keys.append(Key("⌘ T", String(localized: "Filă Nouă", comment: "Menu item — new tab")))
+        return Group(String(localized: "Go to", comment: "Shortcut section"), keys)
+    }()
+
+    private let size: Group = {
+        let keys: [Key] = [
+            Key("⌘ + −", String(localized: "Larger or smaller slides", comment: "Shortcut")),
+            Key("⌘ 0", String(localized: "Usual size", comment: "Menu item — of the slides on a page")),
+            Key("⌥ ⌘ + −", String(localized: "Larger or smaller letters on the screen", comment: "Shortcut")),
+            Key("⌥ ⌘ 0", String(localized: "Reset Font Size", comment: "Menu item")),
+        ]
+        return Group(String(localized: "Size", comment: "Shortcut section"), keys)
+    }()
+
+    private let files: Group = {
+        let keys: [Key] = [
+            Key("⌘ N", String(localized: "New service…", comment: "Menu")),
+            Key("⌘ I", String(localized: "Import Bible...", comment: "Menu item")),
+            Key("⇧ ⌘ I", String(localized: "Import Songs...", comment: "Menu item")),
+            Key("⌘ E", String(localized: "Export Bibles…", comment: "Menu item")),
+            Key("⇧ ⌘ E", String(localized: "Exportă toate cântecele…", comment: "Menu — export every song")),
+            Key("⇧ ⌘ K", String(localized: "Keyboard Shortcuts", comment: "Menu item")),
+        ]
+        return Group(String(localized: "Files", comment: "Shortcut section"), keys)
+    }()
+
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
+            HStack {
+                Text(String(localized: "Keyboard Shortcuts", comment: "Menu item")).font(.system(size: 17, weight: .bold))
+                Spacer()
+                Button(String(localized: "Done", comment: "Button")) { dismiss() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).alsoEscape { dismiss() }
+            }
+            .padding(.horizontal, 24).frame(height: 60)
+            Rectangle().fill(Palette.hairline).frame(height: 1)
             ScrollView {
-                VStack(alignment: .leading, spacing: 24) {
-                    // Every row that is also a menu item carries the MENU's
-                    // name (the same catalog key as AppCommands), so what the
-                    // operator reads here is what they look for in the menu.
-                    // File shortcuts
-                    ShortcutSection(
-                        title: String(localized: "File", comment: "Shortcut section"),
-                        icon: "doc",
-                        shortcuts: [
-                            ShortcutItem(keys: "⌘ N", description: String(localized: "New Schedule", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ T", description: String(localized: "Filă Nouă", comment: "Menu item — new tab")),
-                            ShortcutItem(keys: "⌘ I", description: String(localized: "Import Bible...", comment: "Menu item")),
-                            ShortcutItem(keys: "⇧ ⌘ I", description: String(localized: "Import Songs...", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ E", description: String(localized: "Export Bibles…", comment: "Menu item")),
-                            ShortcutItem(keys: "⇧ ⌘ E", description: String(localized: "Exportă toate cântecele…", comment: "Menu — export every song")),
-                            ShortcutItem(keys: "⌘ ,", description: String(localized: "Settings", comment: "Shortcut")),
-                            ShortcutItem(keys: "Drag & Drop", description: String(localized: "Drop files onto the window to batch import", comment: "Shortcut")),
-                        ]
-                    )
-
-                    // Navigation shortcuts
-                    ShortcutSection(
-                        title: String(localized: "Navigation", comment: "Shortcut section"),
-                        icon: "sidebar.left",
-                        shortcuts: [
-                            ShortcutItem(keys: "⌘ 1", description: String(localized: "Bible", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ 2", description: String(localized: "Songs", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ 3", description: String(localized: "Media", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ 4", description: String(localized: "Schedule", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ 5", description: String(localized: "Custom Slides", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ Y", description: String(localized: "Presentation History", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ L", description: String(localized: "Focus Search", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ K", description: String(localized: "Quick Search", comment: "Menu item")),
-                        ]
-                    )
-
-                    // Presentation shortcuts
-                    ShortcutSection(
-                        title: String(localized: "Presentation", comment: "Shortcut section"),
-                        icon: "play.rectangle",
-                        shortcuts: [
-                            ShortcutItem(keys: "⇧ ⌘ P", description: String(localized: "Start Presentation", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ B", description: String(localized: "Black Screen", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ F", description: String(localized: "Freeze/Unfreeze", comment: "Menu item")),
-                            ShortcutItem(keys: "Esc", description: String(localized: "Clear Output", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ Esc", description: String(localized: "Ascunde Ieșirea", comment: "Menu item")),
-                        ]
-                    )
-
-                    // Verse/Slide navigation shortcuts
-                    ShortcutSection(
-                        title: String(localized: "Verse & Slide Navigation", comment: "Shortcut section"),
-                        icon: "arrow.left.arrow.right",
-                        shortcuts: [
-                            ShortcutItem(keys: "←", description: String(localized: "Previous Verse / Song Section", comment: "Shortcut")),
-                            ShortcutItem(keys: "→", description: String(localized: "Next Verse / Song Section", comment: "Shortcut")),
-                            ShortcutItem(keys: "↑ ↓", description: String(localized: "Move the verse selection (verse list)", comment: "Shortcut")),
-                            ShortcutItem(keys: "↵ Return", description: String(localized: "Show Selected on Screen", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ Click", description: String(localized: "Select Multiple Verses", comment: "Shortcut")),
-                            ShortcutItem(keys: "⇧ Click, ⇧↑ ⇧↓", description: String(localized: "Extinde selecția versetelor", comment: "Shortcut")),
-                            ShortcutItem(keys: "Double Click", description: String(localized: "Show Verse on Screen", comment: "Shortcut")),
-                        ]
-                    )
-
-                    // Text & Display shortcuts
-                    ShortcutSection(
-                        title: String(localized: "Text & Display", comment: "Shortcut section"),
-                        icon: "textformat.size",
-                        shortcuts: [
-                            ShortcutItem(keys: "⌘ +", description: String(localized: "Increase Font Size", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ −", description: String(localized: "Decrease Font Size", comment: "Shortcut")),
-                            ShortcutItem(keys: "⌘ 0", description: String(localized: "Reset Font Size", comment: "Shortcut")),
-                        ]
-                    )
-
-                    // Help shortcuts
-                    ShortcutSection(
-                        title: String(localized: "Help", comment: "Shortcut section"),
-                        icon: "questionmark.circle",
-                        shortcuts: [
-                            ShortcutItem(keys: "⇧ ⌘ K", description: String(localized: "Show Keyboard Shortcuts", comment: "Shortcut")),
-                        ]
-                    )
+                HStack(alignment: .top, spacing: 36) {
+                    VStack(alignment: .leading, spacing: 22) { block(show); block(choose); block(find) }
+                    VStack(alignment: .leading, spacing: 22) { block(go); block(size); block(files) }
                 }
                 .padding(24)
             }
+            Rectangle().fill(Palette.hairline).frame(height: 1)
+            Text(String(localized: "Click a slide: it comes next. Double-click: it is shown now. Files dropped on the window are imported.", comment: "Shortcuts — what the mouse does"))
+                .font(.system(size: 12)).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.vertical, 12)
+        }
+        .frame(width: 760, height: 600)
+        .background(Palette.panel)
+    }
 
-            Divider()
-
-            // Footer
-            HStack {
-                Text(String(localized: "Tip: Most shortcuts are also available from the menu bar.", comment: "Shortcut tip"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button(String(localized: "Done", comment: "Button")) {
-                    dismiss()
+    private func block(_ group: Group) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(group.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.secondary).padding(.bottom, 4)
+            ForEach(group.keys) { key in
+                HStack(spacing: 4) {
+                    Text(key.does).font(.system(size: 13))
+                    Spacer(minLength: 12)
+                    ForEach(Array(key.keys.enumerated()), id: \.offset) { KeyCap($0.element) }
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.regular)
-            }
-            .padding()
-            .navigationTitle(String(localized: "Keyboard Shortcuts", comment: "Sheet title"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close", comment: "Button")) { dismiss() } }
+                .frame(minHeight: 28)
+                .accessibilityElement(children: .combine)
             }
         }
-        .frame(width: 480, height: 620)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
-}
-
-// MARK: - Shortcut Section
-private struct ShortcutSection: View {
-    let title: String
-    let icon: String
-    let shortcuts: [ShortcutItem]
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            // Section header
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .foregroundStyle(appAccent)
-                    .frame(width: 20)
-                Text(title)
-                    .font(.headline)
-            }
-
-            // Shortcuts list
-            VStack(spacing: 0) {
-                ForEach(Array(shortcuts.enumerated()), id: \.offset) { index, shortcut in
-                    HStack {
-                        Text(shortcut.description)
-                            .font(.body)
-                        Spacer()
-                        ShortcutKeysView(keys: shortcut.keys)
-                    }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 12)
-                    .background(index % 2 == 0 ? Color.clear : Color.primary.opacity(0.03))
-                }
-            }
-            .background(.quaternary.opacity(0.3))
-            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
-        }
-    }
-}
-
-// MARK: - Shortcut Keys Display
-private struct ShortcutKeysView: View {
-    let keys: String
-
-    /// One cap per key. A phrase with no key glyph in it ("Drag & Drop",
-    /// "Double Click") is one cap; it was split at its spaces into three.
-    private var caps: [String] {
-        let glyphs = CharacterSet(charactersIn: "⌘⇧⌥⌃↵←→↑↓")
-        let isChord = keys.unicodeScalars.contains(where: glyphs.contains) || !keys.contains(" ")
-        return isChord ? keys.split(separator: " ").map(String.init) : [keys]
-    }
-
-    var body: some View {
-        HStack(spacing: 4) {
-            ForEach(caps, id: \.self) { KeyCap($0) }
-        }
-    }
-}
-
-// MARK: - Data Model
-private struct ShortcutItem {
-    let keys: String
-    let description: String
 }

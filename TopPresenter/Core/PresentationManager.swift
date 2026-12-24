@@ -29,6 +29,7 @@ final class PresentationManager {
     let window: OutputWindow
     @ObservationIgnored let history = PresentationHistoryRecorder()
     @ObservationIgnored let fitter = VerseFitter()
+    @ObservationIgnored let verseSlides = VerseSlideCache()
     /// Plays the video that is live.
     @ObservationIgnored weak var videoService: VideoPlayerService?
 
@@ -73,20 +74,22 @@ final class PresentationManager {
     /// The presenter whose layout is edited, and whose preview is shown: it goes
     /// with the module in front.
     var activeProfileKey = "bible"
-    /// The boxes can be moved on the preview card.
-    var isEditMode = false
 
     func look(in key: String? = nil) -> SlideLook { SlideLook(pm: self, key: resolvedKey(key)) }
     /// As the operator sees it: with the theme the pointer rests on.
     func previewLook(in key: String? = nil) -> SlideLook { SlideLook(pm: self, key: resolvedKey(key), held: themePreview) }
-    /// Of the output: while it is frozen, as it was then.
-    var outputLook: SlideLook { SlideLook(pm: self, key: outputProfileKey, held: frozenLook) }
+    /// Of the output: as it was when what is on it was shown.
+    var outputLook: SlideLook { SlideLook(pm: self, key: outputProfileKey, held: shownLook) }
 
     // MARK: - Themes
 
     var themes: [Theme] { didSet { storeThemes() } }
     var activeThemeID: UUID? { didSet { defaults.set(activeThemeID?.uuidString, forKey: "pm_activeThemeID") } }
     /// Each presenter may wear a theme of its own.
+    /// Shows the Greek or Hebrew of a verse in a grid, where the theme has one.
+    /// How it looks belongs to the theme. Like the look it reaches the screen
+    /// with the next slide: read there itself, it changed a frozen one.
+    var showsInterlinear: Bool { didSet { defaults.set(showsInterlinear, forKey: "interlinearLiveEnabled") } }
     var usesPerPresenterThemes: Bool { didSet { defaults.set(usesPerPresenterThemes, forKey: "pm_usesPerPresenterThemes") } }
     /// Kept while that is off, and counted again after it.
     var themeAssignments: [String: UUID] {
@@ -137,6 +140,7 @@ final class PresentationManager {
         themes = Self.storedThemes(in: defaults)
         activeThemeID = defaults.string(forKey: "pm_activeThemeID").flatMap(UUID.init(uuidString:))
         usesPerPresenterThemes = defaults.bool(forKey: "pm_usesPerPresenterThemes")
+        showsInterlinear = defaults.object(forKey: "interlinearLiveEnabled") as? Bool ?? true
         themeAssignments = defaults.data(forKey: "pm_themeAssignments")
             .flatMap { try? JSONDecoder().decode([String: String].self, from: $0) }?.compactMapValues(UUID.init(uuidString:)) ?? [:]
         videoLoopsByDefault = defaults.object(forKey: "pm_videoLoopsByDefault") as? Bool ?? true
@@ -190,6 +194,7 @@ final class PresentationManager {
     /// Written once it has been still for a moment: every step of a slider used
     /// to write all layouts.
     func lookChanged(_ part: LookPart) {
+        lookRevision &+= 1
         unsavedParts.insert(part)
         saving?.cancel()
         saving = Task { [weak self] in
@@ -214,9 +219,16 @@ final class PresentationManager {
 
     private(set) var liveContent = LiveContent()
     private(set) var isBlackScreen = false
-    /// The look from when it was frozen; nil: it is not.
-    private(set) var frozenLook: HeldLook?
-    var isFrozen: Bool { frozenLook != nil }
+    private(set) var isFrozen = false
+    /// The look that what is live was shown with. People see another one with
+    /// the next slide, or by `updateScreen()`: a theme that was only tried in the
+    /// middle of a verse recoloured the hall. nil: nothing is on the output, and
+    /// its background follows what is set.
+    private(set) var shownLook: HeldLook?
+    /// The live slide was corrected since: its words as they are now.
+    private(set) var correction: LiveContent?
+    /// Goes up with every change of the look: `isOutOfDate` compares then.
+    private(set) var lookRevision = 0
     /// The window was taken off the screen, by ⌘⎋ or with its display, while
     /// something is live.
     private(set) var isPutAway = false
@@ -283,12 +295,21 @@ final class PresentationManager {
     /// What is on the output, or is about to be.
     var nextContent: LiveContent { staged?.content ?? liveContent }
 
+    /// What is being shown, while it is: `Cues` says it, and the content keeps
+    /// it. The page of a service marks its slide, and not one of the same song
+    /// shown from elsewhere.
+    @ObservationIgnored var cueBeingShown: CueSource?
+
     /// Every way to the output ends here. A frozen one stays as it is.
     func put(_ content: LiveContent, history item: PresentationHistoryRecorder.Item?) {
         guard !isFrozen else { return }
+        var content = content
+        content.cue = cueBeingShown
+        hidden = nil
+        shows += 1
         nextRequest()
         correcting?.cancel()
-        let waits = window.exists && (!window.isVisible || staged != nil)
+        let waits = window.exists && !displays.hasNone && (!window.isVisible || staged != nil)
         dropStaged()
         if let item { history.begin(item) } else { history.end() }
         if content.source != .video { retireVideo(after: outputLook.duration(of: .change)) }
@@ -326,36 +347,88 @@ final class PresentationManager {
         // change before.
         lastChange = liveContent.isLive && !isBlackScreen && !isFirst ? .change : .appear
         isShownFromBlack = isBlackScreen
+        correction = nil
+        pausedByBlack = false
         withAnimation(.easeInOut(duration: look(in: lastLiveKey).duration(of: lastChange))) {
+            shownLook = held(currentLook)
             liveContent = content
             isBlackScreen = false
         }
     }
 
-    /// The same slide with other words, after an edit: nothing new was shown, so
-    /// black stays, a hidden window stays hidden and the history says nothing.
-    private func replaceLive(_ content: LiveContent) {
-        guard liveContent.isLive else { return }
-        guard !isFrozen else {
-            changedWhileFrozen = content
-            return
-        }
-        var content = content
-        content.slide.shownAt = liveContent.shownAt
-        guard content != liveContent else { return }
-        lastChange = .change
-        withAnimation(.easeInOut(duration: outputLook.duration(of: .change))) { liveContent = content }
+    // MARK: Changes that people do not see yet
+
+    /// The live slide has other words now, or its look was changed.
+    var isOutOfDate: Bool {
+        guard liveContent.isLive, let shownLook else { return false }
+        _ = lookRevision
+        if correction != nil { return true }
+        let key = outputProfileKey, look = currentLook, song = liveContent.chordSong
+        return look.standalone(key) != shownLook.payload.standalone(key)
+            || (key == "bible" && showsInterlinear != shownLook.showsInterlinear && look.standalone(key)?.options.interlinearModeRaw != "off")
+            || (!song.isEmpty && chordSetting(for: song) != shownLook.chords[song] ?? ChordSetting())
     }
 
-    func replaceLiveText(with text: String) {
-        var content = liveContent
-        content.slide.mainText = text
-        replaceLive(content)
+    /// The live slide as it is now, without showing it again: nothing new was
+    /// shown, so black stays, a hidden window stays hidden and the history says
+    /// nothing.
+    func updateScreen() {
+        guard liveContent.isLive else { return }
+        var content = correction ?? liveContent
+        correction = nil
+        if case .bible(_, let words?) = content.source { content.slide.mainText = words.text(bibleMultiVerse) }
+        content.slide.shownAt = liveContent.shownAt
+        content.cue = liveContent.cue
+        lastChange = .change
+        withAnimation(.easeInOut(duration: outputLook.duration(of: .change))) {
+            shownLook = held(currentLook)
+            liveContent = content
+        }
+    }
+
+    /// The live slide was corrected: it waits for `updateScreen()`, or for the
+    /// next slide. Under black nobody sees the words change: pressed to hide a
+    /// mistake, black gave way to the mistake.
+    private func correct(_ content: LiveContent) {
+        var content = content
+        content.slide.shownAt = liveContent.shownAt
+        content.cue = liveContent.cue
+        if isBlackScreen, !isFrozen {
+            correction = nil
+            liveContent = content
+        } else {
+            correction = content == liveContent ? nil : content
+        }
     }
 
     // MARK: Black, freeze, clear
 
     func toggleBlack() { setBlack(!isBlackScreen) }
+
+    /// What was taken off by `clearOutput`: it can be put back, and what comes
+    /// next is counted from it.
+    private(set) var hidden: LiveContent?
+
+    func forgetHidden() { hidden = nil }
+
+    /// Goes up with every slide that is shown.
+    private(set) var shows = 0
+
+    /// Puts back what was taken off, as it was. False: there is nothing, or it is
+    /// a video, which has to be played again.
+    @discardableResult
+    func showHidden() -> Bool {
+        guard let hidden, hidden.source != .video, !isFrozen else { return false }
+        cueBeingShown = hidden.cue
+        defer { cueBeingShown = nil }
+        // Its words are still being corrected: they take live data from the
+        // internet. Ended by this, the mistake came back, and nothing said so.
+        let correcting = correcting
+        self.correcting = nil
+        put(hidden, history: nil)
+        self.correcting = correcting
+        return true
+    }
 
     func setBlack(_ isBlack: Bool) {
         guard isBlack != isBlackScreen else { return }
@@ -365,12 +438,22 @@ final class PresentationManager {
             mountStaged()
             isShownFromBlack = false
             isBlackScreen = true
+            silence()
             showWindow()
         } else {
             isShownFromBlack = false
             isBlackScreen = false
+            if pausedByBlack, liveContent.source == .video { videoService?.play() }
+            pausedByBlack = false
             settle()
         }
+    }
+
+    /// What is not seen is not heard either. It goes on when the black goes.
+    private func silence() {
+        guard liveContent.source == .video, let videoService, videoService.isPlaying else { return }
+        videoService.pause()
+        pausedByBlack = true
     }
 
     func toggleFreeze() { setFrozen(!isFrozen) }
@@ -381,16 +464,14 @@ final class PresentationManager {
         guard freezes != isFrozen else { return }
         if freezes {
             mountStaged()
-            frozenLook = held(currentLook)
-        } else {
-            frozenLook = nil
-            if let changedWhileFrozen { replaceLive(changedWhileFrozen) }
-            changedWhileFrozen = nil
-            layOutLiveVersesAgain()
+            // With nothing on it, the background is what is held.
+            if shownLook == nil { shownLook = held(currentLook) }
         }
+        shownLook?.framings = freezes ? framings : nil
+        isFrozen = freezes
+        if !freezes, !liveContent.isLive { shownLook = nil }
     }
-    /// The live song was edited meanwhile.
-    @ObservationIgnored private var changedWhileFrozen: LiveContent?
+    @ObservationIgnored private var pausedByBlack = false
     @ObservationIgnored private var correcting: Task<Void, Never>?
 
     /// Takes everything off the output, black and freeze included. `thenBlack`:
@@ -399,7 +480,11 @@ final class PresentationManager {
         nextRequest()
         dropStaged()
         history.endSession()
-        changedWhileFrozen = nil
+        // With the words it has now: what was hidden to correct it came back
+        // with the mistake.
+        if liveContent.isLive { hidden = correction ?? liveContent }
+        correction = nil
+        pausedByBlack = false
         // From behind black nothing is seen going.
         let isSeen = liveContent.isLive && !isBlackScreen && !thenBlack
         let duration = isSeen ? outputLook.duration(of: .clear) : 0
@@ -408,30 +493,36 @@ final class PresentationManager {
         transaction.disablesAnimations = !isSeen
         withTransaction(transaction) {
             liveContent = LiveContent()
-            frozenLook = nil
+            isFrozen = false
             isShownFromBlack = false
             isBlackScreen = thenBlack
         }
         retireVideo(after: duration)
         if thenBlack { return showWindow() }
-        displays.release()
+        displays.emptied()
         // Not before the effect has played: hidden at once it was cut off, and
         // the next slide came as a change from this one.
-        after(duration + 0.15) { $0.settle() }
+        after(duration + 0.15) {
+            if !$0.liveContent.isLive, !$0.isFrozen { $0.shownLook = nil }
+            $0.settle()
+        }
     }
 
     /// Off the screen NOW, whatever is on it, and it stays live: on a single
     /// display the output covers the app itself, and this is the way back.
     func hideOutputNow() {
         isHiddenByOperator = true
-        videoService?.pause()
         withdraw()
     }
 
-    /// What was asked for last is live, and not to be seen.
+    /// What was asked for last is live, and not to be seen or heard.
     private func withdraw() {
         nextRequest()
         mountStaged()
+        videoService?.pause()
+        // The end of black played it again, and it was heard in the room with
+        // nothing to be seen.
+        pausedByBlack = false
         putAway()
     }
 
@@ -462,10 +553,13 @@ final class PresentationManager {
     }
 
     private func showWindow() {
-        if !displays.isPlaced { place() }
-        window.show(isSeen: staged == nil)
         isHiddenByOperator = false
         if isPutAway { isPutAway = false }
+        // There is only the display the app is on: the column shows the slide,
+        // and the app is not covered by it unless that display is chosen.
+        guard !displays.hasNone else { return window.hide() }
+        if !displays.isPlaced { place() }
+        window.show(isSeen: staged == nil)
     }
 
     private func putAway() {
@@ -507,7 +601,7 @@ final class PresentationManager {
     }
 
     func displaysChanged() {
-        switch displays.update(isShowing: isShowing) {
+        switch displays.update(isShowing: isShowing, wasUsed: shows > 0) {
         case .place: if isShowing { place() } else { settle() }
         case .placeAndShow: moveToTarget()
         // A slide whose text was still being fetched came seconds later, over
@@ -534,12 +628,16 @@ final class PresentationManager {
             if case .found = prompt {
                 displays.prompt = prompt
                 displays.moveToFound()
+            } else if prompt == .lost {
+                // Not for "Show again": that is no answer to where.
+                displays.stayOnWhatIsLeft()
             }
             isHiddenByOperator = false
             moveToTarget()
         case .black:
             isShownFromBlack = false
             isBlackScreen = true
+            silence()
             // Onto another projector if there is one. On the operator's own
             // display there is nothing to black out.
             if !displays.targetIsOperators { showOnTarget() }
@@ -578,20 +676,23 @@ extension PresentationManager {
             history: .init(contentType: "song", sessionKey: key, songKey: key, songTitle: title, verseLabel: verseLabel, slideIndex: slideIndex))
     }
 
-    /// The live song was edited. The slide is found again as everywhere else: by
-    /// rules of its own the output stood on another one than the session, and →
-    /// left lines out.
-    /// `isCutAnew`: only the split changed. The place it had is kept then, or
-    /// 6 lines, 5 and 6 again went a slide back.
-    func refreshLiveSong(_ song: Song, isCutAnew: Bool = false) {
-        guard case .song(let id, let versionID) = liveContent.source, id == song.id else { return }
-        let version = versionID.flatMap { id in song.versions.first { $0.id == id } } ?? song.activeVersion
-        let slides = SongSlideCache.slides(for: song, version: version), live = liveContent.slide
-        guard let place = slides.place(of: SongSlide(label: live.subtitle, type: live.sectionType, text: live.mainText,
-                                                     index: live.slideIndex, total: live.slideCount, place: live.place)) else { return }
-        var values = SlideValues(slides[place], of: song, version: version)
-        if isCutAnew { values.place = live.place }
-        replaceLive(LiveContent(.song(id: song.id, version: version?.id), values))
+    /// The live song was edited, or is cut another way. The slide is found again
+    /// as everywhere else: by rules of its own the output stood on another one
+    /// than the session, and → left lines out.
+    func refreshLiveSong(_ song: Song) {
+        func corrected(_ content: LiveContent) -> LiveContent? {
+            guard case .song(let id, let versionID) = content.source, id == song.id else { return nil }
+            let version = versionID.flatMap { id in song.versions.first { $0.id == id } } ?? song.activeVersion
+            let slides = SongSlideCache.slides(for: song, version: version)
+            guard let place = slides.place(of: content.songSlide) else { return nil }
+            return LiveContent(.song(id: song.id, version: version?.id), SlideValues(slides[place], of: song, version: version))
+        }
+        if let live = corrected(liveContent) { correct(live) }
+        // Taken off the screen: it comes back with the words it has now.
+        if let old = hidden, var new = corrected(old) {
+            new.cue = old.cue
+            hidden = new
+        }
     }
 
     /// A file was written over these songs. The output stays as it is.
@@ -601,7 +702,8 @@ extension PresentationManager {
         }
         if isOne(liveContent) { liveContent.slide.place.forgetPart() }
         if isOne(staged?.content) { staged?.content.slide.place.forgetPart() }
-        if isOne(changedWhileFrozen) { changedWhileFrozen?.slide.place.forgetPart() }
+        if isOne(correction) { correction?.slide.place.forgetPart() }
+        if isOne(hidden) { hidden?.slide.place.forgetPart() }
     }
 
     // MARK: Slides of one's own
@@ -624,7 +726,7 @@ extension PresentationManager {
             showCustomText(text: content, title: title, subtitle: subtitle, slideIndex: slideIndex, slideCount: slideCount, slideID: slideID)
             return nil
         }
-        let mine = nextRequest()
+        let mine = nextRequest(), cue = cueBeingShown
         isResolvingSlide = true
         fillingSlide = slideID
         let task = Task { [weak self] in
@@ -633,6 +735,8 @@ extension PresentationManager {
             // Done with, also where the output was frozen meanwhile: it counted
             // as on its way for good, and a later edit of it put it on.
             nextRequest()
+            cueBeingShown = cue
+            defer { cueBeingShown = nil }
             showCustomText(text: filled.content, title: filled.title, subtitle: filled.subtitle, slideIndex: slideIndex,
                            slideCount: slideCount, slideID: slideID)
         }
@@ -640,16 +744,16 @@ extension PresentationManager {
         return task
     }
 
-    /// The text of a slide was corrected. Where that slide is live, its words
-    /// change in place, as those of a song do: nothing is shown, so a black or
-    /// hidden output stays as it is, and a frozen one has them afterwards.
+    /// The text of a slide was corrected. Where that slide is live, it waits as
+    /// a corrected song does. Taken off the screen, it comes back corrected.
     func refreshLiveSlide(_ id: UUID, title: String, subtitle: String, content: String, context: SlideTokenContext?) {
         if fillingSlide == id {
             // Still on its way, with the words it had.
             presentCustomSlide(title: title, subtitle: subtitle, content: content, slideID: id, context: context)
             return
         }
-        guard case .text(id) = liveContent.source else { return }
+        func isOne(_ content: LiveContent?) -> Bool { if case .text(id)? = content?.source { true } else { false } }
+        guard isOne(liveContent) || isOne(staged?.content) || isOne(hidden) else { return }
         // By another correction or another slide it is out of date, and not by
         // black or ⌘⎋: pressed to hide the mistake, they kept it there.
         correcting?.cancel()
@@ -659,12 +763,17 @@ extension PresentationManager {
                 let filled = await SlideTokenResolver.resolveSlide(title: title, subtitle: subtitle, content: content, context: context)
                 words = (filled.title, filled.subtitle, filled.content)
             }
-            guard let self, !Task.isCancelled, case .text(id) = liveContent.source else { return }
-            var slide = liveContent
-            slide.slide.mainText = words.content
-            slide.slide.reference = words.title
-            slide.slide.subtitle = words.subtitle
-            replaceLive(slide)
+            guard let self, !Task.isCancelled else { return }
+            func corrected(_ content: LiveContent) -> LiveContent {
+                var content = content
+                content.slide.mainText = words.content
+                content.slide.reference = words.title
+                content.slide.subtitle = words.subtitle
+                return content
+            }
+            if isOne(liveContent) { correct(corrected(liveContent)) }
+            if let waiting = staged?.content, isOne(waiting) { staged?.content = corrected(waiting) }
+            if let old = hidden, isOne(old) { hidden = corrected(old) }
         }
     }
 

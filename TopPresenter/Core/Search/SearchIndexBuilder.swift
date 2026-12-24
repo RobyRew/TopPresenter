@@ -60,7 +60,7 @@ actor SearchIndexBuilder {
         let verseDescriptor = FetchDescriptor<SongVerse>(predicate: #Predicate { $0.order == 0 })
         for v in (try? modelContext.fetch(verseDescriptor)) ?? [] {
             guard let songID = v.song?.id else { continue }
-            firstLines[songID] = String(v.text.prefix(120))
+            firstLines[songID] = SongText.opening(v.text)
         }
 
         // Version counts per song — one pass over versions.
@@ -99,7 +99,7 @@ actor SearchIndexBuilder {
         var d = FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })
         d.fetchLimit = 1
         guard let song = (try? modelContext.fetch(d))?.first else { return nil }
-        let firstLine = song.sortedVerses.first.map { String($0.text.prefix(120)) } ?? ""
+        let firstLine = song.sortedVerses.first.map { SongText.opening($0.text) } ?? ""
         return Self.project(song, firstLine: firstLine, versionCount: song.versions.count)
     }
 

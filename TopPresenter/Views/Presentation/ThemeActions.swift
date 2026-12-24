@@ -21,23 +21,39 @@ struct ThemeActionsMenu: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(LibraryTaskRunner.self) private var tasks
     let theme: PresentationManager.Theme
+    /// The presenter whose looks these are.
+    let key: String
     @Binding var dialog: ThemeDialog?
 
     var body: some View {
-        Button(String(localized: "Actualizează din aspectul curent", comment: "Context menu"), systemImage: "arrow.triangle.2.circlepath") {
-            pm.updateTheme(id: theme.id)
-            AppNotices.shared.done(String(localized: "Tema a fost actualizată", comment: "Notice"), theme.name)
+        // What the app brings along stays as it is.
+        let isOwn = !pm.isBuiltIn(theme.id)
+        if isOwn {
+            Button(String(localized: "Actualizează din aspectul curent", comment: "Context menu"), systemImage: "arrow.triangle.2.circlepath") {
+                pm.updateTheme(id: theme.id, for: key)
+                AppNotices.shared.done(String(localized: "Tema a fost actualizată", comment: "Notice"), theme.name)
+            }
+            Button(String(localized: "Redenumește…", comment: "Context menu"), systemImage: "pencil") { dialog = .rename(theme) }
+            Picker(selection: Binding(get: { theme.formatRaw }, set: { pm.setFormat($0, ofTheme: theme.id) })) {
+                Text(String(localized: "All slides", comment: "What a look is meant for")).tag("all")
+                ForEach(PresentationManager.profileKeys, id: \.self) { Text(PresentationManager.contentKeyLabel($0)).tag($0) }
+            } label: {
+                Label(String(localized: "Meant for", comment: "Menu — the kind of slides a look is for"), systemImage: "tag")
+            }
+            .pickerStyle(.menu)
         }
-        Button(String(localized: "Redenumește…", comment: "Context menu"), systemImage: "pencil") { dialog = .rename(theme) }
         Button(String(localized: "Exportă…", comment: "Context menu"), systemImage: "square.and.arrow.up") { pm.askAndExport(theme, by: tasks) }
-        Divider()
-        Button(String(localized: "Șterge", comment: "Context menu"), systemImage: "trash", role: .destructive) { dialog = .delete(theme) }
+        if isOwn {
+            Divider()
+            Button(String(localized: "Șterge", comment: "Context menu"), systemImage: "trash", role: .destructive) { dialog = .delete(theme) }
+        }
     }
 }
 
 /// What concerns no theme in particular.
 struct ThemeLibraryMenu: View {
     @Environment(PresentationManager.self) private var pm
+    let key: String
     @Binding var dialog: ThemeDialog?
     /// Where the import opens is for the place the menu is in: the main window
     /// has no room for it while the editor covers it.
@@ -50,21 +66,23 @@ struct ThemeLibraryMenu: View {
         Divider()
         Toggle(String(localized: "Câte o temă pentru fiecare prezentator", comment: "Themes menu"),
                isOn: Binding(get: { pm.usesPerPresenterThemes }, set: { pm.setUsesPerPresenterThemes($0) }))
-        if pm.hasOwnLook(pm.activeProfileKey) {
-            Button(String(localized: "\(PresentationManager.contentKeyLabel(pm.activeProfileKey)): revino la tema comună", comment: "Themes menu — presenter name first")) {
-                pm.wearCommonTheme()
+        if pm.hasOwnLook(key) {
+            Button(String(localized: "\(PresentationManager.contentKeyLabel(key)): revino la tema comună", comment: "Themes menu — presenter name first")) {
+                pm.wearCommonTheme(for: key)
             }
         }
     }
 }
 
 extension PresentationManager {
-    /// Puts a theme on the edited presenter, or on all of them.
-    func wear(_ theme: Theme) {
-        guard !applyTheme(id: theme.id) else { return }
+    /// Puts a theme on this presenter, or on all of them. Which one is said by
+    /// the card: the one that is edited may be another by now, chosen in the
+    /// window of the look or by the page of another tab.
+    func wear(_ theme: Theme, for key: String) {
+        guard !applyTheme(id: theme.id, for: key) else { return }
         AppNotices.shared.failed(
             String(localized: "Tema „\(theme.name)” nu se poate aplica aici", comment: "Notice"),
-            String(localized: "Nu are niciun aspect pentru \(Self.contentKeyLabel(activeProfileKey)).", comment: "Notice — presenter name"))
+            String(localized: "Nu are niciun aspect pentru \(Self.contentKeyLabel(key)).", comment: "Notice — presenter name"))
     }
 
     func askAndExport(_ theme: Theme, by tasks: LibraryTaskRunner) {
@@ -90,11 +108,12 @@ extension PresentationManager {
 }
 
 extension View {
-    func themeDialogs(_ dialog: Binding<ThemeDialog?>) -> some View { modifier(ThemeDialogs(dialog: dialog)) }
+    func themeDialogs(_ dialog: Binding<ThemeDialog?>, for key: String) -> some View { modifier(ThemeDialogs(key: key, dialog: dialog)) }
 }
 
 private struct ThemeDialogs: ViewModifier {
     @Environment(PresentationManager.self) private var pm
+    let key: String
     @Binding var dialog: ThemeDialog?
     @State private var name = ""
 
@@ -108,8 +127,8 @@ private struct ThemeDialogs: ViewModifier {
                 Button(String(localized: "Salvează", comment: "Save button")) { pm.saveCurrentAsTheme(named: chosenName) }
                 // Four presenters may be wearing four themes.
                 if pm.usesPerPresenterThemes {
-                    Button(String(localized: "Doar \(PresentationManager.contentKeyLabel(pm.activeProfileKey))", comment: "Save theme scope — active presenter only")) {
-                        pm.saveCurrentAsTheme(named: chosenName, onlyProfile: pm.activeProfileKey)
+                    Button(String(localized: "Doar \(PresentationManager.contentKeyLabel(key))", comment: "Save theme scope — active presenter only")) {
+                        pm.saveCurrentAsTheme(named: chosenName, onlyProfile: key)
                     }
                 }
                 Button(String(localized: "Anulează", comment: "Cancel button"), role: .cancel) {}
@@ -151,33 +170,29 @@ private struct CombineThemesSheet: View {
     @State private var picks: [String: UUID] = [:]
 
     var body: some View {
-        NavigationStack {
-            Form {
+        SheetFrame(title: String(localized: "Combină teme", comment: "Sheet title"),
+                   text: String(localized: "Se face o temă nouă. Temele alese rămân cum sunt.", comment: "Combine themes hint"), width: 460, height: 400) {
+            VStack(alignment: .leading, spacing: 6) {
                 TextField(String(localized: "Numele temei", comment: "Theme name field"), text: $name,
                           prompt: Text(String(localized: "Se alege din temele combinate", comment: "Combine themes — empty name")))
-                Section {
-                    ForEach(PresentationManager.profileKeys, id: \.self) { key in
+                    .textFieldStyle(.roundedBorder).padding(.bottom, 8)
+                ForEach(PresentationManager.profileKeys, id: \.self) { key in
+                    SettingRow(title: PresentationManager.contentKeyLabel(key)) {
                         Picker(PresentationManager.contentKeyLabel(key), selection: $picks[key]) {
                             Text(String(localized: "Aspectul de acum", comment: "Combine themes — keep the current look")).tag(UUID?.none)
                             Divider()
                             ForEach(pm.themes.filter { $0.payload.profiles[key] != nil }) { Text($0.name).tag(UUID?.some($0.id)) }
                         }
+                        .labelsHidden().frame(width: 220)
                     }
-                } footer: {
-                    Text(String(localized: "Se face o temă nouă. Temele alese rămân cum sunt.", comment: "Combine themes hint"))
-                        .font(.caption).foregroundStyle(.secondary)
                 }
+                Spacer(minLength: 0)
             }
-            .formStyle(.grouped)
-            .navigationTitle(String(localized: "Combină teme", comment: "Sheet title"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Anulează", comment: "Cancel button")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Creează", comment: "Button")) { create() }.disabled(picks.isEmpty)
-                }
-            }
+            .padding(24)
+        } buttons: {
+            Button(String(localized: "Anulează", comment: "Cancel button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
+            Button(String(localized: "Creează", comment: "Button"), action: create).buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(picks.isEmpty)
         }
-        .frame(width: 420, height: 360)
     }
 
     private func create() {

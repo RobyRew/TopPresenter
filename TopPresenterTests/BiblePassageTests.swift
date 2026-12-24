@@ -194,6 +194,11 @@ import Testing
         library.selectVerse(try verse(5))
         library.selectModule(gospel.module)
         #expect(chosen == [4])
+        // Where none was, none is: the first one was added to the service in
+        // place of the chapter.
+        library.clearVerseSelection()
+        library.selectModule(other)
+        #expect(chosen == [])
     }
 
     @Test func theTranslationOfTheLastTimeIsOpened() throws {

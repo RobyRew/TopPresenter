@@ -161,11 +161,12 @@ struct InterlinearText: View {
 
 /// A simple wrapping flow layout: lays children in reading order (from the
 /// right edge when `rightToLeft`), wrapping to the proposed width; each wrapped
-/// row is centered horizontally.
+/// row is centered horizontally, or begins at the edge.
 struct FlowLayout: Layout {
     var hSpacing: CGFloat = 8
     var vSpacing: CGFloat = 6
     var rightToLeft = false
+    var isCentered = true
 
     struct Row { var indices: [Int] = []; var width: CGFloat = 0; var height: CGFloat = 0 }
 
@@ -199,7 +200,7 @@ struct FlowLayout: Layout {
         let rs = rows(maxWidth: bounds.width, sizes: sizes)
         var y = bounds.minY
         for row in rs {
-            let inset = max(0, (bounds.width - row.width) / 2)
+            let inset = isCentered ? max(0, (bounds.width - row.width) / 2) : 0
             var x = rightToLeft ? bounds.maxX - inset : bounds.minX + inset
             for idx in row.indices {
                 let size = sizes[idx]

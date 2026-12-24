@@ -48,6 +48,7 @@ resursecrestine-songs/
 # is not.
 ExtraAssets/Themes/
 ExtraAssets/ThemesV2/
+ExtraAssets/Before */
 # Icon Composer raster exports (regenerable from the .icon / .svg)
 Logo/Icon-Exports/
 # Icon intermediates. `scripts/make_document_icons.swift` renders these .iconset

@@ -91,7 +91,6 @@ extension PresentationManager {
         profiles[key] = layout
         tell(observation(key))
         lookChanged(.layouts)
-        if key == "bible", layout.options != before.options { layOutLiveVersesAgain() }
     }
 
     /// Every layout may be another one: a theme was put on, or a step undone.

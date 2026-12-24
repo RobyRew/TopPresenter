@@ -11,8 +11,12 @@ import SwiftUI
 
 enum Corner {
     static let small: CGFloat = 6
+    /// Buttons in a page, fields, rows.
+    static let control: CGFloat = 8
+    static let slide: CGFloat = 9
     static let card: CGFloat = 10
-    static let floating: CGFloat = 14
+    static let panel: CGFloat = 12
+    static let floating: CGFloat = 18
 }
 
 enum Motion {

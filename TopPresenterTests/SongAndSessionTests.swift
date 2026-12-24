@@ -982,28 +982,29 @@ struct SessionTests {
         SessionService.append(.text(title: "Încheiere", content: "Amin"), to: schedule, context: context)
         try context.save()
 
-        let runner = SessionRunner()   // no pm wired — navigation math only
-        runner.start(schedule, context: context)
+        let cues = makeCues(context), runner = cues.runner
+        #expect(cues.next == nil)
+        cues.show(schedule)
         #expect(runner.isRunning)
         #expect(runner.itemIndex == 0)
 
-        runner.next(context: context)          // skips the missing media
+        cues.showNext()                        // skips the missing media
         #expect(runner.itemIndex == 2)
-        runner.next(context: context)          // clamped at the end
+        #expect(cues.next == nil, "the end of the service")
+        cues.showNext()
         #expect(runner.itemIndex == 2)
-        runner.previous(context: context)      // skips back over the missing one
+        cues.showPreceding()                   // skips back over the missing one
         #expect(runner.itemIndex == 0)
-        runner.previous(context: context)      // clamped at the start
+        #expect(!cues.canGoBack)
+        cues.showPreceding()
         #expect(runner.itemIndex == 0)
+        #expect(cues.pm.liveContent.mainText == "Salut")
 
-        runner.jump(toItem: 99, context: context)
-        #expect(runner.itemIndex == 2)         // clamped jump
-        runner.stop()
+        cues.endService()
         #expect(!runner.isRunning)
+        #expect(cues.pm.liveContent.isLive, "what is on the screen stays there")
     }
 
-    /// The runner's actual job — dispatching to the live output — had no coverage:
-    /// the test above deliberately leaves `pm` unwired and only checks index math.
     @Test func runnerWiredToPresentationManagerPutsTextOnTheOutput() throws {
         let context = try makeInMemoryContext()
         let schedule = SessionService.createSession(name: "Flux", context: context)
@@ -1011,20 +1012,17 @@ struct SessionTests {
         SessionService.append(.text(title: "Încheiere", content: "Amin"), to: schedule, context: context)
         try context.save()
 
-        let pm = makeTestManager()
-        let runner = SessionRunner()
-        runner.pm = pm
-
-        runner.start(schedule, context: context)
+        let cues = makeCues(context), pm = cues.pm
+        cues.show(schedule)
         #expect(pm.liveContent.mainText == "Salut")
         #expect(pm.liveContent.isLive)
         // Plain text carries no tokens, so nothing is resolved asynchronously.
         #expect(!pm.isResolvingSlide)
 
-        runner.next(context: context)
+        cues.showNext()
         #expect(pm.liveContent.mainText == "Amin")
 
-        runner.stop()
+        cues.endService()
         #expect(!pm.isResolvingSlide)
     }
 }
@@ -1188,22 +1186,5 @@ struct SessionArchiveTests {
         #expect(MediaLibrary.filter(items, kindRaw: "all", query: "inchinare").map(\.id) == [a.id, c.id])
         // Query + kind combine.
         #expect(MediaLibrary.filter(items, kindRaw: "audio", query: "închinare").map(\.id) == [c.id])
-    }
-
-    @Test @MainActor func neighborStepsAndClamps() {
-        let a = MediaItem(name: "a", filePath: "/a", mediaType: "image")
-        let b = MediaItem(name: "b", filePath: "/b", mediaType: "image")
-        let c = MediaItem(name: "c", filePath: "/c", mediaType: "image")
-        let items = [a, b, c]
-
-        #expect(MediaLibrary.neighbor(of: b, in: items, direction: +1)?.id == c.id)
-        #expect(MediaLibrary.neighbor(of: b, in: items, direction: -1)?.id == a.id)
-        // Clamped at the ends.
-        #expect(MediaLibrary.neighbor(of: c, in: items, direction: +1)?.id == c.id)
-        #expect(MediaLibrary.neighbor(of: a, in: items, direction: -1)?.id == a.id)
-        // No selection → first/last depending on direction; empty list → nil.
-        #expect(MediaLibrary.neighbor(of: nil, in: items, direction: +1)?.id == a.id)
-        #expect(MediaLibrary.neighbor(of: nil, in: items, direction: -1)?.id == c.id)
-        #expect(MediaLibrary.neighbor(of: a, in: [], direction: +1) == nil)
     }
 }

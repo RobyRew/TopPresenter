@@ -37,7 +37,7 @@ final class LibraryTaskRunner {
         // The first line says what happened, the rest names what failed.
         let lines = note.split(separator: "\n", maxSplits: 1).map(String.init)
         let title = lines.first ?? "", detail = lines.count > 1 ? lines[1] : ""
-        if failed { AppNotices.shared.failed(title, detail) } else { AppNotices.shared.done(title, detail) }
+        if failed { AppNotices.shared.failed(title, detail) } else { AppNotices.shared.done(title, detail, stays: progress.elapsed > 20) }
     }
 
     /// Identifies the import the sheet started, so it adopts only its own summary.
@@ -59,6 +59,9 @@ final class LibraryTaskRunner {
     private var current: Task<Void, Never>?
 
     var isBusy: Bool { progress.isRunning }
+
+    /// Its songs are named by their titles, which a correction changes.
+    @ObservationIgnored weak var history: HistoryStore?
 
     init(container: ModelContainer) {
         self.container = container
@@ -275,7 +278,8 @@ final class LibraryTaskRunner {
                     onFraction: { [weak self] in self?.progress.setItemFraction($0) },
                     isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
                 )
-                let result = outcome.songs + outcome.bibles == 0 ? String(localized: "No old letters found.", comment: "Result of correcting letters")
+                history?.rename(outcome.renamed)
+                let result = outcome.songs + outcome.bibles == 0 ? String(localized: "Nothing to correct was found.", comment: "Result of correcting letters")
                     : String(localized: "Corrected: \(outcome.songs) songs, \(outcome.bibles) Bibles.", comment: "Result of correcting letters")
                 say(outcome.wasCancelled ? String(localized: "Cancelled — \(result)", comment: "Import summary when stopped part-way") : result)
             } catch {

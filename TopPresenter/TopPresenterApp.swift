@@ -26,6 +26,8 @@ struct TopPresenterApp: App {
     @State private var songPriority = SongPriorityStore.shared
     /// THE session runner — one live output ⇒ one running session, app-global.
     @State private var sessionRunner: SessionRunner
+    /// What comes next: one output, one next.
+    @State private var cues: Cues
     /// Search/browse backbone: off-main-built projections + token index for the
     /// whole library (30-60k songs stay instant). App-global.
     @State private var searchIndex = SearchIndex()
@@ -59,11 +61,17 @@ struct TopPresenterApp: App {
         _historyStore = State(initialValue: history)
         _presentationManager = State(initialValue: pm)
         _sessionRunner = State(initialValue: runner)
-        commandRouter = PresentationCommandRouter(pm: pm)
+        let cues = Cues(pm: pm, runner: runner, video: video, audio: audio, context: Self.container.mainContext)
+        cues.startWatching()
+        _cues = State(initialValue: cues)
+        commandRouter = PresentationCommandRouter(pm: pm, cues: cues)
         // Before anything can change it: the language this process actually
         // launched under is what decides whether a restart is still owed.
         AppLanguage.captureLaunchState()
-        _libraryTasks = State(initialValue: LibraryTaskRunner(container: Self.container))
+        SavedSidebar.dropNarrow()
+        let tasks = LibraryTaskRunner(container: Self.container)
+        tasks.history = history
+        _libraryTasks = State(initialValue: tasks)
     }
 
     var sharedModelContainer: ModelContainer { Self.container }
@@ -100,16 +108,13 @@ struct TopPresenterApp: App {
                 .environment(pinStore)
                 .environment(songPriority)
                 .environment(sessionRunner)
+                .environment(cues)
                 .environment(searchIndex)
                 .environment(libraryTasks)
                 .environmentObject(updateController)
                 .frame(minWidth: 1100, minHeight: 700)
-                // A file opened from Finder goes to a window that is already
-                // open. Without this SwiftUI answered every open event with a
-                // NEW main window — one more per file — and by the time the
-                // router posted the files the new, still-empty window was key
-                // and nothing was listening in it: no import sheet, nothing
-                // imported.
+                // For what `OpenFileRouter` does not take before SwiftUI sees it:
+                // to a window that is open, not to a new one.
                 .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
                 .task {
                     searchIndex.configure(container: sharedModelContainer, history: historyStore)
@@ -123,7 +128,6 @@ struct TopPresenterApp: App {
         .commands {
             FileCommands()
             ViewCommands()
-            SettingsCommands()
             PresentationCommands()
             UpdaterCommands(updater: updateController)
             HelpCommands()
@@ -145,9 +149,52 @@ struct TopPresenterApp: App {
         // re-opens it itself, and a restored duplicate caused overlapping outputs.
         .restorationBehavior(.disabled)
 
-        // Presentation history AND Settings live IN the main window (sidebar ▸
-        // History / Settings) — no separate windows. ⌘, is a replaced
-        // .appSettings command (SettingsCommands) that navigates the KEY tab.
+        WindowGroup(id: WindowIdentifiers.songEditor, for: SongEditRequest.self) { $request in
+            if let request {
+                SongEditorWindow(request: request)
+                    .environment(presentationManager)
+                    .environment(videoPlayerService)
+                    .environment(searchIndex)
+                    .windowGrounds()
+            }
+        }
+        .modelContainer(sharedModelContainer)
+        .handlesExternalEvents(matching: [])
+        .windowToolbarStyle(.unified)
+        .defaultSize(width: 1180, height: 780)
+        // What was typed in it is not kept over a restart.
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        // The look editor, one: looks belong to the app, not to a window.
+        Window(String(localized: "Look", comment: "Heading — how slides look, for all of them"), id: WindowIdentifiers.lookEditor) {
+            LookEditor()
+                .environment(presentationManager)
+                .environment(audioPlayerManager)
+                .environment(videoPlayerService)
+                .environment(searchIndex)
+                .environment(libraryTasks)
+                .environment(cues)
+                .windowGrounds()
+        }
+        .modelContainer(sharedModelContainer)
+        .handlesExternalEvents(matching: [])
+        .defaultSize(width: 1280, height: 800)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        Settings {
+            SettingsWindow()
+                .environment(presentationManager)
+                .environment(historyStore)
+                .environment(songPriority)
+                .environment(searchIndex)
+                .environment(libraryTasks)
+                .environment(cues)
+                .environmentObject(updateController)
+                .windowGrounds()
+        }
+        .modelContainer(sharedModelContainer)
     }
 }
 
@@ -158,11 +205,14 @@ struct MainWindowRoot: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(PresentationManager.self) private var presentationManager
     @Environment(SessionRunner.self) private var sessionRunner
+    @Environment(Cues.self) private var cues
     @State private var appState = AppState()
     @State private var libraryManager = LibraryManager()
 
-    /// Shown once, when the library had to be recovered on launch.
+    /// Shown once, when the library had to be recovered on launch: by the first
+    /// window, and not by every other one that is opened later.
     @State private var recoveryToShow: StoreRecovery.Result?
+    private static var recoveryWasShown = false
 
     var body: some View {
         MainControlView()
@@ -174,7 +224,9 @@ struct MainWindowRoot: View {
             // deleting is that they can be told where it went.
             .task {
                 let result = TopPresenterApp.storeOutcome.result
-                if !result.isClean { recoveryToShow = result }
+                guard !result.isClean, !Self.recoveryWasShown else { return }
+                Self.recoveryWasShown = true
+                recoveryToShow = result
             }
             .alert(recoveryToShow?.title ?? "",
                    isPresented: Binding(get: { recoveryToShow != nil },
@@ -192,11 +244,7 @@ struct MainWindowRoot: View {
             } message: { result in
                 Text(result.message)
             }
-            // App-wide accent: native controls (pickers, toggles, list
-            // selection) follow the chosen accent; custom views read the
-            // same value via the global `appAccent`. On „Sistem” the tint is
-            // NIL — inheriting the real macOS accent (see AccentStore.tintOverride).
-            .tint(AccentStore.shared.tintOverride)
+            .windowGrounds()
             // A Bible replaced or deleted by a background job, or a song deleted
             // from another window, left this window's selection pointing at a
             // row that no longer exists — and the next read of it faulted a
@@ -219,6 +267,7 @@ struct MainWindowRoot: View {
                 let songs = note.userInfo?["songs"] as? Set<UUID> ?? []
                 presentationManager.songsWereReplaced(songs)
                 sessionRunner.songsWereReplaced(songs)
+                cues.songsWereReplaced(songs)
             }
             .onReceive(NotificationCenter.default.publisher(for: .libraryWillDelete)) { note in
                 if let rows = note.userInfo?["rows"] as? DoomedRows { letGo(of: rows) }
@@ -275,11 +324,6 @@ struct MainWindowRoot: View {
             let id = schedule.id
             let d = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.id == id })
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSchedule = nil }
-        }
-        if let item = libraryManager.selectedMediaItem {
-            let id = item.id
-            let d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
-            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedMediaItem = nil }
         }
     }
 

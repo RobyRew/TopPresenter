@@ -36,7 +36,7 @@ struct BoxColorSwatch: View {
         .help(String(localized: "Schimbă culoarea casetei (doar în editor)", comment: "Tooltip"))
         .popover(isPresented: $showsPicker, arrowEdge: .bottom) {
             VStack(spacing: 10) {
-                ColorPicker(
+                ColorWell(
                     String(localized: "Culoarea casetei", comment: "Color picker label"),
                     selection: Binding(
                         get: { boxColor(for: identity, pm: pm) },

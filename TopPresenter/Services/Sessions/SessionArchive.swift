@@ -222,12 +222,14 @@ enum SessionArchiveService {
             ? String(localized: "Sesiune importată", comment: "Default imported session name")
             : archive.name
         let schedule: ServiceSchedule
+        // Those of the session that is replaced, until they are found again.
+        var old: [ScheduleItem] = []
         if let target = replacing {
-            // Same session, new running order: its items are rewritten in
-            // place, so it keeps its id and its place in the list.
-            let old = target.items
-            target.items.removeAll()
-            for item in old { context.delete(item) }
+            // Same session, new running order: it keeps its id and its place in
+            // the list, and so does every item that is still in it. The service
+            // may be running: made anew, all of them were others, and it went on
+            // from the number of the item it had been at.
+            old = target.sortedItems
             target.name = name
             target.date = date
             target.notes = archive.notes
@@ -251,9 +253,11 @@ enum SessionArchiveService {
         var unresolved: [String] = []
 
         for (position, archived) in ordered.enumerated() {
-            let item = ScheduleItem(title: archived.title, itemType: archived.itemType,
-                                    content: archived.content, subtitle: archived.subtitle,
-                                    order: position)
+            let kept = old.firstIndex { $0.itemType == archived.itemType && $0.title == archived.title && $0.subtitle == archived.subtitle }
+                ?? old.firstIndex { $0.itemType == archived.itemType && $0.title == archived.title }
+            let item = kept.map { old.remove(at: $0) } ?? ScheduleItem(title: archived.title, itemType: archived.itemType, content: archived.content,
+                                                                       subtitle: archived.subtitle, order: position)
+            (item.content, item.subtitle, item.order) = (archived.content, archived.subtitle, position)
             var payload = archived.payload
 
             // Re-link media to THIS library: exact id, else name match.
@@ -271,9 +275,12 @@ enum SessionArchiveService {
             }
 
             item.payloadJSON = payload.encodedJSON()
+            guard kept == nil else { continue }
             item.schedule = schedule
             context.insert(item)
         }
+        if !old.isEmpty { schedule.items.removeAll { item in old.contains { $0.id == item.id } } }
+        for item in old { context.delete(item) }
 
         // Maintain the cache, or the next file in the batch compares against a
         // library that predates this session and imports it a second time. The

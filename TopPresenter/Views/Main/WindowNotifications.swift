@@ -76,9 +76,20 @@ private struct KeyWindowNotificationModifier: ViewModifier {
         content
             .background(WindowReader(window: $window))
             .onReceive(NotificationCenter.default.publisher(for: name)) { notification in
-                guard isKey else { return }
+                guard isKey || comesForward() else { return }
                 action(notification)
             }
+    }
+
+    /// Settings, an editor or nothing is in front: the main window that is the
+    /// next one behind answers, in front of them. The commands stood in the menu
+    /// and nobody heard them.
+    private func comesForward() -> Bool {
+        guard let window, NSApp.modalWindow == nil, MainWindows.key == nil, MainWindows.front === window else { return false }
+        window.makeKeyAndOrderFront(nil)
+        // With a sheet on it, it comes to the front and that is all: ⌘I put an
+        // empty import in place of the one whose files were chosen.
+        return underSheet || window.attachedSheet == nil
     }
 
     private var isKey: Bool {
@@ -92,6 +103,22 @@ private struct KeyWindowNotificationModifier: ViewModifier {
     }
 }
 
+/// The windows with the library, among all of the app.
+@MainActor
+enum MainWindows {
+    static func isOne(_ window: NSWindow?) -> Bool { window?.identifier?.rawValue.hasPrefix(WindowIdentifiers.main) == true }
+
+    /// The one that is in front, itself or with a sheet or a popover on it.
+    static var key: NSWindow? {
+        guard let key = NSApp.keyWindow else { return nil }
+        return [key, key.sheetParent, key.parent].compactMap { $0 }.first(where: isOne)
+    }
+
+    static var front: NSWindow? {
+        NSApp.orderedWindows.first { isOne($0) && $0.isVisible } ?? NSApp.windows.first { isOne($0) && $0.isMiniaturized }
+    }
+}
+
 // MARK: - Presentation Command Router
 
 /// Handles output-wide menu commands exactly once. These act on the shared
@@ -101,7 +128,7 @@ private struct KeyWindowNotificationModifier: ViewModifier {
 final class PresentationCommandRouter {
     private var tokens: [any NSObjectProtocol] = []
 
-    init(pm: PresentationManager) {
+    init(pm: PresentationManager, cues: Cues) {
         let center = NotificationCenter.default
         func on(_ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { _ in
@@ -113,11 +140,44 @@ final class PresentationCommandRouter {
 
         on(.toggleBlackScreen) { pm.toggleBlack() }
         on(.toggleFreeze) { pm.toggleFreeze() }
-        on(.clearOutput) { pm.clearOutput() }
+        on(.clearOutput) {
+            // The menu has Escape before the window in front. Pressed to close
+            // the settings, a popover or the search, or to empty a field, it took
+            // the words off the projector.
+            if let event = NSApp.currentEvent, event.type == .keyDown, let key = NSApp.keyWindow, Self.takesEscape(key) {
+                key.sendEvent(event)
+            } else {
+                cues.toggleHidden()
+            }
+        }
+        on(.endService) { cues.endService() }
+        on(.startPresentation) {
+            guard pm.window.exists else { return }
+            guard !pm.displays.hasNone || pm.displays.prompt != nil else {
+                pm.answer(.move)
+                return AppNotices.shared.done(String(localized: "No second screen is connected", comment: "Notice — the output has no display"),
+                                              String(localized: "To use this one, choose it in the menu “Room” above the picture.", comment: "Notice"))
+            }
+            pm.answer(.move)
+        }
+        // With the last main window closed there is none to come forward.
+        for name in [Notification.Name.importFiles, .exportBible, .showKeyboardShortcuts, .openModule, .libraryAction, .quickSearch, .focusSearch] {
+            tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
+                nonisolated(unsafe) let note = note
+                MainActor.assumeIsolated {
+                    if MainWindows.front == nil, note.userInfo?["again"] == nil { OpenFileRouter.openWindow(for: note) }
+                }
+            })
+        }
         on(.hideOutput) { pm.hideOutputNow() }
         on(.increaseFontSize) { pm.stepMainTextSize(by: 2) }
         on(.decreaseFontSize) { pm.stepMainTextSize(by: -2) }
         on(.resetFontSize) { pm.stepMainTextSize(by: nil) }
+    }
+
+    private static func takesEscape(_ window: NSWindow) -> Bool {
+        let isOurs = MainWindows.isOne(window) || window.identifier?.rawValue.hasPrefix(WindowIdentifiers.presentation) == true
+        return !isOurs || (window.firstResponder as? NSText)?.isEditable == true
     }
 
     // isolated deinit (SE-0371): main-actor teardown may read the isolated tokens.

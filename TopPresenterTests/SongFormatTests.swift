@@ -120,6 +120,30 @@ struct PlainTextFormatTests {
         let result = PlainTextSongImporter.parse(content: "Unu\n   \nDoi", fallbackTitle: "x")
         #expect(result.versions.first?.sections.count == 2)
     }
+
+    /// The number of a verse, or the name of a part, before its first chords.
+    @Test func chordsBehindTheNameOfAPartAreChords() throws {
+        let text = "1. G       D\nPrimul rând nou\nși încă unul\n\nRefren: C  G\nCântăm și azi\n\n2. Em      Am\n   Al doilea rând"
+        let sections = try #require(PlainTextSongImporter.parse(content: text, fallbackTitle: "x").versions.first?.sections)
+        #expect(sections.map(\.type) == ["verse", "chorus", "verse"])
+        #expect(sections.map { $0.lines.map(\.text) } == [["Primul rând nou", "și încă unul"], ["Cântăm și azi"], ["Al doilea rând"]])
+        #expect(sections.map { $0.lines[0].chords } == [
+            [SongChord(sym: "G", pos: 3), SongChord(sym: "D", pos: 11)], [SongChord(sym: "C", pos: 8), SongChord(sym: "G", pos: 11)],
+            [SongChord(sym: "Em", pos: 0), SongChord(sym: "Am", pos: 8)],
+        ])
+        // Words that happen to be letters stay words.
+        #expect(PlainTextSongImporter.parse(content: "1. A venit\n2. E bun", fallbackTitle: "x").versions.first?.sections.first?.lines.first?.text == "A venit")
+    }
+
+    /// Written once, and sung after every verse.
+    @Test func theChorusOfASongSheet() {
+        func order(_ text: String) -> [String] { PlainTextSongImporter.parse(content: text, fallbackTitle: "x").versions.first?.arrangement ?? [] }
+        #expect(order("1. Unu\n\nR: Cor\n\n2. Doi\n\n3. Trei") == ["v1", "c", "v2", "c", "v3", "c"])
+        #expect(order("Refren:\nCântăm\n\n1. Unu\n\n2. Doi") == ["c", "v1", "c", "v2", "c"])
+        #expect(order("1. Unu\n\nR: Cor\n\n2. Doi\n\nR.\n\n3. Trei") == ["v1", "c", "v2", "c", "v3"], "the file gives the order")
+        #expect(order("1. Unu\n\n2. Doi\n\nR: Cor\n\n3. Trei").isEmpty)
+        #expect(order("1. Unu\n\nR: Cor").isEmpty)
+    }
 }
 
 @Suite("OpenLyrics — slides, part letters, chords")

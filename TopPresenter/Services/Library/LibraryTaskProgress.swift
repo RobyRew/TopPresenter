@@ -166,6 +166,11 @@ final class LibraryTaskProgress {
         return max(mean * remaining, 0)
     }
 
+    /// Before anything starts, from what is about to be read. Rough, and said
+    /// to be where it is shown: a large file is read at about 8 MB a second, and
+    /// each song costs its own write and its place in the search.
+    static func estimate(bytes: Int, songs: Int) -> TimeInterval { Double(bytes) / (8 * 1024 * 1024) + Double(songs) * 0.006 }
+
     // MARK: - Formatting
 
     static func formatted(_ interval: TimeInterval) -> String {

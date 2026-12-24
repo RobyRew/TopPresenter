@@ -7,89 +7,82 @@
 
 import SwiftUI
 
-/// Settings live in the main window, as History does. The advanced page exists
-/// only after ten clicks on the Settings row of the sidebar and goes when the
-/// operator leaves Settings.
-struct SettingsContentView: View {
-    @Environment(AppState.self) private var appState
+/// The settings of the app, in the window macOS has for them. How slides look
+/// is in the look editor, how they are cut beside the slides, and the screen in
+/// the menu of the output.
+struct SettingsWindow: View {
     @State private var page = SettingsPage.interface
-
-    private var pages: [(title: String, pages: [SettingsPage])] {
-        [(String(localized: "Aplicație", comment: "Settings group"), [.interface, .projection, .updates]),
-         (String(localized: "Conținut", comment: "Settings group"), [.bible, .songs, .importExport])]
-            + (appState.advancedSettingsUnlocked ? [(String(localized: "Avansat", comment: "Settings group"), [.advanced])] : [])
-    }
+    /// Ten quick clicks on the version number; until the window is closed.
+    @State private var showsAdvanced = false
+    @State private var place = ScrollPosition(edge: .top)
 
     var body: some View {
-        HStack(spacing: 0) {
-            List(selection: Binding(get: { page }, set: { page = $0 ?? page })) {
-                ForEach(pages, id: \.title) { group in
-                    Section(group.title) {
-                        ForEach(group.pages) { Label($0.title, systemImage: $0.systemImage).tag($0) }
-                    }
+        TabView(selection: $page) {
+            ForEach(SettingsPage.allCases.filter { $0 != .advanced || showsAdvanced }) { page in
+                Tab(page.title, systemImage: page.systemImage, value: page) {
+                    // One page, one form: title, sections, hints in the rows.
+                    Form { content(page) }.formStyle(.grouped)
+                        .scrollPosition($place)
                 }
             }
-            .listStyle(.sidebar)
-            .scrollContentBackground(.hidden)
-            .frame(width: 200)
-            Divider()
-            // One page, one form: title, sections, hints in the rows.
-            Form { page.content }
-                .formStyle(.grouped)
-                .frame(maxWidth: 720)
-                .frame(maxWidth: .infinity)
-                .id(page)
         }
-        .onChange(of: appState.advancedSettingsUnlocked) { _, unlocked in
-            if !unlocked, page == .advanced { page = .interface }
-        }
-        .onChange(of: appState.settingsTabRequest, initial: true) { _, request in
-            guard let request else { return }
-            if let wanted = SettingsPage(rawValue: request), wanted != .advanced || appState.advancedSettingsUnlocked { page = wanted }
-            appState.settingsTabRequest = nil
+        // A page that is opened later is laid out before it knows of the
+        // toolbar, and began under it: its first rows could not be seen.
+        // `defaultScrollAnchor` leaves it there.
+        .onChange(of: page) { place.scrollTo(edge: .top) }
+        .frame(width: 680)
+        .frame(minHeight: 460, idealHeight: 600, maxHeight: 900)
+        .onDisappear { showsAdvanced = false; if page == .advanced { page = .interface } }
+    }
+
+    @ViewBuilder private func content(_ page: SettingsPage) -> some View {
+        switch page {
+        case .interface: InterfaceSettings()
+        case .songs: SongsSettings()
+        case .bible: BibleSettings()
+        case .files: ImportSettings()
+        case .updates: UpdatesSettings { showsAdvanced = true; self.page = .advanced }
+        case .advanced: AdvancedSettings { showsAdvanced = false; self.page = .interface }
         }
     }
 }
 
-enum SettingsPage: String, Identifiable {
-    case interface, projection, updates, bible, songs, importExport, advanced
+enum SettingsPage: String, Identifiable, CaseIterable {
+    case interface, songs, bible, files, updates, advanced
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .interface: String(localized: "Interfață", comment: "Settings tab")
-        case .projection: String(localized: "Proiecție", comment: "Settings tab")
-        case .updates: String(localized: "Actualizări", comment: "Settings tab")
-        case .bible: String(localized: "Biblie", comment: "Settings tab")
+        case .interface: String(localized: "General", comment: "Settings section")
         case .songs: String(localized: "Cântece", comment: "Settings tab")
-        case .importExport: String(localized: "Import / Export", comment: "Settings tab")
+        case .bible: String(localized: "Biblie", comment: "Settings tab")
+        case .files: String(localized: "Files", comment: "Settings tab")
+        case .updates: String(localized: "Actualizări", comment: "Settings tab")
         case .advanced: String(localized: "Avansat", comment: "Settings tab")
         }
     }
 
     var systemImage: String {
         switch self {
-        case .interface: "paintbrush"
-        case .projection: "tv"
-        case .updates: "arrow.triangle.2.circlepath"
-        case .bible: "book.closed"
+        case .interface: "gearshape"
         case .songs: "music.note.list"
-        case .importExport: "square.and.arrow.down"
+        case .bible: "book"
+        case .files: "doc"
+        case .updates: "arrow.triangle.2.circlepath"
         case .advanced: "wrench.and.screwdriver"
         }
     }
+}
 
-    @ViewBuilder var content: some View {
-        switch self {
-        case .interface: InterfaceSettings()
-        case .projection: ProjectionSettings()
-        case .updates: UpdatesSettings()
-        case .bible: BibleSettings()
-        case .songs: SongsSettings()
-        case .importExport: ImportSettings()
-        case .advanced: AdvancedSettings()
-        }
+/// Under a section, what is to be said about all of it.
+struct SettingsNote: View {
+    let text: String
+
+    init(_ text: String) { self.text = text }
+
+    var body: some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

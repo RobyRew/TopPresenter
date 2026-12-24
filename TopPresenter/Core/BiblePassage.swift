@@ -36,6 +36,9 @@ struct BiblePassage {
     /// congregation reads.
     var reference: String { "\(book.presentationName) \(chapter.chapterNumber):\(numbers.text)" }
 
+    /// The same in the language of the app, for the operator.
+    var localizedReference: String { BibleBookLocalization.localizedReference(reference) }
+
     /// There is a verse, so there is a number.
     var numbers: VerseNumbers { VerseNumbers(verses.map(\.numbers))! }
 

@@ -16,6 +16,14 @@ import Foundation
 import Synchronization
 
 nonisolated enum SongOrdering {
+    /// A title without the signs before its first letter: “- Rămâi cu noi” and
+    /// „Isus e viu” stood before A, among the numbers.
+    static func sortable(_ title: String) -> String {
+        guard let first = title.utf8.first else { return title }
+        if (first >= 0x30 && first <= 0x39) || (first | 0x20 >= 0x61 && first | 0x20 <= 0x7A) { return title }
+        let words = title.drop { !$0.isLetter && !$0.isNumber }
+        return words.isEmpty || words.startIndex == title.startIndex ? title : String(words)
+    }
 
     /// The strict total order for `key`. The entry index is the final
     /// tie-break, which makes it identical to a STABLE sort of `0..<n`; that
@@ -25,7 +33,7 @@ nonisolated enum SongOrdering {
         let x = songs[Int(a)], y = songs[Int(b)]
         switch key {
         case .title:
-            let c = x.title.localizedStandardCompare(y.title)
+            let c = sortable(x.title).localizedStandardCompare(sortable(y.title))
             if c != .orderedSame { return c == .orderedAscending }
         case .author:
             let c = x.author.localizedStandardCompare(y.author)
@@ -37,7 +45,7 @@ nonisolated enum SongOrdering {
         case .language:
             let c = x.language.localizedStandardCompare(y.language)
             if c != .orderedSame { return c == .orderedAscending }
-            let t = x.title.localizedStandardCompare(y.title)
+            let t = sortable(x.title).localizedStandardCompare(sortable(y.title))
             if t != .orderedSame { return t == .orderedAscending }
         case .recent:
             if x.modifiedDate != y.modifiedDate { return x.modifiedDate > y.modifiedDate }
@@ -66,10 +74,10 @@ nonisolated enum SongOrdering {
         }
         let rough: [String] = songs.map { song in
             switch key {
-            case .title: song.foldedTitle
+            case .title: sortable(song.foldedTitle)
             case .author: searchFold(song.author)
             case .songbook: song.songbookName.isEmpty ? "\u{10FFFF}" : searchFold(song.songbookName)
-            case .language: searchFold(song.language) + "\u{1}" + song.foldedTitle
+            case .language: searchFold(song.language) + "\u{1}" + sortable(song.foldedTitle)
             case .recent: ""
             }
         }

@@ -175,6 +175,18 @@ struct SongOrderingPresortTests {
             #expect(SongOrdering.order(for: key, songs: songs) == single, "\(key)")
         }
     }
+
+    /// „Isus e viu” belongs with the I and “- Rămâi cu noi” with the R, not
+    /// before the A among the numbers.
+    @Test func signsBeforeATitleDoNotCount() {
+        let songs = ["Zori", "- Rămâi cu noi", "„Isus e viu”", "(Glorious Ruins)", "2 inimi", "Acolo", "…"].map { entry($0) }
+        #expect(SongOrdering.order(for: .title, songs: songs).map { songs[Int($0)].title }.filter { $0 != "…" }
+                == ["2 inimi", "Acolo", "(Glorious Ruins)", "„Isus e viu”", "- Rămâi cu noi", "Zori"])
+        #expect(SongOrdering.sortable("…") == "…")
+        #expect(SongOrdering.sortable("Țara") == "Țara")
+        #expect(SongSweep.initialLetter("„Isus e viu”") == "I")
+        #expect(SongSweep.initialLetter("- Ăsta e harul") == "A")
+    }
 }
 
 // MARK: - A verse index asked for before the store is known

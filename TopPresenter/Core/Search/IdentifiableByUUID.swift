@@ -20,6 +20,10 @@ extension MediaItem: IdentifiableByUUID {
     static func predicate(forID id: UUID) -> Predicate<MediaItem> { #Predicate { $0.id == id } }
 }
 
+extension PresentationSlide: IdentifiableByUUID {
+    static func predicate(forID id: UUID) -> Predicate<PresentationSlide> { #Predicate { $0.id == id } }
+}
+
 extension ServiceSchedule: IdentifiableByUUID {
     static func predicate(forID id: UUID) -> Predicate<ServiceSchedule> { #Predicate { $0.id == id } }
 }

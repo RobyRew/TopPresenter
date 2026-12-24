@@ -30,49 +30,50 @@ struct BibleExportSheet: View {
 
     var body: some View {
         let shown = shown
-        NavigationStack {
+        SheetFrame(title: String(localized: "Export Bibles", comment: "Sheet title")) {
             VStack(spacing: 0) {
-                HStack(spacing: 10) {
-                    LibrarySearchField(text: $filter, placeholder: String(localized: "Caută o traducere…", comment: "Search field"), answersFocusCommand: false)
+                HStack(spacing: 14) {
+                    FilterField(text: $filter, prompt: String(localized: "Filter translations", comment: "Search field"), answersFocusCommand: false)
                     Toggle(sources: shown.map(isChosen), isOn: \.self) { Text(String(localized: "Toate", comment: "Checkbox — every one in the list")) }
                         .toggleStyle(.checkbox).fixedSize().disabled(shown.isEmpty)
                 }
-                .padding(12)
-                Divider()
-                List(shown) { module in
-                    Toggle(isOn: isChosen(module)) {
-                        HStack(spacing: 8) {
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(module.name).lineLimit(1)
-                                Text("\(BibleLanguageNames.name(for: module.language)) · \(module.shortName)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                            }
-                            Spacer(minLength: 8)
-                            BibleScopeBadge(module: module)
-                        }
-                    }
-                    .toggleStyle(.checkbox)
-                }
-                .overlay {
-                    if modules.isEmpty {
-                        ContentUnavailableView(String(localized: "No Bible modules available. Import a module first.", comment: "Export warning"), systemImage: "books.vertical")
-                    } else if shown.isEmpty {
-                        ContentUnavailableView.search(text: filter)
-                    }
+                .padding(.horizontal, 24).padding(.vertical, 12)
+                if modules.isEmpty {
+                    EmptyStage(title: String(localized: "No Bible yet", comment: "Empty state title"),
+                               text: String(localized: "No Bible modules available. Import a module first.", comment: "Export warning"), systemImage: "book.closed")
+                } else if shown.isEmpty {
+                    NothingFound { filter = "" }
+                } else {
+                    ScrollView { LazyVStack(spacing: 0) { ForEach(shown) { row($0) } }.padding(.horizontal, 14).padding(.bottom, 12) }
                 }
             }
-            .navigationTitle(String(localized: "Export Bibles", comment: "Sheet title"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel", comment: "Button")) { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(String(localized: "Export (\(chosen.count))", comment: "Button")) {
-                        if BibleExport.ask(modules.filter { chosen.contains($0.id) }, tasks: tasks) { dismiss() }
-                    }
-                    .disabled(chosen.isEmpty)
-                }
+        } buttons: {
+            Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
+            Button(String(localized: "Export (\(chosen.count))", comment: "Button")) {
+                if BibleExport.ask(modules.filter { chosen.contains($0.id) }, tasks: tasks) { dismiss() }
             }
+            .buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            .disabled(chosen.isEmpty)
         }
-        .frame(width: 480, height: 520)
         .onAppear { if let current = library.selectedBibleModule { chosen = [current.id] } }
+    }
+
+    private func row(_ module: BibleModule) -> some View {
+        Toggle(isOn: isChosen(module)) {
+            HStack(spacing: 8) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(module.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                    Text("\(BibleLanguageNames.name(for: module.language)) · \(module.shortName)").font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text(BibleScope(module).label).font(.system(size: 11)).foregroundStyle(Palette.secondary)
+            }
+            .padding(.leading, 6)
+            .contentShape(.rect)
+        }
+        .toggleStyle(.checkbox)
+        .padding(.horizontal, 10)
+        .frame(height: 44)
     }
 
     private func isChosen(_ module: BibleModule) -> Binding<Bool> {

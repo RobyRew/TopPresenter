@@ -9,7 +9,10 @@ import SwiftUI
 import AVKit
 import Observation
 
+// Written out: `isolated deinit` needs it when a release build is read by the
+// tests, which do not share the app's default isolation.
 @Observable
+@MainActor
 final class VideoPlayerService {
     var player: AVPlayer?
     var isPlaying: Bool = false
@@ -84,12 +87,17 @@ final class VideoPlayerService {
                     self.player?.play()
                 } else {
                     self.isPlaying = false
+                    self.hasEnded = true
                 }
             }
         }
     }
 
+    /// It stands on its last picture, where "play" did nothing.
+    @ObservationIgnored private var hasEnded = false
+
     func play() {
+        if hasEnded { seek(to: 0) }
         player?.playImmediately(atRate: playbackSpeed)
         isPlaying = true
     }
@@ -103,6 +111,7 @@ final class VideoPlayerService {
         player?.pause()
         player?.seek(to: .zero)
         isPlaying = false
+        hasEnded = false
         currentTime = 0
         duration = 0
         currentFileName = ""
@@ -142,6 +151,7 @@ final class VideoPlayerService {
         let cmTime = CMTime(seconds: time, preferredTimescale: 600)
         player?.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = time
+        hasEnded = false
     }
 
     func setVolume(_ newVolume: Float) {

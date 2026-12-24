@@ -23,7 +23,7 @@ struct UniversalImportSheet: View {
     @State private var plan = ImportPlanModel()
 
     var body: some View {
-        NavigationStack {
+        VStack(spacing: 0) {
             Group {
                 switch plan.stage {
                 case .empty: ImportDropZone { urls in Task { await plan.load(urls) } }
@@ -33,10 +33,11 @@ struct UniversalImportSheet: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .motion(Motion.standard, value: plan.stage)
-            .navigationTitle(String(localized: "Import", comment: "Sheet title"))
-            .toolbar { buttons }
+            Rectangle().fill(Palette.hairline).frame(height: 1)
+            HStack(spacing: 10) { buttons }.padding(.horizontal, 24).frame(height: 64)
         }
-        .frame(width: 720, height: 560)
+        .frame(width: 760, height: 640)
+        .background(Palette.panel)
         .background(ClickOutsideDismiss { dismiss() })
         .task {
             plan.preselectedKinds = preselectedKinds
@@ -55,77 +56,110 @@ struct UniversalImportSheet: View {
 
     private var scanning: some View {
         VStack(spacing: 12) {
-            ProgressView()
-            Text(String(localized: "Looking through the selection…", comment: "Scanning state"))
+            ProgressView().controlSize(.large)
+            Text(String(localized: "Looking through the selection…", comment: "Scanning state")).font(.system(size: 17, weight: .semibold))
             Text(String(localized: "\(plan.found) files found", comment: "Scanning state"))
-                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                .font(.system(size: 13).monospacedDigit()).foregroundStyle(Palette.secondary)
                 .contentTransition(.numericText(value: Double(plan.found)))
                 .motion(Motion.quick, value: plan.found)
         }
     }
 
-    @ToolbarContentBuilder private var buttons: some ToolbarContent {
+    @ViewBuilder private var buttons: some View {
         switch plan.stage {
         case .finished:
-            ToolbarItem(placement: .confirmationAction) { Button(String(localized: "Done", comment: "Button")) { dismiss() } }
+            Button(String(localized: "Copy report", comment: "Button")) {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(plan.summary?.report ?? "", forType: .string)
+            }
+            .buttonStyle(.quiet)
+            Spacer()
+            Button(String(localized: "Done", comment: "Button")) { dismiss() }.buttonStyle(.primary).keyboardShortcut(.defaultAction).alsoEscape { dismiss() }
         case .running:
             // The work belongs to the runner, and the main window shows it.
-            ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close", comment: "Button")) { dismiss() } }
+            Text(String(localized: "It goes on when this is closed.", comment: "Import sheet, while it runs")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+            Spacer()
+            LibraryTaskStop()
+            Button(String(localized: "Close", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
         case .empty, .scanning:
-            ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel", comment: "Button")) { dismiss() } }
+            Spacer()
+            Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
         case .planning:
-            ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel", comment: "Button")) { dismiss() } }
-            ToolbarItem(placement: .confirmationAction) {
-                Button(String(localized: "Import (\(plan.selectedCount))", comment: "Button — with how many files")) {
-                    plan.run(using: tasks, presentationManager: presentationManager)
-                }
-                .disabled(!plan.canImport || tasks.isBusy)
-                .help(tasks.isBusy ? String(localized: "Another library task is still running. Try again when it finishes.", comment: "Alert message") : "")
+            Button(String(localized: "Add files…", comment: "Button"), systemImage: "plus") {
+                let more = ImportDropZone.browse()
+                if !more.isEmpty { Task { await plan.load(plan.roots + more) } }
             }
+            .buttonStyle(.quiet)
+            Spacer()
+            if let estimate = plan.estimate {
+                Label(String(localized: "about \(LibraryTaskProgress.formatted(estimate))", comment: "Import sheet — how long it will take"), systemImage: "clock")
+                    .font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary)
+                    .help(String(localized: "A rough estimate from the total size — the real time depends on the files.", comment: "Tooltip"))
+            }
+            Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
+            Button(String(localized: "Import (\(plan.selectedCount))", comment: "Button — with how many files")) {
+                plan.run(using: tasks, presentationManager: presentationManager)
+            }
+            .buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            .disabled(!plan.canImport || tasks.isBusy)
+            .help(tasks.isBusy ? String(localized: "Another library task is still running. Try again when it finishes.", comment: "Alert message") : "")
         }
+    }
+}
+
+/// The first line of the sheet: what it is about now.
+private struct ImportHeading: View {
+    let title: String
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1)
+            Text(text).font(.system(size: 13)).foregroundStyle(Palette.secondary).lineLimit(2)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
 // MARK: - Choosing
 
 private struct ImportDropZone: View {
-    let take: ([URL]) -> Void
+    let load: ([URL]) -> Void
     @State private var isTargeted = false
 
     var body: some View {
-        VStack(spacing: 16) {
-            VStack(spacing: 12) {
-                Image(systemName: isTargeted ? "tray.and.arrow.down.fill" : "tray.and.arrow.down")
-                    .font(.system(size: 40, weight: .light))
-                    .foregroundStyle(isTargeted ? appAccent : .secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                Text(isTargeted ? String(localized: "Release to add", comment: "Drop zone title, hovering")
-                                : String(localized: "Drop files or folders here", comment: "Drop zone title"))
-                    .font(.title2.weight(.medium))
-                Text(String(localized: "Subfolders are scanned, and nothing is added until you confirm.", comment: "Drop zone subtitle"))
-                    .foregroundStyle(.secondary)
-                Button(String(localized: "Choose…", comment: "Button — files or folders to import"), action: browse)
-                    .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
-                    .padding(.top, 4)
+        VStack(spacing: 18) {
+            VStack(spacing: 14) {
+                KindIcon(systemImage: "square.and.arrow.down", size: 64)
+                VStack(spacing: 6) {
+                    Text(isTargeted ? String(localized: "Release to add", comment: "Drop zone title, hovering") : String(localized: "Drop files or folders here", comment: "Drop zone title"))
+                        .font(.system(size: 20, weight: .bold))
+                    Text(String(localized: "Subfolders are scanned, and nothing is added until you confirm.", comment: "Drop zone subtitle"))
+                        .font(.system(size: 13)).foregroundStyle(Palette.secondary)
+                }
+                Button(String(localized: "Choose…", comment: "Button — files or folders to import")) { take(Self.browse()) }
+                    .buttonStyle(.primary).keyboardShortcut(.defaultAction)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(isTargeted ? AnyShapeStyle(appAccent.opacity(0.08)) : AnyShapeStyle(.quaternary.opacity(0.4)), in: shape)
-            .overlay { shape.strokeBorder(isTargeted ? AnyShapeStyle(appAccent) : AnyShapeStyle(.separator), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])) }
+            .background(isTargeted ? AnyShapeStyle(appAccent.opacity(0.1)) : AnyShapeStyle(Color.primary.opacity(0.03)), in: shape)
+            .overlay { shape.strokeBorder(isTargeted ? AnyShapeStyle(appAccent) : AnyShapeStyle(Color.primary.opacity(0.2)), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])) }
 
             // From `ImportCatalog`, so it is what the classifier accepts.
-            HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 6) {
                 ForEach(ImportKind.allCases) { kind in
                     let formats = ImportCatalog.importable.filter { $0.kind == kind }
                     if !formats.isEmpty {
-                        Label(kind.displayName, systemImage: kind.systemImage)
-                            .font(.callout).foregroundStyle(.secondary)
-                            .frame(maxWidth: .infinity)
-                            .help(formats.map { "\($0.displayName) — " + $0.fileExtensions.map { ".\($0)" }.joined(separator: " ") }.joined(separator: "\n"))
+                        HStack(spacing: 10) {
+                            Label(kind.displayName, systemImage: kind.systemImage).font(.system(size: 12, weight: .medium)).frame(width: 130, alignment: .leading)
+                            Text(formats.map(\.displayName).joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.tail)
+                        }
+                        .help(formats.map { "\($0.displayName) — " + $0.fileExtensions.map { ".\($0)" }.joined(separator: " ") }.joined(separator: "\n"))
                     }
                 }
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(16)
+        .padding(24)
         .onDrop(of: [.fileURL], isTargeted: $isTargeted) { providers in
             take(from: providers)
             return true
@@ -133,9 +167,11 @@ private struct ImportDropZone: View {
         .motion(Motion.quick, value: isTargeted)
     }
 
-    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.floating, style: .continuous) }
+    private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.panel, style: .continuous) }
 
-    private func browse() {
+    private func take(_ urls: [URL]) { if !urls.isEmpty { load(urls) } }
+
+    static func browse() -> [URL] {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.canChooseFiles = true
@@ -143,7 +179,7 @@ private struct ImportDropZone: View {
         panel.allowedContentTypes = ImportCatalog.contentTypes()
         panel.message = String(localized: "Select files or folders to import", comment: "Open panel message")
         panel.prompt = String(localized: "Add", comment: "Open panel button")
-        if panel.runModal() == .OK { take(panel.urls) }
+        return panel.runModal() == .OK ? panel.urls : []
     }
 
     /// Provider callbacks arrive on arbitrary threads, so they are collected
@@ -176,18 +212,18 @@ private struct ImportPlanView: View {
                 default: ImportOptions(plan: plan)
                 }
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
+            .padding(.horizontal, 24).padding(.top, 22).padding(.bottom, 14)
 
             if !plan.truncations.isEmpty {
                 VStack(alignment: .leading, spacing: 2) {
                     ForEach(Array(plan.truncations.enumerated()), id: \.offset) { Label($1.message, systemImage: "exclamationmark.triangle") }
                 }
-                .font(.callout)
+                .font(.system(size: 12))
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 16).padding(.vertical, 8)
-                .background(.yellow.opacity(0.12))
+                .padding(.horizontal, 24).padding(.vertical, 8)
+                .background(Palette.warningFill.opacity(0.16))
             }
-            Divider()
+            Rectangle().fill(Palette.hairline).frame(height: 1)
             // The table of the song library: a folder can hold 28 000 files.
             VirtualList(
                 count: plan.lines.count, serial: plan.linesSerial, id: { $0 },
@@ -199,10 +235,10 @@ private struct ImportPlanView: View {
                 },
                 indexOf: { $0 }, rowHeight: 38, headerHeight: 24, topSerial: plan.linesSerial
             ) { index, _ in
-                AnyView(ImportLine(plan: plan, index: index))
+                AnyView(ImportLine(plan: plan, index: index).padding(.horizontal, 14))
             }
             .overlay {
-                if plan.lines.isEmpty, !plan.filterText.isEmpty { ContentUnavailableView.search(text: plan.filterText) }
+                if plan.lines.isEmpty, !plan.filterText.isEmpty { NothingFound { plan.filterText = "" }.padding(.top, 40) }
             }
         }
     }
@@ -213,39 +249,48 @@ private struct ImportOptions: View {
     @Bindable var plan: ImportPlanModel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
-                ForEach(plan.shares) { share in
-                    GridRow {
-                        Toggle(sources: [selection(of: share, wanted: share.total), selection(of: share, wanted: 1)], isOn: \.self) {
-                            Label(share.kind.displayName, systemImage: share.kind.systemImage)
-                        }
-                        .toggleStyle(.checkbox)
-                        Text(String(localized: "\(share.selected) of \(share.total)", comment: "Import — files that are ticked, of all files of a kind"))
-                            .monospacedDigit().foregroundStyle(.secondary)
-                        if share.kind == .song {
-                            ImportCollectionPicker(name: $plan.songCollectionName)
-                        } else {
-                            Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
-                        }
-                        Picker(String(localized: "Dacă există deja:", comment: "Import — what to do with something the library has"), selection: policy(for: share.kind)) {
-                            ForEach(DuplicatePolicy.allowed(for: share.kind)) { Text($0.displayName).tag($0) }
-                        }
-                        .fixedSize()
-                        .gridColumnAlignment(.trailing)
-                        .disabled(share.selected == 0)
-                    }
+        VStack(alignment: .leading, spacing: 14) {
+            ImportHeading(title: String(localized: "Import \(plan.rows.count) files", comment: "Title of the import sheet"),
+                          text: String(localized: "What cannot be read is at the end of the list, with the reason.", comment: "Import sheet"))
+            VStack(spacing: 8) { ForEach(plan.shares) { card($0) } }
+            if plan.hasOwnFormat {
+                SettingRow(title: String(localized: "Păstrează colecția scrisă în fișier", comment: "Import option"),
+                           help: String(localized: "Cântecele exportate din TopPresenter spun din ce colecție sunt. Celelalte merg în colecția aleasă.", comment: "Tooltip")) {
+                    Toggle(String(localized: "Păstrează colecția scrisă în fișier", comment: "Import option"), isOn: $plan.keepsCollections).toggleStyle(.switch).controlSize(.small).labelsHidden()
                 }
             }
-            if plan.hasOwnFormat {
-                Toggle(String(localized: "Păstrează colecția scrisă în fișier", comment: "Import option"), isOn: $plan.keepsCollections)
-                    .toggleStyle(.checkbox)
-                    .help(String(localized: "Cântecele exportate din TopPresenter spun din ce colecție sunt. Celelalte merg în colecția aleasă.", comment: "Tooltip"))
-            }
-            if plan.rows.count > 8 {
-                LibrarySearchField(text: $plan.filterText, placeholder: String(localized: "Filter files", comment: "Filter prompt"))
-            }
+            if plan.rows.count > 8 { FilterField(text: $plan.filterText, prompt: String(localized: "Filter files", comment: "Filter prompt")) }
         }
+    }
+
+    /// One kind: whether it is taken, where to, and what happens to what the
+    /// library has already.
+    private func card(_ share: ImportPlanModel.Share) -> some View {
+        HStack(spacing: 12) {
+            KindIcon(systemImage: share.kind.systemImage, size: 32)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(share.kind.displayName).font(.system(size: 13, weight: .semibold))
+                Text(String(localized: "\(share.selected) of \(share.total)", comment: "Import — files that are ticked, of all files of a kind")).font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary)
+            }
+            Spacer(minLength: 8)
+            if share.selected > 0 {
+                if share.kind == .song {
+                    LabeledContent(String(localized: "Into", comment: "Import — the collection the songs go to")) { ImportCollectionPicker(name: $plan.songCollectionName) }
+                }
+                LabeledContent(String(localized: "Already here", comment: "Import — what to do with something the library has")) {
+                    Picker(String(localized: "Already here", comment: "Import — what to do with something the library has"), selection: policy(for: share.kind)) {
+                        ForEach(DuplicatePolicy.allowed(for: share.kind)) { Text($0.displayName).tag($0) }
+                    }
+                    .labelsHidden().fixedSize()
+                }
+            }
+            Toggle(sources: [selection(of: share, wanted: share.total), selection(of: share, wanted: 1)], isOn: \.self) { Text(share.kind.displayName) }
+                .toggleStyle(.checkbox).labelsHidden()
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 12).frame(height: 52)
+        .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
     }
 
     /// On when at least `wanted` files are ticked: with all of them and with
@@ -275,7 +320,7 @@ private struct ImportCollectionPicker: View {
             Divider()
             Text(String(localized: "Colecție nouă…", comment: "Menu")).tag(Self.new)
         }
-        .frame(maxWidth: 260)
+        .labelsHidden().frame(maxWidth: 170)
         .alert(String(localized: "Colecție nouă", comment: "Alert title"), isPresented: $isNaming) {
             TextField(String(localized: "Nume colecție", comment: "Field placeholder"), text: $newName)
             Button(String(localized: "Create", comment: "Button")) {
@@ -297,14 +342,10 @@ private struct ImportProgressStrip: View {
     @Environment(LibraryTaskRunner.self) private var tasks
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(tasks.progress.statusLine).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 12)
-                LibraryTaskTiming()
-                LibraryTaskStop()
-            }
+        VStack(alignment: .leading, spacing: 12) {
+            ImportHeading(title: String(localized: "Importing…", comment: "Title of the import sheet, while it runs"), text: tasks.progress.statusLine)
             ProgressView(value: tasks.progress.fraction)
+            LibraryTaskTiming()
         }
     }
 }
@@ -313,19 +354,14 @@ private struct ImportResultStrip: View {
     @Bindable var plan: ImportPlanModel
 
     var body: some View {
-        HStack(spacing: 10) {
-            Label(plan.summary?.headline ?? "", systemImage: plan.missed == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                .foregroundStyle(plan.missed == 0 ? AnyShapeStyle(.green) : AnyShapeStyle(.orange), AnyShapeStyle(.primary))
-                .font(.headline)
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: plan.missed == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .font(.system(size: 26)).foregroundStyle(plan.missed == 0 ? Palette.ink : Palette.warning)
+            ImportHeading(title: plan.missed == 0 ? String(localized: "Imported", comment: "Title of the import sheet, at the end")
+                          : String(localized: "\(plan.missed) files were not imported", comment: "Title of the import sheet, at the end"), text: plan.summary?.headline ?? "")
                 .textSelection(.enabled)
-            Spacer(minLength: 12)
             if plan.missed > 0 {
-                Toggle(String(localized: "Only what is missing (\(plan.missed))", comment: "Filter — files that were not imported"), isOn: $plan.showsOnlyMissed)
-                    .toggleStyle(.checkbox)
-            }
-            Button(String(localized: "Copy report", comment: "Button")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(plan.summary?.report ?? "", forType: .string)
+                FilterChip(title: String(localized: "Only these", comment: "Filter — files that were not imported"), count: plan.missed, isOn: plan.showsOnlyMissed) { plan.showsOnlyMissed.toggle() }
             }
         }
     }
@@ -355,7 +391,7 @@ private struct ImportLine: View {
 
     private func header(_ title: String, symbol: String) -> some View {
         Label(title, systemImage: symbol)
-            .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .padding(.horizontal, 8)
     }
@@ -380,9 +416,9 @@ private struct ImportLine: View {
 
     private func names(_ name: String, _ detail: String, isError: Bool = false) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(name).truncationMode(.middle)
+            Text(name).font(.system(size: 13)).truncationMode(.middle)
             if !detail.isEmpty {
-                Text(detail).font(.caption).foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(.secondary)).truncationMode(.tail)
+                Text(detail).font(.system(size: 11)).foregroundStyle(isError ? AnyShapeStyle(.red) : AnyShapeStyle(Palette.secondary)).truncationMode(.tail)
             }
         }
         .lineLimit(1)
@@ -412,7 +448,7 @@ private struct ImportStatusMark: View {
         switch status {
         case .importing: ProgressView().controlSize(.mini)
         case .success: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(.red)
+        case .failed: Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.warning)
         case .pending: Image(systemName: isChosen ? "circle" : "minus").foregroundStyle(.secondary)
         }
     }

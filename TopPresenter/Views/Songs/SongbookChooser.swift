@@ -38,9 +38,12 @@ struct SongbookChooser: View {
 struct SongbookList: View {
     @Binding var selection: String
     @Binding var isOpen: Bool
+    /// A name that is not there can be chosen, and none at all.
+    var makesNew = true
     @Environment(\.modelContext) private var modelContext
     @State private var names: [String] = []
     @State private var filter = ""
+    @State private var takesKeyboard = true
 
     private var shown: [String] {
         let needle = searchFold(filter.trimmingCharacters(in: .whitespaces))
@@ -50,16 +53,17 @@ struct SongbookList: View {
     var body: some View {
         let shown = shown, typed = filter.trimmingCharacters(in: .whitespaces)
         VStack(spacing: 0) {
-            LibrarySearchField(text: $filter, placeholder: String(localized: "Caută sau scrie o carte nouă…", comment: "Search field — songbooks"), answersFocusCommand: false)
+            FilterField(text: $filter, prompt: makesNew ? String(localized: "Caută sau scrie o carte nouă…", comment: "Search field — songbooks") : String(localized: "Filter songbooks", comment: "Search field"),
+                        answersFocusCommand: false, takesKeyboard: $takesKeyboard)
                 .padding(10)
             Divider()
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 0) {
                     // The book itself is made when the song is saved.
-                    if !typed.isEmpty, !names.contains(where: { $0.caseInsensitiveCompare(typed) == .orderedSame }) {
+                    if makesNew, !typed.isEmpty, !names.contains(where: { $0.caseInsensitiveCompare(typed) == .orderedSame }) {
                         row(typed, label: String(localized: "Carte nouă: \(typed)", comment: "Row — makes the songbook that was typed"), systemImage: "plus")
                     }
-                    if typed.isEmpty { row("", label: String(localized: "Fără carte", comment: "Option")) }
+                    if makesNew, typed.isEmpty { row("", label: String(localized: "Fără carte", comment: "Option")) }
                     ForEach(shown, id: \.self) { name in DeferredRow { row(name, label: name) } }
                 }
                 .padding(.vertical, 4)

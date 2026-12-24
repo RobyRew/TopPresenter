@@ -3,38 +3,23 @@
 //  TopPresenter
 //
 //  Puts live data into a slide: a passage, a song, the date, a web address.
+//  Nobody has to know how it is written.
 //
 
 import SwiftUI
 
-// MARK: - „Inserează date” toolbar (token wizards — no hand-written syntax)
-
 struct SlideTokenToolbar: View {
-    /// Called with the composed token text, e.g. `{{bible:Ioan 3:16}}`.
+    /// Called with the text to put in, e.g. `{{bible:Ioan 3:16}}`.
     let insert: (String) -> Void
 
-    @Environment(SearchIndex.self) private var index
-
-    @State private var showBible = false
-    @State private var showSong = false
-    @State private var showRemote = false
+    private enum Kind { case verse, song, web }
+    @State private var open: Kind?
 
     var body: some View {
         HStack(spacing: 8) {
-            Label(String(localized: "Inserează date:", comment: "Token toolbar label"), systemImage: "bolt.fill")
-                .font(.caption.weight(.semibold))
-                .foregroundStyle(appAccent)
-                .labelStyle(.titleAndIcon)
-
-            wizardButton(String(localized: "Verset", comment: "Token kind"), icon: "book.fill", flag: $showBible)
-                .popover(isPresented: $showBible, arrowEdge: .bottom) {
-                    BibleTokenWizard(insert: wrapInsert($showBible))
-                }
-            wizardButton(String(localized: "Cântec", comment: "Token kind"), icon: "music.note", flag: $showSong)
-                .popover(isPresented: $showSong, arrowEdge: .bottom) {
-                    SongTokenWizard(insert: wrapInsert($showSong))
-                }
-
+            Text(String(localized: "Inserează date:", comment: "Token toolbar label")).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
+            button(.verse, String(localized: "Verset", comment: "Token kind"), "book") { VerseTokenForm(insert: put) }
+            button(.song, String(localized: "Cântec", comment: "Token kind"), "music.note") { SongTokenForm(insert: put) }
             Menu {
                 Button(String(localized: "Data completă (duminică, 21 iulie 2026)", comment: "Date token")) { insert("{{date}}") }
                 Button(String(localized: "Data scurtă (21.07.2026)", comment: "Date token")) { insert("{{date:dd.MM.yyyy}}") }
@@ -43,226 +28,165 @@ struct SlideTokenToolbar: View {
             } label: {
                 Label(String(localized: "Dată/Oră", comment: "Token kind"), systemImage: "calendar")
             }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
+            .menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
+            button(.web, String(localized: "De pe internet", comment: "Token kind — text from a web address"), "globe") { WebTokenForm(insert: put) }
+            Spacer(minLength: 0)
+        }
+    }
 
-            wizardButton(String(localized: "API/RSS", comment: "Token kind"), icon: "antenna.radiowaves.left.and.right", flag: $showRemote)
-                .popover(isPresented: $showRemote, arrowEdge: .bottom) {
-                    RemoteTokenWizard(insert: wrapInsert($showRemote))
-                }
+    private func button(_ kind: Kind, _ title: String, _ systemImage: String, @ViewBuilder form: @escaping () -> some View) -> some View {
+        Button { open = kind } label: { Label(title, systemImage: systemImage).lineLimit(1) }
+            .buttonStyle(.smallTile)
+            .popover(isPresented: Binding(get: { open == kind }, set: { if !$0, open == kind { open = nil } }), arrowEdge: .bottom) { form() }
+    }
 
+    private func put(_ token: String) {
+        insert(token)
+        open = nil
+    }
+}
+
+/// The button at the foot of each of them.
+private struct InsertButton: View {
+    let isReady: Bool
+    let action: () -> Void
+
+    var body: some View {
+        HStack {
             Spacer()
-        }
-        .font(.caption)
-    }
-
-    private func wizardButton(_ title: String, icon: String, flag: Binding<Bool>) -> some View {
-        Button {
-            flag.wrappedValue = true
-        } label: {
-            Label(title, systemImage: icon)
-        }
-        .controlSize(.small)
-    }
-
-    private func wrapInsert(_ flag: Binding<Bool>) -> (String) -> Void {
-        { token in
-            insert(token)
-            flag.wrappedValue = false
+            Button(String(localized: "Inserează", comment: "Button"), action: action).buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(!isReady)
         }
     }
 }
 
-// MARK: Verse wizard — live parse preview over the ACTIVE translation
+/// What will be put in, or why nothing can be.
+private struct TokenResult: View {
+    let text: String
+    var body: some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(Palette.secondary).lineLimit(5).textSelection(.enabled)
+            .padding(10).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
+    }
+}
 
-private struct BibleTokenWizard: View {
+// MARK: - A passage, read from the open translation while one types
+
+private struct VerseTokenForm: View {
     let insert: (String) -> Void
-
     @Environment(SearchIndex.self) private var index
     @State private var reference = ""
     @State private var field = "text"
 
-    private var resolved: String? {
-        BibleTokenProvider.resolve(reference: reference, field: field,
-                                   books: index.books, verses: index.verses)
-    }
+    private var typed: String { reference.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Inserează un pasaj", comment: "Wizard title"))
-                .font(.headline)
-            TextField(String(localized: "Ioan 3:16-18, Psalmi 23…", comment: "Wizard placeholder"), text: $reference)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 280)
-            Picker("", selection: $field) {
+        let words = typed.isEmpty ? nil : BibleTokenProvider.resolve(reference: reference, field: field, books: index.books, verses: index.verses)
+        PopoverFrame(title: String(localized: "Inserează un pasaj", comment: "Wizard title")) {
+            TextField(String(localized: "Ioan 3:16-18, Psalmi 23…", comment: "Wizard placeholder"), text: $reference).textFieldStyle(.roundedBorder)
+            Picker(String(localized: "Câmp:", comment: "Wizard field label"), selection: $field) {
                 Text(String(localized: "Textul", comment: "Bible token field")).tag("text")
                 Text(String(localized: "Referința", comment: "Bible token field")).tag("ref")
                 Text(String(localized: "Text + referință", comment: "Bible token field")).tag("full")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            if let resolved {
-                Text(resolved)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-                    .frame(width: 280, alignment: .leading)
-            } else if !reference.trimmingCharacters(in: .whitespaces).isEmpty {
-                Text(String(localized: "Referință nerecunoscută.", comment: "Wizard note"))
-                    .font(.caption)
-                    .foregroundStyle(.tertiary)
-            }
-
-            Button(String(localized: "Inserează", comment: "Button")) {
-                let f = field == "text" ? "" : "#\(field)"
-                insert("{{bible:\(reference.trimmingCharacters(in: .whitespaces))\(f)}}")
-            }
-            .buttonStyle(.borderedProminent)
-            .controlSize(.small)
-            .disabled(resolved == nil)
+            .pickerStyle(.segmented).labelsHidden()
+            if !typed.isEmpty { TokenResult(text: words ?? String(localized: "Referință nerecunoscută.", comment: "Wizard note")) }
+            InsertButton(isReady: words != nil) { insert("{{bible:\(typed)\(field == "text" ? "" : "#\(field)")}}") }
         }
-        .padding(14)
     }
 }
 
-// MARK: Song wizard — index search + field choice
+// MARK: - A song
 
-private struct SongTokenWizard: View {
+private struct SongTokenForm: View {
     let insert: (String) -> Void
-
     @Environment(SearchIndex.self) private var index
     @State private var query = ""
     @State private var field = "first"
-
-    private var matches: [SongIndexEntry] {
-        index.searchSongs(query, limit: 8)
-    }
+    @State private var found: [SongIndexEntry] = []
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Inserează din cântec", comment: "Wizard title"))
-                .font(.headline)
-            TextField(String(localized: "Caută cântecul…", comment: "Wizard placeholder"), text: $query)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 300)
-            Picker(String(localized: "Câmp:", comment: "Wizard field label"), selection: $field) {
-                Text(String(localized: "Primul vers", comment: "Song token field")).tag("first")
-                Text(String(localized: "Titlul", comment: "Song token field")).tag("title")
-                Text(String(localized: "Autorul", comment: "Song token field")).tag("author")
-                Text(String(localized: "Cartea de cântări", comment: "Song token field")).tag("book")
-                Text(String(localized: "Numărul", comment: "Song token field")).tag("number")
-                Text(String(localized: "CCLI", comment: "Song token field")).tag("ccli")
-                Text(String(localized: "Primul slide (text)", comment: "Song token field")).tag("slide1")
+        PopoverFrame(title: String(localized: "Inserează din cântec", comment: "Wizard title"), width: 380) {
+            SettingRow(title: String(localized: "Câmp:", comment: "Wizard field label")) {
+                Picker(String(localized: "Câmp:", comment: "Wizard field label"), selection: $field) {
+                    Text(String(localized: "Primul vers", comment: "Song token field")).tag("first")
+                    Text(String(localized: "Titlul", comment: "Song token field")).tag("title")
+                    Text(String(localized: "Autorul", comment: "Song token field")).tag("author")
+                    Text(String(localized: "Cartea de cântări", comment: "Song token field")).tag("book")
+                    Text(String(localized: "Numărul", comment: "Song token field")).tag("number")
+                    Text(String(localized: "CCLI", comment: "Song token field")).tag("ccli")
+                    Text(String(localized: "Primul slide (text)", comment: "Song token field")).tag("slide1")
+                }
+                .fixedSize()
             }
-
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(matches) { entry in
-                    Button {
-                        let f = field == "first" ? "" : "#\(field)"
-                        insert("{{song:\(entry.title)\(f)}}")
-                    } label: {
-                        HStack(spacing: 6) {
-                            Image(systemName: "music.note").font(.caption2).foregroundStyle(appAccent)
-                            Text(entry.title).lineLimit(1)
-                            if !entry.author.isEmpty {
-                                Text(entry.author).foregroundStyle(.secondary).lineLimit(1)
-                            }
+            FilterField(text: $query, prompt: String(localized: "Caută cântecul…", comment: "Wizard placeholder"), answersFocusCommand: false)
+            VStack(spacing: 0) {
+                ForEach(found) { song in
+                    Button { insert("{{song:\(song.title)\(field == "first" ? "" : "#\(field)")}}") } label: {
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(song.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                            if !song.author.isEmpty { Text(song.author).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1) }
                         }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .contentShape(Rectangle())
+                        .frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+                        .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
                 }
             }
-            .font(.callout)
-            .frame(width: 300, alignment: .leading)
         }
-        .padding(14)
+        // The library is searched once for what was typed, and not each time
+        // this is drawn.
+        .task(id: query) {
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            found = query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : index.searchSongs(query, limit: 7)
+        }
     }
 }
 
-// MARK: API/RSS wizard — with an inline „Testează” fetch
+// MARK: - From a web address
 
-private struct RemoteTokenWizard: View {
+private struct WebTokenForm: View {
     let insert: (String) -> Void
-
     @State private var kind = "url"
     @State private var address = ""
     @State private var field = ""
-    @State private var testResult: String?
+    @State private var result: String?
     @State private var isTesting = false
 
-    private var token: String {
-        let f = field.trimmingCharacters(in: .whitespaces)
-        return "{{\(kind):\(address.trimmingCharacters(in: .whitespaces))\(f.isEmpty ? "" : "#\(f)")}}"
+    private var url: URL? {
+        guard let url = URL(string: address.trimmingCharacters(in: .whitespaces)), url.scheme?.hasPrefix("http") == true else { return nil }
+        return url
     }
+    private var path: String { field.trimmingCharacters(in: .whitespaces) }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text(String(localized: "Inserează din API sau RSS", comment: "Wizard title"))
-                .font(.headline)
-            Picker("", selection: $kind) {
+        PopoverFrame(title: String(localized: "Inserează din API sau RSS", comment: "Wizard title"), width: 380) {
+            Picker(String(localized: "Inserează din API sau RSS", comment: "Wizard title"), selection: $kind) {
                 Text(String(localized: "API (JSON)", comment: "Remote kind")).tag("url")
                 Text(String(localized: "RSS / Atom", comment: "Remote kind")).tag("rss")
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-
-            TextField(String(localized: "https://…", comment: "Wizard placeholder"), text: $address)
+            .pickerStyle(.segmented).labelsHidden()
+            TextField(String(localized: "https://…", comment: "Wizard placeholder"), text: $address).textFieldStyle(.roundedBorder)
+            TextField(kind == "url" ? String(localized: "Cale în JSON: items.0.title", comment: "Wizard placeholder")
+                                    : String(localized: "Câmp: 0.title / 0.description / 0.date", comment: "Wizard placeholder"), text: $field)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 320)
-            TextField(kind == "url"
-                      ? String(localized: "Cale în JSON: items.0.title", comment: "Wizard placeholder")
-                      : String(localized: "Câmp: 0.title / 0.description / 0.date", comment: "Wizard placeholder"),
-                      text: $field)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 320)
-
+            if let result { TokenResult(text: result) }
             HStack(spacing: 8) {
-                Button {
-                    runTest()
-                } label: {
-                    if isTesting {
-                        ProgressView().controlSize(.mini)
-                    } else {
-                        Label(String(localized: "Testează", comment: "Button"), systemImage: "bolt.badge.checkmark")
-                    }
-                }
-                .controlSize(.small)
-                .disabled(isTesting || URL(string: address)?.scheme?.hasPrefix("http") != true)
-
-                Button(String(localized: "Inserează", comment: "Button")) {
-                    insert(token)
-                }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.small)
-                .disabled(URL(string: address)?.scheme?.hasPrefix("http") != true)
-            }
-
-            if let testResult {
-                Text(testResult)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(4)
-                    .frame(width: 320, alignment: .leading)
-                    .textSelection(.enabled)
+                Button(String(localized: "Testează", comment: "Button"), action: test).buttonStyle(.tile).disabled(isTesting || url == nil)
+                if isTesting { ProgressView().controlSize(.small) }
+                InsertButton(isReady: url != nil) { insert("{{\(kind):\(address.trimmingCharacters(in: .whitespaces))\(path.isEmpty ? "" : "#\(path)")}}") }
             }
         }
-        .padding(14)
     }
 
-    private func runTest() {
-        guard let url = URL(string: address.trimmingCharacters(in: .whitespaces)) else { return }
-        isTesting = true
-        testResult = nil
-        let kind = kind
-        let f = field.trimmingCharacters(in: .whitespaces)
+    private func test() {
+        guard let url else { return }
+        (isTesting, result) = (true, nil)
+        let kind = kind, path = path
         Task {
-            let value: String? = kind == "url"
-                ? await RemoteContentService.shared.jsonValue(url: url, keypath: f)
-                : await RemoteContentService.shared.rssValue(url: url, field: f)
-            testResult = value ?? String(localized: "Nimic găsit — verifică URL-ul și calea.", comment: "Wizard test failure")
+            let value: String? = kind == "url" ? await RemoteContentService.shared.jsonValue(url: url, keypath: path)
+                                               : await RemoteContentService.shared.rssValue(url: url, field: path)
+            result = value ?? String(localized: "Nimic găsit — verifică URL-ul și calea.", comment: "Wizard test failure")
             isTesting = false
         }
     }

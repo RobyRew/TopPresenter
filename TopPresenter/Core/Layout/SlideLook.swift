@@ -32,13 +32,17 @@ extension PresentationManager {
         var net: Int { semitones - capo }
     }
 
-    /// A whole look that is not the current one: as it was when the output was
-    /// frozen, or as it would be with the theme the pointer rests on.
+    /// A whole look that is not the current one: as it was when what is live was
+    /// shown, or as it would be with the theme the pointer rests on.
     struct HeldLook {
         var payload: ThemePayload
         var media: [String: BackgroundMedia]
         var chords: [String: ChordSetting]
-        var framings: [URL: MediaFraming]
+        /// The Greek or Hebrew of a verse in a grid.
+        var showsInterlinear = true
+        /// Zoom and place of the pictures while the output is frozen; nil: they
+        /// follow the hand.
+        var framings: [URL: MediaFraming]?
     }
 }
 
@@ -51,6 +55,8 @@ struct SlideLook {
     private var heldLayout: PresentationManager.LayoutProfile? {
         held.map { $0.payload.profiles[key] ?? .defaultProfile(for: key) }
     }
+
+    var showsInterlinear: Bool { held?.showsInterlinear ?? pm.showsInterlinear }
 
     // MARK: Reading a part of the layout
     //

@@ -51,13 +51,15 @@ Coordinates are points from the top-left of the window's picture.
 
 | Command | Does |
 |---|---|
-| `shot` | A PNG of every visible window in `$TP_UI_WORK/ui/` (`shot-<n>-<window>.png`), one pixel per point |
+| `shot` | A PNG of every visible window in `$TP_UI_WORK/ui/` (`shot-<n>-<window>.png`), one pixel per point; `shot\t2` with two |
 | `windows` | Lists the app's windows |
 | `click\twindow\tx\ty` | Click. `dclick` double, `rclick` right, `vclick` straight to the view under the point |
 | `drag\twindow\tx1\ty1\tx2\ty2` | Drag |
 | `scroll\twindow\tx\ty\tlines` | Scroll wheel |
 | `type\twindow\ttext` | Inserts text where the cursor is (`\\n` for a line break) |
 | `key\twindow\tcombo` | `return`, `escape`, `down`, `cmd+a`, `cmd+shift+s` … |
+| `language\tde` | The language of the next start; without one, that of macOS again |
+| `toolbar\tmain` | The items of a window's toolbar, whether each is seen and how wide it is |
 | `menu\tFile>Export Bibles…` | Presses a menu bar item, by its title in the language the copy runs in; `menus` lists them |
 | `drop\tpath1\|path2` | What a drop on the window posts: the import sheet opens with these files |
 | `open\tpath1\|path2` | What Finder sends when a file is opened with the app |
@@ -65,6 +67,8 @@ Coordinates are points from the top-left of the window's picture.
 | `indextime` | Times the song catalogue as at launch; `indextime\tfull` makes it again from nothing |
 | `focus\twindow` | First responder, key window, whether the app is active |
 | `hit\twindow\tx\ty` | The chain of views under a point |
+| `size\twindow\tw\th` | Gives a window that size, the top left corner stays |
+| `appearance\tdark` | The whole app in dark, or in `light` |
 | `wait\tms`, `quit` | |
 
 `send.sh` prints how long the app took to answer each command. The command
@@ -92,7 +96,7 @@ action started.
   process). Use `drop` to feed files; exports that end in a save panel stop
   there.
 - **Showing a verse or a song opens the output window over the screen** on a
-  Mac with one display. Send `menu\tPresentation>Clear Output` when done.
+  Mac with one display. Send `menu\tPresentation>Hide text` when done.
 - `db\tcounts` counts every table and takes half a second by itself on a
   store with 1.7 million verses: a freeze recorded "during db counts" is the
   probe. Poll an import with `db\tn`.

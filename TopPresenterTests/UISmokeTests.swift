@@ -291,13 +291,14 @@ enum UIRemote {
             }
         }
         guard let code = keyCodes[name] else { return "unknown key \(name)" }
+        // A keyboard sends "K" for ⇧⌘K: with "k" the menu took it for ⌘K.
         let chars = keyCharacters[name] ?? name
         guard let window = window ?? NSApp.keyWindow else { return "no window" }
         func event(_ type: NSEvent.EventType) -> NSEvent? {
             NSEvent.keyEvent(
                 with: type, location: .zero, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
-                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)
+                characters: chars, charactersIgnoringModifiers: flags.contains(.shift) ? chars.uppercased() : chars, isARepeat: false, keyCode: code)
         }
         guard let down = event(.keyDown), let up = event(.keyUp) else { return "no event" }
         var handledBy = "first responder"
@@ -456,7 +457,7 @@ enum UIRemote {
             for w in visibleWindows {
                 let wide = w.frame.width > 1500
                 let name = "shot-\(index)-\(w.windowNumber).png"
-                if let data = png(of: w, scale: wide ? 0.5 : 1) {
+                if let data = png(of: w, scale: Double(arg(1)).map { CGFloat($0) } ?? (wide ? 0.5 : 1)) {
                     try? data.write(to: dir.appending(path: name))
                     out.append(describe(w) + (wide ? " scale=0.5" : "") + " → " + name)
                 } else {
@@ -501,6 +502,16 @@ enum UIRemote {
             window(arg(1).isEmpty ? "main" : arg(1))?.makeKeyAndOrderFront(nil)
             await settle(300)
             return "active \(NSApp.isActive) · key #\(NSApp.keyWindow?.windowNumber ?? 0)"
+        case "language":
+            // Read when the app starts: `quit` and start again.
+            if arg(1).isEmpty { UserDefaults.standard.removeObject(forKey: AppLanguage.overrideKey) } else { UserDefaults.standard.set([arg(1)], forKey: AppLanguage.overrideKey) }
+            return "from the next start: \(arg(1).isEmpty ? "the language of macOS" : arg(1))"
+        case "toolbar":
+            guard let bar = window(arg(1))?.toolbar else { return "no toolbar" }
+            return bar.items.map { item in
+                let view = item.view, frame = view.map { $0.convert($0.bounds, to: nil) } ?? .zero
+                return "\(item.itemIdentifier.rawValue) visible \(item.isVisible) x \(Int(frame.minX)) width \(Int(frame.width))"
+            }.joined(separator: "\n")
         case "menus":
             var out: [String] = []
             if let menu = NSApp.mainMenu { menuLines(menu, into: &out) }
@@ -511,7 +522,14 @@ enum UIRemote {
             return result
         case "open":
             let urls = arg(1).components(separatedBy: "|").map { URL(fileURLWithPath: $0) }
-            NSApp.delegate?.application?(NSApp, open: urls)
+            // The event itself, to this process, as Finder sends it.
+            let event = NSAppleEventDescriptor.appleEvent(withEventClass: AEEventClass(kCoreEventClass), eventID: AEEventID(kAEOpenDocuments),
+                                                          targetDescriptor: .currentProcess(), returnID: AEReturnID(kAutoGenerateReturnID),
+                                                          transactionID: AETransactionID(kAnyTransactionID))
+            let list = NSAppleEventDescriptor.list()
+            for (place, url) in urls.enumerated() { list.insert(NSAppleEventDescriptor(fileURL: url), at: place + 1) }
+            event.setParam(list, forKeyword: keyDirectObject)
+            do { try event.sendEvent(options: .noReply, timeout: 5) } catch { return "not sent: \(error.localizedDescription)" }
             await settle(500)
             return "opened \(urls.count) file(s)"
         case "drop":
@@ -542,6 +560,16 @@ enum UIRemote {
                 }
             } catch { out.append("failed: \(error)") }
             return out.joined(separator: " · ")
+        case "size":
+            guard let w = window(arg(1)) else { return "no window" }
+            var frame = w.frame
+            frame.origin.y += frame.height - number(3)
+            frame.size = CGSize(width: number(2), height: number(3))
+            w.setFrame(frame, display: true)
+            return describe(w)
+        case "appearance":
+            NSApp.appearance = NSAppearance(named: arg(1) == "dark" ? .darkAqua : .aqua)
+            return arg(1)
         case "wait":
             await settle(Int(number(1)))
             return "waited"

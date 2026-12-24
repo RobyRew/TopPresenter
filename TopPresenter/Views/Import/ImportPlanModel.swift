@@ -19,6 +19,8 @@ final class ImportPlanModel {
         let category: DroppedFileCategory
         /// The name as the filter field looks for it.
         let folded: String
+        /// How large it is.
+        var bytes = 0
         var isSelected = true
         var status: ImportFileStatus = .pending
         /// Set when this file duplicates an EARLIER file in the same batch.
@@ -106,9 +108,15 @@ final class ImportPlanModel {
 
     @ObservationIgnored private var scan: Task<Findings, Never>?
 
+    /// About how long the ticked files take; nil under half a minute.
+    private(set) var estimate: TimeInterval?
+
     /// Looks through a selection, off the main thread.
     func load(_ urls: [URL]) async {
         cancelScan()
+        // More files were added: those that were there stay as they were
+        // ticked. All of a folder came on again behind the operator's back.
+        let ticks = Dictionary(rows.map { ($0.url.standardizedFileURL, $0.isSelected) }) { first, _ in first }
         stage = .scanning
         found = 0
         roots = urls
@@ -133,6 +141,9 @@ final class ImportPlanModel {
         if !preselectedKinds.isEmpty {
             for index in rows.indices where !preselectedKinds.contains(rows[index].kind ?? .media) { rows[index].isSelected = false }
         }
+        if !ticks.isEmpty {
+            for index in rows.indices { if let tick = ticks[rows[index].url.standardizedFileURL] { rows[index].isSelected = tick } }
+        }
         count()
         arrange()
         stage = rows.isEmpty && unsupported.isEmpty ? .empty : .planning
@@ -155,7 +166,8 @@ final class ImportPlanModel {
             if file.category.kind == nil {
                 findings.unsupported.append(Unsupported(url: file.url, reason: reason(unsupported: file.url)))
             } else {
-                findings.rows.append(Row(id: file.id, url: file.url, category: file.category, folded: searchFold(file.fileName)))
+                findings.rows.append(Row(id: file.id, url: file.url, category: file.category, folded: searchFold(file.fileName),
+                                         bytes: (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0))
             }
         }
         guard !Task.isCancelled else { return findings }
@@ -227,14 +239,19 @@ final class ImportPlanModel {
     private func count() {
         var shares: [ImportKind: Share] = [:]
         hasOwnFormat = false
+        var bytes = 0
         for row in rows {
             let kind = row.kind ?? .media
             shares[kind, default: Share(kind: kind)].total += 1
             guard row.isSelected else { continue }
             shares[kind]?.selected += 1
+            // Media stays where it is and is not read.
+            if kind == .bible || kind == .song { bytes += row.bytes }
             if !hasOwnFormat, kind == .song { hasOwnFormat = row.url.pathExtension.lowercased() == TopPresenterFormat.song.fileExtension }
         }
         self.shares = ImportCoordinator.kindOrder.compactMap { shares[$0] }
+        let seconds = LibraryTaskProgress.estimate(bytes: bytes, songs: shares[.song]?.selected ?? 0)
+        estimate = seconds >= 30 ? seconds : nil
     }
 
     // MARK: Selection

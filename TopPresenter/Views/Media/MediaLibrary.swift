@@ -52,6 +52,16 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// Of several, over them.
+    var pluralLabel: String {
+        switch self {
+        case .image: String(localized: "Pictures", comment: "Media kind, plural")
+        case .video: String(localized: "Videos", comment: "Media kind, plural")
+        case .audio: String(localized: "Sounds", comment: "Media kind, plural")
+        case .document: String(localized: "PDFs", comment: "Media kind, plural")
+        }
+    }
+
     /// The kind stored with an item, in words.
     static func label(_ raw: String) -> String { (MediaKind(rawValue: raw) ?? .image).filterLabel }
 
@@ -104,17 +114,6 @@ enum MediaLibrary {
             let hay = item.name.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
             return tokens.allSatisfy { hay.contains($0) }
         }
-    }
-
-    /// The item before/after `item` in `items` (direction -1/+1), clamped to the
-    /// ends — powers the panel's prev/next stepping.
-    static func neighbor(of item: MediaItem?, in items: [MediaItem], direction: Int) -> MediaItem? {
-        guard !items.isEmpty else { return nil }
-        guard let item, let idx = items.firstIndex(where: { $0.id == item.id }) else {
-            return direction > 0 ? items.first : items.last
-        }
-        let target = min(max(idx + direction, 0), items.count - 1)
-        return items[target]
     }
 }
 

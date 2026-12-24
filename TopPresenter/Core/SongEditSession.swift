@@ -10,14 +10,26 @@ import Foundation
 import SwiftData
 
 /// What the song editor opens on.
-struct SongEditRequest: Identifiable {
-    let id = UUID()
+struct SongEditRequest: Identifiable, Codable, Hashable {
+    var id = UUID()
     /// nil: a new song, in `collection`.
     var song: UUID?
     var collection: UUID?
-    /// The arrangement and the section to start at.
+    /// The arrangement and the part to start at.
     var version: UUID?
     var section: String?
+
+    /// One window for a song: asked for again, it comes to the front.
+    static func == (one: SongEditRequest, other: SongEditRequest) -> Bool { (one.song ?? one.id) == (other.song ?? other.id) }
+    func hash(into hasher: inout Hasher) { hasher.combine(song ?? id) }
+}
+
+extension Notification.Name {
+    /// `userInfo`: "request" and "song". A new song was saved; the window that
+    /// asked for it opens it.
+    static let songWasMade = Notification.Name("songWasMade")
+    /// `userInfo`: "request". For the window that has the song open.
+    static let songEditAsked = Notification.Name("songEditAsked")
 }
 
 @Observable
@@ -43,7 +55,7 @@ final class SongEditSession {
     var failure: String?
 
     /// The song as it was when the editor opened, for the change log.
-    @ObservationIgnored private var opened = ""
+    private var opened = ""
 
     /// nil when the song is not in the library any more.
     init?(_ request: SongEditRequest, main: ModelContext) {
@@ -65,10 +77,26 @@ final class SongEditSession {
         open(at: request)
         SongFacts.fillOriginal(of: song)
         opened = snapshot() ?? ""
+        Self.sessions.append(Weak(session: self))
+    }
+
+    private struct Weak { weak var session: SongEditSession? }
+    private static var sessions: [Weak] = []
+    /// Of any window: quitting would lose what was typed.
+    static var hasUnsaved: Bool {
+        sessions.removeAll { $0.session == nil }
+        return sessions.contains { $0.session?.isChanged == true }
     }
 
     /// The sheet is gone.
-    func end() { SongEditing.end(song.id) }
+    func end() {
+        SongEditing.end(song.id)
+        Self.sessions.removeAll { $0.session === self }
+    }
+
+    /// What was typed is not wanted: the window may close.
+    func letGo() { isLetGo = true }
+    private var isLetGo = false
 
     /// Always with the same date: with the time of the moment in it no two were
     /// alike, and Done moved the date of a song nobody had changed.
@@ -106,6 +134,20 @@ final class SongEditSession {
     var hasOwnFacts: Bool { isOriginal || version?.overridesMetadata == true }
 
     var section: SongSection? { version?.sections.first { $0.id == sectionID } ?? version?.sortedSections.first }
+
+    /// Goes up when a part is asked for from the main window: the editor shows
+    /// it, also where it is the part it was at, and has the facts open.
+    private(set) var asked = 0
+
+    /// Asked for again while it is open, at another arrangement or part.
+    func go(to request: SongEditRequest) {
+        guard let version = song.versions.first(where: { $0.id == request.version }) else { return }
+        if version.id != self.version?.id { show(version) }
+        if let section = version.sections.first(where: { $0.sectionKey == request.section }) {
+            sectionID = section.id
+            asked += 1
+        }
+    }
 
     func show(_ version: SongVersion) {
         versionID = version.id
@@ -173,7 +215,7 @@ final class SongEditSession {
     // MARK: Done
 
     /// Whether leaving would throw something away.
-    var isChanged: Bool { snapshot() != opened }
+    var isChanged: Bool { !isLetGo && snapshot() != opened }
 
     /// The song as the library has it from now on; nil when it could not be
     /// stored, and `failure` says why.
@@ -186,12 +228,13 @@ final class SongEditSession {
         // Or a window would write what it still has of the old song over it.
         if main.hasChanges { main.saveOrReport() }
         do { try context.save() } catch {
-            // The sheet stays open: said again, the changes would be in the
+            // The window stays open: said again, the changes would be in the
             // log twice.
             (song.modifiedDate, song.editLog) = (date, log)
             failure = error.localizedDescription
             return nil
         }
+        opened = snapshot() ?? ""
         return main.currentSong(song.id)
     }
 

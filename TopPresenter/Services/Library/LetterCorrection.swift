@@ -11,8 +11,45 @@
 import CoreData
 import SwiftData
 
+/// What PowerPoint writes in the empty boxes of a template, and earlier versions
+/// read as a verse: "Click to edit Master title style", "Second level". The
+/// other lines of a template are taken out only where that one is: alone, an
+/// address or a sign may be meant.
+nonisolated enum TemplateText {
+    static let mark = "Click to edit Master"
+    static let levels = ["second level", "third level", "fourth level", "fifth level"]
+    /// A line of one song in the template of many files of cantaricrestine.ro.
+    private static let leftover = "O, ce valuri, de-ndurare"
+
+    static func removed<Line>(from lines: [Line], text: (Line) -> String) -> [Line] {
+        func trimmed(_ line: Line) -> String { text(line).trimmingCharacters(in: .whitespaces) }
+        guard lines.contains(where: { trimmed($0).hasPrefix(mark) }) else { return lines }
+        let left = lines.filter { line in
+            let words = trimmed(line)
+            return !words.hasPrefix(mark) && !levels.contains(words.lowercased()) && words != "*" && !(words.hasPrefix("www.") && !words.contains(" "))
+        }
+        return left.allSatisfy { [leftover, ""].contains(trimmed($0)) } ? [] : left
+    }
+
+    /// "Verse 2" is the first one when what was called "Verse 1" was a template.
+    static func renumbered(_ label: String, without gone: [String]) -> String {
+        func parts(_ label: String) -> (word: Substring, number: Int)? {
+            guard let space = label.lastIndex(of: " "), let number = Int(label[label.index(after: space)...]) else { return nil }
+            return (label[..<space], number)
+        }
+        guard let own = parts(label) else { return label }
+        let before = Set(gone.compactMap(parts).filter { $0.word == own.word && $0.number < own.number }.map(\.number)).count
+        return before == 0 ? label : "\(own.word) \(own.number - before)"
+    }
+}
+
 nonisolated struct LetterCorrection {
-    struct Outcome: Sendable, Equatable { var songs = 0, bibles = 0, wasCancelled = false }
+    struct Outcome: Sendable, Equatable {
+        var songs = 0, bibles = 0, wasCancelled = false
+        /// The key a song has in the history, before and after: "viaþa" and
+        /// "viața" are two there.
+        var renamed: [String: String] = [:]
+    }
 
     private let coordinator: NSPersistentStoreCoordinator
     private let store: URL, identifier: String
@@ -63,11 +100,11 @@ nonisolated struct LetterCorrection {
 
     /// Only what is different: a value set is a value saved. True when one was.
     @discardableResult
-    private static func correct(_ row: NSManagedObject, _ fields: [String], _ letters: RomanianLetters) -> Bool {
+    private static func correct(_ row: NSManagedObject, _ fields: [String], _ letters: RomanianLetters, areNames: Bool = false) -> Bool {
         var isChanged = false
         for field in fields {
             guard let old = row.value(forKey: field) as? String else { continue }
-            let new = letters(old)
+            let new = (areNames ? letters.name(old) : letters(old)).replacingOccurrences(of: "\u{0B}", with: ["text", "plainText", "notes", "searchText"].contains(field) ? "\n" : " ")
             if !new.utf8.elementsEqual(old.utf8) { row.setValue(new, forKey: field); isChanged = true }
         }
         return isChanged
@@ -78,51 +115,75 @@ nonisolated struct LetterCorrection {
 
     // MARK: Songs
 
-    private static let ofSong = ["title", "author", "copyright", "tags", "titlesJSON", "themesJSON", "style", "authorWords", "authorMusic",
-                                 "authorTranslation", "notes", "searchText"]
-    private static let ofVersion = ["name", "displayTitle", "author", "copyright", "source", "titlesJSON", "themesJSON", "style", "authorWords",
-                                    "authorMusic", "authorTranslation", "songbookName", "notes"]
+    private static let ofSong = ["title", "tags", "titlesJSON", "themesJSON", "style", "notes", "searchText"]
+    private static let ofVersion = ["name", "displayTitle", "titlesJSON", "themesJSON", "style", "notes"]
+    private static let names = ["author", "copyright", "authorWords", "authorMusic", "authorTranslation"]
 
     /// Those that are open in an editor stay: its Done writes over them.
-    func songs(next: (Double) async -> Bool) async throws -> (count: Int, isDone: Bool) {
+    func songs(next: (Double) async -> Bool) async throws -> (count: Int, renamed: [String: String], isDone: Bool) {
         func columns(_ names: [String], _ table: String) -> [String] { names.map { "\(table).Z\($0.uppercased())" } }
         func query(_ letters: String, _ condition: String) -> String {
             """
-            select s.Z_PK from ZSONG s where \(condition) and (\(Self.has(columns(Self.ofSong, "s"), letters))
+            select s.Z_PK from ZSONG s where \(condition) and (\(Self.has(columns(Self.ofSong + Self.names, "s"), letters))
             or exists (select 1 from ZSONGVERSE t where t.ZSONG = s.Z_PK and (\(Self.has(columns(["text", "label"], "t"), letters))))
-            or exists (select 1 from ZSONGVERSION v where v.ZSONG = s.Z_PK and (\(Self.has(columns(Self.ofVersion, "v"), letters))
-            or exists (select 1 from ZSONGSECTION p where p.ZVERSION = v.Z_PK and (\(Self.has(columns(["label", "linesJSON"], "p"), letters)))))))
+            or exists (select 1 from ZSONGVERSION v where v.ZSONG = s.Z_PK and \(ofVersion(letters))))
             """
         }
-        let found = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'"))
-        var count = 0
-        for start in stride(from: 0, to: found.count, by: 200) {
-            guard await next(Double(start) / Double(found.count)) else { return (count, false) }
-            let edited = SongEditing.open
-            count += try save { context in
-                try rows("Song", found[start..<min(start + 200, found.count)], in: context).count { song in
-                    if let id = song.value(forKey: "id") as? UUID, edited.contains(id) { return false }
-                    return Self.correct(song: song)
-                }
-            }
+        func ofVersion(_ letters: String) -> String {
+            """
+            (\(Self.has(columns(Self.ofVersion + Self.names, "v"), letters))
+            or exists (select 1 from ZSONGSECTION p where p.ZVERSION = v.Z_PK
+                and (\(Self.has(columns(["label", "linesJSON"], "p"), letters)) or instr(p.ZLINESJSON, '\\u000b') > 0 or instr(p.ZPLAINTEXT, char(11)) > 0)))
+            """
         }
-        return (count, true)
+        // A Romanian arrangement of a song in another language too.
+        let found = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'")
+            + " union select v.ZSONG from ZSONGVERSION v where v.ZSONG is not null and v.ZLANGUAGE like 'ro%' and \(ofVersion(Self.all))"
+            + " union select ZSONG from ZSONGVERSE where ZSONG is not null and instr(ZTEXT, '\(TemplateText.mark)') > 0"
+            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and instr(p.ZPLAINTEXT, '\(TemplateText.mark)') > 0")
+        var count = 0, renamed: [String: String] = [:]
+        for start in stride(from: 0, to: found.count, by: 200) {
+            guard await next(Double(start) / Double(found.count)) else { return (count, renamed, false) }
+            let edited = SongEditing.open
+            let batch = try save { context in
+                var count = 0, renamed: [String: String] = [:]
+                for song in try rows("Song", found[start..<min(start + 200, found.count)], in: context) {
+                    if let id = song.value(forKey: "id") as? UUID, edited.contains(id) { continue }
+                    let before = Self.historyKey(song)
+                    let hasNewLetters = Self.correct(song: song)
+                    guard Self.removeTemplates(from: song, in: context) || hasNewLetters else { continue }
+                    count += 1
+                    let after = Self.historyKey(song)
+                    if before != after { renamed[before] = after }
+                }
+                return (count, renamed)
+            }
+            count += batch.0
+            renamed.merge(batch.1) { first, _ in first }
+        }
+        return (count, renamed, true)
+    }
+
+    private static func historyKey(_ song: NSManagedObject) -> String {
+        HistoryStore.songKey(ccli: text(song, "ccliNumber"), title: text(song, "title"), source: (song.value(forKey: "collection") as? NSManagedObject).map { text($0, "sourceFormat") } ?? "")
     }
 
     private static func correct(song: NSManagedObject) -> Bool {
         let versions = many(song, "versions"), sections = versions.map { many($0, "sections") }, language = text(song, "language")
-        let sample = sections.joined().map { text($0, "plainText") }.joined(separator: "\n")
-        let letters = RomanianLetters(language: language, sample: sample)
+        func sample(_ sections: some Sequence<NSManagedObject>) -> String { sections.map { text($0, "plainText") }.joined(separator: "\n") }
+        let letters = RomanianLetters(language: language, sample: sample(sections.joined()))
         var isChanged = correct(song, ofSong, letters)
+        if correct(song, names, letters, areNames: true) { isChanged = true }
         for verse in many(song, "verses") where correct(verse, ["text", "label"], letters) { isChanged = true }
         for (version, sections) in zip(versions, sections) {
-            let own = text(version, "language"), letters = own.isEmpty ? letters : RomanianLetters(language: own, sample: sample)
+            let own = text(version, "language"), letters = RomanianLetters(language: own.isEmpty ? language : own, sample: sample(sections))
             if correct(version, ofVersion, letters) { isChanged = true }
+            if correct(version, names, letters, areNames: true) { isChanged = true }
             for section in sections {
                 if correct(section, ["plainText", "label"], letters) { isChanged = true }
                 // Its translations are in other languages.
-                let lines = tpDecodeJSON(text(section, "linesJSON"), as: [SongLine].self, fallback: []), new = letters.lines(lines)
-                if !zip(lines, new).allSatisfy({ $0.text.utf8.elementsEqual($1.text.utf8) && $0.translations.values.joined().utf8.elementsEqual($1.translations.values.joined().utf8) }) {
+                let lines = tpDecodeJSON(text(section, "linesJSON"), as: [SongLine].self, fallback: []), new = letters.lines(SongLine.separated(lines))
+                if lines.count != new.count || !zip(lines, new).allSatisfy({ $0.text.utf8.elementsEqual($1.text.utf8) && $0.translations.values.joined().utf8.elementsEqual($1.translations.values.joined().utf8) }) {
                     section.setValue(tpEncodeJSON(new, fallback: "[]"), forKey: "linesJSON")
                     isChanged = true
                 }
@@ -131,20 +192,77 @@ nonisolated struct LetterCorrection {
         return isChanged
     }
 
+    /// The lines of a template, and the parts that were nothing else.
+    private static func removeTemplates(from song: NSManagedObject, in context: NSManagedObjectContext) -> Bool {
+        func clean(_ parts: Set<NSManagedObject>, _ field: String, remove: (NSManagedObject) -> Void) -> Bool {
+            var empty: [NSManagedObject] = [], isChanged = false
+            for part in parts {
+                let lines = text(part, field).components(separatedBy: "\n"), left = TemplateText.removed(from: lines) { $0 }
+                guard left.count != lines.count else { continue }
+                isChanged = true
+                part.setValue(left.joined(separator: "\n"), forKey: field)
+                if field == "plainText" {
+                    let rich = TemplateText.removed(from: tpDecodeJSON(text(part, "linesJSON"), as: [SongLine].self, fallback: []), text: \.text)
+                    part.setValue(tpEncodeJSON(rich, fallback: "[]"), forKey: "linesJSON")
+                }
+                if left.isEmpty { empty.append(part) }
+            }
+            // A song keeps one part, without words if there were none.
+            guard empty.count < parts.count else { return isChanged }
+            let left = parts.subtracting(empty), labels = Set(left.map { text($0, "label") })
+            let gone = empty.map { text($0, "label") }.filter { !labels.contains($0) }
+            for part in left {
+                let label = text(part, "label"), new = TemplateText.renumbered(label, without: gone)
+                if new != label { part.setValue(new, forKey: "label") }
+            }
+            empty.forEach(remove)
+            return isChanged
+        }
+        var isChanged = clean(many(song, "verses"), "text") { context.delete($0) }
+        for version in many(song, "versions") {
+            var keys: Set<String> = []
+            guard clean(many(version, "sections"), "plainText", remove: { keys.insert(text($0, "sectionKey")); context.delete($0) }) else { continue }
+            isChanged = true
+            let order = tpDecodeJSON(text(version, "arrangementJSON"), as: [String].self, fallback: [])
+            if order.contains(where: keys.contains) { version.setValue(tpEncodeJSON(order.filter { !keys.contains($0) }, fallback: "[]"), forKey: "arrangementJSON") }
+        }
+        guard isChanged else { return false }
+        var words = text(song, "searchText")
+        for line in ["title style", "text styles", "subtitle style"].map({ "\(TemplateText.mark) \($0)" }) + TemplateText.levels {
+            words = words.replacingOccurrences(of: line, with: "", options: .caseInsensitive)
+        }
+        song.setValue(words, forKey: "searchText")
+        return true
+    }
+
+    /// The language of a book that does not say it, by a few of its songs.
+    private static func language(_ book: NSManagedObject) -> String {
+        let own = book.entity.attributesByName["language"] == nil ? "" : text(book, "language")
+        guard own.isEmpty else { return own }
+        let songs = many(book, "songs").prefix(20).map { text($0, "language") }
+        return songs.first { RomanianLetters(language: $0).isLeft }.flatMap { left in songs.count { $0 == left } * 2 > songs.count ? left : nil } ?? ""
+    }
+
     /// The songs of a book that is here under both spellings go into the one
     /// with the letters of today: imported since, it has the same songs' others.
     func booksAndCollections() throws {
         try save { context in
-            let letters = RomanianLetters(language: "")
             for entity in ["Songbook", "SongCollection"] {
                 let all = try context.fetch(NSFetchRequest<NSManagedObject>(entityName: entity))
                 var names = Dictionary(all.map { (Self.text($0, "name"), $0) }, uniquingKeysWith: { first, _ in first })
                 for row in all {
-                    let old = Self.text(row, "name"), new = letters(old)
+                    let letters = RomanianLetters(language: "").ofBook(Self.language(row)), old = Self.text(row, "name"), new = letters(old)
                     Self.correct(row, entity == "Songbook" ? ["publisher"] : ["collectionDescription"], letters)
                     guard !new.utf8.elementsEqual(old.utf8) else { continue }
-                    // Two collections are the operator's to put together.
-                    guard let other = names[new] else { row.setValue(new, forKey: "name"); names[new] = row; continue }
+                    if entity == "Songbook" {
+                        // Where its songs name it.
+                        let request = NSFetchRequest<NSManagedObject>(entityName: "SongVersion")
+                        request.predicate = NSPredicate(format: "songbookName == %@", old)
+                        for version in try context.fetch(request) { version.setValue(new, forKey: "songbookName") }
+                    }
+                    // Two collections are the operator's to put together. "ş" as
+                    // two characters is the same name to Swift: the row itself.
+                    guard let other = names[new], other !== row else { row.setValue(new, forKey: "name"); names[new] = row; continue }
                     guard entity == "Songbook" else { continue }
                     for song in Self.many(row, "songs") { song.setValue(other, forKey: "songbook") }
                     context.delete(row)
@@ -167,9 +285,17 @@ nonisolated struct LetterCorrection {
 
     /// True when something in it was changed; nil when Stop came first.
     func correct(_ bible: Bible, next: (Double) async -> Bool) async throws -> Bool? {
-        let letters = RomanianLetters(language: bible.language), beside = RomanianLetters(language: bible.language, sample: "ão")
-        let pattern = BibleLanguageDetection.normalize(bible.language) == "ro" ? Self.all : Self.marks
-        let verses = try keys("""
+        let isRo = BibleLanguageDetection.normalize(bible.language) == "ro", pattern = isRo ? Self.all : Self.marks
+        // Portuguese Bibles are marked "ro" too.
+        var verses = 0, portuguese = 0
+        if isRo {
+            try SQLiteDatabase(url: store, readOnly: true).each("""
+                select count(*), sum(v.ZTEXT glob '*ão*' or v.ZTEXT glob '*ÃO*' or v.ZTEXT glob '*[õÕ]*') from ZBIBLEBOOK b join ZBIBLECHAPTER c on c.ZBOOK = b.Z_PK
+                join ZBIBLEVERSE v on v.ZCHAPTER = c.Z_PK where b.ZMODULE = ? and v.ZTEXT glob '*[ãÃ]*'
+                """, [.int(bible.key)]) { (verses, portuguese) = (Int($0.int(0)), Int($0.int(1))) }
+        }
+        let letters = RomanianLetters(language: bible.language, verses: verses, portuguese: portuguese), beside = RomanianLetters(language: bible.language, sample: "ão")
+        let found = try keys("""
             select v.Z_PK from ZBIBLEBOOK b join ZBIBLECHAPTER c on c.ZBOOK = b.Z_PK join ZBIBLEVERSE v on v.ZCHAPTER = c.Z_PK
             where b.ZMODULE = ? and (\(Self.has(["v.ZTEXT", "v.ZRUNSJSON", "v.ZGLOSS"], pattern)) or \(Self.has(["v.ZFOOTNOTESJSON"], Self.marks)))
             """, [.int(bible.key)])
@@ -178,16 +304,15 @@ nonisolated struct LetterCorrection {
             """, [.int(bible.key)])
         let books = try keys("select Z_PK from ZBIBLEBOOK where ZMODULE = ?", [.int(bible.key)])
         var isChanged = false
-        for start in stride(from: 0, to: verses.count, by: 1_000) {
-            guard await next(Double(start) / Double(verses.count)) else {
-                if isChanged { try touch(bible) }
-                return nil
-            }
+        for start in stride(from: 0, to: found.count, by: 1_000) {
+            guard await next(Double(start) / Double(found.count)) else { return nil }
             isChanged = try save { context in
-                try rows("BibleVerse", verses[start..<min(start + 1_000, verses.count)], in: context).reduce(false) { changed, verse in
+                let isChanged = try rows("BibleVerse", found[start..<min(start + 1_000, found.count)], in: context).reduce(false) { changed, verse in
                     let words = Self.correct(verse, ["text", "runsJSON", "gloss"], letters)
                     return Self.correct(verse, ["footnotesJSON"], beside) || words || changed
                 }
+                if isChanged { try touch(bible, in: context) }
+                return isChanged
             } || isChanged
         }
         isChanged = try save { context in
@@ -201,18 +326,17 @@ nonisolated struct LetterCorrection {
                 if Self.correct(module, ["name", "nameLocal"], letters) { changed = true }
                 if Self.correct(module, ["moduleDescription", "copyright", "aboutText", "textSource"], beside) { changed = true }
             }
+            if changed { try touch(bible, in: context) }
             return changed
         } || isChanged
-        if isChanged { try touch(bible) }
         return isChanged
     }
 
     /// The verse index of a Bible is made again when this date is another
-    /// (`VerseIndexCache.stamp`).
-    private func touch(_ bible: Bible) throws {
-        try save { context in
-            for module in try rows("BibleModule", [bible.key], in: context) { module.setValue(Date.now, forKey: "importDate") }
-        }
+    /// (`VerseIndexCache.stamp`). Saved with the verses: a run that ended
+    /// between the two left the search with the old words.
+    private func touch(_ bible: Bible, in context: NSManagedObjectContext) throws {
+        for module in try rows("BibleModule", [bible.key], in: context) { module.setValue(Date.now, forKey: "importDate") }
     }
 }
 
@@ -232,7 +356,7 @@ extension LibraryMaintenanceActor {
         await onPlanned(bibles.count + 1)
         await onProgress(String(localized: "Songs", comment: "Delete progress"))
         let songs = try await correction.songs(next: next)
-        outcome.songs = songs.count
+        (outcome.songs, outcome.renamed) = (songs.count, songs.renamed)
         guard songs.isDone else { outcome.wasCancelled = true; return outcome }
         try correction.booksAndCollections()
         for bible in bibles {

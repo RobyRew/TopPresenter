@@ -14,6 +14,8 @@ extension PresentationManager {
         var name: String
         /// The presenter it was saved for, or "all".
         var formatRaw = "all"
+
+        func suits(_ key: String) -> Bool { formatRaw == "all" || formatRaw == key }
         var payload: ThemePayload
 
         init(id: UUID = UUID(), name: String, formatRaw: String = "all", payload: ThemePayload) {
@@ -89,7 +91,7 @@ extension PresentationManager {
         init() {}
 
         private enum CodingKeys: String, CodingKey {
-            case backgroundEnabled, backgroundStaysOnHide, backgroundColorHex, backgroundOpacity
+            case backgroundEnabled, backgroundStaysOnHide, backgroundColorHex, backgroundEndColorHex, backgroundOpacity
             case useBackgroundImage, backgroundImageBookmark, backgroundImageName, backgroundMediaTypeRaw, profiles
         }
 
@@ -104,6 +106,7 @@ extension PresentationManager {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             background.showColor = try c.decodeIfPresent(Bool.self, forKey: .backgroundEnabled) ?? background.showColor
             background.colorHex = try c.decodeIfPresent(String.self, forKey: .backgroundColorHex) ?? background.colorHex
+            background.endColorHex = try c.decodeIfPresent(String.self, forKey: .backgroundEndColorHex) ?? ""
             background.opacity = try c.decodeIfPresent(Double.self, forKey: .backgroundOpacity) ?? background.opacity
             background.useImage = try c.decodeIfPresent(Bool.self, forKey: .useBackgroundImage) ?? false
             background.imageBookmark = try c.decodeIfPresent(Data.self, forKey: .backgroundImageBookmark)
@@ -144,6 +147,7 @@ extension PresentationManager {
             var c = encoder.container(keyedBy: CodingKeys.self)
             try c.encode(background.showColor, forKey: .backgroundEnabled)
             try c.encode(background.colorHex, forKey: .backgroundColorHex)
+            if !background.endColorHex.isEmpty { try c.encode(background.endColorHex, forKey: .backgroundEndColorHex) }
             try c.encode(background.opacity, forKey: .backgroundOpacity)
             try c.encode(background.useImage, forKey: .useBackgroundImage)
             try c.encodeIfPresent(background.imageBookmark, forKey: .backgroundImageBookmark)

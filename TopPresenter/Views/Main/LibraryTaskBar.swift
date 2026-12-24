@@ -24,7 +24,7 @@ struct LibraryTaskBar: View {
     private var strip: some View {
         VStack(spacing: 6) {
             HStack(spacing: 10) {
-                Text(tasks.progress.statusLine).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Text(tasks.progress.statusLine).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 12)
                 LibraryTaskTiming()
                 LibraryTaskStop().controlSize(.small)
@@ -56,7 +56,7 @@ struct LibraryTaskTiming: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            Text(tasks.progress.timingLine).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(tasks.progress.timingLine).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
         }
     }
 }

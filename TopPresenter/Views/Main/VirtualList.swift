@@ -34,6 +34,9 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
     /// nil with `onSelect` nil: rows are not selectable (a grid of buttons).
     var selection: ID?
     var onSelect: ((ID) -> Void)?
+    var onDoubleClick: ((ID) -> Void)?
+    /// What a row brings with it when it is dragged onto a service.
+    var dragged: ((ID) -> [SessionItemDraft])?
     /// A new value scrolls to the top (a new search, sort or filter).
     var topSerial = 0
     /// A new `revealSerial` brings the row `reveal` names to the middle. A
@@ -49,7 +52,7 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
     func makeNSView(context: Context) -> NSScrollView {
         let table = NSTableView()
         table.headerView = nil
-        table.style = .inset
+        table.style = .plain
         table.backgroundColor = .clear
         table.usesAutomaticRowHeights = false
         table.rowHeight = rowHeight
@@ -59,7 +62,10 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
         table.allowsMultipleSelection = false
         table.allowsEmptySelection = true
         table.allowsTypeSelect = false
-        table.selectionHighlightStyle = onSelect == nil ? .none : .regular
+        // The rows draw it themselves, like those of every other list.
+        table.selectionHighlightStyle = .none
+        table.target = context.coordinator
+        table.doubleAction = #selector(Coordinator.doubleClicked)
         let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("row"))
         column.resizingMask = .autoresizingMask
         table.addTableColumn(column)
@@ -147,8 +153,16 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
             return rows.isEmpty ? tableView.selectedRowIndexes : rows
         }
 
-        func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
-            row < parent.count && parent.isHeader(row) ? nil : ProminentRowView()
+        // MARK: Dragging, double clicks
+
+        func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> (any NSPasteboardWriting)? {
+            guard row < parent.count, !parent.isHeader(row), let drafts = parent.dragged?(parent.id(row)), !drafts.isEmpty else { return nil }
+            return DraggedContent.holding(drafts).pasteboardItem
+        }
+
+        @objc func doubleClicked() {
+            guard let row = table?.clickedRow, row >= 0, row < parent.count, !parent.isHeader(row) else { return }
+            parent.onDoubleClick?(parent.id(row))
         }
 
         func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -173,7 +187,6 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
             return AnyView(
                 DeferredRow { content(row, selected) }
                     .environment(\.self, environment)
-                    .environment(\.backgroundProminence, selected ? .increased : .standard)
             )
         }
 
@@ -236,26 +249,22 @@ struct VirtualList<ID: Hashable>: NSViewRepresentable {
             // the frame still has the height of the rows before it.
             let limit = max(0, table.rect(ofRow: parent.count - 1).maxY - visible)
             let y = min(max(0, rect.midY - visible / 2), limit)
-            if animated {
+            // Only a short way is moved: from the first song to one with Z the
+            // movement ended a thousandth short, and that is fifty rows.
+            if animated, abs(y - clip.bounds.minY) < visible * 4 {
                 NSAnimationContext.runAnimationGroup { context in
                     context.duration = 0.2
                     clip.animator().setBoundsOrigin(NSPoint(x: 0, y: y))
                 }
             } else {
                 clip.scroll(to: NSPoint(x: 0, y: y))
+                // The table looks for its heading among the rows that pass by.
+                // After a jump "#" stayed over the songs with Z.
+                table.floatsGroupRows = false
+                table.floatsGroupRows = true
             }
             table.enclosingScrollView?.reflectScrolledClipView(clip)
         }
-    }
-}
-
-/// A selected row always drawn as selected, also while another field has the
-/// keyboard: the operator types in the search field and has to see which
-/// song is open, and the text of a selected row is drawn for that colour.
-private final class ProminentRowView: NSTableRowView {
-    override var isEmphasized: Bool {
-        get { true }
-        set { }
     }
 }
 

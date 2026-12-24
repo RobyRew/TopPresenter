@@ -553,6 +553,21 @@ import SwiftData
         #expect(plan.selectedRows.first?.kind == .song)
     }
 
+    /// More files were added to the plan, and all of the first folder was ticked
+    /// again.
+    @Test func addingFilesKeepsTheTicks() async throws {
+        let root = try makeTree(["unu.chordpro": "{title: Unu}\nlinie", "doi.chordpro": "{title: Doi}\nalta"])
+        let more = try makeTree(["trei.chordpro": "{title: Trei}\ninca una"])
+        defer { [root, more].forEach { try? FileManager.default.removeItem(at: $0) } }
+
+        let plan = ImportPlanModel()
+        await plan.load([root])
+        let place = try #require(plan.rows.firstIndex { $0.fileName == "unu.chordpro" })
+        plan.setSelected(false, at: place)
+        await plan.load([root, more])
+        #expect(Set(plan.selectedRows.map(\.fileName)) == ["doi.chordpro", "trei.chordpro"])
+    }
+
     /// A file the operator NAMED gets an answer. The old drop path showed one
     /// alert reciting a hardcoded format list and said nothing about the file.
     @Test func aFileYouDroppedYourselfIsAnsweredForByName() async throws {

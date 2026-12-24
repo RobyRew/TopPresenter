@@ -22,9 +22,9 @@ struct MultilineField: View {
             .padding(.horizontal, 5)
             .hidden()
             .overlay(alignment: .topLeading) {
-                if text.isEmpty { Text(prompt).foregroundStyle(.tertiary).padding(.horizontal, 5) }
+                if text.isEmpty { Text(prompt).foregroundStyle(Palette.secondary).padding(.horizontal, 5) }
             }
-            .overlay { TextEditor(text: $text).font(.body).scrollContentBackground(.hidden) }
+            .overlay { TextEditor(text: $text).font(.system(size: 13)).scrollContentBackground(.hidden) }
             .padding(.vertical, 5)
             .background(Color(nsColor: .textBackgroundColor), in: shape)
             .overlay { shape.strokeBorder(.separator) }

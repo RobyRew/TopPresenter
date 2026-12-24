@@ -33,7 +33,6 @@ extension PresentationManager {
         allLayoutsChanged()
         lookChanged(.layouts)
         loadBackgroundMedia()
-        layOutLiveVersesAgain()
     }
 
     /// The look with a theme on, for `key` or for all. Putting it on and showing
@@ -64,11 +63,11 @@ extension PresentationManager {
 
     // MARK: - Putting one on
 
-    /// On all presenters, or with a theme for each on the one that is edited.
-    /// False when it has nothing for that one.
+    /// On all presenters, or with a theme for each on `key`; nil: the one that
+    /// is edited. False when it has nothing for that one.
     @discardableResult
-    func applyTheme(id: UUID) -> Bool {
-        if usesPerPresenterThemes { return applyTheme(id: id, toProfileOnly: activeProfileKey) }
+    func applyTheme(id: UUID, for key: String? = nil) -> Bool {
+        if usesPerPresenterThemes { return applyTheme(id: id, toProfileOnly: resolvedKey(key)) }
         guard let theme = theme(id), let look = look(with: theme, for: nil) else { return false }
         endThemeHoverPreview()
         registerLayoutUndo()
@@ -139,7 +138,7 @@ extension PresentationManager {
 
     // MARK: - Which one is on
 
-    func theme(_ id: UUID) -> Theme? { themes.first { $0.id == id } }
+    func theme(_ id: UUID) -> Theme? { themes.first { $0.id == id } ?? Self.builtInLooks.first { $0.id == id } }
 
     /// A presenter without a theme of its own wears the common one.
     func resolvedThemeID(for key: String? = nil) -> UUID? {
@@ -166,8 +165,8 @@ extension PresentationManager {
 
     var isHoverPreviewingTheme: Bool { themePreview != nil }
 
-    func beginThemeHoverPreview(id: UUID) {
-        guard let theme = theme(id), let look = look(with: theme, for: usesPerPresenterThemes ? resolvedKey(nil) : nil) else { return }
+    func beginThemeHoverPreview(id: UUID, for key: String? = nil) {
+        guard let theme = theme(id), let look = look(with: theme, for: usesPerPresenterThemes ? resolvedKey(key) : nil) else { return }
         themePreview = held(look)
     }
 
@@ -183,7 +182,7 @@ extension PresentationManager {
             let config = slot == Self.commonBackground ? look.background : (look.profiles[slot]?.background ?? BackgroundConfig())
             media[slot] = backgroundMedia.values.first { $0.bookmark == config.imageBookmark } ?? BackgroundMedia.open(config)?.media
         }
-        return HeldLook(payload: look, media: media, chords: chordSettings, framings: framings)
+        return HeldLook(payload: look, media: media, chords: chordSettings, showsInterlinear: showsInterlinear)
     }
 
     // MARK: - Saving
@@ -217,14 +216,14 @@ extension PresentationManager {
     }
 
     /// The current look in place of what the theme had. With a theme for each,
-    /// only of the presenter that is edited.
-    func updateTheme(id: UUID) {
+    /// only of `key`; nil: the presenter that is edited.
+    func updateTheme(id: UUID, for key: String? = nil) {
         guard let place = themes.firstIndex(where: { $0.id == id }) else { return }
         guard usesPerPresenterThemes else {
             themes[place].payload = currentLook
             return
         }
-        let key = resolvedKey(nil)
+        let key = resolvedKey(key)
         guard let layout = currentLook.standalone(key) else { return }
         if Array(themes[place].payload.profiles.keys) == [key] {
             themes[place].payload = ThemePayload(layout, of: key, backgroundStaysOnHide: backgroundStaysOnHide)
@@ -236,6 +235,12 @@ extension PresentationManager {
     func renameTheme(id: UUID, to name: String) {
         guard let place = themes.firstIndex(where: { $0.id == id }) else { return }
         themes[place].name = name
+    }
+
+    /// The presenter it is meant for, or "all".
+    func setFormat(_ format: String, ofTheme id: UUID) {
+        guard let place = themes.firstIndex(where: { $0.id == id }), themes[place].formatRaw != format else { return }
+        themes[place].formatRaw = format
     }
 
     /// Not one that a presenter wears: that one would lose its look with nothing
@@ -288,7 +293,7 @@ extension PresentationManager {
 
     /// Two cards with one name could not be told apart.
     func uniqueThemeName(_ wanted: String) -> String {
-        let taken = Set(themes.map(\.name))
+        let taken = Set(looks.map(\.name))
         guard taken.contains(wanted) else { return wanted }
         return (2...).lazy.map { "\(wanted) \($0)" }.first { !taken.contains($0) } ?? wanted
     }

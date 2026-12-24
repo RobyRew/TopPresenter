@@ -201,7 +201,7 @@ extension PresentationManager {
     /// What verses are counted with: the box for them on the display the output
     /// is on.
     var verseBoxMeasure: VerseBoxMeasure {
-        let look = look(in: "bible"), screen = displays.target.frame.size
+        let look = look(in: "bible"), screen = displays.picture.frame.size
         return VerseBoxMeasure(style: look.style(of: .verseContent), box: look.frame(of: .verseContent).rect(in: screen).size,
                                scale: Self.fontScale(forHeight: screen.height), layout: bibleMultiVerse)
     }

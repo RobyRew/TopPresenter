@@ -74,12 +74,11 @@ final class LibraryBehindTheWindowsTests {
         window.rereadSelectedSong()
         #expect(window.songRevision == revision + 1, "nothing was written since")
 
-        // Slide and arrangement stay where they were, and → goes on from there.
+        // The arrangement stays the one that was open.
         try store.write([.append(song: song.id, record("Nou", ["în engleză", "și altul"]).versions)], collection: "Cor")
         window.rereadSelectedSong()
         let english = try #require(song.sortedVersions.last)
         window.selectSongVersion(english)
-        window.select(SongSlideCache.slides(for: song, version: english)[1])
         window.songsWillBeReplaced([UUID()])
         #expect(window.selectedSong?.id == song.id)
         window.songsWillBeReplaced([song.id])
@@ -87,7 +86,7 @@ final class LibraryBehindTheWindowsTests {
         try store.write([.replace(song: song.id, record("Nou", ["altul"]), places: [0], isSong: true)], collection: "Cor")
         window.songsWereReplaced(in: try #require(containers.last).mainContext)
         #expect(window.selectedSong?.id == song.id)
-        #expect(window.selectedSongSlide?.text == "și altul")
+        #expect(window.selectedSongVersion?.name == english.name)
     }
 
     @Test func aWindowSeesTheArrangementAnImportAdded() async throws {

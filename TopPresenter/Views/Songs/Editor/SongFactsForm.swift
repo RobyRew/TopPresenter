@@ -22,9 +22,19 @@ struct SongFactsForm: View {
                 FactFields(facts: facts, title: song.title)
                     .disabled(!session.hasOwnFacts)
             }
+            if !song.editLog.isEmpty {
+                Section(String(localized: "Istoric modificări", comment: "Tooltip")) {
+                    // The newest; an old song can have hundreds.
+                    ForEach(Array(song.editLog.sorted { $0.date > $1.date }.prefix(40).enumerated()), id: \.offset) { _, entry in
+                        LabeledContent(entry.summary) { Text(entry.date.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Palette.secondary) }
+                    }
+                }
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
+        .frame(maxWidth: 680)
+        .frame(maxWidth: .infinity)
     }
 }
 
@@ -35,6 +45,7 @@ private struct ArrangementFields: View {
 
     var body: some View {
         Section {
+            LabeledContent(String(localized: "Arrangement", comment: "Heading — which one of a song is edited")) { ArrangementMenu(session: session).frame(width: 240) }
             TextField(String(localized: "Numele versiunii", comment: "Field"), text: $version.name, prompt: Text(version.shownName))
             if !session.isOriginal {
                 Toggle(isOn: Binding(get: { version.overridesMetadata }, set: { session.setOwnFacts($0) })) {
@@ -65,7 +76,7 @@ private struct FactFields: View {
             TextField(String(localized: "Nr. carte", comment: "Field"), text: $facts.songbookNumber)
             TextField(String(localized: "Limbă", comment: "Field"), text: $facts.language)
             TextField(String(localized: "Stil", comment: "Field"), text: $facts.style)
-            WordsField(String(localized: "Teme", comment: "Field"), words: $facts.themes)
+            WordsField(String(localized: "Topics", comment: "Field — what a song is about"), words: $facts.themes)
         }
         Section {
             TextField(String(localized: "Ton", comment: "Field"), text: $facts.key)

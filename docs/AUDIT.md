@@ -736,12 +736,16 @@ Found on the way and changed with these:
 | low | runs[] do not join back to the verse text | changed |
 | low | Merged verses are not recorded | changed in part: verses merged at the end of a chapter cannot be told without the count of another edition |
 | low | Leftover USFM in EDCR headings | changed |
+| low | The stressed à of the 1921 edition ("erà", "aveà") was written as ă, 2,307 times | changed: in Bibles à stays; the edition was made again |
 
 The eleven scraper files were replaced by one program with a module per website
-(`scrapers/`, 69 tests). Not done: a full run of any website, the userscripts in Safari or
-Firefox, the ebiblia panel. melodia.ro and worshiptogether.com turn programs away; that is
-not worked around, and their userscripts save the song that is open. 21 of ebiblia's 70
-translations are marked unpublished there and are skipped unless they are asked for.
+(`scrapers/`). Run in full on 2026-12-24: cantaricrestine.ro (31,040 songs listed, 31,040
+written), resursecrestine.ro and 49 translations of ebiblia.ro, each verse of which was
+compared with the website's own answer. melodia.ro and worshiptogether.com turn programs
+away; that is not worked around, and their userscripts save the songs while a person has
+the website open. Those two were tried on invented pages, not on the websites, and not in
+Safari or Firefox. 21 of ebiblia's 70 translations are marked unpublished there and are
+skipped unless they are asked for.
 
 ### The song editor, rewritten
 
@@ -1026,12 +1030,195 @@ An eighth review, over what the seventh changed. All findings were confirmed by 
 
 Romanian letters. 23 254 of the 73 397 song files of a real library held ş or ţ (with a cedilla) where Romanian
 has ș and ț (with a comma), 12 457 of them beside the right ones. Files are now read with `RomanianLetters`, the editor saves with it,
-and Settings ▸ Import / Export has "Correct" for what is in the library already.
+and Settings ▸ Files has "Correct" for what is in the library already.
+
+### Found by using the redesigned app
+
+On a copy with 53,714 songs and 70 Bibles, 2026-12-24.
+
+- **Slides of another song.** The rows of a wall of slides had the same ids in every
+  section, so the page kept cards of the song opened before, and in a service a song's
+  cards stood under a passage. The ids carry the part and the song now.
+- **Files from Finder opened windows.** SwiftUI answered the open event with a main
+  window for every file: two files made two hidden windows and a freeze of 5.9 s.
+  `OpenFileRouter` takes the Apple event itself.
+- **Slides cut for the laptop.** With no display for the output, cards, the fitting of
+  verses and the look editor went by the laptop's proportions. They go by the last
+  display there was, or 1920×1080 (`OutputDisplays.picture`).
+- **"On screen" with no screen.** A slide that nobody could see was marked in red. It
+  says "Shown", in amber.
+- **⌘K took a verse for a file.** Typing the whole name of a picture put verses with those
+  words first, and ⏎ took one. A file or service whose name begins with the words goes
+  before them.
+- **The search field lay over the sidebar.** The toolbar belonged to the split view; it
+  belongs to the content.
+- **A sidebar of 140 points.** macOS had kept the width of an earlier version and set it
+  without asking for the narrowest one. Such widths are dropped at launch.
+- **"Edit look…" did nothing in front of another window.** It was a notification that
+  only a main window heard.
+- **Lines of old PowerPoint songs run together.** Earlier versions read a stanza of a
+  `.ppt` as one line and left the file's line breaks (U+000B) in it: 10,825 parts in the
+  copy. `SongSection.lines` separates them when they are read, and Settings ▸ Files
+  ▸ Correct writes them so. Stanzas that such a version put into one part stay
+  together until the file is imported again with "Replace".
+- The dock showed the options of songs beside the Bible when a song came next; the number
+  of lines on a slide was hidden with its label; the settings opened as far down as the
+  page before; titles that begin with a dash or a quotation mark stood before the A; the
+  sign of Presentations does not exist on macOS and was an empty square.
+
+### From the review of the redesigned pages
+
+Five readers, 2026-12-24, before any of it was published: 64 findings, some of them twice.
+
+What comes next:
+
+- **Lines sung twice or left out after a new cut.** With "Lines on a slide" changed, the
+  next slide was counted from the live slide's number in the new cut, while the screen
+  still showed the old one. `[SongSlide].following(_:)` looks for the first slide with a
+  line that was not sung.
+- **Passages of a service had no place of their own.** `SessionRunner.slidePosition` found
+  a song again and kept a bare number for a passage. `stand(in:)` finds both.
+- **A slide chosen in a service** was kept as a number, and other words were next after an
+  edit. `Cues` keeps the slide itself.
+- **Two passages of a chapter with equally many verses** shared one cut: the key of
+  `VerseSlideCache` had no verse numbers.
+- **After a black or a sound of a service** the slide under it still decided what follows.
+- **An item whose song or file is gone** moved the service there with nothing shown. It is
+  refused with a notice, and its menu items are disabled.
+- **Replacing a service that runs** from a file left the runner with an item number.
+  Items that are still in the file keep their identity.
+- **The order of own slides and files** was a copy: moved, new and deleted ones did not
+  reach it, and choosing a slide elsewhere took the neighbours of the live one away.
+- **Another translation** set a verse of another book as next, or the verse the reading
+  began at, and marked the first verse where none was marked.
+- "Show now" of a song's menu showed the original instead of the open arrangement; choosing
+  another arrangement left the first slide of the earlier one as next; the keys of the
+  parts counted from the start of the song after "Hide text" and beside a service.
+
+The screen:
+
+- **The first projector stayed empty** when a slide had been shown before it was connected:
+  the output was held on the laptop, and the next slide covered the app.
+- **"Show again" allowed covering the app** for good, also with a projector connected.
+- **"Hide text" moved the background** to another display.
+- **A correction was lost under "Hide text"**: the old words came back.
+- **H and Escape put a slide on the projector** after everything had been cleared.
+- **Sound of a video under a hidden output**, and a paused video that started with a later
+  black. A video at its end did not play again.
+- **"Put on the screen"** did not take back "Take off the screen".
+- **The interlinear switch** reached the projector at once, also a frozen one. It is part of
+  the look that was shown.
+- **A look was given to the wrong presenter**, that of the last dock instead of its own.
+
+Pages and commands:
+
+- **Ticks lost in the import sheet**: "Add files…" scanned everything again and ticked all
+  of it.
+- **Escape in Settings, the shortcuts sheet and the import sheet** hid the text on the
+  projector. It belongs to the window in front.
+- **Menu commands with another window in front**, or with no main window, reached nobody. The main window comes
+  forward, or is opened.
+- ⌘O and the side buttons of the search acted on the hits of the words before; ⌘O was
+  missing for services, books and chapters; deleted songs stayed among the recent ones.
+- A double click on a song card never showed the song; list and cards could not be switched
+  with a song open; the cards lost their place; a new song was not opened from another page;
+  a song asked for from elsewhere stayed hidden by the filters.
+- The key of an arrangement without facts of its own came from the file; parts without
+  words were called "not in the order"; the editor numbered verses in another order than
+  the page; asking for a part of a song that was being edited did nothing.
+- Own slides were in no list of the history, and "Export…" wrote all of it whatever period
+  was open. "Move left/right" did nothing with a filter on, "Show all" kept the filter, and
+  the dots of a media file had no "Show now".
+- "All services" did nothing inside a past service; a verse past the end of its chapter was
+  offered; two settings of the book grid were offered for the list; the note about a restart
+  went away with the tab; every main window told about a recovered library.
+
+### From the check of those corrections
+
+The same readers, on what had been written against the 64 findings. Several of these
+came with the corrections themselves:
+
+- **The slide over the app with a projector connected.** The remembered display was the
+  laptop's; the output took it and covered the window. It is passed over while there is
+  another one, unless it was chosen in the menu "Room".
+- **Hidden words moved the background.** With the words hidden the output counted as
+  unused, and a display connected meanwhile took it. `OutputDisplays.update` is told that
+  something is still there.
+- **A row became the whole page by being looked at.** `cues.reorder(_:)` replaced the row
+  of a filtered list, or of one file from the search, with everything on the page.
+  `reorder(_:was:)` changes the order only.
+- **A sound followed itself.** Among pictures a sound was a step like any other: the
+  picture stayed, so what followed was the sound again.
+- **A slide that could not be shown changed what stands beside the live one.** The row was
+  set before `present`; it is put back when that fails.
+- **After black in a service "Show again" went back in the running order.** The runner
+  keeps that it stood at a silent item (`staysAtSilentItem`).
+- **A service that lost its item started from a number.** It goes on after the last of
+  the items before it that is still there.
+- **⌘I replaced an import whose files were already chosen.** A window with a sheet comes
+  to the front, and that is all.
+- **The editor of a song asked for again stayed at its part.** `session.asked` counts up.
+- **The history divided a day by the recorder's sessions,** which are one song or one
+  chapter each. It is divided by an hour without anything on the screen.
+
+### From the critique of the pictures
+
+A reader who saw only pictures of the running app, 30 points:
+
+- **One sign with three meanings.** "2×" was the arrangements of a song, the way a repeat
+  is written, and how often a part is sung. A stack sign with a number; an example of the
+  finished line; "Sung 2 times".
+- **Blue on things that are not next**: the open page in the sidebar, the part being
+  edited, switches and sliders. All grey or ink; windows are tinted with
+  `Palette.control`.
+- **The search moved its buttons with every row,** and what was added was said for two and
+  a half seconds. Picture, facts and buttons have fixed heights; the foot keeps what was
+  added last, with "Undo".
+- **Eight songs with one title were eight equal rows.** The second line has the book, the
+  number, the author, and the first line without the title.
+- **"predica" found Ecclesiastes before the songs called so.** The name of a book alone
+  comes after songs with it in the title, except on the Bible page.
+- **Corners of hidden boxes lay over the chosen one in the look editor,** and a drag took
+  them. Only the chosen box has corners.
+- **Two places called "Text" in the inspector,** and "Background" on both sides. The panel
+  at the left chooses, the inspector shows.
+- **The arrangement was chosen behind a sign without words,** far from the order it
+  changes. It stands over the order; "Verified" has its word.
+- **Books had two names,** "Geneza" in the list and "Genesis" in the history beside it.
+  References follow the setting for the names of books.
+- **"New slide" three times on an empty page,** a count that contradicted the list, file
+  names cut at the end that tells them apart.
+
+### From using the redesigned app again
+
+- **The search button was not in the toolbar.** A `Spacer` in the label of a customizable
+  `ToolbarItem(id:)` makes SwiftUI take the whole item for a flexible space. The label is
+  stretched with a frame instead.
+- **The sidebar was 140 wide, not 200.** `navigationSplitViewColumnWidth` is only seen as the
+  last modifier of the column; it stood under `.toolbar(removing:)`.
+- **A song opened from elsewhere was not in view.** The list moved to it with an animation
+  that ended a thousandth short, which is fifty rows of 53,714. Longer ways are jumped.
+- **"#" over the songs with Z.** After a jump the table keeps the floating heading of the
+  rows it last passed. It is told to look again.
+- **"Click to edit Master title style" in 5,961 songs** imported from PowerPoint by earlier
+  versions, and the line one collection leaves in empty boxes. Settings > Files > Correct
+  takes them out, with the parts that held nothing else (`TemplateText`).
+- **646 verses for a word none of them has.** Two mistakes were allowed from seven letters
+  on, wherever they were: "predica" found "ridica". The first letter has to be right then.
+- **The title bar was lighter than all that is under it, and in Settings the rows showed
+  through it.** Every window has it on the ground of the lists (`windowGrounds()`).
+- **The last cross reference of a verse was cut in two** in a line that scrolls; they wrap.
+- **Two headings with the same day in the history** when its parts lie more than an hour
+  apart: such a day has its hours beside it.
+- **The look editor opened on a hidden box.** It opens on the first one that is seen.
+- **The pages of the settings began under their toolbar.** A tab that is opened later is
+  laid out before it knows of the bar, 80 points too high. Its place is set when it opens;
+  `defaultScrollAnchor` does not change it.
 
 ### Removed in pass 8
 
 - Pages and controls that did what another one does: the Account page, the songs' picker in the toolbar, "Hide" beside Clear in two panels, the panel's output section, the "Format" menu of a theme, the import sheet's Simple and Advanced mode and its time estimate, the second Bible export sheet, the buttons that re-read the displays.
-- The layouts of customized toolbars: the identifier went from v2 to v3 because the items are others.
+- The layouts of customized toolbars: the identifier went from v2 to v5 because the items are others.
 - Of `PresentationManager`: the copies of every setting for the frozen output (`frozen…`, `output…`), `contentBackgrounds`, `refStyle`, `verseBoxFrame` and its like, `customTextBoxes`/`mediaBoxes`/`contentOptions` over the edited presenter, the stored `transitionDuration`, `fullscreenVideoFillRaw`, `ScreenMetrics`, `Theme.formatLabel`.
 - Texts of the catalogue that no code asks for.
 - `DuplicatePolicy.suggested`, `DuplicateResolver.bestVerdict`, `AppState.showError` with its alert, `PinStore.partition`, `ChordTransposer.shapeChord`, `classifyExpanded`, `songSectionTypes`: nothing in the app called them, some had tests (`partitionPreservesOrderAndExcludesPinnedFromRest`, `everyKindIsOfferedInTheEditorPicker`).

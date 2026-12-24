@@ -44,14 +44,14 @@ nonisolated enum HistoryExportService {
 
     // MARK: JSON ("TopPresenter History" — events + computed aggregates)
 
-    static func json(_ log: HistoryReader) throws -> String {
-        let events = log.events()
-        let songs = log.songSummaries().map { s -> [String: Any] in
+    static func json(_ log: HistoryReader, since start: Date = .distantPast) throws -> String {
+        let events = log.events(#Predicate { $0.timestamp >= start })
+        let songs = log.songSummaries(since: start).map { s -> [String: Any] in
             ["songKey": s.songKey, "title": s.title, "timesPresented": s.timesPresented,
              "verseShows": s.verseShows, "firstPresented": s.firstPresented.formatted(.iso8601),
              "lastPresented": s.lastPresented.formatted(.iso8601)]
         }
-        let bible = log.bibleSummaries().map { b -> [String: Any] in
+        let bible = log.bibleSummaries(since: start).map { b -> [String: Any] in
             ["translation": b.translation, "reference": b.reference, "bookNumber": b.bookNumber,
              "bookName": b.bookName, "chapter": b.chapter, "verseStart": b.verseStart, "verseEnd": b.verseEnd,
              "timesPresented": b.timesPresented, "shows": b.shows,

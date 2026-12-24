@@ -70,7 +70,8 @@ import SwiftData
                           styleMask: [.borderless], backing: .buffered, defer: true)
     window.isReleasedWhenClosed = false
     window.identifier = NSUserInterfaceItemIdentifier(WindowIdentifiers.presentation)
-    return (makeTestManager(displays: TestDisplays("laptop"), windows: [window]), window)
+    // With the operator's display alone nothing is staged: there is no output to wait for.
+    return (makeTestManager(displays: TestDisplays("laptop", "projector"), windows: [window]), window)
 }
 
 /// An empty settings domain. Pass the SAME one to two managers to test that a
@@ -79,4 +80,24 @@ import SwiftData
     // Force-unwrap is right here: a suite name that isn't a reserved domain
     // always succeeds, and a nil would silently hand back .standard.
     UserDefaults(suiteName: "TopPresenterTests-" + UUID().uuidString)!
+}
+
+/// A library of its own, in memory.
+func memoryContainer() throws -> ModelContainer {
+    try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+}
+
+/// The output with its service and its players, wired as the app wires them.
+@MainActor func makeCues(_ context: ModelContext, index: SearchIndex? = nil) -> Cues {
+    let pm = makeTestManager(), runner = SessionRunner(), video = VideoPlayerService(), audio = AudioPlayerManager()
+    (runner.pm, runner.video, runner.audio, runner.searchIndex) = (pm, video, audio, index)
+    return Cues(pm: pm, runner: runner, video: video, audio: audio, context: context)
+}
+
+extension Cues {
+    /// The first slide of an item, by its place in the list.
+    @discardableResult func show(_ schedule: ServiceSchedule, at index: Int = 0) -> Bool {
+        show(.service(schedule.id, .init(item: schedule.sortedItems[index].id)))
+    }
 }

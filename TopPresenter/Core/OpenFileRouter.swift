@@ -33,14 +33,73 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
     private static var pending: [URL] = []
     private static var isReady = false
 
+    /// The files Finder hands over are taken here, before SwiftUI sees them.
+    /// It opened a main window for every one of them, tabs nobody asked for,
+    /// each with its own lists: eight pictures made eight, and the app stood
+    /// still for seconds.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        NSAppleEventManager.shared().setEventHandler(self, andSelector: #selector(openDocuments(_:reply:)),
+                                                     forEventClass: AEEventClass(kCoreEventClass), andEventID: AEEventID(kAEOpenDocuments))
+    }
+
+    @objc private func openDocuments(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
+        guard let files = event.paramDescriptor(forKeyword: keyDirectObject) else { return }
+        let listed = files.numberOfItems > 0 ? (1...files.numberOfItems).compactMap { files.atIndex($0)?.fileURLValue } : []
+        Self.deliver(listed.isEmpty ? [files.fileURLValue].compactMap { $0 } : listed)
+        Self.openWindowIfNone()
+    }
+
     func application(_ application: NSApplication, open urls: [URL]) {
         Self.deliver(urls)
+        Self.openWindowIfNone()
+    }
+
+    /// Without a main window nobody takes the files: as after a click on the
+    /// app in the Dock, one is made. At launch SwiftUI may be about to, so it is
+    /// given longer.
+    private static func openWindowIfNone() {
+        Task { @MainActor in
+            for _ in 0 ..< (isReady ? 3 : 15) {
+                if hasWindow { return }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+            guard !hasWindow else { return }
+            _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false)
+        }
+    }
+
+    private static var hasWindow: Bool { MainWindows.front != nil }
+
+    /// A command from the menu while there is no main window: it is given to the
+    /// one that opens.
+    static func openWindow(for command: Notification) {
+        var info = command.userInfo ?? [:]
+        info["again"] = true
+        let name = command.name
+        nonisolated(unsafe) let given = info
+        openWindowIfNone()
+        Task { @MainActor in
+            for _ in 0 ..< 25 where MainWindows.key == nil { try? await Task.sleep(for: .milliseconds(200)) }
+            // Its views have to be there to hear it.
+            try? await Task.sleep(for: .milliseconds(300))
+            NotificationCenter.default.post(name: name, object: nil, userInfo: given)
+        }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if SongEditSession.hasUnsaved, !quitsWithoutSaving() { return .terminateCancel }
         guard !RunningExports.isEmpty else { return .terminateNow }
         RunningExports.isQuitting = true
         return .terminateLater
+    }
+
+    private func quitsWithoutSaving() -> Bool {
+        let alert = NSAlert()
+        alert.messageText = String(localized: "A song has changes that are not saved", comment: "Alert title — on quitting")
+        alert.informativeText = String(localized: "It is open in the song editor.", comment: "Alert message — on quitting")
+        alert.addButton(withTitle: String(localized: "Continuă editarea", comment: "Dialog button"))
+        alert.addButton(withTitle: String(localized: "Quit Without Saving", comment: "Alert button")).hasDestructiveAction = true
+        return alert.runModal() == .alertSecondButtonReturn
     }
 
     /// Called once a window is up and listening for `.importFiles`.

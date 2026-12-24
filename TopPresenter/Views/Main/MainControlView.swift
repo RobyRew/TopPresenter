@@ -13,13 +13,12 @@ import UniformTypeIdentifiers
 /// The sheets of a main window. One `.sheet(item:)`: what a sheet shows
 /// travels with the request, and every request is a new sheet.
 struct MainSheet: Identifiable {
-    enum Content { case importFiles([URL], Set<ImportKind>), exportBible, themeEditor, shortcuts }
+    enum Content { case importFiles([URL], Set<ImportKind>), exportBible, shortcuts }
     let id = UUID()
     let content: Content
 
     static func importing(urls: [URL], kinds: Set<ImportKind>) -> MainSheet { MainSheet(content: .importFiles(urls, kinds)) }
     static var exportBible: MainSheet { MainSheet(content: .exportBible) }
-    static var themeEditor: MainSheet { MainSheet(content: .themeEditor) }
     static var shortcuts: MainSheet { MainSheet(content: .shortcuts) }
 }
 
@@ -33,169 +32,167 @@ private struct LiveSongSplit: ViewModifier {
     func body(content: Content) -> some View {
         content.onChange(of: [String(settings.maxLines), String(settings.bilingual), settings.bracket, settings.count]) { _, _ in
             guard let id = pm.liveSongID, let song = context.currentSong(id) else { return }
-            pm.refreshLiveSong(song, isCutAnew: true)
+            pm.refreshLiveSong(song)
         }
     }
 }
 
-/// The main window: sidebar, the module it shows, and the panel that drives the
-/// output.
+/// The main window: the sidebar, a page, and the column of the output, which is
+/// the same on every page.
 struct MainControlView: View {
     @Environment(AppState.self) private var appState
-    @Environment(PresentationManager.self) private var presentationManager
-    @Environment(LibraryManager.self) private var libraryManager
+    @Environment(PresentationManager.self) private var pm
+    @Environment(LibraryManager.self) private var library
     @Environment(\.modelContext) private var modelContext
     @Environment(LibraryTaskRunner.self) private var libraryTasks
     @Environment(SearchIndex.self) private var searchIndex
     @Environment(\.openWindow) private var openWindow
-    @Query(sort: \SongCollection.name) private var songCollections: [SongCollection]
 
     @State private var sheet: MainSheet?
     @State private var showsQuickSearch = false
     @State private var isDropTarget = false
     /// Per window: one tab hiding its sidebar leaves the others alone.
-    @State private var columns = NavigationSplitViewVisibility.all
+    @State private var wantsSidebar = true
+    /// Over the page, where there is no room beside it.
+    @State private var showsFloatingSidebar = false
+    @State private var size = CGSize(width: 1440, height: 900)
+    @AppStorage("outputColumnWidth") private var outputWidth = Double(Column.output)
 
-    private var module: AppState.SidebarItem { appState.selectedSidebarItem }
+    private var page: AppState.SidebarItem { appState.selectedSidebarItem }
+    private var isWide: Bool { size.width >= Column.sidebarFloatsUnder }
 
     var body: some View {
-        ZStack {
-            // The task strip is BELOW the split view. As a safe-area inset it
-            // lay over its columns, which do not take an outer inset.
-            VStack(spacing: 0) {
-                splitContent
-                LibraryTaskBar().motion(Motion.standard, value: libraryTasks.progress.isRunning)
-            }
-            .onDrop(of: [.fileURL], isTargeted: $isDropTarget) { providers in
-                handleDrop(providers: providers)
-                return true
-            }
-            .overlay { if isDropTarget { DropTargetOverlay().transition(.opacity) } }
-            .motion(Motion.quick, value: isDropTarget)
-            .sheet(item: $sheet, onDismiss: syncEditedProfile) { sheetContent($0) }
-            .modifier(MainCommandHandlers(sheet: $sheet, showsQuickSearch: $showsQuickSearch))
-            .environment(\.isQuickSearchOpen, showsQuickSearch)
-
-            // The palette animates itself, and whoever opens it wraps that in
-            // `showHideAnimation`. An `.animation(value:)` here also moved
-            // every layout change of the module switch it causes.
-            if showsQuickSearch { QuickSearchPalette(isPresented: $showsQuickSearch) }
+        // The task strip is BELOW the split view. As a safe-area inset it lay
+        // over its columns, which do not take an outer inset.
+        VStack(spacing: 0) {
+            splitContent
+            LibraryTaskBar().motion(Motion.standard, value: libraryTasks.progress.isRunning)
         }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .onChange(of: isWide) { showsFloatingSidebar = false }
+        .onDrop(of: [.fileURL], isTargeted: $isDropTarget) { providers in
+            handleDrop(providers: providers)
+            return true
+        }
+        .overlay { if isDropTarget { DropTargetOverlay().transition(.opacity) } }
+        .motion(Motion.quick, value: isDropTarget)
+        .sheet(item: $sheet) { sheetContent($0) }
+        .modifier(MainCommandHandlers(sheet: $sheet, showsQuickSearch: $showsQuickSearch))
+        .modifier(OutputKeys(isSearching: showsQuickSearch))
+        .environment(\.isQuickSearchOpen, showsQuickSearch)
         // What Finder handed over before there was a window to take it.
         .task { OpenFileRouter.windowIsReady() }
-        // The profile that the panel, the preview's Edit Mode and the theme
-        // editor work on is app-wide, and each window has its own module: it
-        // follows this window's module, and the window that becomes key takes
-        // it back.
-        .onChange(of: module, initial: true) { syncEditedProfile() }
-        .onKeyWindowNotification(NSWindow.didBecomeKeyNotification) { note in
-            // Only when focus MOVES here from another main window. Coming back
-            // from an alert, a file panel or ⌘Tab leaves the profile alone: the
-            // presenter chips of the gallery choose one on purpose.
-            guard let window = note.object as? NSWindow, window.sheetParent == nil, window.parent == nil else { return }
-            let id = ObjectIdentifier(window)
-            guard Self.lastProfileWindow != id else { return }
-            let isFirst = Self.lastProfileWindow == nil
-            Self.lastProfileWindow = id
-            if !isFirst { syncEditedProfile() }
-        }
         // ⌘K searches the verses of the translation this window shows.
-        .onChange(of: libraryManager.selectedBibleModule?.id, initial: true) { _, id in
+        .onChange(of: library.selectedBibleModule?.id, initial: true) { _, id in
             if let id { searchIndex.indexVerses(moduleID: id) }
         }
         .onAppear {
-            libraryManager.openRememberedTranslation(in: modelContext)
+            library.openRememberedTranslation(in: modelContext)
             startOutput()
+        }
+        // Pages ask for it; it has a window of its own.
+        .onChange(of: library.songEditor) { _, request in
+            guard let request else { return }
+            library.songEditor = nil
+            openWindow(id: WindowIdentifiers.songEditor, value: request)
+            // Its window may be open already, at another part.
+            NotificationCenter.default.post(name: .songEditAsked, object: nil, userInfo: ["request": request])
+        }
+        // Here, not on the page of the songs: a service may be open by then.
+        .onReceive(NotificationCenter.default.publisher(for: .songWasMade)) { made in
+            if let song = made.userInfo?["song"] as? UUID, let request = made.userInfo?["request"] as? UUID { library.songWasMade(song, for: request, in: modelContext) }
         }
         .modifier(ScreenChangeAlert())
         .modifier(LiveSongSplit())
     }
 
+    /// As wide as it was made, while the page beside it has room.
+    private var output: CGFloat { size.width < Column.narrowUnder ? Column.outputNarrow : min(max(outputWidth, Column.outputNarrow), size.width * 0.36) }
+
     private var splitContent: some View {
-        NavigationSplitView(columnVisibility: $columns) {
+        NavigationSplitView(columnVisibility: columns) {
             SidebarView()
                 // On the SIDEBAR COLUMN's content, where the automatic button
                 // is made. On the split view itself this did nothing.
                 .toolbar(removing: .sidebarToggle)
+                // Last: under another modifier the split view does not see it,
+                // and the column is 140 wide.
+                .navigationSplitViewColumnWidth(min: SavedSidebar.narrowest, ideal: Column.sidebar, max: 320)
         } detail: {
-            ContentAreaView()
-                .frame(minWidth: 500)
-                .overlay(alignment: .bottom) { NoticesView() }
-                .inspector(isPresented: .constant(module.hasPanel)) {
-                    PreviewPanelView(module: module)
-                        .inspectorColumnWidth(min: 330, ideal: 360, max: 460)
+            HStack(spacing: 0) {
+                ZStack {
+                    PageView(page: page)
+                    // The palette animates itself, and whoever opens it wraps
+                    // that in `showHideAnimation`. An `.animation(value:)` here
+                    // also moved every layout change of the page it opens.
+                    if showsQuickSearch { QuickSearchPalette(isPresented: $showsQuickSearch) }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay(alignment: .bottom) { NoticesView() }
+                PaneDivider(value: { output }) { start, moved in outputWidth = min(max(start - moved, Column.outputNarrow), Column.outputWidest) }
+                OutputColumn(page: page, width: output, isLow: size.height < 750)
+            }
+            .environment(\.stageInset, size.width < Column.narrowUnder ? 16 : 24)
+            .overlay(alignment: .leading) { floatingSidebar }
+            // On the content, not on the split view: there the search, 320 wide, went
+            // into the part of the bar above the sidebar, where it does not fit.
+            // The saved layout of a customizable toolbar lists every item in it,
+            // the automatic ones too: SwiftUI's own sidebar button came back once
+            // from that list and once on its own, and opening a tab aborted with
+            // "NSToolbar already contains an item with the identifier
+            // …toggleSidebar". So the button is ours, and the bar's id names its
+            // version: a layout saved for other items is left behind.
+            .toolbar(id: "tp-toolbar-v5") {
+                MainToolbar(showsSidebar: isWide ? wantsSidebar : showsFloatingSidebar, toggleSidebar: toggleSidebar,
+                            search: { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch.toggle() } })
+            }
+            .toolbarRole(.editor)
         }
-        .navigationTitle(WindowTitle.title(of: module, in: libraryManager, collections: songCollections))
-        // The saved layout of a customizable toolbar lists every item in it,
-        // the automatic ones too: SwiftUI's own sidebar button came back once
-        // from that list and once on its own, and opening a tab aborted with
-        // "NSToolbar already contains an item with the identifier
-        // …toggleSidebar". So the button is ours, and the bar's id names its
-        // version: a layout saved for other items is left behind.
-        .toolbar(id: "tp-toolbar-v3-\(module.rawValue)") {
-            MainToolbar(module: module, columns: $columns,
-                        search: { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch = true } },
-                        openThemeEditor: { sheet = .themeEditor })
-        }
-        .toolbarRole(.editor)
-        .background(ToolbarDisplayModeConfigurator(toolbarID: "v3-\(module.rawValue)"))
+        .modifier(PageTitle(page: page))
     }
+
+    // MARK: - The sidebar
+
+    private var columns: Binding<NavigationSplitViewVisibility> {
+        Binding(get: { isWide && wantsSidebar ? .all : .detailOnly }, set: { if isWide { wantsSidebar = $0 != .detailOnly } })
+    }
+
+    private func toggleSidebar() {
+        withAnimation(Motion.standard) { if isWide { wantsSidebar.toggle() } else { showsFloatingSidebar.toggle() } }
+    }
+
+    @ViewBuilder private var floatingSidebar: some View {
+        if showsFloatingSidebar, !isWide {
+            ZStack(alignment: .leading) {
+                Color.black.opacity(0.25).contentShape(.rect).onTapGesture { toggleSidebar() }.accessibilityHidden(true)
+                SidebarView { if showsFloatingSidebar { toggleSidebar() } }
+                    .frame(width: 220)
+                    .frame(maxHeight: .infinity)
+                    .background(.regularMaterial)
+                    .overlay(alignment: .trailing) { Rectangle().fill(Palette.hairline).frame(width: 1) }
+                    .shadow(color: .black.opacity(0.3), radius: 18, x: 4)
+                    .transition(.move(edge: .leading))
+            }
+            .transition(.opacity)
+        }
+    }
+
+    // MARK: - Sheets, the output, files
 
     @ViewBuilder private func sheetContent(_ request: MainSheet) -> some View {
         switch request.content {
         case .importFiles(let urls, let kinds): UniversalImportSheet(initialURLs: urls, preselectedKinds: kinds).id(request.id)
         case .exportBible: BibleExportSheet()
-        case .themeEditor: LayoutEditorSheet()
         case .shortcuts: KeyboardShortcutsSheet()
         }
-    }
-
-    /// The main window that last took the edited profile.
-    private static var lastProfileWindow: ObjectIdentifier?
-
-    private func syncEditedProfile() {
-        if let key = module.layoutProfileKey { presentationManager.activeProfileKey = key }
     }
 
     /// The window of the output is there from the start, so that the first slide
     /// does not wait for it. macOS may have opened that of the last time.
     private func startOutput() {
-        presentationManager.startWatching()
+        pm.startWatching()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            if !presentationManager.window.exists { openWindow(id: WindowIdentifiers.presentation, value: "main") }
-        }
-    }
-
-    /// New toolbars start showing icons AND labels.
-    ///
-    /// The toolbar id is per-module (see above), so every module owns a separate
-    /// persisted configuration — and each one started at AppKit's icon-only
-    /// default. Choosing "Icon and Text" once fixed Bible and left Songs, Media,
-    /// Schedule and Slides untouched, which reads as the setting not sticking.
-    ///
-    /// A DEFAULT, not a lock: it seeds each toolbar once and records that, so a
-    /// deliberate change afterwards is never overwritten.
-    private struct ToolbarDisplayModeConfigurator: NSViewRepresentable {
-        let toolbarID: String
-
-        func makeNSView(context: Context) -> NSView { NSView(frame: .zero) }
-
-        func updateNSView(_ nsView: NSView, context: Context) {
-            let id = toolbarID
-            let key = "tp_toolbarDisplayModeSeeded_\(id)"
-            // Once seeded there is nothing to do. This runs on every render of
-            // the window root — every selection — and used to queue a block
-            // each time regardless.
-            guard !UserDefaults.standard.bool(forKey: key) else { return }
-            // The NSToolbar is attached after SwiftUI lays this out, so reaching
-            // for it synchronously finds nothing.
-            DispatchQueue.main.async {
-                guard let toolbar = nsView.window?.toolbar else { return }
-                guard !UserDefaults.standard.bool(forKey: key) else { return }
-                UserDefaults.standard.set(true, forKey: key)
-                toolbar.displayMode = .iconAndLabel
-            }
+            if !pm.window.exists { openWindow(id: WindowIdentifiers.presentation, value: "main") }
         }
     }
 
@@ -208,9 +205,7 @@ struct MainControlView: View {
             group.enter()
             provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { data, _ in
                 defer { group.leave() }
-                if let data = data as? Data,
-                   let urlString = String(data: data, encoding: .utf8),
-                   let url = URL(string: urlString) {
+                if let data = data as? Data, let urlString = String(data: data, encoding: .utf8), let url = URL(string: urlString) {
                     collected.withLock { $0.append(url) }
                 }
             }
@@ -218,17 +213,26 @@ struct MainControlView: View {
 
         group.notify(queue: .main) {
             let urls = collected.withLock { $0 }
-            guard !urls.isEmpty else { return }
-            // A drop opens the same sheet as everything else. It used to take a
-            // shortcut: media auto-imported with an alert, Bibles and songs
-            // went to a different sheet, and unknown files raised a third
-            // dialog — three outcomes from one gesture, none of which showed
-            // what was about to happen.
-            //
             // Straight into THIS window's sheet: the broadcast was heard only
             // by the key window, and a drag from Finder leaves Finder key, so
             // the drop was accepted and then nothing opened.
-            sheet = .importing(urls: urls, kinds: [])
+            if !urls.isEmpty { sheet = .importing(urls: urls, kinds: []) }
+        }
+    }
+}
+
+/// The page of a row of the sidebar.
+private struct PageView: View {
+    let page: AppState.SidebarItem
+
+    var body: some View {
+        switch page {
+        case .bible: BibleView()
+        case .songs: SongsView()
+        case .media: MediaView()
+        case .schedule: ScheduleView()
+        case .customSlides: PresentationsView()
+        case .history: HistoryView()
         }
     }
 }
@@ -240,9 +244,9 @@ private struct DropTargetOverlay: View {
             RoundedRectangle(cornerRadius: Corner.floating).strokeBorder(appAccent, style: StrokeStyle(lineWidth: 3, dash: [8, 4])).padding(6)
             VStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 44)).foregroundStyle(appAccent)
-                Text(String(localized: "Drop files to import", comment: "Drag overlay")).font(.title3.weight(.semibold))
+                Text(String(localized: "Drop files to import", comment: "Drag overlay")).font(.system(size: 17, weight: .bold))
                 Text(String(localized: "Bible, Songs, PowerPoint, Images, Audio, Video", comment: "Drag overlay subtitle"))
-                    .font(.callout).foregroundStyle(.secondary)
+                    .font(.system(size: 13)).foregroundStyle(Palette.secondary)
             }
             .padding(36)
             .floatingSurface(in: RoundedRectangle(cornerRadius: Corner.floating))

@@ -408,7 +408,11 @@ nonisolated enum BibleBookLocalization {
     /// app's language without rewriting what was saved. Multi-word book names
     /// mean the split has to be found from the RIGHT — the last whitespace run
     /// before the chapter number.
-    static func localizedReference(_ reference: String, language: String = uiLanguage) -> String {
+    ///
+    /// Without a language, as the setting for the names of books says: the list
+    /// of books had "Geneza" while the history beside it said "Genesis".
+    static func localizedReference(_ reference: String, language: String? = nil) -> String {
+        guard let language = language ?? (nameMode == .app ? uiLanguage : nil) else { return reference }
         let trimmed = reference.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return reference }
         // Walk back over the chapter:verse tail — digits, ':', '-', ',', '–'.

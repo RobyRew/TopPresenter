@@ -18,6 +18,8 @@ nonisolated struct SlidePlace: Hashable, Sendable {
     var before = 0, next = 0
     /// How many lines come before it, of the part and of the whole song.
     var lineInPart = 0, line = 0
+    /// How many are on it, and in its part.
+    var lines = 0, linesOfPart = 0
 
     /// A file was written over the song: its parts are called what the file
     /// calls them. With a verse less in it, "v2" is the one that was "v3".
@@ -91,6 +93,7 @@ private func splitToSlides(_ parts: [SlidePart], maxLines: Int) -> [SongSlide] {
         var place = piece.part.place
         place.lineInPart = piece.lines.lowerBound
         place.line += piece.lines.lowerBound
+        (place.lines, place.linesOfPart) = (piece.lines.count, piece.part.lines.count)
         return SongSlide(label: piece.part.label, type: piece.part.type, text: piece.part.lines[piece.lines].joined(separator: "\n"),
                          lines: rich, index: index, total: total,
                          place: place)
@@ -198,6 +201,30 @@ func songBilingualLanguage(bilingual: Bool, version: SongVersion?) -> String? {
 }
 
 extension [SongSlide] {
+    /// The slide that follows one that was shown, by what people have sung of
+    /// its part. Cut into other pieces since, the one after it in the new cut
+    /// left lines out, or had the ones that were just sung.
+    func following(_ shown: SongSlide) -> Int? {
+        guard let here = place(of: shown) else { return nil }
+        let old = shown.place, slides = indices.filter { self[$0].place.part == self[here].place.part && self[$0].place.turn == self[here].place.turn }
+        var next = here + 1
+        if !old.part.isEmpty, old.part == self[here].place.part, isCutAnew(slides, old), let last = slides.last {
+            next = slides.first { self[$0].place.lineInPart + self[$0].place.lines > old.lineInPart + old.lines } ?? last + 1
+        }
+        return indices.contains(next) ? next : nil
+    }
+
+    private func isCutAnew(_ slides: [Int], _ old: SlidePlace) -> Bool {
+        old.lines > 0 && slides.contains { self[$0].place.linesOfPart == old.linesOfPart }
+            && !slides.contains { self[$0].place.lineInPart == old.lineInPart && self[$0].place.lines == old.lines }
+    }
+
+    /// How many lines two slides of one part have in common.
+    private func shared(_ index: Int, _ old: SlidePlace) -> Int {
+        let place = self[index].place
+        return Swift.max(0, Swift.min(place.lineInPart + place.lines, old.lineInPart + old.lines) - Swift.max(place.lineInPart, old.lineInPart))
+    }
+
     /// Where a slide is now that the song was edited or cut another way.
     ///
     /// By the key of its part, which an edit leaves as it is. Numbers, labels
@@ -222,6 +249,9 @@ extension [SongSlide] {
         if let one = nearest(known.isEmpty ? part : known, { abs($0.turn - old.turn) }) {
             // Its slides, this time: the one with its lines, else where they were.
             let slides = part.filter { self[$0].place.turn == self[one].place.turn }
+            // As long as it was, and cut another way: where most of it is.
+            // With 6 lines, 5 and 6 again it went a slide back.
+            if isCutAnew(slides, old) { return slides.max { shared($0, old) < shared($1, old) || shared($0, old) == shared($1, old) && $0 > $1 } }
             let there = slides.last { self[$0].place.lineInPart <= old.lineInPart } ?? one
             if has(there, lines[...]) { return there }
             func distance(_ place: SlidePlace) -> Int { abs(place.lineInPart - old.lineInPart) }

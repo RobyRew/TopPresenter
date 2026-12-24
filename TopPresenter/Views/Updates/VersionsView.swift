@@ -22,6 +22,14 @@ struct AppcastItem: Identifiable {
     var url = ""
     var id: String { version.isEmpty ? shortVersion + url : version }
 
+    /// The feed writes "Sun, 14 Dec 2026 18:02:11 +0000".
+    var day: String {
+        let format = DateFormatter()
+        format.locale = Locale(identifier: "en_US_POSIX")
+        format.dateFormat = "EEE, dd MMM yyyy HH:mm:ss Z"
+        return format.date(from: pubDate)?.formatted(date: .long, time: .omitted) ?? pubDate
+    }
+
     /// The release's page, from a GitHub download URL
     /// (`…/releases/download/<tag>/<file>` → `…/releases/tag/<tag>`); the
     /// archive itself for any other host.
@@ -105,74 +113,74 @@ struct VersionsView: View {
     }
 
     var body: some View {
-        NavigationStack {
+        SheetFrame(title: String(localized: "Toate versiunile", comment: "Versions title"),
+                   text: String(localized: "A newer one is installed here. An older one is downloaded from its page.", comment: "Under the title of the list of versions")) {
             Group {
                 if loading {
                     ProgressView()
                 } else if let error {
-                    ContentUnavailableView(String(localized: "Nu s-au putut încărca versiunile", comment: "Error"),
-                                           systemImage: "wifi.exclamationmark", description: Text(error))
+                    EmptyStage(title: String(localized: "Nu s-au putut încărca versiunile", comment: "Error"), text: error, systemImage: "wifi.exclamationmark")
                 } else if items.isEmpty {
-                    ContentUnavailableView(String(localized: "Nicio versiune publicată încă", comment: "Empty"), systemImage: "shippingbox",
-                                           description: Text(String(localized: "Apare aici după prima lansare cu actualizări.", comment: "Empty detail")))
+                    EmptyStage(title: String(localized: "Nicio versiune publicată încă", comment: "Empty"),
+                               text: String(localized: "Apare aici după prima lansare cu actualizări.", comment: "Empty detail"), systemImage: "shippingbox")
                 } else {
-                    List(items) { row($0) }
+                    ScrollView {
+                        LazyVStack(spacing: 0) {
+                            ForEach(items) { item in
+                                row(item)
+                                if item.id != items.last?.id { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 24) }
+                            }
+                        }
+                    }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .navigationTitle(String(localized: "Toate versiunile", comment: "Versions title"))
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close", comment: "Button")) { dismiss() } }
-            }
+        } buttons: {
+            Button(String(localized: "Close", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
         }
-        .frame(width: 580, height: 540)
         .task { await load() }
     }
 
-    @ViewBuilder
     private func row(_ item: AppcastItem) -> some View {
-        let display = item.shortVersion.isEmpty ? item.version : item.shortVersion
-        let isCurrent = !currentShort.isEmpty && item.shortVersion == currentShort
-            && UpdateController.compareToRunning(build: item.version) == .orderedSame
-        HStack(alignment: .top, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(display).fontWeight(.semibold)
-                    if !item.channel.isEmpty { Badge(item.channel, tint: .orange) }
-                    if isCurrent { Badge(String(localized: "curent", comment: "Current version tag"), tint: .green) }
+        let order = UpdateController.compareToRunning(build: item.version)
+        let isCurrent = !currentShort.isEmpty && item.shortVersion == currentShort && order == .orderedSame
+        return HStack(alignment: .top, spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text(item.shortVersion.isEmpty ? item.version : item.shortVersion).font(.system(size: 14, weight: .semibold))
+                    if isCurrent {
+                        Text(String(localized: "Installed", comment: "Of the version that is running")).font(.system(size: 11, weight: .semibold))
+                            .padding(.horizontal, 7).frame(height: 18).background(.primary.opacity(0.1), in: .capsule)
+                    }
+                    Text([item.channel, item.day].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
                 if !item.notes.isEmpty {
-                    Text(stripHTML(item.notes)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
-                }
-                if !item.pubDate.isEmpty {
-                    Text(item.pubDate).font(.caption).foregroundStyle(.tertiary)
+                    Text(stripHTML(item.notes)).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(3)
                 }
             }
-            Spacer()
-            switch UpdateController.compareToRunning(build: item.version) {
+            Spacer(minLength: 0)
+            switch order {
             case .orderedDescending:
                 // Older than the running build: the updater would download it
                 // and then refuse to install it.
                 Button(String(localized: "Download…", comment: "Versions list: open the release page of an older version")) {
                     if let page = item.releasePage { NSWorkspace.shared.open(page) }
                 }
+                .buttonStyle(.quiet)
                 .disabled(item.releasePage == nil)
                 .help(String(localized: "Opens the release page. The updater does not install an older version over a newer one.", comment: "Versions list: tooltip of Download…"))
-            case .orderedSame:
-                Button(String(localized: "Reinstalează", comment: "Reinstall")) {
-                    updater.install(versionString: item.version, channel: item.channel)
-                    dismiss()
-                }
-                .disabled(item.version.isEmpty)
-            case .orderedAscending:
-                Button(String(localized: "Instalează", comment: "Install")) {
-                    updater.install(versionString: item.version, channel: item.channel)
-                    dismiss()
-                }
-                .disabled(item.version.isEmpty)
+            case .orderedSame: install(item, String(localized: "Reinstalează", comment: "Reinstall")).buttonStyle(.quiet)
+            case .orderedAscending: install(item, String(localized: "Instalează", comment: "Install")).buttonStyle(.smallTile)
             }
         }
-        .padding(.vertical, 3)
+        .padding(.horizontal, 24).padding(.vertical, 12)
+    }
+
+    private func install(_ item: AppcastItem, _ title: String) -> some View {
+        Button(title) {
+            updater.install(versionString: item.version, channel: item.channel)
+            dismiss()
+        }
+        .disabled(item.version.isEmpty)
     }
 
     private func load() async {

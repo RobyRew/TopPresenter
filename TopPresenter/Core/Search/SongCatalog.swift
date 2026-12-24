@@ -44,7 +44,7 @@ actor SongCatalog {
         var removed: [UUID] = []
     }
 
-    private static let schemaVersion = 2
+    private static let schemaVersion = 3
     private static let batchSize = 1_000
 
     private let storeURL: URL
@@ -420,7 +420,7 @@ actor SongCatalog {
         if withLyrics {
             // Counted in letters, as elsewhere: "ț" can be two for SQLite.
             try store.each("select ZSONG, substr(ZTEXT, 1, 480) from ZSONGVERSE where ZORDER = 0 and ZSONG \(list)") {
-                if let at = place[$0.int(0)] { rows[at].firstLine = String($0.string(1).prefix(120)) }
+                if let at = place[$0.int(0)] { rows[at].firstLine = SongText.opening($0.string(1)) }
             }
             var version: Int64 = -1
             try store.each("""
@@ -513,7 +513,7 @@ nonisolated final class SongTextIndex: TokenLookup {
         let query = token.unicodeScalars.map(\.value)
         guard maxDistance > 0, query.count > maxDistance else { return [] }
         let near = words().filter { word in
-            guard word.count >= query.count - maxDistance else { return false }
+            guard word.count >= query.count - maxDistance, TokenIndex.mayBe(query, word.unicodeScalars.first?.value, maxDistance) else { return false }
             return TokenIndex.prefixDistanceWithin(query, word.unicodeScalars.prefix(query.count + maxDistance).map(\.value),
                                                    maxDistance)
         }
@@ -554,6 +554,22 @@ nonisolated enum SongText {
     /// The words of a text, folded: two copies that differ in line breaks,
     /// punctuation, case or diacritics have the same key.
     static func key(_ text: String) -> String { searchTokens(text).joined(separator: " ") }
+
+    /// What a list shows of the words, with its line breaks as line breaks
+    /// (`SongLine.isRunTogether`).
+    static func opening(_ text: String) -> String { String(text.prefix(120)).replacingOccurrences(of: "\u{0B}", with: "\n") }
+
+    /// The first lines after those the title says already, in one line and
+    /// without the signs of a repeat: of eight songs with one title each row
+    /// said the title twice.
+    static func after(title: String, _ opening: String) -> String {
+        let title = key(title)
+        var lines = opening.split(whereSeparator: \.isNewline).map {
+            $0.replacing(/[\/|‖]+:|:[\/|‖]+/, with: "").trimmingCharacters(in: .whitespaces)
+        }.filter { !$0.isEmpty }
+        while let first = lines.first.map(key), !title.isEmpty, first.isEmpty || title.hasPrefix(first) || first.hasPrefix(title) { lines.removeFirst() }
+        return lines.joined(separator: " / ")
+    }
 
     /// A number for a whole text's words. nil for one too short to say
     /// anything: "Aleluia, aleluia" is not evidence of the same song.

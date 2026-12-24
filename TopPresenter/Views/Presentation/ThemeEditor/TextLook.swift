@@ -255,7 +255,7 @@ struct TextLookRows: View {
                 }
             }
         case .color:
-            InspectorRow(title, reset: reset) { ColorPicker(title, selection: value(property, \.color), supportsOpacity: false) }
+            InspectorRow(title, reset: reset) { ColorWell(title, selection: value(property, \.color), supportsOpacity: false) }
         case .opacity:
             InspectorSlider(title, value: value(property, \.opacity), in: 0...1, step: 0.01, unit: .percent, reset: reset)
         case .alignment:
@@ -293,7 +293,7 @@ struct TextLookRows: View {
         case .shadow:
             InspectorRow(title, reset: reset) {
                 if pm.look(of: target).shadowEnabled {
-                    ColorPicker(title, selection: value(property, \.shadowColor), supportsOpacity: true)
+                    ColorWell(title, selection: value(property, \.shadowColor), supportsOpacity: true)
                 }
                 Toggle(title, isOn: value(property, \.shadowEnabled)).toggleStyle(.switch)
             }

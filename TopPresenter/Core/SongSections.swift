@@ -73,13 +73,11 @@ nonisolated enum SongSectionKind: String, CaseIterable, Sendable {
 
     var color: Color {
         switch self {
-        case .chorus: return .orange
-        case .bridge: return .purple
-        case .prechorus: return .pink
-        case .intro, .ending: return .teal
-        case .tag: return .green
-        case .interlude: return .indigo
-        case .verse, .other: return .blue
+        case .verse: Palette.verse
+        case .chorus: Palette.chorus
+        case .bridge: Palette.bridge
+        case .prechorus: Palette.prechorus
+        case .intro, .ending, .tag, .interlude, .other: Palette.other
         }
     }
 }

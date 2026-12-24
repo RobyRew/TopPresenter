@@ -3,8 +3,8 @@
 //  TopPresenter
 //
 //  What the app has to tell the operator without stopping them: a line at the
-//  foot of the window. Something done goes by itself; something that failed
-//  stays until it is closed.
+//  foot of the window. Something done goes by itself; something that failed,
+//  and the end of a long task, stays until it is closed.
 //
 
 import Foundation
@@ -19,6 +19,8 @@ final class AppNotices {
         let title: String
         let detail: String
         let isFailure: Bool
+        /// Until it is closed.
+        var stays = false
         /// What can be done about it.
         var action: Action?
 
@@ -32,12 +34,14 @@ final class AppNotices {
 
     private(set) var notices: [Notice] = []
 
-    func done(_ title: String, _ detail: String = "") {
-        let notice = Notice(title: title, detail: detail, isFailure: false)
+    /// `stays`: of a task of minutes, whose end nobody was looking at.
+    func done(_ title: String, _ detail: String = "", stays: Bool = false) {
+        let notice = Notice(title: title, detail: detail, isFailure: false, stays: stays)
         // The newest of these is enough: adding ten songs to a session one by
         // one is not ten lines to read.
-        notices.removeAll { !$0.isFailure }
+        notices.removeAll { !$0.isFailure && (stays || !$0.stays) }
         notices.append(notice)
+        guard !stays else { return }
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(4))
             self?.dismiss(notice.id)

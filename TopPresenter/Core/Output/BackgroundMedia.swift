@@ -38,7 +38,7 @@ extension PresentationManager {
         var media: BackgroundMedia?
 
         var showColor: Bool { config.showColor }
-        var color: Color { Color(hex: config.colorHex) ?? .black }
+        var colors: [Color] { config.colors }
         var opacity: Double { config.opacity }
         var useMedia: Bool { config.useImage && media != nil }
         var mediaType: String { media?.mediaType ?? config.mediaTypeRaw }

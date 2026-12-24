@@ -41,16 +41,24 @@ nonisolated struct SongIndexEntry: Sendable, Identifiable, Equatable {
     /// the theme "Diverse", and is not what one looks for with that word.
     var themes: [String] = []
     var style = ""
+
+    /// What tells it from another song with its title.
+    var opening: String { SongText.after(title: title, firstLine) }
 }
 
 /// Something a song has in common with others: a click on it lists them.
+/// "Romanian" for "ro", in the language of the app.
+nonisolated func languageName(_ code: String) -> String {
+    Locale.current.localizedString(forLanguageCode: code).map { $0.prefix(1).uppercased() + $0.dropFirst() } ?? code.uppercased()
+}
+
 nonisolated enum SongTrait: Hashable, Sendable {
     case songbook(String), theme(String), style(String), language(String)
 
     var label: String {
         switch self {
         case .songbook(let name), .theme(let name), .style(let name): name
-        case .language(let code): code.uppercased()
+        case .language(let code): languageName(code)
         }
     }
 

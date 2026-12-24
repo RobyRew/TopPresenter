@@ -12,10 +12,8 @@ struct TextInspectorTab: View {
     var body: some View {
         Section {
             TextLookRows(target: .common)
-        } header: {
-            Text(String(localized: "Toate textele", comment: "Inspector group"))
         } footer: {
-            InspectorHint(String(localized: "O casetă poate arăta altfel: alege-o și schimbă ce vrei în fila Casetă.", comment: "Inspector hint"))
+            InspectorHint(String(localized: "One box can look different: choose it in the list and change it there.", comment: "Inspector hint"))
         }
     }
 }
@@ -67,11 +65,19 @@ private struct BackgroundRows: View {
     var body: some View {
         InspectorRow(String(localized: "Culoare de fundal", comment: "Setting label")) {
             if look.showColor {
-                ColorPicker("", selection: Binding(get: { Color(hex: look.colorHex) ?? .black }, set: { look.colorHex = $0.toHex() }), supportsOpacity: false)
+                ColorWell("", selection: Binding(get: { Color(hex: look.colorHex) ?? .black }, set: { look.colorHex = $0.toHex() }), supportsOpacity: false)
             }
             Toggle("", isOn: $look.showColor).toggleStyle(.switch)
         }
         .help(String(localized: "Fără culoare și fără imagine, ecranul de proiecție rămâne transparent.", comment: "Tooltip"))
+        if look.showColor {
+            InspectorRow(String(localized: "Second colour below", comment: "Setting label — the background goes from one colour to another")) {
+                if !look.endColorHex.isEmpty {
+                    ColorWell("", selection: Binding(get: { Color(hex: look.endColorHex) ?? .black }, set: { look.endColorHex = $0.toHex() }), supportsOpacity: false)
+                }
+                Toggle("", isOn: Binding(get: { !look.endColorHex.isEmpty }, set: { look.endColorHex = $0 ? look.colorHex : "" })).toggleStyle(.switch)
+            }
+        }
         InspectorRow(String(localized: "Imagine sau video", comment: "Setting label")) {
             Button(look.useImage ? String(localized: "Înlocuiește…", comment: "Replace media button") : String(localized: "Alege…", comment: "Button")) {
                 if let url = VisualFilePanel.choose() { choose(url) }

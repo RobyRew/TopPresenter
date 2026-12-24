@@ -70,6 +70,28 @@ nonisolated struct PaletteHits: Sendable {
 /// everywhere — it only exists when the query parses as a reference, and then
 /// it's always the best answer. DISPLAY order only; ranking inside each
 /// section is untouched.
+nonisolated func paletteSectionOrder(context: String, hits: PaletteHits) -> [String] {
+    var order = paletteSectionOrder(context: context)
+    // Files and services stand at the end, but not when one is called what was
+    // typed: a picture named “Seara la mare” came after two verses and 124
+    // songs that only have those words, and ⏎ took the first verse. Songs by
+    // their title stay before it when one begins with the words too.
+    let words = searchFold(hits.query)
+    guard !words.isEmpty else { return order }
+    // The name of a book alone can be any word: "predica" is Ecclesiastes, and
+    // came before the five songs that are called so.
+    if hits.reference?.isBookOnly == true, context != "Bible", !hits.songsByTitle.isEmpty, let songs = order.firstIndex(of: "songs") {
+        order.remove(at: 0)
+        order.insert("ref", at: songs)
+    }
+    let named = [("media", hits.media.contains { $0.folded.hasPrefix(words) }), ("sessions", hits.sessions.contains { $0.folded.hasPrefix(words) })].filter(\.1).map(\.0)
+    guard !named.isEmpty else { return order }
+    order.removeAll(where: named.contains)
+    let hasSong = hits.songsByTitle.contains { $0.foldedTitle.hasPrefix(words) }
+    order.insert(contentsOf: named, at: (order.firstIndex(of: hasSong ? "songs" : "ref") ?? 0) + 1)
+    return order
+}
+
 nonisolated func paletteSectionOrder(context: String) -> [String] {
     switch context {
     case "Bible":    return ["ref", "verses", "songs", "songContent", "media", "sessions"]
@@ -180,10 +202,17 @@ nonisolated enum PaletteSearch {
         // path instead of Unicode collation. With no presentation history and
         // most hits in one band, nearly every comparison reaches this line —
         // ~330 000 of them for a 22 000-hit query.
+        // One song in several books: by the book and the number there, else by
+        // who wrote it. Only for equal titles, so the entries are touched for
+        // few of them.
         let order: (Keyed, Keyed) -> Bool = { a, b in
             if a.rank != b.rank { return a.rank < b.rank }
             if a.popularity != b.popularity { return a.popularity > b.popularity }
-            return a.foldedTitle < b.foldedTitle
+            if a.foldedTitle != b.foldedTitle { return a.foldedTitle < b.foldedTitle }
+            let x = songs[Int(a.index)], y = songs[Int(b.index)]
+            if x.songbookName != y.songbookName { return y.songbookName.isEmpty || (!x.songbookName.isEmpty && x.songbookName < y.songbookName) }
+            if x.songNumber != y.songNumber { return x.songNumber.compare(y.songNumber, options: .numeric) == .orderedAscending }
+            return x.author == y.author ? a.index < b.index : x.author < y.author
         }
         prefix.sort(by: order)
         titleHit.sort(by: order)

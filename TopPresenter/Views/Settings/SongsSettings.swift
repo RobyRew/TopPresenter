@@ -85,7 +85,7 @@ struct SongsSettings: View {
                               comment: "Hint — restricted band")
                      : String(localized: "Intră orice cântec care are această proprietate; cele listate trec în față.",
                               comment: "Hint — open band"))
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Palette.secondary)
 
                 valueList(binding)
             }
@@ -93,10 +93,10 @@ struct SongsSettings: View {
         } label: {
             HStack(spacing: 8) {
                 Text("\(position + 1).")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                    .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
                 TextField(String(localized: "Nume", comment: "Rename field"), text: binding.name).labelsHidden().textFieldStyle(.roundedBorder).frame(maxWidth: 220)
                 Text(binding.wrappedValue.facet.localizedName)
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 Spacer()
                 Toggle(binding.wrappedValue.name, isOn: binding.isEnabled).labelsHidden().controlSize(.mini)
                 orderButtons(isFirst: position == 0, isLast: position >= store.rules.bands.count - 1) { move(position, by: $0) } remove: {
@@ -115,7 +115,7 @@ struct SongsSettings: View {
             Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash", role: .destructive) { remove() }
                 .help(String(localized: "Elimină", comment: "Context menu"))
         }
-        .labelStyle(.iconOnly).buttonStyle(.borderless)
+        .labelStyle(.iconOnly).buttonStyle(.borderless).foregroundStyle(Palette.secondary)
     }
 
     @ViewBuilder
@@ -123,7 +123,7 @@ struct SongsSettings: View {
         VStack(alignment: .leading, spacing: 4) {
             ForEach(Array(band.wrappedValue.values.enumerated()), id: \.offset) { i, value in
                 HStack(spacing: 6) {
-                    Text("\(i + 1)").font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                    Text("\(i + 1)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
                         .frame(width: 16, alignment: .trailing)
                     Text(value).lineLimit(1)
                     Spacer()
@@ -131,7 +131,7 @@ struct SongsSettings: View {
                         band.wrappedValue.values.remove(at: i)
                     }
                 }
-                .font(.callout)
+                .font(.system(size: 13))
             }
 
             // Offered from the LIBRARY rather than typed: a book name that does
@@ -149,7 +149,7 @@ struct SongsSettings: View {
                 }
             } label: {
                 Label(String(localized: "Adaugă valoare", comment: "Button"), systemImage: "plus.circle")
-                    .font(.caption)
+                    .font(.system(size: 12))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
@@ -212,34 +212,4 @@ struct SongsSettings: View {
         var ranked: [String: [(value: String, folded: String)]] = [:]
     }
     @State private var suggestionCache = SuggestionCache()
-}
-
-/// How a song is cut into slides: here, and in the panel beside the songs,
-/// where they are changed while people watch.
-struct SongSlideOptions: View {
-    @AppStorage("song_maxLinesPerSlide") private var maxLines = 6
-    @AppStorage("song_bilingual") private var isBilingual = false
-    @AppStorage("song_repeatBracket") private var bracket = "none"
-    @AppStorage("song_repeatCount") private var count = "times"
-
-    var body: some View {
-        LabeledContent(String(localized: "Linii pe slide", comment: "Setting label")) {
-            Stepper(value: $maxLines, in: 0...20) {
-                Text(maxLines == 0 ? String(localized: "Nelimitat", comment: "Setting value") : "\(maxLines)").monospacedDigit()
-            }
-        }
-        .help(String(localized: "Câte rânduri de versuri intră pe un slide înainte ca strofa să fie tăiată în două.", comment: "Setting hint — lines per slide"))
-        Toggle(String(localized: "Linie de traducere (bilingv)", comment: "Setting label"), isOn: $isBilingual)
-        Picker(String(localized: "Paranteze de repetare", comment: "Setting label"), selection: $bracket) {
-            Text(String(localized: "Fără", comment: "Repeat style")).tag("none")
-            Text(verbatim: "/: :/").tag("slash")
-            Text(verbatim: "‖: :‖").tag("bar")
-            Text(verbatim: "|: :|").tag("pipe")
-        }
-        Picker(String(localized: "Număr de repetări", comment: "Setting label"), selection: $count) {
-            Text(String(localized: "Fără", comment: "Repeat count")).tag("none")
-            Text(verbatim: "(×N)").tag("times")
-            Text(verbatim: "bis/ter").tag("bister")
-        }
-    }
 }

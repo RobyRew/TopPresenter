@@ -34,7 +34,7 @@ struct PutAsideLibraries: View {
                 } header: {
                     Text(String(localized: "Libraries moved aside", comment: "Settings section"))
                 } footer: {
-                    Text(String(localized: "These could not be opened and were kept. A library that is brought back changes places with the current one.", comment: "Settings footer"))
+                    SettingsNote(String(localized: "These could not be opened and were kept. A library that is brought back changes places with the current one.", comment: "Settings footer"))
                 }
             }
         }

@@ -109,6 +109,15 @@ enum SessionService {
         String(localized: "Sesiune", comment: "Default session name prefix") + " – " + date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
     }
 
+    /// The next one, from today on; else the last there was.
+    static func upcoming(in context: ModelContext) -> ServiceSchedule? {
+        let today = Calendar.current.startOfDay(for: .now)
+        var next = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.date >= today }, sortBy: [SortDescriptor(\.date)])
+        var last = FetchDescriptor<ServiceSchedule>(sortBy: [SortDescriptor(\.date, order: .reverse)])
+        (next.fetchLimit, last.fetchLimit) = (1, 1)
+        return (try? context.fetch(next))?.first ?? (try? context.fetch(last))?.first
+    }
+
     /// Without a name it is called after its date.
     @discardableResult
     static func createSession(name: String, date: Date = .now, notes: String = "", context: ModelContext) -> ServiceSchedule {
@@ -193,7 +202,7 @@ private struct BibleItemResolver: SessionItemResolving {
 
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
         // Legacy free-form bible items (no payload) → present the snapshot.
-        guard !p.translation.isEmpty, p.bookNumber > 0, p.chapter > 0 else {
+        guard !p.translation.isEmpty || !p.moduleID.isEmpty, p.bookNumber > 0, p.chapter > 0 else {
             if !item.content.isEmpty { return .savedPassage(text: item.content, reference: item.subtitle, translation: "") }
             return .missing(String(localized: "Referință biblică incompletă", comment: "Missing session item reason"))
         }
@@ -207,7 +216,7 @@ private struct BibleItemResolver: SessionItemResolving {
         }
         let nav = BibleNavigator.shared
         let byID = UUID(uuidString: p.moduleID).flatMap { nav.module(id: $0, in: context) }
-        guard let module = byID ?? nav.module(abbreviation: p.translation, in: context) else {
+        guard let module = byID ?? (p.translation.isEmpty ? nil : nav.module(abbreviation: p.translation, in: context)) else {
             return snapshot(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
         }
         guard let found = nav.passage(moduleID: module.id, bookNumber: p.bookNumber, chapter: p.chapter, in: context) else {

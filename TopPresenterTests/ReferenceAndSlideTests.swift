@@ -468,6 +468,25 @@ struct PaletteSectionOrderTests {
             #expect(Set(paletteSectionOrder(context: context)) == all, "\(context)")
         }
     }
+
+    private func hits(_ query: String, songs: [String] = [], media: [String] = []) -> PaletteHits {
+        PaletteHits(query: query, tokens: searchTokens(query), reference: nil,
+                    songsByTitle: songs.map { title in
+                        SongIndexEntry(id: UUID(), title: title, author: "", language: "ro", songNumber: "", songbookName: "", collectionID: nil, collectionName: "",
+                                       versionCount: 1, hasMedia: false, verified: false, modifiedDate: .now, firstLine: "", blob: searchFold(title), songKey: title,
+                                       sourceFormat: "", webHost: "", foldedTitle: searchFold(title))
+                    }, songsByTitleTotal: songs.count, songsByContent: [], songsByContentTotal: 0, verses: [], versesTotal: 0,
+                    media: media.map { MediaIndexEntry(id: UUID(), name: $0, mediaType: "image", folded: searchFold($0)) }, mediaTotal: media.count,
+                    sessions: [], sessionsTotal: 0)
+    }
+
+    /// A picture with the very name that was typed came after verses that only
+    /// have the words, and ⏎ took the first verse.
+    @Test func aFileThatIsCalledWhatWasTypedComesFirst() {
+        #expect(paletteSectionOrder(context: "", hits: hits("seara la mare", songs: ["Când seara la mare"], media: ["Seara la mare.jpg"])).prefix(2) == ["ref", "media"])
+        #expect(paletteSectionOrder(context: "", hits: hits("seara", songs: ["Seara e aici"], media: ["Seara la mare.jpg"])).prefix(3) == ["ref", "songs", "media"])
+        #expect(paletteSectionOrder(context: "Bible", hits: hits("mare", media: ["Seara la mare.jpg"])) == paletteSectionOrder(context: "Bible"))
+    }
 }
 
 // MARK: - ⌘K search history (HistoryStore.SearchEvent)

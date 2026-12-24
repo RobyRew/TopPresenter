@@ -550,9 +550,9 @@ import SwiftData
 // cannot slip through the same way.
 @MainActor struct SidebarProfileMappingTests {
 
-    @Test func everyContentModuleWithAProfileMapsToARealOne() {
-        for item in AppState.SidebarItem.contentItems {
-            guard let key = item.layoutProfileKey else { continue }
+    @Test func everyContentModuleMapsToAProfile() throws {
+        for item in AppState.SidebarItem.library {
+            let key = try #require(item.layoutProfileKey)
             #expect(PresentationManager.profileKeys.contains(key),
                     "\(item.rawValue) maps to '\(key)', which is not a profile")
         }
@@ -565,13 +565,11 @@ import SwiftData
         #expect(AppState.SidebarItem.customSlides.layoutProfileKey == "text")
     }
 
-    @Test func scheduleAndUtilitiesOwnNoProfile() {
+    @Test func theServiceAndTheHistoryOwnNoProfile() {
         // Schedule mixes content types — each item renders with its own profile, so
         // entering it must NOT repoint the editor.
         #expect(AppState.SidebarItem.schedule.layoutProfileKey == nil)
-        for item in AppState.SidebarItem.utilityItems {
-            #expect(item.layoutProfileKey == nil)
-        }
+        #expect(AppState.SidebarItem.history.layoutProfileKey == nil)
     }
 
     @Test func everyProfileIsReachableFromSomeModule() {

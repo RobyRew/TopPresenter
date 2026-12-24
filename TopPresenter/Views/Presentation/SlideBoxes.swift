@@ -148,15 +148,12 @@ private struct SectionBox: View {
     let canvas: BoxCanvas
     let opacity: Double
 
-    /// Shows the grid or not, live. How it looks belongs to the theme.
-    @AppStorage("interlinearLiveEnabled") private var interlinear = true
-
     var body: some View {
         // The runs ARE the verse: a verse box set to show a clock or a text of
         // its own has none to draw.
         let isVerse = section == .verseContent && look.key == "bible" && ["auto", "mainText"].contains(look.source(of: section))
         let options = look.options, style = look.style(of: section), frame = look.frame(of: section), common = look.text
-        if isVerse, interlinear, interlinearHasContent(runs, options: options) {
+        if isVerse, look.showsInterlinear, interlinearHasContent(runs, options: options) {
             InterlinearText(columns: interlinearColumns(from: runs), style: style, options: options,
                             wocColor: common.wocColor, rect: frame.rect(in: canvas.size), fontScale: canvas.fontScale)
                 .opacity(opacity)
@@ -244,10 +241,18 @@ struct SlideBackground: View {
         Color.clear
             .overlay {
                 ZStack {
-                    if background.showColor { background.color }
+                    if background.showColor { BackgroundColors(colors: background.colors) }
                     if background.useMedia { BackgroundMediaView(background: background, plays: plays) }
                 }
             }
             .clipped()
+    }
+}
+
+struct BackgroundColors: View {
+    let colors: [Color]
+
+    var body: some View {
+        if colors.count > 1 { LinearGradient(colors: colors, startPoint: .top, endPoint: .bottom) } else { colors.first ?? .black }
     }
 }

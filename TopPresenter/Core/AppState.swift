@@ -15,26 +15,23 @@ final class AppState {
     }
 
     // MARK: - Navigation
-    var selectedSidebarItem: SidebarItem = .bible {
-        didSet {
-            // The advanced settings unlock is PER-VISIT: leaving the Settings
-            // section locks it again (10 clicks re-open it).
-            if oldValue == .settings && selectedSidebarItem != .settings {
-                advancedSettingsUnlocked = false
-            }
-        }
-    }
-    /// Session-scoped easter-egg unlock for Settings ▸ Avansat (10 quick
-    /// clicks on the sidebar Settings row). NOT persisted on purpose.
-    var advancedSettingsUnlocked: Bool = false
-    /// One-shot request: SettingsContentView switches to this tab id and
-    /// clears it (the 10-click unlock auto-opens „Avansat").
-    var settingsTabRequest: String?
+    var selectedSidebarItem: SidebarItem = .schedule
     /// An action that waits for the module it belongs to: that module was not
     /// on screen when it was asked for, and takes it when it appears.
     var pendingAction: LibraryAction?
+    /// Keys that mean something else on every page.
+    @ObservationIgnored var pageKeys = PageKeys()
+    /// The service that what is found in the search is added to; nil: it is
+    /// shown, or opened.
+    private(set) var addsTo: ServiceSchedule?
 
-    // MARK: - Sidebar Items
+    func searchAdds(to service: ServiceSchedule) {
+        addsTo = service
+        NotificationCenter.default.post(name: .quickSearch, object: nil)
+    }
+    func searchIsClosed() { addsTo = nil }
+
+    // MARK: - Pages
     enum SidebarItem: String, CaseIterable, Identifiable {
         case bible = "Bible"
         case songs = "Songs"
@@ -42,7 +39,6 @@ final class AppState {
         case schedule = "Schedule"
         case customSlides = "Custom Slides"
         case history = "History"
-        case settings = "Settings"
 
         var id: String { rawValue }
 
@@ -70,40 +66,72 @@ final class AppState {
             case .songs: return "song"
             case .customSlides: return "text"
             case .media: return "media"
-            case .schedule, .history, .settings: return nil
+            case .schedule, .history: return nil
             }
         }
 
-        /// Content sections (top of the sidebar).
-        static let contentItems: [SidebarItem] = [.bible, .songs, .media, .schedule, .customSlides]
-        /// Utility destinations pinned to the bottom of the sidebar.
-        static let utilityItems: [SidebarItem] = [.history, .settings]
-
-        /// Shown beside the preview and its controls.
-        var hasPanel: Bool { Self.contentItems.contains(self) }
+        /// What slides are taken from.
+        static let library: [SidebarItem] = [.songs, .bible, .customSlides, .media]
+        /// ⌘1 to ⌘5, as they always were.
+        static let numbered: [SidebarItem] = [.bible, .songs, .media, .schedule, .customSlides]
 
         var localizedName: String {
             switch self {
             case .bible: return String(localized: "Bible", comment: "Sidebar item")
             case .songs: return String(localized: "Songs", comment: "Sidebar item")
             case .media: return String(localized: "Media", comment: "Sidebar item")
-            case .schedule: return String(localized: "Schedule", comment: "Sidebar item")
-            case .customSlides: return String(localized: "Custom Slides", comment: "Sidebar item")
+            case .schedule: return String(localized: "Services", comment: "Sidebar item")
+            case .customSlides: return String(localized: "Presentations", comment: "Sidebar item")
             case .history: return String(localized: "History", comment: "Sidebar item")
-            case .settings: return String(localized: "Settings", comment: "Sidebar item")
             }
         }
 
         var systemImage: String {
             switch self {
-            case .bible: return "book.fill"
+            case .bible: return "book"
             case .songs: return "music.note.list"
             case .media: return "photo.on.rectangle"
-            case .schedule: return "list.bullet.rectangle"
-            case .customSlides: return "rectangle.stack.fill"
+            case .schedule: return "calendar"
+            case .customSlides: return "rectangle.stack"
             case .history: return "clock.arrow.circlepath"
-            case .settings: return "gearshape"
             }
         }
     }
+}
+
+/// What a page does with keys that belong to nobody else, wherever the focus is.
+struct PageKeys {
+    /// Makes a part of the song that is open the next slide: "c" for its chorus,
+    /// "2" for the second verse. False: there is none.
+    var choosePart: ((String) -> Bool)?
+    /// Up and down through the list of the page; true with ⇧.
+    var step: ((Int, Bool) -> Void)?
+    /// ⌥← and ⌥→: a chapter back or on; true with ⌥↑ and ⌥↓: a book.
+    var turn: ((Int, Bool) -> Void)?
+    var delete: (() -> Void)?
+    /// Of the page it was set by.
+    var owner: UUID?
+}
+
+struct PageKeysModifier: ViewModifier {
+    let keys: PageKeys
+    @Environment(AppState.self) private var appState
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        // Set while it is drawn: what the keys act on changes with the page.
+        let _ = take()
+        // The page that comes may be there before this one goes.
+        content.onDisappear { if appState.pageKeys.owner == owner { appState.pageKeys = PageKeys() } }
+    }
+
+    private func take() {
+        var keys = keys
+        keys.owner = owner
+        appState.pageKeys = keys
+    }
+}
+
+extension View {
+    func pageKeys(_ keys: PageKeys) -> some View { modifier(PageKeysModifier(keys: keys)) }
 }

@@ -48,6 +48,17 @@ nonisolated struct SongLine: Codable, Hashable {
         self.chords = chords
         self.translations = translations
     }
+
+    /// Earlier versions read a stanza of a PowerPoint file as one line and left
+    /// its line breaks in it, U+000B: "minunatăÎn Betleem".
+    var isRunTogether: Bool { chords.isEmpty && translations.isEmpty && text.utf8.contains(0x0B) }
+
+    static func separated(_ lines: [SongLine]) -> [SongLine] {
+        guard lines.contains(where: \.isRunTogether) else { return lines }
+        return lines.flatMap { line in
+            line.isRunTogether ? line.text.split(separator: "\u{0B}").map { SongLine(text: $0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.text.isEmpty } : [line]
+        }
+    }
 }
 
 /// One coarse entry in a song's change log (edit-log only; never restored).
@@ -415,7 +426,7 @@ final class SongSection {
     }
 
     var lines: [SongLine] {
-        get { tpDecodeJSON(linesJSON, as: [SongLine].self, fallback: []) }
+        get { SongLine.separated(tpDecodeJSON(linesJSON, as: [SongLine].self, fallback: [])) }
         set {
             linesJSON = tpEncodeJSON(newValue, fallback: "[]")
             plainText = newValue.map { $0.text }.joined(separator: "\n")

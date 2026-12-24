@@ -23,7 +23,7 @@ struct BoxInspectorTab: View {
             BoxFrameFields(identity: identity)
             HStack { BoxAlignButtons(identity: identity) }
                 .labelStyle(.iconOnly)
-                .buttonStyle(.bordered)
+                .buttonStyle(.smallTile)
                 .frame(maxWidth: .infinity)
         }
         if case .media(let id) = identity {
@@ -33,24 +33,19 @@ struct BoxInspectorTab: View {
             if identity == .section(.verseContent), pm.activeProfileKey == "bible" { VerseLookSection() }
             text
         }
-        Section {
-            DisclosureGroup(String(localized: "Tranziție proprie", comment: "Inspector group"), isExpanded: $showsTransition) {
-                BoxTransitionRows(token: boxToken(for: identity), play: play)
-            }
+        FoldingSection(title: String(localized: "Tranziție proprie", comment: "Inspector group"), isExpanded: $showsTransition) {
+            BoxTransitionRows(token: boxToken(for: identity), play: play)
         }
     }
 
     @ViewBuilder private var text: some View {
-        Section {
-            DisclosureGroup(identity == .section(.chords) ? String(localized: "Versuri", comment: "Chord box — lyric style") : String(localized: "Text", comment: "Inspector group"),
-                            isExpanded: $showsText) {
-                TextLookRows(target: .box(identity))
-                if pm.ownStyle(of: .box(identity)).isCustomized {
-                    Button(String(localized: "Urmează tema în toate", comment: "Button — drop every own text setting of a box")) { pm.resetLook(of: .box(identity)) }
-                }
+        FoldingSection(title: identity == .section(.chords) ? String(localized: "Versuri", comment: "Chord box — lyric style") : String(localized: "Text", comment: "Inspector group"),
+                       isExpanded: $showsText,
+                       hint: String(localized: "What you do not change here follows “All texts”.", comment: "Inspector hint — “All texts” is a row of the list at the left")) {
+            TextLookRows(target: .box(identity))
+            if pm.ownStyle(of: .box(identity)).isCustomized {
+                Button(String(localized: "Urmează tema în toate", comment: "Button — drop every own text setting of a box")) { pm.resetLook(of: .box(identity)) }
             }
-        } footer: {
-            if showsText { InspectorHint(String(localized: "Ce nu schimbi aici urmează fila Text.", comment: "Inspector hint")) }
         }
         if identity == .section(.chords) {
             Section(String(localized: "Acorduri (litere)", comment: "Chord box — chord letters style")) { TextLookRows(target: .chordLetters) }
@@ -219,7 +214,7 @@ private struct MediaBoxRows: View {
             .help(String(localized: "„În direct” urmărește modulul Media; „fișier propriu” rămâne fix", comment: "Tooltip"))
             if box.wrappedValue.sourceRaw != "live" {
                 InspectorRow(String(localized: "Fișier", comment: "Inspector group")) {
-                    Text(box.wrappedValue.fileName).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                    Text(box.wrappedValue.fileName).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
                     Button(String(localized: "Înlocuiește…", comment: "Replace media button")) { replaceFile() }
                 }
                 if box.wrappedValue.mediaTypeRaw == "video" {
@@ -289,26 +284,23 @@ private struct BoxTransitionRows: View {
 
 private struct VerseLookSection: View {
     @Environment(PresentationManager.self) private var pm
-    @Environment(LibraryManager.self) private var library
-    @AppStorage("interlinearLiveEnabled") private var showsInterlinear = true
+    @Environment(Cues.self) private var cues
     @AppStorage("editorShowsVerseLook") private var isExpanded = false
 
     var body: some View {
         let marksJesus = pm.textBinding(\.wocStyleEnabled, for: "bible"), jesusColor = pm.textBinding(\.wocColorHex, for: "bible")
         let options = Binding(get: { pm.contentOptions(for: "bible") }, set: { pm.setContentOptions($0, for: "bible") })
-        Section {
-            DisclosureGroup(String(localized: "Verset", comment: "Inspector group — verse text"), isExpanded: $isExpanded) {
-                Toggle(String(localized: "Evidențiază cuvintele lui Isus", comment: "Setting label"), isOn: marksJesus)
-                    .help(String(localized: "Pentru Bibliile în care aceste cuvinte sunt marcate.", comment: "Tooltip"))
-                if marksJesus.wrappedValue {
-                    InspectorRow(String(localized: "Culoarea lor", comment: "Setting label — words of Jesus"),
-                                 reset: jesusColor.wrappedValue == Self.red ? nil : { jesusColor.wrappedValue = Self.red }) {
-                        ColorPicker("", selection: Binding(get: { Color(hex: jesusColor.wrappedValue) ?? .red }, set: { jesusColor.wrappedValue = $0.toHex() }), supportsOpacity: false)
-                    }
+        FoldingSection(title: String(localized: "Verset", comment: "Inspector group — verse text"), isExpanded: $isExpanded) {
+            Toggle(String(localized: "Evidențiază cuvintele lui Isus", comment: "Setting label"), isOn: marksJesus)
+                .help(String(localized: "Pentru Bibliile în care aceste cuvinte sunt marcate.", comment: "Tooltip"))
+            if marksJesus.wrappedValue {
+                InspectorRow(String(localized: "Culoarea lor", comment: "Setting label — words of Jesus"),
+                             reset: jesusColor.wrappedValue == Self.red ? nil : { jesusColor.wrappedValue = Self.red }) {
+                    ColorWell("", selection: Binding(get: { Color(hex: jesusColor.wrappedValue) ?? .red }, set: { jesusColor.wrappedValue = $0.toHex() }), supportsOpacity: false)
                 }
-                several(options)
-                interlinear(options)
             }
+            several(options)
+            interlinear(options)
         }
     }
 
@@ -340,12 +332,12 @@ private struct VerseLookSection: View {
             }
         }
         if mode != "off" {
-            let runs = EditorSample.slide(for: "bible", pm: pm, library: library).mainRuns
+            let runs = EditorSample.slide(for: "bible", pm: pm, next: cues.nextCue, picture: nil).mainRuns
             if !interlinearHasContent(runs, options: options.wrappedValue) {
                 Label(String(localized: "Versetul ales nu are cuvinte cu numere Strong sau sensuri.", comment: "Inspector hint"), systemImage: "exclamationmark.triangle")
-                    .font(.caption).foregroundStyle(.orange)
+                    .font(.system(size: 12)).foregroundStyle(Palette.warning)
             }
-            Toggle(String(localized: "Afișează pe ecran", comment: "Setting label"), isOn: $showsInterlinear)
+            Toggle(String(localized: "Afișează pe ecran", comment: "Setting label"), isOn: Bindable(pm).showsInterlinear)
             annotation(String(localized: "Sens", comment: "Annotation row"), options.interlinearShowGloss, options.interlinearGlossColorHex, options.interlinearGlossScale)
             if mode == "full" {
                 annotation(String(localized: "Strong", comment: "Annotation row"), options.interlinearShowStrong, options.interlinearStrongColorHex, options.interlinearStrongScale)
@@ -361,7 +353,7 @@ private struct VerseLookSection: View {
         InspectorRow(title, reset: hex.wrappedValue.isEmpty ? nil : { hex.wrappedValue = "" }) {
             if isOn.wrappedValue {
                 Slider(value: scale, in: 0.25...1) { Text(title) }
-                ColorPicker("", selection: Binding(get: { Color(hex: hex.wrappedValue) ?? .gray }, set: { hex.wrappedValue = $0.toHex() }), supportsOpacity: false)
+                ColorWell("", selection: Binding(get: { Color(hex: hex.wrappedValue) ?? .gray }, set: { hex.wrappedValue = $0.toHex() }), supportsOpacity: false)
             }
             Toggle(title, isOn: isOn).toggleStyle(.switch)
         }

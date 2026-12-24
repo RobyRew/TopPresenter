@@ -11,6 +11,8 @@ import Foundation
 nonisolated enum WindowIdentifiers {
     static let main = "main-control"
     static let presentation = "presentation-output"
+    static let lookEditor = "look-editor"
+    static let songEditor = "song-editor"
 }
 
 // MARK: - Supported File Types

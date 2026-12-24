@@ -16,7 +16,7 @@ struct FileCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
             Section {
-                Button(String(localized: "New Schedule", comment: "Menu item")) {
+                Button(String(localized: "New service…", comment: "Menu")) {
                     LibraryAction.newSession.post()
                 }
                 .keyboardShortcut("n", modifiers: [.command])
@@ -57,74 +57,61 @@ struct FileCommands: Commands {
     }
 }
 
-// MARK: - Settings Command (⌘,)
-/// Settings lives IN the main window (sidebar ▸ Settings), so the standard
-/// app-settings menu item navigates the KEY tab there instead of opening a
-/// separate window.
-struct SettingsCommands: Commands {
-    var body: some Commands {
-        CommandGroup(replacing: .appSettings) {
-            Button(String(localized: "Setări…", comment: "Menu item")) {
-                AppState.SidebarItem.settings.open()
-            }
-            .keyboardShortcut(",", modifiers: [.command])
-        }
-    }
-}
-
 // MARK: - Presentation Menu Commands
 struct PresentationCommands: Commands {
     var body: some Commands {
         CommandMenu(String(localized: "Presentation", comment: "Menu title")) {
-            Button(String(localized: "Start Presentation", comment: "Menu item")) {
+            Button(String(localized: "Put on the screen", comment: "Menu item — opens the output window")) {
                 NotificationCenter.default.post(name: .startPresentation, object: nil)
             }
             .keyboardShortcut("p", modifiers: [.command, .shift])
 
             Divider()
 
-            Button(String(localized: "Black Screen", comment: "Menu item")) {
+            Button(String(localized: "Black", comment: "Control button")) {
                 NotificationCenter.default.post(name: .toggleBlackScreen, object: nil)
             }
             .keyboardShortcut("b", modifiers: [.command])
 
-            Button(String(localized: "Freeze/Unfreeze", comment: "Menu item")) {
+            Button(String(localized: "Freeze", comment: "Control button")) {
                 NotificationCenter.default.post(name: .toggleFreeze, object: nil)
             }
             .keyboardShortcut("f", modifiers: [.command])
 
-            Button(String(localized: "Clear Output", comment: "Menu item")) {
+            Button(String(localized: "Hide text", comment: "Button — the words leave the output, the background stays")) {
                 NotificationCenter.default.post(name: .clearOutput, object: nil)
             }
             .keyboardShortcut(.escape, modifiers: [])
 
-            Button(String(localized: "Ascunde Ieșirea", comment: "Menu item")) {
+            Button(String(localized: "Take off the screen", comment: "Room menu — hides the output window")) {
                 NotificationCenter.default.post(name: .hideOutput, object: nil)
             }
             .keyboardShortcut(.escape, modifiers: [.command])
 
             Divider()
 
-            Button(String(localized: "Editor de Teme…", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .openLayoutEditor, object: nil)
+            Button(String(localized: "End the service", comment: "Button — nothing follows from it any more")) {
+                NotificationCenter.default.post(name: .endService, object: nil)
             }
+
+            EditLookButton()
 
             Divider()
 
             Button(String(localized: "Increase Font Size", comment: "Menu item")) {
                 NotificationCenter.default.post(name: .increaseFontSize, object: nil)
             }
-            .keyboardShortcut("+", modifiers: [.command])
+            .keyboardShortcut("+", modifiers: [.command, .option])
 
             Button(String(localized: "Decrease Font Size", comment: "Menu item")) {
                 NotificationCenter.default.post(name: .decreaseFontSize, object: nil)
             }
-            .keyboardShortcut("-", modifiers: [.command])
+            .keyboardShortcut("-", modifiers: [.command, .option])
 
             Button(String(localized: "Reset Font Size", comment: "Menu item")) {
                 NotificationCenter.default.post(name: .resetFontSize, object: nil)
             }
-            .keyboardShortcut("0", modifiers: [.command])
+            .keyboardShortcut("0", modifiers: [.command, .option])
         }
     }
 }
@@ -135,10 +122,14 @@ struct ViewCommands: Commands {
         CommandGroup(after: .sidebar) {
             Divider()
 
-            ForEach(Array(AppState.SidebarItem.contentItems.enumerated()), id: \.element) { place, module in
+            ForEach(Array(AppState.SidebarItem.numbered.enumerated()), id: \.element) { place, module in
                 Button(module.localizedName) { module.open() }
                     .keyboardShortcut(KeyEquivalent(Character("\(place + 1)")), modifiers: [.command])
             }
+
+            Divider()
+
+            SlideSizeButtons()
 
             Divider()
 
@@ -157,6 +148,20 @@ struct ViewCommands: Commands {
             }
             .keyboardShortcut("k", modifiers: [.command])
         }
+    }
+}
+
+/// More slides beside each other, or fewer and larger ones, on every page.
+private struct SlideSizeButtons: View {
+    @AppStorage(SlideColumns.key) private var moreOrLess = 0
+
+    var body: some View {
+        Button(String(localized: "Larger slides", comment: "Menu item")) { moreOrLess = max(moreOrLess - 1, -4) }
+            .keyboardShortcut("+", modifiers: [.command])
+        Button(String(localized: "Smaller slides", comment: "Menu item")) { moreOrLess = min(moreOrLess + 1, 4) }
+            .keyboardShortcut("-", modifiers: [.command])
+        Button(String(localized: "Usual size", comment: "Menu item — of the slides on a page")) { moreOrLess = 0 }
+            .keyboardShortcut("0", modifiers: [.command])
     }
 }
 
@@ -221,6 +226,7 @@ nonisolated extension Notification.Name {
     static let toggleFreeze = Notification.Name("TopPresenter.toggleFreeze")
     static let clearOutput = Notification.Name("TopPresenter.clearOutput")
     static let hideOutput = Notification.Name("TopPresenter.hideOutput")
+    static let endService = Notification.Name("TopPresenter.endService")
     static let increaseFontSize = Notification.Name("TopPresenter.increaseFontSize")
     static let decreaseFontSize = Notification.Name("TopPresenter.decreaseFontSize")
     static let resetFontSize = Notification.Name("TopPresenter.resetFontSize")
@@ -309,7 +315,6 @@ nonisolated extension Notification.Name {
     }
 
     // Layout
-    static let openLayoutEditor = Notification.Name("TopPresenter.openLayoutEditor")
 
     // Help
     static let showKeyboardShortcuts = Notification.Name("TopPresenter.showKeyboardShortcuts")

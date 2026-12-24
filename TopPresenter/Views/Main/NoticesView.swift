@@ -32,13 +32,13 @@ private struct NoticeRow: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Image(systemName: notice.isFailure ? "exclamationmark.triangle.fill" : "checkmark.circle.fill")
-                .foregroundStyle(notice.isFailure ? AnyShapeStyle(.orange) : AnyShapeStyle(.green))
+                .foregroundStyle(notice.isFailure ? Palette.warning : Palette.secondary)
                 .accessibilityLabel(notice.isFailure
                     ? String(localized: "Error", comment: "Accessibility label") : String(localized: "Done", comment: "Button"))
             VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).font(.callout.weight(.medium))
+                Text(notice.title).font(.system(size: 13, weight: .medium))
                 if !notice.detail.isEmpty {
-                    Text(notice.detail).font(.caption).foregroundStyle(.secondary)
+                    Text(notice.detail).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                         .lineLimit(6).textSelection(.enabled)
                 }
             }
@@ -48,12 +48,11 @@ private struct NoticeRow: View {
                     action.run()
                     close()
                 }
-                .controlSize(.small)
+                .buttonStyle(.smallTile)
             }
             Button(String(localized: "Close", comment: "Button"), systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
-                .buttonStyle(.borderless)
-                .foregroundStyle(.secondary)
+                .buttonStyle(.quiet)
         }
         .padding(.horizontal, 14)
         .padding(.vertical, 10)

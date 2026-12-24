@@ -28,7 +28,31 @@ struct RomanianLetterTests {
         #expect(RomanianLetters(language: "tr")("şarkı, taş") == "şarkı, taş")
         #expect(RomanianLetters(language: "pt")("Não há irmã como tu") == "Não há irmã como tu")
         #expect(RomanianLetters(language: "ro", sample: "Não há outro")("irmã") == "irmã", "marked as Romanian, as many are")
+        #expect(RomanianLetters(language: "ro", sample: "NÃO HÁ OUTRO")("irmã") == "irmã")
         #expect(RomanianLetters(language: "es")("Señor, canción, 1º") == "Señor, canción, 1º")
+        #expect(RomanianLetters(language: "aze")("şam") == "şam" && RomanianLetters(language: "tur")("şam") == "şam")
+        let bible = RomanianLetters(language: "ro", verses: 900, portuguese: 700), slip = RomanianLetters(language: "ro", verses: 900, portuguese: 2)
+        #expect(bible("irmã") == "irmã" && slip("cãtre") == "către")
+    }
+
+    @Test func aNameIsNotAWord() {
+        let clean = RomanianLetters(language: "ro", sample: "Și cânt către Tine"), mixed = RomanianLetters(language: "ro", sample: "Şi cânt cãtre Tine")
+        #expect(clean.name("João Ferreira, Ştefan") == "João Ferreira, Ștefan")
+        #expect(clean.name("Þorsteinn, Conceição") == "Þorsteinn, Conceição")
+        #expect(mixed.name("Cotãrlã") == "Cotărlă" && mixed.name("João") == "João")
+    }
+
+    @Test func eachArrangementByItsOwnWords() {
+        func version(_ language: String, _ text: String) -> SongImportVersion {
+            SongImportVersion(name: "Şi", songbookName: "Cântãri şi", language: language, source: "https://example.org/Glorie-Ţie",
+                              sections: [SongImportSection(sectionKey: "v1", type: "verse", label: "1", order: 0, lines: [SongLine(text: text)])])
+        }
+        let result = SongImportResult(title: "Mãreţ", author: "", copyright: "", ccliNumber: "", key: "", tempo: "", songNumber: "", tags: "", verses: [], language: "ro",
+                                      versions: [version("", "cãtre ţarã"), version("pt", "Não há irmã"), version("ro", "Não, irmã")])
+        let record = SongRecord(result)
+        #expect(record.versions.map { $0.sections[0].lines[0].text } == ["către țară", "Não há irmã", "Não, irmã"])
+        #expect(record.versions.allSatisfy { $0.source == "https://example.org/Glorie-Ţie" }, "an address is not a text")
+        #expect(record.versions.allSatisfy { $0.songbookName == "Cântãri și" })
     }
 
     @Test func aSongAsItIsImported() throws {
@@ -66,6 +90,86 @@ struct RomanianLetterTests {
 @MainActor
 @Suite("Romanian letters — what is in the library", .serialized)
 struct LetterCorrectionTests {
+    /// Earlier versions read a stanza of a PowerPoint file as one line, with the
+    /// file's own sign for a line break left in it.
+    @Test func linesThatRunTogetherAreSeparated() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "lines-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let schema = Schema(versionedSchema: SchemaV2.self)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
+        let context = container.mainContext, song = Song(title: "O, ce veste"), version = SongVersion(name: "Original", order: 0, language: "en")
+        context.insert(song)
+        version.song = song
+        let section = SongSection(sectionKey: "v1", type: "verse", label: "1", order: 0,
+                                  lines: [SongLine(text: "O, ce veste minunată\u{0B}În Betleem \u{0B}ni se-arată"), SongLine(text: "Că a născut", chords: [SongChord(sym: "G", pos: 0)])])
+        section.version = version
+        song.originalVersionID = version.id.uuidString
+        song.rebuildFlattenedCache(in: context)
+        section.plainText = "O, ce veste minunată\u{0B}În Betleem"
+        try context.save()
+
+        let apart = ["O, ce veste minunată", "În Betleem", "ni se-arată", "Că a născut"]
+        #expect(section.lines.map(\.text) == apart, "read so before anything is written")
+        #expect(section.linesJSON.contains("\\u000b"))
+        #expect(SongText.opening("O, ce veste\u{0B}În Betleem") == "O, ce veste\nÎn Betleem")
+
+        let actor = LibraryMaintenanceActor(modelContainer: container)
+        let outcome = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        #expect(outcome.songs == 1)
+        let after = try #require(try ModelContext(container).fetch(FetchDescriptor<SongSection>()).first)
+        #expect(!after.linesJSON.contains("\\u000b") && after.plainText == "O, ce veste minunată\nÎn Betleem")
+        #expect(after.lines.map(\.text) == apart && after.lines.last?.chords.map(\.sym) == ["G"])
+        let again = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        #expect(again == .init())
+    }
+
+    /// Earlier versions read what PowerPoint writes in the empty boxes of a
+    /// template as the first verse of the song.
+    @Test func whatPowerPointWritesInAnEmptyBoxIsTakenOut() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "template-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let schema = Schema(versionedSchema: SchemaV2.self)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
+        let context = container.mainContext
+        func song(_ title: String, _ parts: [(key: String, label: String, lines: [String])], order: [String] = []) -> UUID {
+            let song = Song(title: title), version = SongVersion(name: "Original", order: 0, language: "en")
+            context.insert(song)
+            version.song = song
+            version.arrangement = order
+            for (index, part) in parts.enumerated() {
+                SongSection(sectionKey: part.key, type: part.key.hasPrefix("c") ? "chorus" : "verse", label: part.label, order: index,
+                            lines: part.lines.map { SongLine(text: $0) }).version = version
+            }
+            song.originalVersionID = version.id.uuidString
+            song.rebuildFlattenedCache(in: context)
+            return song.id
+        }
+        let template = ["O, ce valuri, de-ndurare", "O, ce valuri, de-ndurare", "Click to edit Master title style", "Click to edit Master text styles", "Second level", "Third level", "*"]
+        let first = song("One", [("v1", "Verse 1", template), ("v2", "Verse 2", ["Holy"]), ("c", "Chorus", ["Glory"]), ("v3", "Verse 3", ["Worthy"])], order: ["v1", "v2", "c", "v3", "c"])
+        let mixed = song("Two", [("v1", "Verse 1", ["Amen", "Click to edit Master title style", "www.example.org"]), ("v2", "Verse 2", ["Second level", "*"])])
+        let bare = song("Three", [("v1", "Verse 1", ["Click to edit Master title style"])])
+        try context.save()
+
+        let actor = LibraryMaintenanceActor(modelContainer: container)
+        func correct() async throws -> LetterCorrection.Outcome {
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        }
+        #expect(try await correct().songs == 3)
+        #expect(try await correct() == .init(), "nothing is left to do")
+
+        let after = ModelContext(container)
+        func read(_ id: UUID) throws -> Song { try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
+        let one = try read(first), version = try #require(one.versions.first)
+        #expect(version.sortedSections.map(\.label) == ["Verse 1", "Chorus", "Verse 2"])
+        #expect(version.sortedSections.map(\.plainText) == ["Holy", "Glory", "Worthy"] && version.arrangement == ["v2", "c", "v3", "c"])
+        #expect(one.sortedVerses.map(\.text) == ["Holy", "Glory", "Worthy"] && one.sortedVerses.map(\.label) == ["Verse 1", "Chorus", "Verse 2"])
+        #expect(!one.searchText.contains("click to edit") && one.searchText.contains("worthy"))
+        #expect(try read(mixed).versions.first?.sortedSections.map(\.plainText) == ["Amen", "Second level\n*"], "without the first line of a template the others stay")
+        #expect(try read(bare).versions.first?.sortedSections.map(\.lines.count) == [0], "a song keeps one part")
+    }
+
     @Test func theLibraryIsCorrectedOnce() async throws {
         let folder = FileManager.default.temporaryDirectory.appending(path: "letters-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -88,6 +192,16 @@ struct LetterCorrectionTests {
             song.rebuildFlattenedCache(in: context)
             return song
         }
+        // "Ş" as two characters: to Swift the same name as the corrected one.
+        let apart = Songbook(name: "Imnuri s\u{326}i psalmi"), turkish = Songbook(name: "Şarkılar")
+        context.insert(apart); context.insert(turkish)
+        _ = song("Trei", "ro", [SongLine(text: "Trei")], book: apart)
+        _ = song("Bir", "tr", [SongLine(text: "Bir")], book: turkish)
+        let five = song("Viaþa mea", "ro", [SongLine(text: "viaþa mea")]), six = song("My life", "en", [SongLine(text: "My life")])
+        let romanian = SongVersion(name: "Română", order: 1, language: "ro")
+        context.insert(romanian)
+        romanian.song = six
+        SongSection(sectionKey: "v1", type: "verse", label: "1", order: 0, lines: [SongLine(text: "cãtre")]).version = romanian
         let one = song("Şi cânt", "ro", [SongLine(text: "cãtre ţara mea", chords: [SongChord(sym: "D", pos: 6)], translations: ["tr": "şarkı"])], book: old)
         let two = song("Irmã", "ro", [SongLine(text: "Não há outro, irmã")], book: new)
         let three = song("Șarkı", "tr", [SongLine(text: "şarkı")]), four = song("Curat", "ro", [SongLine(text: "Și ție")])
@@ -111,7 +225,9 @@ struct LetterCorrectionTests {
         func correct() async throws -> LetterCorrection.Outcome {
             try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
         }
-        #expect(try await correct() == .init(songs: 1, bibles: 1))
+        let outcome = try await correct()
+        #expect(outcome.songs == 3 && outcome.bibles == 1)
+        #expect(outcome.renamed == ["title:via-a-mea|mixed": "title:viata-mea|mixed"])
         #expect(try await correct() == .init(), "nothing is left to do")
 
         let after = ModelContext(container)
@@ -119,11 +235,13 @@ struct LetterCorrectionTests {
             let id = song.id
             return try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
         }
+        #expect(try read(five).title == "Viața mea")
+        #expect(try read(six).versions.first { $0.language == "ro" }?.sections.first?.plainText == "către")
         let first = try read(one), line = try #require(first.versions.first?.sections.first?.lines.first)
         #expect(first.title == "Și cânt" && line.text == "către țara mea" && line.chords.map(\.pos) == [6] && line.translations == ["tr": "şarkı"])
         #expect(first.verses.map(\.text) == ["către țara mea"] && first.searchText.contains("către țara mea"))
         #expect(try read(two).title == "Irmã" && read(three).versions.first?.sections.first?.plainText == "şarkı" && read(four).title == "Curat")
-        #expect(try after.fetch(FetchDescriptor<Songbook>()).map(\.name) == ["Cartea creștină"], "one book under two spellings")
+        #expect(try after.fetch(FetchDescriptor<Songbook>()).map(\.name).sorted() == ["Cartea creștină", "Imnuri și psalmi", "Şarkılar"], "one book under two spellings")
         #expect(try read(one).songbook?.name == "Cartea creștină" && read(two).songbook?.name == "Cartea creștină")
         #expect(try after.fetch(FetchDescriptor<SongCollection>()).map(\.name) == ["Cântãri și imnuri"])
 

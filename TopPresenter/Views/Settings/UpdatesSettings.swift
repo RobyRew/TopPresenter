@@ -11,7 +11,11 @@ import SwiftUI
 
 struct UpdatesSettings: View {
     @EnvironmentObject private var updater: UpdateController
+    /// The page nobody needs before something is wrong.
+    let openAdvanced: () -> Void
     @State private var showVersions = false
+    @State private var clicks = 0
+    @State private var lastClick = Date.distantPast
 
     private var appVersion: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -44,6 +48,14 @@ struct UpdatesSettings: View {
         }
     }
 
+    private func countClick() {
+        clicks = Date.now.timeIntervalSince(lastClick) > 2 ? 1 : clicks + 1
+        lastClick = .now
+        guard clicks >= 10 else { return }
+        clicks = 0
+        openAdvanced()
+    }
+
     @ViewBuilder private var configured: some View {
         Section {
             Toggle(String(localized: "Caută actualizări automat", comment: "Setting"), isOn: autoCheck)
@@ -72,11 +84,11 @@ struct UpdatesSettings: View {
                           comment: "Setting hint — beta channel")
                  : String(localized: "Primești doar versiunile stabile.",
                           comment: "Setting hint — stable channel"))
-                .font(.caption).foregroundStyle(.secondary)
+                .font(.system(size: 12)).foregroundStyle(Palette.secondary)
         } header: {
             Text(String(localized: "Actualizări automate", comment: "Section"))
         } footer: {
-            Text(String(localized: "Verificarea rulează la pornire și apoi la intervalul ales. Notificările sunt discrete — poți dezactiva oricând.", comment: "Updates footer"))
+            SettingsNote(String(localized: "Verificarea rulează la pornire și apoi la intervalul ales. Notificările sunt discrete — poți dezactiva oricând.", comment: "Updates footer"))
         }
 
         Section {
@@ -90,6 +102,8 @@ struct UpdatesSettings: View {
             }
             Button(String(localized: "Toate versiunile…", comment: "Button — all versions")) { showVersions = true }
             LabeledContent(String(localized: "Versiune curentă", comment: "Field"), value: appVersion)
+                .contentShape(.rect)
+                .onTapGesture(perform: countClick)
         }
         .sheet(isPresented: $showVersions) {
             VersionsView().environmentObject(updater)

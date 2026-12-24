@@ -6,6 +6,7 @@
 //  frames of the boxes over it.
 //
 
+import SwiftData
 import SwiftUI
 
 /// An effect to play on the canvas. Another `run` plays it again.
@@ -16,14 +17,21 @@ struct TransitionDemo: Equatable {
 
 struct EditorCanvas: View {
     @Environment(PresentationManager.self) private var pm
-    @Environment(LibraryManager.self) private var library
+    @Environment(Cues.self) private var cues
+    @Query(newestPicture) private var pictures: [MediaItem]
     @Binding var selection: BoxIdentity?
     let demo: TransitionDemo
     @FocusState private var isFocused: Bool
 
+    private static var newestPicture: FetchDescriptor<MediaItem> {
+        var newest = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.mediaType == "image" }, sortBy: [SortDescriptor(\.importDate, order: .reverse)])
+        newest.fetchLimit = 1
+        return newest
+    }
+
     var body: some View {
-        let display = pm.displays.target, look = pm.look()
-        let slide = EditorSample.slide(for: look.key, pm: pm, library: library)
+        let display = pm.displays.picture, look = pm.look()
+        let slide = EditorSample.slide(for: look.key, pm: pm, next: cues.nextCue, picture: pictures.first)
         Color.black
             .aspectRatio(display.aspectRatio, contentMode: .fit)
             .overlay {
@@ -39,20 +47,21 @@ struct EditorCanvas: View {
                         .id(demo.run)
                         .transition(PresentationManager.transition(in: demo.raw, out: demo.raw))
                         .allowsHitTesting(false)
-                        TextBoxEditOverlay(canvasSize: geometry.size, showsHiddenBoxes: true, selection: Binding(
-                            get: { selection }, set: { selection = $0; isFocused = true }))
                     }
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
             }
-            .clipShape(RoundedRectangle(cornerRadius: Corner.card))
-            .overlay { RoundedRectangle(cornerRadius: Corner.card).strokeBorder(.separator) }
+            .clipShape(RoundedRectangle(cornerRadius: Corner.small))
+            .overlay { RoundedRectangle(cornerRadius: Corner.small).strokeBorder(Palette.hairline) }
+            // Not cut off at the edge of the slide: a box can reach to it.
+            .overlay { GeometryReader { TextBoxEditOverlay(canvasSize: $0.size, selection: $selection) } }
             .focusable()
             .focusEffectDisabled()
             .focused($isFocused)
+            // Chosen in the list as well: the arrow keys move it.
+            .onChange(of: selection) { if selection != nil { isFocused = true } }
             .onKeyPress(keys: [.leftArrow, .rightArrow, .upArrow, .downArrow], phases: [.down, .repeat], action: nudge)
             .onKeyPress(.escape) {
-                // With nothing selected Esc is the sheet's.
                 guard selection != nil else { return .ignored }
                 selection = nil
                 return .handled

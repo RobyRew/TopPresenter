@@ -11,7 +11,7 @@ struct BoxFrameFields: View {
     let identity: BoxIdentity
 
     var body: some View {
-        Grid(alignment: .leading, horizontalSpacing: 8, verticalSpacing: 6) {
+        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
             GridRow {
                 percentField(String(localized: "X", comment: "Box position field"), keyPath: \.x,
                              help: String(localized: "Poziția orizontală (% din lățimea ecranului)", comment: "Tooltip"))
@@ -38,8 +38,8 @@ struct BoxFrameFields: View {
         let current = pm.boxFrame(for: identity)[keyPath: keyPath] * 100
         HStack(spacing: 4) {
             Text(label)
-                .font(.caption.monospaced())
-                .foregroundStyle(.secondary)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(Palette.secondary)
                 .frame(width: 14, alignment: .trailing)
             TextField(
                 "",
@@ -55,7 +55,7 @@ struct BoxFrameFields: View {
             )
             .textFieldStyle(.roundedBorder)
             .controlSize(.small)
-            .frame(width: 44)
+            .frame(minWidth: 44, maxWidth: .infinity)
             Stepper(
                 "",
                 value: Binding(
@@ -69,8 +69,8 @@ struct BoxFrameFields: View {
             .labelsHidden()
             .controlSize(.small)
             Text("%")
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(.system(size: 11))
+                .foregroundStyle(Palette.secondary)
         }
         .help(help)
     }

@@ -14,11 +14,6 @@ import CoreGraphics
 import SwiftUI
 @testable import TopPresenter
 
-private func memoryContainer() throws -> ModelContainer {
-    try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
-                       configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-}
-
 // MARK: - What a show lets go of
 
 @MainActor
@@ -108,12 +103,10 @@ struct SessionStartAtTests {
         }
         try ctx.save()
 
-        let pm = makeTestManager()
-        let runner = SessionRunner()
-        runner.pm = pm
-        runner.start(schedule, at: 2, context: ctx)
-        #expect(runner.itemIndex == 2)
-        #expect(pm.liveContent.mainText == "c2")
+        let cues = makeCues(ctx)
+        cues.show(schedule, at: 2)
+        #expect(cues.runner.itemIndex == 2)
+        #expect(cues.pm.liveContent.mainText == "c2")
     }
 }
 
@@ -138,15 +131,13 @@ struct SessionWhileRunningTests {
     @Test func aBlankStopsWhatIsStillBeingFilledIn() throws {
         let container = try memoryContainer(), context = container.mainContext, index = SearchIndex()
         let schedule = try session([("blank", ""), ("text", "Azi e {{date}}"), ("blank", "")], in: context)
-        let pm = makeTestManager(), runner = SessionRunner()
-        runner.pm = pm
-        runner.searchIndex = index
-        runner.start(schedule, at: 0, context: context)
+        let cues = makeCues(context, index: index), pm = cues.pm
+        cues.show(schedule)
         #expect(pm.isBlackScreen)
-        runner.next(context: context)
+        cues.showNext()
         #expect(pm.isResolvingSlide)
         #expect(pm.isBlackScreen)
-        runner.next(context: context)
+        cues.showNext()
         #expect(!pm.isResolvingSlide)
         #expect(pm.isBlackScreen)
         #expect(!pm.liveContent.isLive)
@@ -159,13 +150,14 @@ struct SessionWhileRunningTests {
     @Test func correctingATextShowsNothing() async throws {
         let container = try memoryContainer(), context = container.mainContext
         let schedule = try session([("text", "la 6")], in: context), item = try #require(schedule.sortedItems.first)
-        let pm = makeTestManager(), runner = SessionRunner()
-        runner.pm = pm
-        runner.start(schedule, context: context)
+        let cues = makeCues(context), pm = cues.pm, runner = cues.runner
+        cues.show(schedule)
         #expect(pm.liveContent.mainText == "la 6")
         item.content = "la 7"
         runner.textChanged(of: item, context: context)
-        for _ in 0..<100 where pm.liveContent.mainText != "la 7" { await Task.yield() }
+        for _ in 0..<100 where !pm.isOutOfDate { await Task.yield() }
+        #expect(pm.liveContent.mainText == "la 6", "corrected words wait for the operator")
+        pm.updateScreen()
         #expect(pm.liveContent.mainText == "la 7")
 
         pm.clearOutput()
@@ -191,10 +183,9 @@ struct SessionWhileRunningTests {
         let schedule = ServiceSchedule(name: "Duminică")
         context.insert(schedule)
         _ = try #require(SessionService.append(.song(song, version: nil), to: schedule, context: context))
-        let pm = makeTestManager(), runner = SessionRunner()
-        runner.pm = pm
-        runner.start(schedule, context: context)
-        runner.next(context: context)
+        let cues = makeCues(context), pm = cues.pm
+        cues.show(schedule)
+        cues.showNext()
         #expect(pm.liveContent.mainText == "apoi")
 
         let new = SongSection(sectionKey: "v4", type: "verse", label: "Verse 4", order: -1)
@@ -202,9 +193,9 @@ struct SessionWhileRunningTests {
         context.insert(new)
         new.version = version
         try context.save()
-        runner.next(context: context)
+        cues.showNext()
         #expect(pm.liveContent.mainText == "la urmă")
-        runner.previous(context: context)
+        cues.showPreceding()
         #expect(pm.liveContent.mainText == "apoi")
     }
 
@@ -282,6 +273,29 @@ struct SongSlidePartTests {
         #expect(!pm.look(in: "bible").showsChords)
     }
 
+    /// The number of lines was changed while a slide was on the screen: → had
+    /// what was just sung, or left lines out.
+    @Test func whatFollowsIsWhatWasNotSungYet() throws {
+        let container = try memoryContainer()
+        func lines(_ words: String) -> [SongLine] { words.split(separator: " ").map { SongLine(text: String($0)) } }
+        let version = try song([("v1", "verse", lines("a b c d e f g h i j k l")), ("c", "chorus", lines("x y"))], in: container.mainContext)
+        func cut(_ maxLines: Int) -> [SongSlide] { buildSongSlides(version: version, maxLines: maxLines, bilingual: false, language: nil) }
+        let sixes = cut(6), fours = cut(4), whole = cut(0)
+        // a to f, then e f g h: the first with a line that is new.
+        #expect(fours.following(sixes[0]) == 1)
+        #expect(sixes.following(fours[1]) == 1)
+        #expect(fours.following(whole[0]) == 3, "all of the verse was sung")
+        #expect(whole.following(fours[0]) == 0, "eight of its lines were not")
+        #expect(fours.following(sixes[1]) == 3)
+        // Fives and back: it stands where most of it was.
+        let fives = cut(5), there = try #require(fives.place(of: sixes[1]))
+        #expect(there == 1)
+        #expect(sixes.place(of: fives[there]) == 1)
+        // A line was added to the verse: it was sung.
+        version.sortedSections.first?.lines = lines("a b c d e f g h i j k l m")
+        #expect(cut(0).following(whole[0]) == 1)
+    }
+
     /// Two lines on a slide, then four: by its number the third slide was past
     /// the end, or another verse.
     @Test func aSlideIsFoundInAnotherCut() throws {
@@ -298,6 +312,8 @@ struct SongSlidePartTests {
         #expect(twos.place(of: fours[1]) == 2)
         #expect(twos.place(of: fours[2]) == 3)
         #expect([SongSlide]().place(of: fours[0]) == nil)
+        #expect(twos.following(twos[1]) == 2)
+        #expect(twos.following(twos[4]) == nil)
 
         // Every word of it corrected: the one that has its label.
         let old = twos[4]
@@ -510,27 +526,36 @@ struct BibleStepTests {
     /// 1, 2 and 5 are shown: → went through 3, 4 and 5.
     @Test func afterASelectionWithAGapComesWhatFollowsIt() throws {
         let container = try memoryContainer(), context = container.mainContext
-        let (module, book, chapter) = try gospel(in: context), pm = makeTestManager()
+        let (module, book, chapter) = try gospel(in: context), cues = makeCues(context), pm = cues.pm
+        cues.block = 3
         let chosen = chapter.verses.filter { [1, 2, 5].contains($0.verseNumber) }
-        pm.show(try #require(BiblePassage(module: module, book: book, chapter: chapter, verses: chosen)))
-        #expect(pm.stepBible(by: 1, context: context))
+        let passage = try #require(BiblePassage(module: module, book: book, chapter: chapter, verses: chosen))
+        cues.show(try #require(pm.reading(of: passage, block: 3)))
+        #expect(pm.liveContent.mainText.contains("textul 5"))
+        #expect(!pm.liveContent.mainText.contains("textul 3"))
+        cues.showNext()
         #expect(pm.bibleLiveAnchor?.verseStart == 6)
         #expect(pm.bibleLiveAnchor?.verseEnd == 8)
-        #expect(pm.stepBible(by: 1, context: context))
+        cues.showNext()
         #expect(pm.bibleLiveAnchor?.verseStart == 9)
         #expect(pm.bibleLiveAnchor?.verseEnd == 10)
-        #expect(!pm.stepBible(by: 1, context: context), "nothing after the last chapter")
+        #expect(cues.next == nil, "nothing after the last chapter")
+        cues.showNext()
         #expect(pm.bibleLiveAnchor?.verseStart == 9)
     }
 
     @Test func backFromTheThirdVerseAreTheFirstOnes() throws {
         let container = try memoryContainer(), context = container.mainContext
-        let (module, book, chapter) = try gospel(in: context), pm = makeTestManager()
+        let (module, book, chapter) = try gospel(in: context), cues = makeCues(context), pm = cues.pm
+        cues.block = 4
         let chosen = chapter.verses.filter { (3...6).contains($0.verseNumber) }
-        pm.show(try #require(BiblePassage(module: module, book: book, chapter: chapter, verses: chosen)))
-        #expect(pm.stepBible(by: -1, context: context))
+        let passage = try #require(BiblePassage(module: module, book: book, chapter: chapter, verses: chosen))
+        cues.show(try #require(pm.reading(of: passage, block: 4)))
+        #expect(cues.next == nil, "3 to 6 was asked for, and 7 does not follow")
+        cues.showPreceding()
         #expect(pm.bibleLiveAnchor?.verseStart == 1)
-        #expect(!pm.stepBible(by: -1, context: context))
+        #expect(pm.bibleLiveAnchor?.verseEnd == 2)
+        #expect(!cues.canGoBack)
     }
 }
 

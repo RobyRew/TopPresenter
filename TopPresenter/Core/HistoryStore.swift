@@ -116,6 +116,29 @@ nonisolated struct SongHistorySummary: Identifiable, Hashable {
     let lastPresented: Date
 }
 
+/// One time the output was used: a service, a rehearsal.
+nonisolated struct HistoryOccasion: Identifiable, Hashable, Sendable {
+    struct Item: Identifiable, Hashable, Sendable {
+        var id: String { key }
+        /// Of the song, or the chapter.
+        let key: String
+        /// "Luke 2" without its verses: they are counted together.
+        let title: String
+        let detail: String
+        let kind: Kind
+        let time: Date
+        var slides = 1
+        var verses: ClosedRange<Int>
+
+        /// `text`: a slide of one's own.
+        enum Kind { case song, verses, text }
+    }
+    let id: UUID
+    let start: Date
+    let end: Date
+    let items: [Item]
+}
+
 /// One verse/slide tally inside a song's drill-down.
 nonisolated struct VerseTally: Identifiable, Hashable {
     var id: String { label }
@@ -246,6 +269,17 @@ final class HistoryStore {
         return "title:" + t + "|" + source.lowercased()
     }
 
+    /// The titles of these songs were corrected, and their keys are other ones.
+    func rename(_ keys: [String: String]) {
+        for (old, new) in keys {
+            for event in (try? context.fetch(FetchDescriptor<PresentationEvent>(predicate: #Predicate { $0.songKey == old }))) ?? [] { event.songKey = new }
+        }
+        guard context.hasChanges else { return }
+        context.saveOrReport()
+        (sessionsBySong, summaries) = (nil, [:])
+        revision += 1
+    }
+
     // MARK: Queries
 
     /// On the main thread: for one song's numbers and for the counts.
@@ -320,8 +354,8 @@ nonisolated struct HistoryReader {
     // MARK: Songs
 
     /// Songs presented, one summary per stable song key.
-    func songSummaries() -> [SongHistorySummary] {
-        Dictionary(grouping: events(#Predicate { $0.contentType == "song" }), by: \.songKey)
+    func songSummaries(since start: Date = .distantPast) -> [SongHistorySummary] {
+        Dictionary(grouping: events(#Predicate { $0.contentType == "song" && $0.timestamp >= start }), by: \.songKey)
             .compactMap { Self.summary(of: $1, key: $0) }
             .sorted { $0.lastPresented > $1.lastPresented }
     }
@@ -355,8 +389,8 @@ nonisolated struct HistoryReader {
     // MARK: Bible
 
     /// Passages presented, one summary per translation and span of verses.
-    func bibleSummaries() -> [BibleHistorySummary] {
-        Dictionary(grouping: events(#Predicate { $0.contentType == "bible" })) {
+    func bibleSummaries(since start: Date = .distantPast) -> [BibleHistorySummary] {
+        Dictionary(grouping: events(#Predicate { $0.contentType == "bible" && $0.timestamp >= start })) {
             "\($0.translation)|\($0.bookNumber)|\($0.chapter)|\($0.verseStart)|\($0.verseEnd)"
         }
         .values.map { events in
@@ -368,6 +402,47 @@ nonisolated struct HistoryReader {
                 firstPresented: events[events.count - 1].timestamp, lastPresented: newest.timestamp)
         }
         .sorted { $0.lastPresented > $1.lastPresented }
+    }
+
+    // MARK: By day
+
+    /// Longer than a sermon without a verse on the screen: another occasion.
+    static let betweenOccasions: TimeInterval = 3600
+
+    /// What was shown each time the output was used, newest first. By the time
+    /// that passed: a session of the recorder is one song or one chapter, for
+    /// counting how often it was used.
+    func occasions(since start: Date = .distantPast) -> [HistoryOccasion] {
+        let shown = events(#Predicate { $0.timestamp >= start && ($0.contentType == "song" || $0.contentType == "bible" || $0.contentType == "custom") })
+        var occasions: [[PresentationEvent]] = []
+        // Read newest first.
+        for event in shown.reversed() {
+            if let last = occasions.last?.last, event.timestamp.timeIntervalSince(last.timestamp + last.dwellSeconds) <= Self.betweenOccasions {
+                occasions[occasions.count - 1].append(event)
+            } else {
+                occasions.append([event])
+            }
+        }
+        return occasions.reversed().map { events in
+            var items: [HistoryOccasion.Item] = []
+            for event in events {
+                let kind: HistoryOccasion.Item.Kind = event.contentType == "song" ? .song : event.contentType == "bible" ? .verses : .text
+                let key = switch kind {
+                case .song: event.songKey
+                case .verses: "\(event.translation)|\(event.bookNumber)|\(event.chapter)"
+                case .text: "text|" + event.songTitle
+                }
+                // Back to a song after a verse of the sermon is the same song.
+                if let known = items.firstIndex(where: { $0.key == key }) {
+                    items[known].slides += 1
+                    if kind == .verses { items[known].verses = min(items[known].verses.lowerBound, event.verseStart)...max(items[known].verses.upperBound, event.verseStart, event.verseEnd) }
+                } else {
+                    items.append(.init(key: key, title: kind == .verses ? "\(event.bookName) \(event.chapter)" : event.songTitle, detail: kind == .verses ? event.translation : "", kind: kind,
+                                       time: event.timestamp, verses: event.verseStart...max(event.verseStart, event.verseEnd)))
+                }
+            }
+            return HistoryOccasion(id: events[0].id, start: events[0].timestamp, end: events[events.count - 1].timestamp, items: items)
+        }
     }
 
     // MARK: ⌘K
