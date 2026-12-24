@@ -1,0 +1,270 @@
+//
+//  Broadcast.swift
+//  TopPresenter
+//
+//  On the air: which destinations there are, how each of them is doing, and the
+//  recording. One that fails is tried again by itself; the others do not notice.
+//
+
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class Broadcast {
+    enum State: Equatable {
+        case off, connecting
+        case live
+        /// It was there, or nobody answered: it is tried again.
+        case retrying(times: Int)
+        /// The platform said no, in its own words. Trying again would not help.
+        case refused(String)
+
+        var isTrying: Bool {
+            switch self {
+            case .connecting, .live, .retrying: true
+            case .off, .refused: false
+            }
+        }
+    }
+
+    /// How a line is doing now.
+    struct Health: Equatable {
+        /// Bits a second.
+        var speed = 0.0
+        /// Pictures left out in the last ten seconds because it was too slow.
+        var dropped = 0
+    }
+
+    /// How large the pictures are. The sizes lie inside what the platforms say
+    /// they take, so that one encoding does for all of them.
+    enum Quality: String, CaseIterable, Codable {
+        case full60, full, half
+        func format(_ shape: StreamShape) -> PictureFormat {
+            switch (self, shape) {
+            case (.full60, .wide): PictureFormat(width: 1920, height: 1080, rate: 60, bits: 6_000_000)
+            case (.full, .wide): PictureFormat(width: 1920, height: 1080, rate: 30, bits: 5_000_000)
+            case (.half, .wide): PictureFormat(width: 1280, height: 720, rate: 30, bits: 3_000_000)
+            // What Instagram takes, and more than a phone shows.
+            case (_, .tall): PictureFormat(width: 720, height: 1280, rate: 30, bits: 4_000_000)
+            }
+        }
+    }
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let keys: StreamKeys
+    /// Something began or ended.
+    @ObservationIgnored var changed: (() -> Void)?
+    @ObservationIgnored private let sound = SoundFormat()
+    private static let key = "stream_destinations", qualityKey = "stream_quality"
+
+    private(set) var destinations: [StreamDestination] {
+        didSet { if destinations != oldValue, let data = try? JSONEncoder().encode(destinations) { defaults.set(data, forKey: Self.key) } }
+    }
+    var quality: Quality { didSet { defaults.set(quality.rawValue, forKey: Self.qualityKey) } }
+
+    private(set) var states: [UUID: State] = [:]
+    private(set) var health: [UUID: Health] = [:]
+    /// Since when; nil: off the air.
+    private(set) var since: Date?
+    private(set) var recordingSince: Date?
+    private(set) var recordings: [StreamShape: URL] = [:]
+    /// The file could not be written, or not to its end.
+    private(set) var recordingFault: String?
+
+    private var running: Set<UUID> = []
+    @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
+
+    init(defaults: UserDefaults, keys: StreamKeys = .keychain) {
+        (self.defaults, self.keys) = (defaults, keys)
+        destinations = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([StreamDestination].self, from: $0) } ?? []
+        quality = defaults.string(forKey: Self.qualityKey).flatMap(Quality.init) ?? .full
+        withKey = Set(destinations.map(\.id).filter { !keys.read($0).isEmpty })
+    }
+
+    var isOnAir: Bool { since != nil }
+    var isRecording: Bool { recordingSince != nil }
+    /// The shapes somebody is sent.
+    var shapesOnAir: Set<StreamShape> { Set(destinations.filter { running.contains($0.id) }.map(\.shape)) }
+    /// Those that have to be drawn.
+    var shapesInUse: Set<StreamShape> { isRecording ? shapesOnAir.union(recordings.keys) : shapesOnAir }
+    func state(_ id: UUID) -> State { states[id] ?? .off }
+
+    // MARK: - Which there are
+
+    @discardableResult
+    func add(_ platform: StreamPlatform) -> StreamDestination {
+        let new = StreamDestination(platform)
+        destinations.append(new)
+        return new
+    }
+
+    func change(_ id: UUID, _ change: (inout StreamDestination) -> Void) {
+        guard let place = destinations.firstIndex(where: { $0.id == id }) else { return }
+        change(&destinations[place])
+    }
+
+    func remove(_ id: UUID) {
+        end(id)
+        setKey("", for: id)
+        destinations.removeAll { $0.id == id }
+        states[id] = nil
+    }
+
+    /// The shapes that are sent with what is switched on.
+    var shapes: Set<StreamShape> { Set(ready.map(\.shape)) }
+    /// Bits a second the internet has to carry away, for all of them together.
+    var upload: Int { ready.reduce(0) { $0 + quality.format($1.shape).bits + sound.bits } }
+    /// Those that go on the air together.
+    var ready: [StreamDestination] { destinations.filter { $0.isOn && missing($0) == nil } }
+
+    /// Which have a key: known here, or every drawing of the page would ask the
+    /// keychain.
+    private var withKey: Set<UUID> = []
+    func hasKey(_ id: UUID) -> Bool { withKey.contains(id) }
+
+    /// False: it was not taken.
+    @discardableResult
+    func setKey(_ key: String, for id: UUID) -> Bool {
+        guard keys.write(key, id) else { return false }
+        if key.isEmpty { withKey.remove(id) } else { withKey.insert(id) }
+        return true
+    }
+
+    /// Why one cannot begin; nil: it can.
+    enum Missing { case address, key }
+    func missing(_ destination: StreamDestination) -> Missing? {
+        if RTMPAddress(destination.address, key: "key") == nil { return .address }
+        return hasKey(destination.id) ? nil : .key
+    }
+
+    // MARK: - On the air
+
+    func begin(with engine: StreamEngine) {
+        let ready = ready
+        guard !ready.isEmpty else { return }
+        since = since ?? .now
+        for destination in ready { begin(destination, with: engine) }
+    }
+
+    /// One more while the others are on the air already.
+    func begin(_ destination: StreamDestination, with engine: StreamEngine) {
+        guard !running.contains(destination.id), let address = RTMPAddress(destination.address, key: keys.read(destination.id)) else { return }
+        since = since ?? .now
+        let format = quality.format(destination.shape), sound = sound, id = destination.id, shape = destination.shape
+        states[id] = .connecting
+        running.insert(id)
+        tasks[id] = Task { [weak self] in
+            await Self.run(address, format, sound, packets: { try engine.packets(shape) }) { [weak self] state, health in
+                await self?.tell(id, state, health)
+            }
+            self?.ended(id)
+        }
+        changed?()
+    }
+
+    func end(_ id: UUID) { tasks[id]?.cancel() }
+
+    /// All of them. The recording goes on.
+    func end() {
+        for task in tasks.values { task.cancel() }
+        since = nil
+    }
+
+    private func tell(_ id: UUID, _ state: State, _ health: Health?) {
+        guard running.contains(id) else { return }
+        if states[id] != state { states[id] = state }
+        if self.health[id] != health { self.health[id] = health }
+    }
+
+    private func ended(_ id: UUID) {
+        running.remove(id)
+        tasks[id] = nil
+        health[id] = nil
+        // What it was refused for stays to be read.
+        if case .refused = state(id) {} else { states[id] = .off }
+        if running.isEmpty { since = nil }
+        changed?()
+    }
+
+    /// Until it is cancelled or the platform says no.
+    @concurrent
+    private nonisolated static func run(_ address: RTMPAddress, _ format: PictureFormat, _ sound: SoundFormat, packets: @Sendable () throws -> AsyncStream<StreamPacket>,
+                                        tell: @escaping @Sendable (State, Health?) async -> Void) async {
+        var times = 0, wasLive = false
+        while !Task.isCancelled {
+            await tell(times == 0 ? .connecting : .retrying(times: times), nil)
+            // A new one each time: a connection that broke cannot be used again.
+            let sender = RTMPSender(address, bits: format.bits + sound.bits)
+            do {
+                try await sender.open(format, sound)
+                let stream = try packets()
+                (wasLive, times) = (true, 0)
+                await tell(.live, Health())
+                let sending = Task { for await packet in stream { await sender.send(packet) } }
+                let watching = Task { await watch(sender) { await tell(.live, $0) } }
+                defer {
+                    sending.cancel()
+                    watching.cancel()
+                }
+                try await withTaskCancellationHandler { try await sender.untilEnd() } onCancel: { Task { await sender.close() } }
+            } catch RTMPSender.Fault.refused(let reason) where !wasLive {
+                // After a break a platform can still hold the old connection and
+                // refuse the new one for a while: only the first no is a no.
+                return await tell(.refused(reason), nil)
+            } catch {}
+            await sender.close()
+            guard !Task.isCancelled else { return }
+            times += 1
+            await tell(.retrying(times: times), nil)
+            try? await Task.sleep(for: .seconds(min(pow(2, Double(times - 1)), 30)))
+        }
+    }
+
+    private nonisolated static func watch(_ sender: RTMPSender, _ tell: @Sendable (Health) async -> Void) async {
+        var last = await sender.sent, dropped: [Int] = [await sender.dropped]
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(2))
+            let sent = await sender.sent
+            dropped.append(await sender.dropped)
+            if dropped.count > 6 { dropped.removeFirst() }
+            guard !Task.isCancelled else { return }
+            await tell(Health(speed: Double(sent - last) * 8 / 2, dropped: (dropped.last ?? 0) - (dropped.first ?? 0)))
+            last = sent
+        }
+    }
+
+    // MARK: - Recording
+
+    /// A file for each shape, in the folder.
+    func record(_ shapes: Set<StreamShape>, into folder: URL, named name: String, with engine: StreamEngine) {
+        guard !isRecording else { return }
+        recordingFault = nil
+        do {
+            for shape in shapes {
+                let file = Self.unused(folder, shapes.count > 1 ? "\(name) \(shape == .wide ? "16-9" : "9-16")" : name)
+                try engine.record(shape, into: file)
+                recordings[shape] = file
+            }
+            recordingSince = .now
+        } catch {
+            recordingFault = error.localizedDescription
+            Task { await endRecording(with: engine) }
+        }
+        changed?()
+    }
+
+    func endRecording(with engine: StreamEngine) async {
+        recordingSince = nil
+        for shape in recordings.keys {
+            if let fault = await engine.endRecording(shape) { recordingFault = fault.localizedDescription }
+        }
+        changed?()
+    }
+
+    private static func unused(_ folder: URL, _ name: String) -> URL {
+        let first = folder.appending(path: name + ".mov")
+        guard FileManager.default.fileExists(atPath: first.path) else { return first }
+        return (2...).lazy.map { folder.appending(path: "\(name) (\($0)).mov") }.first { !FileManager.default.fileExists(atPath: $0.path) } ?? first
+    }
+}

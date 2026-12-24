@@ -786,7 +786,7 @@ import SwiftData
     @Test func everyPresenterCarriesTheSameGenerics() {
         let generic = Set(PresentationManager.genericSourceOptions().map(\.raw))
         #expect(generic == ["static", "date", "time", "slideNumber",
-                            "countdown", "elapsed", "slideTimer"])
+                            "countdown", "elapsed", "slideTimer", "next"])
         for key in PresentationManager.profileKeys {
             let raws = Set(PresentationManager.sourceOptions(for: key).map(\.raw))
             #expect(generic.isSubset(of: raws), "\(key) is missing a generic source")
@@ -823,7 +823,7 @@ import SwiftData
         let full = PresentationManager.SlideValues(
             mainText: "M", reference: "R", subtitle: "S", translationName: "T", footnote: "F", crossReference: "X", heading: "H", gloss: "G",
             strongs: "N", songAuthor: "A", songCopyright: "C", songCCLI: "CC", songbook: "B", songStyle: "ST", songKey: "K", songTempo: "TE",
-            mediaKind: "video", mediaURL: URL(fileURLWithPath: "/tmp/a.mp4"), shownAt: .now)
+            mediaKind: "video", mediaURL: URL(fileURLWithPath: "/tmp/a.mp4"), nextText: "NEXT", shownAt: .now)
         for key in PresentationManager.profileKeys {
             for option in PresentationManager.sourceOptions(for: key) {
                 let text = full.text(source: option.raw, auto: "AUTO", staticText: "STATIC")

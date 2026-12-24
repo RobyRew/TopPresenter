@@ -124,18 +124,34 @@ struct SlidePicture: View {
     /// Of the output, or with a theme that is tried on.
     var look: SlideLook?
     var player: AVPlayer?
+    /// It is drawn for; nil: the Room.
+    var screen: CGSize?
+    var layers: [Layer] = []
     @Environment(PresentationManager.self) private var pm
 
+    /// With the words of the next one on a screen; the cards of a page are not
+    /// drawn anew with every choice of the next slide.
+    ///
+    /// Not as `let slide = look.map { $0.withNext(slide) } ?? slide` in the body:
+    /// the closure reads the name that is being defined. In a view builder the
+    /// compiler takes that, and what is read there is whatever is in the memory.
+    private var filled: PresentationManager.SlideValues? {
+        guard let look else { return slide }
+        return look.withNext(slide)
+    }
+
     var body: some View {
-        let look = look ?? pm.previewLook(in: key), screen = pm.displays.picture.frame.size
+        let slide = filled, look = look ?? pm.previewLook(in: key), screen = screen ?? pm.displays.picture.frame.size
         GeometryReader { geometry in
             let canvas = BoxCanvas(size: geometry.size, screen: screen)
             ZStack(alignment: .topLeading) {
                 if !look.background.isTransparent { Color.black } else if slide == nil { Color(white: 0.09) } else { SeeThrough() }
                 SlideBackground(background: look.background, plays: false)
+                if layers.contains(where: \.isBehind) { LayerStack(layers: layers.filter(\.isBehind), key: look.key, slide: slide, canvas: canvas, surface: .preview) }
                 ForEach(look.tokens, id: \.self) { token in
                     LayoutBox(look: look, token: token, slide: slide, canvas: canvas, surface: .preview, player: player)
                 }
+                if layers.contains(where: { !$0.isBehind }) { LayerStack(layers: layers.filter { !$0.isBehind }, key: look.key, slide: slide, canvas: canvas, surface: .preview) }
             }
             .frame(width: geometry.size.width, height: geometry.size.height)
         }

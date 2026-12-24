@@ -210,6 +210,7 @@ struct MediaMenu: View {
             Button(item.mediaType == MediaKind.audio.rawValue ? String(localized: "Play now", comment: "Menu — a sound") : String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") {
                 cues.show(.media(item.id, page: 0), among: row ?? [item.id])
             }
+            if item.mediaType != MediaKind.audio.rawValue { ShowOnScreen { .media(item.id, page: 0) } row: { row ?? [item.id] } }
         }
         if let open { Button(String(localized: "Open", comment: "Button"), systemImage: "arrow.up.left.and.arrow.down.right", action: open) }
         AddToServiceMenu { .media(item) }

@@ -82,6 +82,22 @@ import SwiftData
     UserDefaults(suiteName: "TopPresenterTests-" + UUID().uuidString)!
 }
 
+/// A folder for a library on disk. It stays until the next run: SwiftData saves
+/// by itself a moment later, and a library whose folder was gone by then ended
+/// the whole run with an exception, in the name of whichever test came next.
+nonisolated func libraryFolder(_ name: String) throws -> URL {
+    let folder = libraryFolders.appending(path: "\(name)-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    return folder
+}
+
+/// Those of earlier runs go at the first use.
+nonisolated private let libraryFolders: URL = {
+    let all = FileManager.default.temporaryDirectory.appending(path: "TopPresenterTests-libraries"), own = String(ProcessInfo.processInfo.processIdentifier)
+    for old in (try? FileManager.default.contentsOfDirectory(atPath: all.path)) ?? [] where old != own { try? FileManager.default.removeItem(at: all.appending(path: old)) }
+    return all.appending(path: own)
+}()
+
 /// A library of its own, in memory.
 func memoryContainer() throws -> ModelContainer {
     try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),

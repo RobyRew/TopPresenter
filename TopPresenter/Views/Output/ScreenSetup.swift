@@ -45,6 +45,8 @@ struct ScreenSetup: View {
         }
         .padding(20)
         .frame(width: 380)
+        // The others lie as this one does.
+        .onChange(of: window.level) { pm.screens.arrange() }
     }
 }
 

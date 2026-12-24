@@ -49,6 +49,8 @@ final class Cues {
         self.video = video
         self.audio = audio
         self.context = context
+        pm.wordsOfNext = { [weak self] in self?.wordsOfNext ?? "" }
+        pm.screens.following = { [weak self] source, step, row in self?.cue(from: source, by: step, in: row) }
     }
 
     // MARK: - What is on the screen
@@ -130,25 +132,36 @@ final class Cues {
             if runner.place(in: schedule, context: context) == place || source == current {
                 return (step > 0 ? runner.following(in: schedule, context: context) : runner.preceding(in: schedule, context: context)).map { .service(id, $0) }
             }
-            return runner.place(beside: place, by: step, in: schedule, context: context).map { .service(id, $0) }
+        case .song(let id, let version, _):
+            // Of the one on the screen, by what was sung of it: it may be cut
+            // another way now.
+            if step > 0, let last, case .song(id, _) = last.source, source == current, let song = song(id) {
+                return slides(of: song, version).following(last.songSlide).map { .song(id, version: version, slide: $0) }
+            }
+        default: break
+        }
+        return place(from: source, by: step, in: row(of: source))
+    }
+
+    /// By the library alone, wherever the service itself is. `row`: what a slide
+    /// or a picture stands among.
+    func place(from source: CueSource, by step: Int, in row: [UUID]) -> CueSource? {
+        switch source {
+        case .service(let id, let place):
+            return schedule(id).flatMap { runner.place(beside: place, by: step, in: $0, context: context) }.map { .service(id, $0) }
         case .song(let id, let version, let slide):
             guard let song = song(id) else { return nil }
             let slides = slides(of: song, version)
-            // Of the one on the screen, by what was sung of it: it may be cut
-            // another way now.
-            if step > 0, let last, case .song(id, _) = last.source, source == current {
-                return slides.following(last.songSlide).map { .song(id, version: version, slide: $0) }
-            }
             return slides.indices.contains(slide + step) ? .song(id, version: version, slide: slide + step) : nil
         case .verses(let anchor): return pm.verses(beside: anchor, by: step, in: context).map(CueSource.verses)
-        case .slide(let id): return neighbour(of: id, step, in: row(of: source)) { customSlide($0) != nil }.map(CueSource.slide)
+        case .slide(let id): return neighbour(of: id, step, in: row) { customSlide($0) != nil }.map(CueSource.slide)
         case .media(let id, let page):
             if let item = media(id), (0..<runner.pageCount(of: item)).contains(page + step), item.mediaType == MediaKind.document.rawValue {
                 return .media(id, page: page + step)
             }
             // A sound is not a step: the picture stays on the screen while it
             // plays, so the sound itself was what followed, again and again.
-            guard let beside = neighbour(of: id, step, in: row(of: source), isThere: { media($0).map { $0.mediaType != MediaKind.audio.rawValue } ?? false }).flatMap(media) else { return nil }
+            guard let beside = neighbour(of: id, step, in: row, isThere: { media($0).map { $0.mediaType != MediaKind.audio.rawValue } ?? false }).flatMap(media) else { return nil }
             return .media(beside.id, page: step < 0 && beside.mediaType == MediaKind.document.rawValue ? runner.pageCount(of: beside) - 1 : 0)
         }
     }
@@ -384,6 +397,14 @@ final class Cues {
     // MARK: - How a slide looks
 
     var nextCue: Cue? { next.flatMap(cue) }
+
+    /// Two lines of it at most, and no more of a verse than can be read at once.
+    private var wordsOfNext: String {
+        guard let cue = nextCue, cue.kind == .slide else { return "" }
+        let words = cue.values.mainText.isEmpty ? cue.title : cue.values.mainText
+        let start = words.split(separator: "\n").prefix(2).joined(separator: "\n")
+        return start.count > 110 ? start.prefix(110).trimmingCharacters(in: .whitespaces) + "…" : start
+    }
 
     func cue(_ source: CueSource) -> Cue? {
         switch source {

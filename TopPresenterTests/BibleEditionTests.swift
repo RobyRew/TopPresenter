@@ -19,13 +19,10 @@ import Testing
         let container: ModelContainer
 
         init() throws {
-            folder = FileManager.default.temporaryDirectory.appending(path: "editions-\(UUID().uuidString)")
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            folder = try libraryFolder("editions")
             container = try ModelContainer(for: BibleModule.self, BibleBook.self, BibleChapter.self, BibleVerse.self,
                                            configurations: ModelConfiguration(url: folder.appending(path: "library.store")))
         }
-
-        deinit { try? FileManager.default.removeItem(at: folder) }
 
         /// chapter → verse → text, as John's gospel.
         func file(_ chapters: [Int: [Int: String]], code: String = "ED", name: String = "Edition", language: String = "ro") throws -> URL {

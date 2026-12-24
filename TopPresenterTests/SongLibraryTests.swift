@@ -17,13 +17,10 @@ import Testing
     let container: ModelContainer
 
     init() throws {
-        folder = FileManager.default.temporaryDirectory.appending(path: "songs-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        folder = try libraryFolder("songs")
         container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
                                        configurations: ModelConfiguration(url: folder.appending(path: "library.store")))
     }
-
-    deinit { try? FileManager.default.removeItem(at: folder) }
 
     /// Sections as "v1: line / line"; a line may hold chords: "[G]Primul [D]rând".
     func file(_ title: String, _ sections: [(String, [String])], order: [String]? = nil, more: [String: Any] = [:], named name: String = UUID().uuidString) throws -> URL {

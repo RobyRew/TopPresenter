@@ -14,27 +14,51 @@ struct PresentationOutputView: View {
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
-        let look = pm.outputLook, live = pm.liveContent, isBlack = pm.isBlackScreen
+        let live = pm.liveContent
+        OutputPicture(look: pm.outputLook, slide: live.isLive ? live.slide : nil, layers: pm.layers.layers(on: Layers.room), isBlack: pm.isBlackScreen, isStaged: pm.hasStagedShow,
+                      isShownFromBlack: pm.isShownFromBlack, player: pm.videoService?.player)
+            .ignoresSafeArea()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(OutputWindowReader { pm.outputWindowOpened($0) })
+    }
+}
+
+/// A slide in front of people, in the Room or on another screen.
+struct OutputPicture: View {
+    let look: SlideLook
+    /// nil: nothing but the background.
+    let slide: PresentationManager.SlideValues?
+    /// Over it, and there without one too.
+    var layers: [Layer] = []
+    let isBlack: Bool
+    /// The window is about to be seen.
+    var isStaged = false
+    var isShownFromBlack = false
+    var player: AVPlayer?
+
+    var body: some View {
         // Black, or the window is about to be seen: all of it stays where it is
         // and cannot be seen. Taken down, a video behind the text began again
         // with every black.
-        let isUnseen = isBlack || pm.hasStagedShow
+        let isUnseen = isBlack || isStaged, slide = look.withNext(slide)
         ZStack {
             // Under a slide that comes out of black this one goes once the slide
             // is there, or the display behind the output shines through both. Not
             // a transition: that one goes as it was when the black came.
             Color.black.opacity(isBlack ? 1 : 0)
-                .animation(pm.isShownFromBlack && !isBlack ? .easeOut(duration: 0.2).delay(look.duration(of: .appear)) : nil, value: isBlack)
-            if live.isLive || look.backgroundStays {
+                .animation(isShownFromBlack && !isBlack ? .easeOut(duration: 0.2).delay(look.duration(of: .appear)) : nil, value: isBlack)
+            if slide != nil || look.backgroundStays {
                 SlideBackground(background: look.background).opacity(isUnseen ? 0 : 1).transition(.opacity)
             }
             GeometryReader { geometry in
                 let canvas = BoxCanvas(size: geometry.size, screen: geometry.size)
                 ZStack(alignment: .topLeading) {
+                    LayerStack(layers: layers.filter(\.isBehind), key: look.key, slide: slide, canvas: canvas, surface: .output, isUnseen: isUnseen)
                     ForEach(look.tokens, id: \.self) { token in
-                        LayoutBox(look: look, token: token, slide: live.isLive ? live.slide : nil, canvas: canvas,
-                                  surface: .output, player: pm.videoService?.player, isUnseen: isUnseen)
+                        LayoutBox(look: look, token: token, slide: slide, canvas: canvas,
+                                  surface: .output, player: player, isUnseen: isUnseen)
                     }
+                    LayerStack(layers: layers.filter { !$0.isBehind }, key: look.key, slide: slide, canvas: canvas, surface: .output, isUnseen: isUnseen)
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height)
             }
@@ -42,9 +66,6 @@ struct PresentationOutputView: View {
             // its own stayed on the black for as long.
             if isBlack { Color.black.transition(.identity) }
         }
-        .ignoresSafeArea()
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(OutputWindowReader { pm.outputWindowOpened($0) })
     }
 }
 

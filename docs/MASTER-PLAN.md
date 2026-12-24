@@ -4,7 +4,7 @@ What TopPresenter is to become, in which order, and what each step needs before 
 behaves is in [DESIGN.md](DESIGN.md). What the platforms allow is in [STREAMING.md](STREAMING.md), how the engine
 is to be built in [ENGINE.md](ENGINE.md), and what other programs do in [OTHERS.md](OTHERS.md).
 
-This is a plan. What it describes in phases 1 to 7 is not in the app. Nothing in the app has a button for it.
+This is a plan. The table of the phases says for each what is built. What is not built has no button in the app.
 
 ## In one paragraph
 
@@ -24,10 +24,10 @@ The whole app uses these words and no others. A thing that is made once can be u
 | **Slide** | One step of a content. A video or a camera has one | `Cue` |
 | **Layer** | A box on the picture: where its content comes from, its place, its style, how it comes and goes | The boxes of a look |
 | **Look** | Layers arranged for one kind of content | A theme's layout for a presenter |
-| **Scene** | A look that also holds cameras, a logo, a lower third | Phase 2 |
-| **Element** | A layer saved under a name. Looks and scenes that use it are linked: a change is made once | Phase 2 |
-| **Screen** | An output: Room, Stage, Foyer, Stream, Recording. It has a format, a look, and what it follows | One, the Room |
-| **Destination** | A platform or a server that receives a screen: YouTube, Twitch, an address of one's own | Phase 3 |
+| **Scene** | Layers, looks and whether there are words, put on a screen with one click | `OutputScene` |
+| **Element** | A layer saved under a name. Screens and scenes that use it are linked: a change is made once | `Layer` |
+| **Screen** | An output: Room, Stage, Foyer, Stream, Recording. It has a format, a look, and what it follows | `OutputScreen` |
+| **Destination** | A platform or a server that receives a screen: YouTube, Twitch, an address of one's own | `StreamDestination` |
 | **Service** | The order of a gathering: items with their slides | `ServiceSchedule` |
 
 Three rules hold for all of them.
@@ -87,25 +87,25 @@ destination before anything is set up, instead of letting somebody find out on a
 ### Rules the app keeps by itself
 
 - Merged chat is never drawn on the picture for Twitch.
-- A QR code, or the name of another platform, is never drawn on the picture for TikTok.
-- A stream of slides alone is not sent to Facebook: there has to be a camera in it.
+- Where TikTok is set up the app says that it allows no QR codes and no names of other platforms. What the operator writes on a slide it cannot check.
+- Beside Facebook and Instagram it says that slides alone are not enough while the picture has no camera.
 - "Go live" stays grey while something is missing, and says what. It asks before it starts and before it ends.
-- The app measures the upload first and says how many destinations it can carry.
+- The app says how much upload the destinations need together. It does not measure the line.
 
 ## Phases
 
 Each phase is of use by itself, and is released by itself. The next one starts when the column on the right holds.
 
-| | What it brings | Before the next one |
-|---|---|---|
-| **0** | The new design on everything the released version can do | Each capability of the released version is found in the new one, or named as given up with the reason ([FEATURES.md](FEATURES.md)). One hour of ordinary use on the real library without a freeze over 250 ms |
-| **1** | Several screens: Room, Stage, Foyer. Linked, or with a content of their own. The table of looks. Notes for the stage | Two projectors and one hour: no slide is late on one of them; a screen that is unplugged and put back finds its place |
-| **2** | Scenes, layers and elements in one editor. Cameras, and pictures over them. Tall beside wide | A song with a camera behind it runs at 60 pictures a second on a base M1, with the operator window open |
-| **3** | Recording, and one destination: YouTube or an address of one's own | A stream of two hours; the line is cut for 30 seconds and the stream comes back by itself; the recording has no gap |
-| **4** | Several destinations at once, wide and tall | Four destinations for two hours, one of them cut off on purpose: the other three do not notice |
-| **5** | One chat for all, with a second person who lets messages through. The sound mixer, with a mix of its own for the stream | A muted stream is seen within five seconds; no message is shown without its source |
-| **6** | PowerPoint and Keynote files played as they are: steps, notes, a clock | The 9,523 files of the real library open; a list of what looks different |
-| **7** | Remote control from a phone and from a Stream Deck; automatic actions on the items of a service | A lost connection never changes the screen |
+| | What it brings | Built | Before the next one |
+|---|---|---|---|
+| **0** | The new design on everything the released version can do | Yes | Each capability of the released version is found in the new one, or named as given up with the reason ([FEATURES.md](FEATURES.md)). One hour of ordinary use on the real library without a freeze over 250 ms |
+| **1** | Several screens: Room, Stage, Foyer. Linked, or with a content of their own. The table of looks. Notes for the stage | Yes, except notes for the stage | Two projectors and one hour: no slide is late on one of them; a screen that is unplugged and put back finds its place |
+| **2** | Scenes, layers and elements in one editor. Cameras, and pictures over them. Tall beside wide | Layers, scenes, cameras, tall beside wide. Not built: a place of its own for a layer in the tall picture, cameras with saved positions | A song with a camera behind it runs at 60 pictures a second on a base M1, with the operator window open |
+| **3** | Recording, and one destination: YouTube or an address of one's own | Yes | A stream of two hours; the line is cut for 30 seconds and the stream comes back by itself; the recording has no gap |
+| **4** | Several destinations at once, wide and tall | Yes, any number of destinations, by address and key | Four destinations for two hours, one of them cut off on purpose: the other three do not notice |
+| **5** | One chat for all, with a second person who lets messages through. The sound mixer, with a mix of its own for the stream | The mixer: yes. The chat: no | A muted stream is seen within five seconds; no message is shown without its source |
+| **6** | PowerPoint and Keynote files played as they are: steps, notes, a clock | No: text import and PDF pages | The 9,523 files of the real library open; a list of what looks different |
+| **7** | Remote control from a phone and from a Stream Deck; automatic actions on the items of a service | No | A lost connection never changes the screen |
 
 The order follows what is needed most and what the next step rests on: without several screens there is no stream
 picture, without layers no camera under the words, without one steady destination no four.

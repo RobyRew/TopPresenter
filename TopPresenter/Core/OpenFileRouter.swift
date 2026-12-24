@@ -88,6 +88,15 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if SongEditSession.hasUnsaved, !quitsWithoutSaving() { return .terminateCancel }
+        if let studio = StreamStudio.current, !studio.mayQuit() { return .terminateCancel }
+        if let studio = StreamStudio.current, studio.broadcast.isRecording {
+            // The file is closed first, or its last seconds are missing.
+            Task {
+                await studio.endRecording()
+                NSApp.reply(toApplicationShouldTerminate: true)
+            }
+            return .terminateLater
+        }
         guard !RunningExports.isEmpty else { return .terminateNow }
         RunningExports.isQuitting = true
         return .terminateLater

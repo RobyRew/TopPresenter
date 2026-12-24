@@ -118,6 +118,7 @@ struct VerseMenu: View {
     let show: () -> Void
     let showMarked: () -> Void
     @Environment(LibraryManager.self) private var library
+    @Environment(PresentationManager.self) private var pm
 
     /// The whole selection when this verse is in it, else this verse.
     static func passage(of verse: BibleVerse, in library: LibraryManager) -> BiblePassage? {
@@ -130,6 +131,7 @@ struct VerseMenu: View {
         let isOne = (passage?.verses.count ?? 1) == 1
         if isOne { Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line", action: choose) }
         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill", action: isOne ? show : showMarked)
+        ShowOnScreen { passage.map { .verses(pm.anchor(of: $0)) } }
         AddToServiceMenu { passage.flatMap { .bible($0) } }
         Divider()
         Button(String(localized: "Copy Text", comment: "Context menu"), systemImage: "doc.on.doc") { copy(passage?.text() ?? verse.text) }

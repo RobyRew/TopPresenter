@@ -245,6 +245,7 @@ private struct OwnSlideCard: View {
             .contextMenu {
                 Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source, among: row) }
                 Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source, among: row) }
+                ShowOnScreen { source } row: { row }
                 Button(edit, systemImage: "pencil") { library.openSlide = slide.id }
                 AddToServiceMenu { .text(title: slide.title, content: slide.content, subtitle: slide.subtitle) }
                 Divider()

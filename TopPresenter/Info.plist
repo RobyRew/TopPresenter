@@ -242,5 +242,13 @@
 			<string>Owner</string>
 		</dict>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>A camera is shown on the screens, in the stream and in recordings when you add it.</string>
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>A microphone or mixing desk is heard in the stream and in recordings when you add it.</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>The stream goes to a server in this network when you enter its address.</string>
 </dict>
 </plist>

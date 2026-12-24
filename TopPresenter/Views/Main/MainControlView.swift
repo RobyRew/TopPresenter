@@ -191,6 +191,7 @@ struct MainControlView: View {
     /// does not wait for it. macOS may have opened that of the last time.
     private func startOutput() {
         pm.startWatching()
+        pm.screens.arrange()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             if !pm.window.exists { openWindow(id: WindowIdentifiers.presentation, value: "main") }
         }
@@ -233,6 +234,9 @@ private struct PageView: View {
         case .schedule: ScheduleView()
         case .customSlides: PresentationsView()
         case .history: HistoryView()
+        case .screens: ScreensPage()
+        case .stream: StreamPage()
+        case .sound: SoundPage()
         }
     }
 }

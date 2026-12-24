@@ -37,6 +37,9 @@ struct BoxActionsMenu: View {
             Button(String(localized: "Trimite în spate", comment: "Z-order")) { pm.moveBoxTokenToEdge(token, front: false) }
         }
         Menu(String(localized: "Aliniere", comment: "Text property"), systemImage: "align.horizontal.center") { BoxAlignButtons(identity: identity) }
+        if let layer = pm.layer(from: identity) {
+            Button(String(localized: "Keep as a layer", comment: "Menu — a box of a look, to be used on any screen"), systemImage: "square.3.layers.3d.down.right") { pm.layers.add(layer) }
+        }
         Divider()
         Button(identity.isBuiltIn ? String(localized: "Elimină", comment: "Context menu") : String(localized: "Șterge", comment: "Context menu"),
                systemImage: "trash", role: .destructive) { pm.remove(identity, selection: $selection) }

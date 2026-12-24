@@ -28,6 +28,8 @@ struct TopPresenterApp: App {
     @State private var sessionRunner: SessionRunner
     /// What comes next: one output, one next.
     @State private var cues: Cues
+    /// Cameras, sound and the stream.
+    @State private var studio: StreamStudio
     /// Search/browse backbone: off-main-built projections + token index for the
     /// whole library (30-60k songs stay instant). App-global.
     @State private var searchIndex = SearchIndex()
@@ -63,7 +65,16 @@ struct TopPresenterApp: App {
         _sessionRunner = State(initialValue: runner)
         let cues = Cues(pm: pm, runner: runner, video: video, audio: audio, context: Self.container.mainContext)
         cues.startWatching()
+        pm.screens.windows = ScreenWindows { id in
+            let view = NSHostingView(rootView: ScreenView(id: id).environment(pm).environment(video).environment(cues))
+            // The picture fills the window, and the window keeps the size the
+            // operator gave it. After a change of the content the title bar was
+            // taken off it a second time.
+            (view.safeAreaRegions, view.sizingOptions) = ([], [])
+            return view
+        } closed: { [weak pm] id in pm?.screens.change(id) { $0.place = .nowhere } }
         _cues = State(initialValue: cues)
+        _studio = State(initialValue: StreamStudio(pm: pm, video: video, audio: audio))
         commandRouter = PresentationCommandRouter(pm: pm, cues: cues)
         // Before anything can change it: the language this process actually
         // launched under is what decides whether a restart is still owed.
@@ -109,6 +120,7 @@ struct TopPresenterApp: App {
                 .environment(songPriority)
                 .environment(sessionRunner)
                 .environment(cues)
+                .environment(studio)
                 .environment(searchIndex)
                 .environment(libraryTasks)
                 .environmentObject(updateController)

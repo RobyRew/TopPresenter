@@ -1,0 +1,392 @@
+//
+//  OutputScreens.swift
+//  TopPresenter
+//
+//  The screens besides the Room: for the stage, the foyer, a second hall. The
+//  service has one position, and a linked screen draws it with a look of its
+//  own: words in the Room, words with chords and the next line on the stage. A
+//  screen can also go on by itself, with slides of its own.
+//
+
+import AVFoundation
+import SwiftUI
+
+struct OutputScreen: Identifiable, Codable, Equatable {
+    enum Place: Codable, Hashable {
+        case nowhere
+        /// On the operator's own display: to look at it, or for another program
+        /// to take it.
+        case window
+        case display(OutputDisplay.ID)
+        /// No display: it is sent, or recorded.
+        case stream(StreamShape)
+    }
+
+    var id = UUID()
+    var name = ""
+    var place = Place.nowhere
+    /// By presenter. One that is missing is drawn as in the Room.
+    var looks: [String: UUID] = [:]
+    /// Black and hidden words in the Room do not reach it: singers who lose
+    /// their chords in the middle of a song have nothing to go by.
+    var keepsWords = false
+    /// Seconds a slide stays while the screen goes on by itself; 0: until the
+    /// operator goes on.
+    var pace = 10.0
+}
+
+extension OutputScreen {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = (try? c.decode(String.self, forKey: .name)) ?? ""
+        place = (try? c.decode(Place.self, forKey: .place)) ?? .nowhere
+        looks = (try? c.decode([String: UUID].self, forKey: .looks)) ?? [:]
+        keepsWords = (try? c.decode(Bool.self, forKey: .keepsWords)) ?? false
+        pace = (try? c.decode(Double.self, forKey: .pace)) ?? 10
+    }
+
+    var display: OutputDisplay.ID? { if case .display(let id) = place { id } else { nil } }
+    var stream: StreamShape? { if case .stream(let shape) = place { shape } else { nil } }
+}
+
+@Observable
+@MainActor
+final class OutputScreens {
+    typealias ID = OutputScreen.ID
+
+    /// A slide that is on one screen only, and where it goes on from there.
+    struct Own {
+        var cue: Cue
+        var slide: PresentationManager.SlideValues
+        var look: PresentationManager.HeldLook?
+        /// What it began with: after the last slide it is there again.
+        var first: CueSource
+        /// The pictures or slides it stands among.
+        var row: [UUID]
+        var video: OwnVideo?
+    }
+
+    /// What there is to draw on a screen.
+    struct Shown {
+        var look: SlideLook
+        /// nil: nothing but the background.
+        var slide: PresentationManager.SlideValues?
+        var isBlack = false
+        var player: AVPlayer?
+    }
+
+    @ObservationIgnored weak var pm: PresentationManager?
+    /// The windows they are drawn in. Tests have none.
+    @ObservationIgnored var windows: ScreenWindows?
+    /// The slide after this one, in the same row; nil: that was the last.
+    @ObservationIgnored var following: ((CueSource, Int, [UUID]) -> Cue?)?
+    @ObservationIgnored private let defaults: UserDefaults
+    private static let key = "pm_screens"
+
+    private(set) var all: [OutputScreen] {
+        didSet { if all != oldValue, let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.key) } }
+    }
+    private(set) var own: [ID: Own] = [:]
+    /// Held by themselves, whatever the Room does.
+    private(set) var black: Set<ID> = []
+    private(set) var withoutWords: Set<ID> = []
+    /// The looks of the linked ones, as they were when the slide was shown.
+    private var worn: [ID: PresentationManager.HeldLook] = [:]
+    @ObservationIgnored private var turning: [ID: Task<Void, Never>] = [:]
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+        all = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([OutputScreen].self, from: $0) } ?? []
+    }
+
+    subscript(id: ID) -> OutputScreen? { all.first { $0.id == id } }
+    func stream(_ shape: StreamShape) -> OutputScreen? { all.first { $0.stream == shape } }
+    func isLinked(_ id: ID) -> Bool { own[id] == nil }
+    var displaysInUse: Set<OutputDisplay.ID> { Set(all.compactMap(\.display)) }
+
+    // MARK: - Which there are
+
+    enum Kind: CaseIterable { case stage, room, foyer }
+
+    /// On the first display that is free, else in a window: pressed with
+    /// nothing to show for it, the button seemed to do nothing.
+    @discardableResult
+    func add(_ kind: Kind) -> OutputScreen {
+        var screen = OutputScreen(name: unusedName(kind.name))
+        if kind == .stage {
+            screen.looks = Dictionary(uniqueKeysWithValues: ["song", "bible", "text"].map { ($0, PresentationManager.stageLookID) })
+            screen.keepsWords = true
+        }
+        screen.place = pm?.displays.free.first.map { .display($0.id) } ?? .window
+        all.append(screen)
+        dress()
+        placesChanged()
+        return screen
+    }
+
+    /// The picture that is streamed or recorded, made when it is needed first.
+    @discardableResult
+    func addStream(_ shape: StreamShape) -> OutputScreen {
+        if let known = stream(shape) { return known }
+        let screen = OutputScreen(name: shape.screenName, place: .stream(shape))
+        all.append(screen)
+        dress()
+        return screen
+    }
+
+    private func unusedName(_ name: String) -> String {
+        let names = Set(all.map(\.name))
+        return names.contains(name) ? (2...).lazy.map { "\(name) \($0)" }.first { !names.contains($0) } ?? name : name
+    }
+
+    func remove(_ id: ID) {
+        stopTurning(id)
+        own[id] = nil
+        worn[id] = nil
+        black.remove(id)
+        withoutWords.remove(id)
+        pm?.layers.forget(id)
+        all.removeAll { $0.id == id }
+        placesChanged()
+    }
+
+    func change(_ id: ID, _ change: (inout OutputScreen) -> Void) {
+        guard let index = all.firstIndex(where: { $0.id == id }) else { return }
+        var screen = all[index]
+        change(&screen)
+        guard screen != all[index] else { return }
+        let old = all[index]
+        // A display takes one screen: the other one gives it up.
+        if let display = screen.display, display != old.display {
+            for other in all.indices where other != index && all[other].display == display { all[other].place = .nowhere }
+        }
+        all[index] = screen
+        if screen.place != old.place { placesChanged() }
+        if screen.pace != old.pace, own[id] != nil { turnLater(id) }
+    }
+
+    /// The Room keeps off the displays that are taken here.
+    private func placesChanged() {
+        pm?.displaysSharedAnew()
+        arrange()
+    }
+
+    /// Every window to its display.
+    func arrange() {
+        guard let pm, let windows else { return }
+        windows.arrange(all, on: pm.displays.plugged.filter { $0.id != pm.displays.operators }, level: pm.window.level.windowLevel)
+    }
+
+    // MARK: - What they show
+
+    func shown(on screen: OutputScreen) -> Shown? {
+        guard let pm else { return nil }
+        let isHidden = withoutWords.contains(screen.id), isBlack = black.contains(screen.id)
+        if let own = own[screen.id] {
+            return Shown(look: SlideLook(pm: pm, key: own.cue.key, held: own.look), slide: isHidden ? nil : own.slide,
+                         isBlack: isBlack || own.cue.kind == .black, player: own.video?.player)
+        }
+        let live = pm.liveContent.isLive ? pm.liveContent : screen.keepsWords ? pm.hidden : nil
+        let key = live.map { PresentationManager.contentKey(for: $0.contentType) } ?? pm.outputProfileKey
+        return Shown(look: SlideLook(pm: pm, key: key, held: worn[screen.id] ?? pm.shownLook), slide: isHidden ? nil : live?.slide,
+                     isBlack: isBlack || (pm.isBlackScreen && !screen.keepsWords), player: live?.source == .video ? pm.videoService?.player : nil)
+    }
+
+    /// Something of it can be seen: for the sign on its tile.
+    func isShowing(_ screen: OutputScreen) -> Bool {
+        if let shape = screen.stream { return pm?.isOnAir(shape) == true }
+        guard screen.place != .nowhere, let shown = shown(on: screen) else { return false }
+        return shown.slide != nil && !shown.isBlack
+    }
+
+    /// Its display is not plugged in, or the app is on it.
+    func isMissing(_ screen: OutputScreen) -> Bool {
+        guard let id = screen.display, let pm else { return false }
+        return id == pm.displays.operators || !pm.displays.plugged.contains { $0.id == id }
+    }
+
+    /// The size it is drawn for. In a window it is that of the picture, as wide
+    /// as the window is made.
+    func size(of screen: OutputScreen) -> CGSize {
+        if let shape = screen.stream { return size(of: shape) }
+        return screen.display.flatMap { id in pm?.displays.plugged.first { $0.id == id } }?.frame.size ?? OutputDisplay.assumed.frame.size
+    }
+
+    /// The words of both are set for it, however many points are sent: a slide
+    /// breaks its lines the same way in 720 lines as in 1080.
+    func size(of shape: StreamShape) -> CGSize { shape == .wide ? CGSize(width: 1920, height: 1080) : CGSize(width: 1080, height: 1920) }
+
+    // MARK: - The look of each
+
+    /// nil: it is drawn as in the Room.
+    private func payload(of screen: OutputScreen, _ key: String) -> PresentationManager.ThemePayload? {
+        guard let id = screen.looks[key], var payload = pm?.theme(id)?.payload, let layout = payload.standalone(key) else { return nil }
+        payload.profiles = [key: layout]
+        return payload
+    }
+
+    private func look(of screen: OutputScreen, _ key: String) -> PresentationManager.HeldLook? {
+        guard let pm, let payload = payload(of: screen, key) else { return nil }
+        guard var held = worn[screen.id] ?? own[screen.id]?.look, held.payload == payload else { return pm.held(payload) }
+        // The files behind it are open.
+        held.chords = pm.chordSettings
+        held.showsInterlinear = pm.showsInterlinear
+        return held
+    }
+
+    /// The Room shows a slide: the linked ones draw it with the look they have
+    /// now.
+    func dress() {
+        guard let pm, !all.isEmpty else { return }
+        let key = pm.outputProfileKey
+        var looks: [ID: PresentationManager.HeldLook] = [:]
+        for screen in all where isLinked(screen.id) { looks[screen.id] = look(of: screen, key) }
+        worn = looks
+    }
+
+    /// A linked one would look another way with the next slide.
+    var isOutOfDate: Bool {
+        guard let pm, pm.liveContent.isLive else { return false }
+        return all.contains { isLinked($0.id) && payload(of: $0, pm.outputProfileKey) != worn[$0.id]?.payload }
+    }
+
+    func setLook(_ look: UUID?, for key: String, on id: ID) { change(id) { $0.looks[key] = look } }
+
+    // MARK: - Held by themselves
+
+    func toggleBlack(_ id: ID) { withAnimation(.easeInOut(duration: 0.2)) { _ = black.toggle(id) } }
+    func toggleWords(_ id: ID) { withAnimation(.easeInOut(duration: 0.2)) { _ = withoutWords.toggle(id) } }
+
+    // MARK: - On its own
+
+    /// `row`: the slides or pictures it stands among.
+    func show(_ cue: Cue, among row: [UUID] = [], on id: ID, first: CueSource? = nil) {
+        guard let screen = self[id], let pm, cue.kind != .sound else { return }
+        var slide = cue.values
+        slide.shownAt = .now
+        let old = own[id]
+        let video = slide.mediaKind == MediaKind.video.rawValue ? slide.mediaURL.map(OwnVideo.init) : nil
+        let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook), first: first ?? cue.source, row: row, video: video)
+        withAnimation(.easeInOut(duration: SlideLook(pm: pm, key: cue.key, held: new.look).duration(of: old == nil ? .appear : .change))) {
+            own[id] = new
+            black.remove(id)
+            withoutWords.remove(id)
+        }
+        turnLater(id)
+    }
+
+    /// Back to the service, wherever that is by now.
+    func link(_ id: ID) {
+        guard own[id] != nil else { return }
+        stopTurning(id)
+        withAnimation(.easeInOut(duration: 0.3)) {
+            own[id] = nil
+            dress()
+        }
+    }
+
+    /// After the last one it begins again.
+    func turn(_ id: ID, by step: Int = 1) {
+        guard let own = own[id] else { return }
+        guard let cue = following?(own.cue.source, step, own.row) ?? (step > 0 ? following?(own.first, 0, own.row) : nil) else { return }
+        // One picture alone stays: shown again and again, it faded every ten
+        // seconds.
+        guard cue.source != own.cue.source || own.video != nil else { return }
+        show(cue, among: own.row, on: id, first: own.first)
+    }
+
+    private func stopTurning(_ id: ID) { turning.removeValue(forKey: id)?.cancel() }
+
+    /// A video is shown to its end.
+    private func turnLater(_ id: ID) {
+        stopTurning(id)
+        guard let own = own[id], let pace = self[id]?.pace, pace > 0 else { return }
+        // A passage that was put there is what is meant to stand there: it went
+        // on through the whole book.
+        if case .verses = own.cue.source { return }
+        turning[id] = Task { [weak self] in
+            let length = await own.video?.length ?? 0
+            try? await Task.sleep(for: .seconds(max(pace, length)))
+            if !Task.isCancelled { self?.turn(id) }
+        }
+    }
+}
+
+extension StreamShape {
+    var screenName: String {
+        switch self {
+        case .wide: String(localized: "Stream", comment: "The picture that is streamed")
+        case .tall: String(localized: "Stream, upright", comment: "The picture that is streamed to phones, higher than wide")
+        }
+    }
+    var name: String {
+        switch self {
+        case .wide: String(localized: "Wide", comment: "Shape of a stream, 16:9")
+        case .tall: String(localized: "Upright", comment: "Shape of a stream, 9:16")
+        }
+    }
+}
+
+extension OutputScreens.Kind {
+    var name: String {
+        switch self {
+        case .stage: String(localized: "Stage", comment: "A screen for those who sing and speak")
+        case .room: String(localized: "Second room", comment: "A screen that shows the same as the first")
+        case .foyer: String(localized: "Foyer", comment: "A screen outside the hall")
+        }
+    }
+    var note: String {
+        switch self {
+        case .stage: String(localized: "Words with chords, the next line and the time", comment: "What a screen for the stage shows")
+        case .room: String(localized: "The same as the Room", comment: "What a second screen shows")
+        case .foyer: String(localized: "Slides of its own, one after another", comment: "What a screen in the foyer shows")
+        }
+    }
+    var systemImage: String {
+        switch self {
+        case .stage: "music.mic"
+        case .room: "rectangle.on.rectangle"
+        case .foyer: "arrow.triangle.branch"
+        }
+    }
+}
+
+/// The video of a screen that goes on by itself. Without sound: that of the
+/// Room is heard.
+@MainActor
+final class OwnVideo {
+    let player: AVPlayer
+    private let file: URL
+    private let isOpen: Bool
+
+    init(_ file: URL) {
+        self.file = file
+        isOpen = file.startAccessingSecurityScopedResource()
+        player = AVPlayer(url: file)
+        player.isMuted = true
+        player.play()
+    }
+
+    var length: Double {
+        get async { (try? await player.currentItem?.asset.load(.duration))?.seconds.finite ?? 0 }
+    }
+
+    isolated deinit {
+        player.pause()
+        if isOpen { file.stopAccessingSecurityScopedResource() }
+    }
+}
+
+private extension Double {
+    var finite: Double? { isFinite ? self : nil }
+}
+
+private extension Set {
+    /// In it afterwards.
+    mutating func toggle(_ element: Element) -> Bool {
+        if remove(element) != nil { return false }
+        insert(element)
+        return true
+    }
+}

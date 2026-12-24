@@ -41,6 +41,7 @@ struct OutputColumn: View {
             WaitingLine().frame(height: isLow ? 6 : 20)
             ShowButtons()
             HoldButtons(height: isLow ? 36 : 44).padding(.top, isLow ? 6 : 8)
+            ScreenStrip().padding(.top, isLow ? 8 : 14)
             Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, -16).padding(.top, isLow ? 8 : 15)
             OutputDock(page: page).padding(.horizontal, -16)
         }
@@ -100,6 +101,8 @@ private struct OutputHeader: View {
 
 /// The screen people look at, which display it is, and what can be done with it.
 struct RoomMenu: View {
+    /// Beside its name, on the page of the screens.
+    var isShort = false
     @Environment(PresentationManager.self) private var pm
     @Environment(\.openSettings) private var openSettings
     @State private var showsSetup = false
@@ -123,9 +126,11 @@ struct RoomMenu: View {
             Button(String(localized: "Screen setup…", comment: "Room menu"), systemImage: "slider.horizontal.3") { showsSetup = true }
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: "display")
-                Text(String(localized: "Room", comment: "The main screen, that people look at"))
-                Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                if isShort { Image(systemName: "ellipsis") } else {
+                    Image(systemName: "display")
+                    Text(String(localized: "Room", comment: "The main screen, that people look at"))
+                    Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                }
             }
         }
         .menuStyle(.button)
@@ -158,7 +163,7 @@ private struct LivePicture: View {
             if state == .black {
                 Image(systemName: "moon.fill").font(.system(size: 26)).foregroundStyle(.white.opacity(0.28))
             } else if live.isLive || look.backgroundStays {
-                SlidePicture(key: look.key, slide: live.isLive ? live.slide : nil, look: look)
+                SlidePicture(key: look.key, slide: live.isLive ? live.slide : nil, look: look, layers: pm.layers.layers(on: Layers.room))
             }
         }
         .clipShape(shape)

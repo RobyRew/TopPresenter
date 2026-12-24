@@ -1,12 +1,13 @@
 # Engine: technical choices for streaming in two formats
 
-Basis: pages collected up to 2026-12-24. Nothing was built or measured for this file. Dates in brackets are the dates of the pages; "undated" means none was shown or looked up. "Our judgement" marks a choice that no page supports directly. "macOS 12.3+" means available from that version; TopPresenter needs macOS 15.7 or later.
+Basis: pages collected up to 2026-12-24. Where something was built since, a line "Built" says what; the choices above it are those made before. Dates in brackets are the dates of the pages; "undated" means none was shown or looked up. "Our judgement" marks a choice that no page supports directly. "macOS 12.3+" means available from that version; TopPresenter needs macOS 15.7 or later.
 
 ### 1. Composing the picture in two formats
 - **Choice:** an own compositor. One scene holds one list of layers. It is drawn twice per frame, once for 16:9 and once for 9:16, each with its own positions, from one clock. (Our judgement.)
 - **Alternative:** the mixer in HaishinKit, one for each format. Its Mac sample has scenes and layers.
 - **Reason:** in the HaishinKit code read, one mixer has one canvas, and two canvases are not described. mimoLive's 7.0 beta uses one layer stack for several outputs (2026-10-23).
 - **Risk:** the largest own piece of work in this plan. The facts hold nothing on drawing methods or their load, so a small trial must come first.
+- **Built:** `PictureComposer`, with Core Image on Metal and without colour management. The parts come from `StreamPainter`: words as pictures that are drawn once, cameras and videos as they come.
 
 ### 2. Hardware encoding
 - **Choice:** Apple's VideoToolbox, H.264, constant bitrate, keyframe every 2 s, `RealTime = true`. At most three encodes at once: wide, tall, and one extra (YouTube at higher quality, or the recording).
@@ -24,6 +25,7 @@ Basis: pages collected up to 2026-12-24. Nothing was built or measured for this 
 - **Alternative:** Moblin (MIT, very active, 2026-12-23) has RTMP, RTMPS, SRT, RIST and WHIP. It is an app, not a library. Whether parts can be reused was not checked. Ruled out: swift-srt (no change since 2021-10-15) and StreamPack (Android only).
 - **Reason:** no second maintained Swift library for macOS with both protocols was found.
 - **Risk:** the project's own report covers only 720p30 at about 3 Mbps against MediaMTX and Cloudflare Stream (2026-11-30). No test at 1080p60 or against YouTube, Twitch, Kick, Facebook, TikTok or Telegram was found. Multitrack sending is not implemented, so Twitch Dual Format is out of reach with it.
+- **Built instead:** an own sender for RTMP and RTMPS over Network.framework (`RTMPSender`, `RTMPMessages`), without a library. The composer, the encoder and the mixer were there already, and the sender of a library would have brought its own. SRT is not built.
 
 ### 4. One encode for several places
 - **Choice:** encode once per format and quality, then hand the same compressed picture to every destination in that group. A destination gets its own encode only if its limits demand it.
@@ -36,12 +38,14 @@ Basis: pages collected up to 2026-12-24. Nothing was built or measured for this 
 - **Alternative:** backup addresses, documented by YouTube and Facebook, for a second connection. This costs upload twice.
 - **Reason:** HaishinKit lists recovery after a network loss and reuse of a connection as not verified, and the reconnect request of Enhanced RTMP as not implemented.
 - **Risk:** platforms end or pause a broadcast by themselves. Instagram marks it INTERRUPTED after about 30 s without picture. YouTube's `enableAutoStop` ends it about one minute after the picture stops, so leave it off. Facebook does not allow settings to change during a broadcast, so size and frame rate must stay fixed.
+- **Built:** `Broadcast`: pauses of 1, 2, 4, 8, 16 and 30 s, a new connection each time. A refusal at the first attempt ends it with the platform's words; after it was on the air the same refusal is tried again.
 
 ### 6. Recording
 - **Choice:** write the already encoded wide and tall pictures to two local files. No extra encode. The recording runs on its own, also without a stream.
 - **Alternative:** a separate recording encode with higher quality, offered as an option. Ecamm Live added separate encoders for stream and recording in 4.5 (2026-03-31).
 - **Reason:** base chips have one encode engine.
 - **Risk:** the file is only as good as the stream. vMix advises a crash-tolerant file format (undated). Which Apple interface gives that is not in the facts.
+- **Built:** `StreamRecorder`, an `AVAssetWriter` that writes the pictures of the stream into a QuickTime film in pieces of a few seconds (`movieFragmentInterval`).
 
 ### 7. Cameras
 - **Choice:** AVFoundation with `AVCaptureSession`. Several cameras at once are supported on the Mac (Apple, 2019). `synchronizationClock` (macOS 12.3+) gives all inputs one time base. An iPhone appears as a normal camera through Continuity Camera.
@@ -74,6 +78,7 @@ Basis: pages collected up to 2026-12-24. Nothing was built or measured for this 
 - **Delay:** `AVAudioUnitDelay`, 0 to 2 s per input, set by hand with a test picture. If the sound is late instead, the picture must wait. No guidance for automatic matching was found.
 - **Level:** libebur128 (MIT) as loudness meter. No platform publishes a target; about -14 LUFS is an observation by third parties, not for live. Peak at most -1 dBTP is advised (second-hand, 2026-11-05).
 - **Risk:** sending playback twice. ProPresenter's own article describes it: playback goes to the desk and comes back in the house mix. Sound of other apps through Core Audio taps needs its own permission, and no public call can check it.
+- **Built instead:** `SoundMixer`, which adds up samples by the time they were heard, so that a device that starts late or runs fast does not push the others about. `AVAudioEngine` follows the clock of one device. What the app plays is taken with an audio tap from its players; loudness in LUFS is not measured, the meters show peak and mean.
 
 ### 12. Virtual camera
 - **Choice:** last step, as an optional part: a camera extension (CMIOExtension, macOS 12.3+) fed through a sink stream.

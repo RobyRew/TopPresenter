@@ -65,6 +65,7 @@ struct SongStage: View {
     @ViewBuilder private func menu(_ slide: SongSlide, _ index: Int) -> some View {
         Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source(index), slide: slide) }
         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source(index)) }
+        ShowOnScreen { source(index) }
         Divider()
         Button(String(localized: "Edit “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "pencil") { library.editSong(song, version: version, section: slide.sectionKey) }
         Button(String(localized: "Delete “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "trash", role: .destructive) { partToDelete = slide }

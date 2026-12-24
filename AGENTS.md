@@ -38,6 +38,10 @@ TopPresenter/
 │   │                        (SlideValues: all that a box can show), SlideLook (reading a look),
 │   │                        PresentationManager+Layout (changing it, undo), LayoutObservation
 │   ├── Themes/              Theme + ThemePayload, wearing and combining, ThemePackage (.tptheme)
+│   ├── Stream/              StreamStudio (joins the rest), StreamEngine, StreamPainter, PictureComposer, PictureEncoder,
+│   │                        RTMPSender, Broadcast, StreamDestination, StreamRecorder, SoundMixer, SoundDesk, SoundTap,
+│   │                        Cameras, Scenes, MovingPictures
+│   ├── Chat/                ChatMessage, YouTubeChat, TwitchChat (reading), ChatDesk (one list of all)
 │   ├── Output/              Cue + Cues (what is next, and the buttons that show it), LiveContent, LiveBible,
 │   │                        VerseSlides (a chapter cut into slides), OutputDisplays, OutputWindow,
 │   │                        SlideTransitions, VerseFitter, BackgroundMedia, MediaBookmark,
@@ -67,7 +71,9 @@ TopPresenter/
     ├── Main/                MainControlView (sidebar, page, output column), MainToolbar, MainCommandHandlers,
     │                        SidebarView, QuickSearchPalette (⌘K), VirtualList, WindowTitle, NoticesView
     ├── Output/              OutputColumn (on the screen, next, Back/Show, Black/Hide text/Freeze), OutputDock
-    │                        (look, lines, players), OutputKeys (the keys), ScreenSetup (the menu "Room")
+    │                        (look, lines, players), OutputKeys (the keys), ScreenSetup (the menu "Room"),
+    │                        ScreenView, ScreenTiles (the other screens, small), LayerStack
+    ├── Studio/              ScreensPage, LayerControls, StreamPage, DestinationEditor, SoundPage
     ├── Service/ Songs/ Songs/Editor/ Bible/ Media/ CustomSlides/ History/ Import/ Settings/ Updates/
     └── Presentation/        PresentationOutputView (the projector), SlideBoxes, MediaBoxViews, ThemeActions,
         │                    BoxActionsMenu, TextBoxEditOverlay
@@ -137,6 +143,35 @@ TopPresenter/
 - **"On screen" (red) needs somebody who can see it**: `pm.isSeen`, `liveColor` and `liveWords(_:)` give the colour and the words. Without a display for the output a slide is "Shown", in amber
 - **A display that goes or comes**: `update(isShowing:)` answers with a `Step`, and `pm.displaysChanged()` does it. macOS announces one change several times; the steps are the same the second time. `ask` hides the output and asks (`prompt`), and moves nothing before the answer: on the display that is left the output would cover the app and the question. The first display for the output takes it without a question, whatever is set (`hadNone`): held on the laptop, the next slide covered the app. A further one never takes a running output by itself, `moveToAvailable` included: only its own display takes it back, or any projector when it had to go to the operator's display. Hiding the words keeps the display (`emptied()`), choosing one lets go of it (`release()`). A change of their order is no new display
 - Tests plug displays in and out through `TestDisplays` (`OutputTests.swift`)
+
+### Several screens and layers (`Core/Output/OutputScreens.swift`, `Layers.swift`)
+- The Room is the output described above. Every other screen is an `OutputScreen`: a name, a place (nowhere, a window, a display, the stream), a look for each presenter
+  (`looks`, by profile key; a missing one means "as in the Room"), and either linked to the service or with content of its own (`OutputScreens.Own`: a cue that goes on by itself every `pace` seconds)
+- `pm.screens.shown(on:)` is the only answer to "what does this screen show": the slide, the look, black or not. `ScreenView` (window), `ScreenPicture` (small) and `StreamPainter`
+  all draw from it. A linked screen changes with Show, like the Room; looks are taken over with the next slide (`dress()` at once, for a scene)
+- `ScreenWindows` makes the windows as `NSPanel`s that never take the keyboard. They are not SwiftUI scenes: SwiftUI opens those again after a start on any display. The hosting view has no
+  safe area and no size of its own: after a change of the content the title bar was taken off the picture a second time
+- A `Layer` is one box taken out of a look, with the letters it was made with, and lies over every slide until it is switched off. `Layers.on` says for each screen which ones are on;
+  `Layers.room` is the id of the Room in it. Black covers layers
+- In a view builder never write `let slide = look.map { $0.withNext(slide) } ?? slide`: the closure reads the name that is being defined. In a function the compiler refuses it, in a view
+  builder it compiled and the page of the screens crashed when it was opened. `SlidePicture.filled` does it in a function
+
+### Cameras, sound and the stream (`Core/Stream/`)
+- No library: RTMP(S) over `Network.framework` (`RTMPSender`, `RTMPMessages`), H.264 with VideoToolbox (`PictureEncoder`), AAC with `AVAudioConverter` (`SoundEncoder`), pictures laid over each
+  other with Core Image on Metal (`PictureComposer`)
+- `StreamEngine` has two clocks, one for pictures and one for sound, off the main thread. For every `StreamShape` (wide, tall) there is ONE encode, handed to all destinations and the recording
+- `StreamPainter` (main actor) takes a screen apart into `PicturePiece`s: words are drawn once with `ImageRenderer` and kept until they change; cameras, videos and GIFs are handed on as
+  `PictureSource`s that the composer asks for each frame. It follows the model with `withObservationTracking`; a clock paints again on the full second or minute
+- `Broadcast` holds destinations and one task for each: connect, send, connect again after 1, 2, 4 … 30 s. A refusal on the first attempt ends it with the platform's words; after it was live
+  the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another
+- **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain
+- `StreamStudio` joins them: it starts drawing when something is sent or recorded and ends it afterwards, keeps the Mac awake, says when nothing was heard for 20 s, and is asked before the app
+  quits. The size of a shape that is on the air does not change: platforms end a stream when it does
+- `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones, each with gain, mute and delay. **Microphones go only into the stream**, never to the loudspeakers:
+  in the hall they whistle. `AudioPlayerManager` plays with `AVPlayer`, because `AVAudioPlayer` cannot be tapped
+- Cameras are `Layer`s (`.camera`), behind the words or over them. `CaptureDevices` reads the list only in `watch()`, and macOS is asked for access only when the operator chooses "Allow cameras…"
+- An `OutputScene` is a set of layers, looks and "without words", put on wide and upright with one click. It belongs to no screen
+- `StreamTests` record a film with the engine. Sending is tried with `scripts/stream/server.py`, a small RTMP server that writes what it is sent into a file
 
 ### Auto-fit font cache: keyed, QUANTISED, and evicted oldest-first
 - `VerseFitter.size(…)` binary-searches text layout, so a miss costs a fistful of `boundingRect` calls (each also building an `NSFont` and a paragraph style). It is keyed per request, not a single slot — as one slot, two auto-fit boxes on screen made every call miss and overwrite the other's entry
@@ -409,6 +444,9 @@ Same pattern — conform to `SongImporter`, add to `SupportedSongFormat`, add a 
 - **Commits made with git plumbing SKIP the pre-commit hook.** `git commit` porcelain hangs in the sandbox, so commits go through `write-tree`/`commit-tree`/`update-ref` — which bypasses `scripts/hooks/pre-commit` and therefore the README i18n table it regenerates. CI's `i18n_coverage.py --check` then fails on a stale table. **Run `python3 scripts/i18n_coverage.py` before committing whenever you added a `String(localized:)`**, and fill the new keys in `Localizable.xcstrings`. The script now exits 1 when any key lacks an `en` entry — English is the base language every other one falls back to, so a gap there shows the raw key text (often Romanian) in EVERY locale. See "English is the base language" under Localization
 - A hermetic manager starts from DEFAULTS, not from whatever is on disk — a test that needs a stored value must write it through the manager (or seed its store) first
 - Run unit tests with `-only-testing:TopPresenterTests` — the UI test target launches the real app and needs Accessibility permissions (it fails/hangs headless)
+- **Run the unit tests in ONE host** (`-parallel-testing-enabled NO`). With several, Xcode's summary said "0 failed" while one host had crashed: look at the exit code, not only at the summary
+- **A library on disk in a test belongs into `libraryFolder(_:)`, which is emptied at the next run, never into a folder that the test deletes at its end.** A SwiftData context saves itself a moment later, from a timer. With its folder gone Core Data throws there, outside of any test, and the whole host ends in the name of whichever test runs by then
+- A picture made by `ImageRenderer` lies on a surface that macOS takes back. Core Image then draws nothing ("volatile backing surface"), and only inside the app, not in a small program. `CIImage.copied(_:most:)` copies it into a buffer of our own first; without it the stream and its recordings were black
 - `TopPresenterTests/UISmokeTests.swift` is the UI driver (`docs/UI-DRIVER.md`), not a test of anything: it runs only when `TP_UI_DIR` is set
 - A macOS permission dialog waiting for an answer stops the test host from launching ("The test runner hung before establishing connection"). One is raised by launching a differently signed build under `com.robyrew.TopPresenter`; never do that
 - Test targets MUST carry `DEVELOPMENT_TEAM = FJHAUWNNBH` like the app target; without it the xctest bundle is ad-hoc signed and dlopen rejects it ("different Team IDs")

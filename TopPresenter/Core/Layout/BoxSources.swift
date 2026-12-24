@@ -38,6 +38,9 @@ extension PresentationManager {
         /// Read while the file may be opened, so that no window has to open it.
         var mediaImage: NSImage?
 
+        /// How the slide after it begins.
+        var nextText = ""
+
         var slideIndex = 0
         var slideCount = 1
         /// Of a song: where the slide stands in it.
@@ -103,6 +106,7 @@ extension PresentationManager {
             case "slideTimer":
                 PresentationManager.formattedSpan(shownAt.map { now.timeIntervalSince($0) } ?? 0, style: ClockOptions(raw: format).style)
             case "slideNumber": slideNumberText
+            case "next": nextText
             case "mediaFile": mediaURL?.lastPathComponent ?? ""
             case "mediaName": mediaURL?.deletingPathExtension().lastPathComponent ?? ""
             case "mediaExtension": mediaURL?.pathExtension.uppercased() ?? ""
@@ -237,6 +241,7 @@ extension PresentationManager {
             ("date", String(localized: "Data curentă", comment: "Box source")),
             ("time", String(localized: "Ora curentă", comment: "Box source")),
             ("slideNumber", String(localized: "Număr slide (2 / 7)", comment: "Box source")),
+            ("next", String(localized: "Next slide (live)", comment: "Box source — how the slide after this one begins")),
             ("countdown", String(localized: "Cronometru invers", comment: "Box source")),
             ("elapsed", String(localized: "Timp scurs", comment: "Box source")),
             ("slideTimer", String(localized: "Timp pe slide-ul curent", comment: "Box source")),

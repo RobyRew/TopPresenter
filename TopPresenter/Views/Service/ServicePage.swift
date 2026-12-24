@@ -143,6 +143,7 @@ struct ServicePage: View {
             .disabled(missing.contains(item.id))
         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(.service(service.id, .init(item: item.id))) }
             .disabled(missing.contains(item.id))
+        ShowOnScreen { .service(service.id, .init(item: item.id)) }
         Divider()
         edit(item)
         Button(String(localized: "Mută sus", comment: "Context menu"), systemImage: "arrow.up") { move(items, from: [index], to: index - 1) }.disabled(index == 0)

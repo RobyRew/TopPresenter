@@ -156,12 +156,20 @@ struct PresentationManagerTests {
             // no `ro` entry the lookup has to return the key itself — the Romanian
             // source — not the English translation.
             ("ro", "Editează", "Editează"),
-            ("ro", "%lld capitole", "%lld capitole"),
         ] {
             let path = try #require(Bundle.main.path(forResource: code, ofType: "lproj"),
                                     "missing \(code).lproj")
             let bundle = try #require(Bundle(path: path))
             #expect(bundle.localizedString(forKey: key, value: nil, table: nil) == expected)
+        }
+    }
+
+    /// A number takes its own form of the word: Romanian says "de" from twenty
+    /// on, and English drops the s.
+    @Test func numbersTakeTheirOwnForms() throws {
+        for (code, number, expected) in [("ro", 3, "3 capitole"), ("ro", 21, "21 de capitole"), ("en", 1, "1 chapter"), ("en", 3, "3 chapters")] {
+            let bundle = try #require(Bundle.main.path(forResource: code, ofType: "lproj").flatMap(Bundle.init(path:)))
+            #expect(String(format: bundle.localizedString(forKey: "%lld capitole", value: nil, table: nil), locale: Locale(identifier: code), number) == expected)
         }
     }
 

@@ -93,9 +93,7 @@ struct LetterCorrectionTests {
     /// Earlier versions read a stanza of a PowerPoint file as one line, with the
     /// file's own sign for a line break left in it.
     @Test func linesThatRunTogetherAreSeparated() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "lines-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("lines")
         let schema = Schema(versionedSchema: SchemaV2.self)
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
         let context = container.mainContext, song = Song(title: "O, ce veste"), version = SongVersion(name: "Original", order: 0, language: "en")
@@ -127,9 +125,7 @@ struct LetterCorrectionTests {
     /// Earlier versions read what PowerPoint writes in the empty boxes of a
     /// template as the first verse of the song.
     @Test func whatPowerPointWritesInAnEmptyBoxIsTakenOut() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "template-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("template")
         let schema = Schema(versionedSchema: SchemaV2.self)
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
         let context = container.mainContext
@@ -150,13 +146,16 @@ struct LetterCorrectionTests {
         let first = song("One", [("v1", "Verse 1", template), ("v2", "Verse 2", ["Holy"]), ("c", "Chorus", ["Glory"]), ("v3", "Verse 3", ["Worthy"])], order: ["v1", "v2", "c", "v3", "c"])
         let mixed = song("Two", [("v1", "Verse 1", ["Amen", "Click to edit Master title style", "www.example.org"]), ("v2", "Verse 2", ["Second level", "*"])])
         let bare = song("Three", [("v1", "Verse 1", ["Click to edit Master title style"])])
+        let others = song("Four", [("v1", "Verse 1", ["Clic pentru editare stil titlu", "www.example.org"]),
+                                   ("v2", "Verse 2", ["Click to edit the title text format", "Second Outline Level", "Ninth Outline Level", "example.org"]),
+                                   ("v3", "Verse 3", ["Titelmasterformat durch Klicken bearbeiten", "Fünfte Ebene"]), ("v4", "Verse 4", ["Holy.", "Al treilea nivel"])])
         try context.save()
 
         let actor = LibraryMaintenanceActor(modelContainer: container)
         func correct() async throws -> LetterCorrection.Outcome {
             try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
         }
-        #expect(try await correct().songs == 3)
+        #expect(try await correct().songs == 4)
         #expect(try await correct() == .init(), "nothing is left to do")
 
         let after = ModelContext(container)
@@ -165,15 +164,15 @@ struct LetterCorrectionTests {
         #expect(version.sortedSections.map(\.label) == ["Verse 1", "Chorus", "Verse 2"])
         #expect(version.sortedSections.map(\.plainText) == ["Holy", "Glory", "Worthy"] && version.arrangement == ["v2", "c", "v3", "c"])
         #expect(one.sortedVerses.map(\.text) == ["Holy", "Glory", "Worthy"] && one.sortedVerses.map(\.label) == ["Verse 1", "Chorus", "Verse 2"])
+        #expect(version.sortedSections.map(\.order) == [0, 1, 2] && one.sortedVerses.map(\.order) == [0, 1, 2], "what is left begins at 0")
         #expect(!one.searchText.contains("click to edit") && one.searchText.contains("worthy"))
         #expect(try read(mixed).versions.first?.sortedSections.map(\.plainText) == ["Amen", "Second level\n*"], "without the first line of a template the others stay")
         #expect(try read(bare).versions.first?.sortedSections.map(\.lines.count) == [0], "a song keeps one part")
+        #expect(try read(others).versions.first?.sortedSections.map { "\($0.label): \($0.plainText)" } == ["Verse 1: Holy.\nAl treilea nivel"])
     }
 
     @Test func theLibraryIsCorrectedOnce() async throws {
-        let folder = FileManager.default.temporaryDirectory.appending(path: "letters-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("letters")
         let schema = Schema(versionedSchema: SchemaV2.self)
         let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
         let context = container.mainContext

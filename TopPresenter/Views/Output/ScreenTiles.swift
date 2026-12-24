@@ -1,0 +1,194 @@
+//
+//  ScreenTiles.swift
+//  TopPresenter
+//
+//  The screens besides the Room, small: under the buttons of the output, and
+//  what can be done with each.
+//
+
+import SwiftData
+import SwiftUI
+
+/// Black behind it: what a screen shows, small.
+struct ScreenPicture: View {
+    let screen: OutputScreen
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        ZStack {
+            Color.black
+            if let shown = pm.screens.shown(on: screen) {
+                if shown.isBlack {
+                    Image(systemName: "moon.fill").font(.system(size: 16)).foregroundStyle(.white.opacity(0.28))
+                } else {
+                    SlidePicture(key: shown.look.key, slide: shown.slide, look: shown.look, screen: pm.screens.size(of: screen), layers: pm.layers.layers(on: screen.id))
+                }
+            }
+        }
+        .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay {
+            if pm.screens.isShowing(screen), !pm.screens.isMissing(screen) {
+                RoundedRectangle(cornerRadius: Corner.small + 2, style: .continuous).inset(by: -2).strokeBorder(Palette.live, lineWidth: 2)
+            }
+        }
+        .contentShape(.rect)
+    }
+}
+
+/// Under the buttons, only when there are others besides the Room.
+struct ScreenStrip: View {
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        if !pm.screens.all.isEmpty {
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 12) { ForEach(pm.screens.all) { ScreenTile(screen: $0) } }.padding(2)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: 86)
+        }
+    }
+}
+
+private struct ScreenTile: View {
+    let screen: OutputScreen
+    @Environment(PresentationManager.self) private var pm
+    @Environment(Cues.self) private var cues
+    @State private var isAimedAt = false
+
+    var body: some View {
+        let size = pm.screens.size(of: screen), width = min((61 * size.width / max(size.height, 1)).rounded(), 108)
+        Menu { ScreenMenu(screen: screen) } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                ScreenPicture(screen: screen).frame(width: width, height: 61)
+                HStack(spacing: 4) {
+                    Text(screen.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
+                    Spacer(minLength: 2)
+                    LinkSign(screen: screen)
+                }
+                .frame(width: width)
+            }
+            .contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .overlay { if isAimedAt { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(appAccent, lineWidth: 2) } }
+        .modifier(TakesOntoScreen(id: screen.id, isAimedAt: $isAimedAt))
+        .help(screen.name)
+    }
+}
+
+/// Whether it follows the service, and whether its display is there.
+struct LinkSign: View {
+    let screen: OutputScreen
+    var hasWords = false
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        let isLinked = pm.screens.isLinked(screen.id), isMissing = pm.screens.isMissing(screen)
+        let words = isMissing ? String(localized: "Not connected", comment: "Output state — there is no screen for it")
+            : isLinked ? String(localized: "Linked", comment: "A screen that follows the service") : String(localized: "On its own", comment: "A screen that does not follow the service")
+        HStack(spacing: 4) {
+            Image(systemName: isMissing ? "cable.connector.slash" : isLinked ? "link" : "arrow.triangle.branch")
+            if hasWords { Text(words) }
+        }
+        .font(.system(size: 11, weight: .medium))
+        .foregroundStyle(isMissing ? Palette.warning : Palette.secondary)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(words)
+        .help(words)
+    }
+}
+
+/// What can be done with one screen, on its tile and on its card.
+struct ScreenMenu: View {
+    let screen: OutputScreen
+    /// On its card the page is open already.
+    var opensPage = true
+    @Environment(PresentationManager.self) private var pm
+    @Environment(Cues.self) private var cues
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let screens = pm.screens, isLinked = screens.isLinked(screen.id)
+        Section(screen.name) {
+            Toggle(String(localized: "Black", comment: "Control button"), isOn: Binding(get: { screens.black.contains(screen.id) }, set: { _ in screens.toggleBlack(screen.id) }))
+            Toggle(String(localized: "Hide text", comment: "Control button — takes the words off and leaves the background"),
+                   isOn: Binding(get: { screens.withoutWords.contains(screen.id) }, set: { _ in screens.toggleWords(screen.id) }))
+        }
+        Section {
+            if !isLinked {
+                Button(String(localized: "Link to the Room again", comment: "Menu — a screen that was on its own"), systemImage: "link") { screens.link(screen.id) }
+                Button(String(localized: "Next slide here", comment: "Menu — of a screen on its own"), systemImage: "forward.end") { screens.turn(screen.id) }
+                Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "backward.end") { screens.turn(screen.id, by: -1) }
+            }
+            Button(String(localized: "Show the next slide only here", comment: "Menu — the screen is on its own from then on"), systemImage: "arrow.triangle.branch") {
+                if let next = cues.next { cues.show(next, on: screen.id) }
+            }
+            .disabled(cues.next == nil)
+        }
+        Section {
+            if screen.stream == nil {
+                Picker(String(localized: "Display", comment: "Screen setup — which display it is"), selection: ScreenPlaces.binding(screen, pm)) { ScreenPlaces(screen: screen) }
+            }
+            if opensPage {
+                Button(String(localized: "Set up screens…", comment: "Menu"), systemImage: "slider.horizontal.3") { appState.selectedSidebarItem = .screens }
+            }
+        }
+    }
+}
+
+/// Where a screen can be: a window, or a display that nothing else is on.
+struct ScreenPlaces: View {
+    let screen: OutputScreen
+    @Environment(PresentationManager.self) private var pm
+
+    static func binding(_ screen: OutputScreen, _ pm: PresentationManager) -> Binding<OutputScreen.Place> {
+        Binding(get: { pm.screens[screen.id]?.place ?? .nowhere }, set: { place in pm.screens.change(screen.id) { $0.place = place } })
+    }
+
+    var body: some View {
+        Text(String(localized: "Nowhere", comment: "A screen that is not shown on any display")).tag(OutputScreen.Place.nowhere)
+        Text(String(localized: "In a window", comment: "A screen that is shown in a window")).tag(OutputScreen.Place.window)
+        ForEach(pm.displays.plugged.filter { $0.id != pm.displays.operators && ($0.id != pm.displays.target.id || pm.displays.hasNone) }) {
+            Text($0.name).tag(OutputScreen.Place.display($0.id))
+        }
+        if let id = screen.display, !pm.displays.plugged.contains(where: { $0.id == id }) {
+            Text(String(localized: "Ecranul ales (deconectat)", comment: "Picker option — the chosen display is not connected")).tag(OutputScreen.Place.display(id))
+        }
+    }
+}
+
+/// In the menus of slides, songs and files; nothing while there is only the
+/// Room.
+struct ShowOnScreen: View {
+    let source: () -> CueSource?
+    var row: () -> [UUID] = { [] }
+    @Environment(PresentationManager.self) private var pm
+    @Environment(Cues.self) private var cues
+
+    var body: some View {
+        if !pm.screens.all.isEmpty {
+            Menu(String(localized: "Show only on", comment: "Menu — followed by the names of the screens"), systemImage: "arrow.triangle.branch") {
+                ForEach(pm.screens.all) { screen in
+                    Button(screen.name) { if let source = source() { cues.show(source, on: screen.id, among: row()) } }
+                }
+            }
+        }
+    }
+}
+
+/// A song, verses or a file dropped on a screen go on there by themselves.
+struct TakesOntoScreen: ViewModifier {
+    let id: OutputScreen.ID
+    @Binding var isAimedAt: Bool
+    @Environment(Cues.self) private var cues
+
+    func body(content: Content) -> some View {
+        content.dropDestination(for: DraggedContent.self) { dropped, _ in
+            guard let draft = dropped.first?.drafts.first, let source = cues.source(of: draft) else { return false }
+            cues.show(source, on: id)
+            return true
+        } isTargeted: { isAimedAt = $0 }
+    }
+}

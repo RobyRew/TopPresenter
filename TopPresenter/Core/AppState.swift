@@ -39,6 +39,9 @@ final class AppState {
         case schedule = "Schedule"
         case customSlides = "Custom Slides"
         case history = "History"
+        case screens = "Screens"
+        case stream = "Stream"
+        case sound = "Sound"
 
         var id: String { rawValue }
 
@@ -66,7 +69,7 @@ final class AppState {
             case .songs: return "song"
             case .customSlides: return "text"
             case .media: return "media"
-            case .schedule, .history: return nil
+            case .schedule, .history, .screens, .stream, .sound: return nil
             }
         }
 
@@ -83,6 +86,9 @@ final class AppState {
             case .schedule: return String(localized: "Services", comment: "Sidebar item")
             case .customSlides: return String(localized: "Presentations", comment: "Sidebar item")
             case .history: return String(localized: "History", comment: "Sidebar item")
+            case .screens: return String(localized: "Screens", comment: "Sidebar item")
+            case .stream: return String(localized: "Stream", comment: "Sidebar item")
+            case .sound: return String(localized: "Sound", comment: "Sidebar item")
             }
         }
 
@@ -94,6 +100,9 @@ final class AppState {
             case .schedule: return "calendar"
             case .customSlides: return "rectangle.stack"
             case .history: return "clock.arrow.circlepath"
+            case .screens: return "display.2"
+            case .stream: return "dot.radiowaves.left.and.right"
+            case .sound: return "slider.vertical.3"
             }
         }
     }

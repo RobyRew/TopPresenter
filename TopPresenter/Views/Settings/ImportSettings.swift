@@ -34,7 +34,7 @@ struct ImportSettings: View {
                         } label: {
                             HStack(spacing: 6) {
                                 Text(format.displayName)
-                                if format.isNative { Badge(String(localized: "native", comment: "Format badge"), tint: appAccent) }
+                                if format.isNative { Badge(String(localized: "native", comment: "Format badge")) }
                             }
                         }
                     }

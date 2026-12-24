@@ -44,7 +44,7 @@ actor SongCatalog {
         var removed: [UUID] = []
     }
 
-    private static let schemaVersion = 3
+    private static let schemaVersion = 4
     private static let batchSize = 1_000
 
     private let storeURL: URL
@@ -419,7 +419,9 @@ actor SongCatalog {
         }
         if withLyrics {
             // Counted in letters, as elsewhere: "ț" can be two for SQLite.
-            try store.each("select ZSONG, substr(ZTEXT, 1, 480) from ZSONGVERSE where ZORDER = 0 and ZSONG \(list)") {
+            // The first there is: with 0 asked for, a song whose verses begin at 1
+            // had no words in the list.
+            try store.each("select ZSONG, substr(ZTEXT, 1, 480), min(ZORDER) from ZSONGVERSE where ZSONG \(list) group by ZSONG") {
                 if let at = place[$0.int(0)] { rows[at].firstLine = SongText.opening($0.string(1)) }
             }
             var version: Int64 = -1

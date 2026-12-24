@@ -109,6 +109,7 @@ struct MediaBoxContent: View {
     /// player: a second one takes the video off the projector.
     var player: AVPlayer?
     let framing: PresentationManager.MediaFraming
+    @Environment(\.mirrorsVideo) private var mirrorsVideo
 
     private struct OwnFile {
         var url: URL
@@ -159,7 +160,7 @@ struct MediaBoxContent: View {
     @ViewBuilder private var ofSlide: some View {
         let kind = slide.flatMap { MediaKind(rawValue: $0.mediaKind) }
         if kind == .video, let player {
-            OutputVideoView(player: player, fills: fills)
+            if mirrorsVideo { MirroredVideo(player: player, fills: fills) } else { OutputVideoView(player: player, fills: fills) }
         } else if kind == .image, let image = slide?.mediaImage, slide?.mediaURL?.pathExtension.lowercased() == "gif" {
             // As it was read when it was shown: the file may not be opened by now.
             AnimatedGIFView(image: image, fills: fills)

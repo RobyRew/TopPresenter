@@ -20,8 +20,9 @@ struct BoxCanvas: Equatable {
     let screen: CGSize
 
     var scale: CGFloat { size.width / max(screen.width, 1) }
-    /// Sizes are given for a screen 1080 points high.
-    var screenFontScale: CGFloat { PresentationManager.fontScale(forHeight: screen.height) }
+    /// Sizes are given for a screen 1080 points high. Of one that stands
+    /// upright the width counts: by its height three words filled a line.
+    var screenFontScale: CGFloat { PresentationManager.fontScale(forHeight: min(screen.width, screen.height)) }
     var fontScale: CGFloat { screenFontScale * scale }
 }
 

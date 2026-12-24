@@ -16,20 +16,35 @@ import SwiftData
 /// other lines of a template are taken out only where that one is: alone, an
 /// address or a sign may be meant.
 nonisolated enum TemplateText {
-    static let mark = "Click to edit Master"
-    static let levels = ["second level", "third level", "fourth level", "fifth level"]
+    /// How such a line begins, in the languages of the files that came in: of
+    /// PowerPoint, and of LibreOffice ("Click to edit the title text format").
+    static let marks = ["Click to edit ", "Clic pentru edit", "Se face clic pentru edit", "Titelmasterformat durch Klicken", "Textmasterformate durch Klicken"]
+    private static let levels: Set<String> = {
+        let ordinals = ["second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth"]
+        let english = ordinals.flatMap { ["\($0) level", "\($0) outline level"] }
+        let others = ["nivelul secund", "al doilea nivel", "al treilea nivel", "al patrulea nivel", "al cincilea nivel",
+                      "zweite ebene", "dritte ebene", "vierte ebene", "fünfte ebene"]
+        return Set(english + others)
+    }()
     /// A line of one song in the template of many files of cantaricrestine.ro.
     private static let leftover = "O, ce valuri, de-ndurare"
 
     static func removed<Line>(from lines: [Line], text: (Line) -> String) -> [Line] {
         func trimmed(_ line: Line) -> String { text(line).trimmingCharacters(in: .whitespaces) }
-        guard lines.contains(where: { trimmed($0).hasPrefix(mark) }) else { return lines }
+        guard lines.contains(where: { isMark(trimmed($0)) }) else { return lines }
         let left = lines.filter { line in
             let words = trimmed(line)
-            return !words.hasPrefix(mark) && !levels.contains(words.lowercased()) && words != "*" && !(words.hasPrefix("www.") && !words.contains(" "))
+            return !isOwn(words) && words != "*" && words.wholeMatch(of: /(www\.)?[\w-]+(\.[\w-]+)*\.[a-z]{2,4}/.ignoresCase()) == nil
         }
         return left.allSatisfy { [leftover, ""].contains(trimmed($0)) } ? [] : left
     }
+
+    private static func isMark(_ words: String) -> Bool { marks.contains(where: words.hasPrefix) }
+    /// Nobody sings it, wherever it is.
+    static func isOwn(_ words: String) -> Bool { isMark(words) || levels.contains(words.lowercased()) }
+
+    /// Which rows of a table to look at.
+    static func isIn(_ column: String) -> String { "(" + marks.map { "instr(\(column), '\($0)') > 0" }.joined(separator: " or ") + ")" }
 
     /// "Verse 2" is the first one when what was called "Verse 1" was a template.
     static func renumbered(_ label: String, without gone: [String]) -> String {
@@ -139,8 +154,8 @@ nonisolated struct LetterCorrection {
         // A Romanian arrangement of a song in another language too.
         let found = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'")
             + " union select v.ZSONG from ZSONGVERSION v where v.ZSONG is not null and v.ZLANGUAGE like 'ro%' and \(ofVersion(Self.all))"
-            + " union select ZSONG from ZSONGVERSE where ZSONG is not null and instr(ZTEXT, '\(TemplateText.mark)') > 0"
-            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and instr(p.ZPLAINTEXT, '\(TemplateText.mark)') > 0")
+            + " union select ZSONG from ZSONGVERSE where ZSONG is not null and \(TemplateText.isIn("ZTEXT"))"
+            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and \(TemplateText.isIn("p.ZPLAINTEXT"))")
         var count = 0, renamed: [String: String] = [:]
         for start in stride(from: 0, to: found.count, by: 200) {
             guard await next(Double(start) / Double(found.count)) else { return (count, renamed, false) }
@@ -194,12 +209,16 @@ nonisolated struct LetterCorrection {
 
     /// The lines of a template, and the parts that were nothing else.
     private static func removeTemplates(from song: NSManagedObject, in context: NSManagedObjectContext) -> Bool {
+        var words = text(song, "searchText")
         func clean(_ parts: Set<NSManagedObject>, _ field: String, remove: (NSManagedObject) -> Void) -> Bool {
             var empty: [NSManagedObject] = [], isChanged = false
             for part in parts {
                 let lines = text(part, field).components(separatedBy: "\n"), left = TemplateText.removed(from: lines) { $0 }
                 guard left.count != lines.count else { continue }
                 isChanged = true
+                for line in lines.map({ $0.trimmingCharacters(in: .whitespaces) }) where TemplateText.isOwn(line) {
+                    words = words.replacingOccurrences(of: line, with: "", options: [.caseInsensitive, .diacriticInsensitive])
+                }
                 part.setValue(left.joined(separator: "\n"), forKey: field)
                 if field == "plainText" {
                     let rich = TemplateText.removed(from: tpDecodeJSON(text(part, "linesJSON"), as: [SongLine].self, fallback: []), text: \.text)
@@ -216,6 +235,8 @@ nonisolated struct LetterCorrection {
                 if new != label { part.setValue(new, forKey: "label") }
             }
             empty.forEach(remove)
+            func order(_ part: NSManagedObject) -> Int { part.value(forKey: "order") as? Int ?? 0 }
+            for (place, part) in left.sorted(by: { order($0) < order($1) }).enumerated() where order(part) != place { part.setValue(place, forKey: "order") }
             return isChanged
         }
         var isChanged = clean(many(song, "verses"), "text") { context.delete($0) }
@@ -227,10 +248,6 @@ nonisolated struct LetterCorrection {
             if order.contains(where: keys.contains) { version.setValue(tpEncodeJSON(order.filter { !keys.contains($0) }, fallback: "[]"), forKey: "arrangementJSON") }
         }
         guard isChanged else { return false }
-        var words = text(song, "searchText")
-        for line in ["title style", "text styles", "subtitle style"].map({ "\(TemplateText.mark) \($0)" }) + TemplateText.levels {
-            words = words.replacingOccurrences(of: line, with: "", options: .caseInsensitive)
-        }
         song.setValue(words, forKey: "searchText")
         return true
     }

@@ -88,7 +88,10 @@ final class OutputDisplays {
         case stay
     }
 
+    /// Those the output can go to: without the ones another screen is on.
     private(set) var all: [OutputDisplay]
+    /// All that are plugged in.
+    private(set) var plugged: [OutputDisplay]
     var prompt: Prompt?
     /// The display chosen in the toolbar or in Settings; nil: the external one,
     /// if there is any.
@@ -119,18 +122,44 @@ final class OutputDisplays {
     private var lastSize: CGSize?
 
     @ObservationIgnored private let source: DisplaySource
+    @ObservationIgnored private let taken: () -> Set<OutputDisplay.ID>
     @ObservationIgnored private let defaults: UserDefaults
     private static let chosenKey = "pm_outputDisplay"
     private static let actionKey = "pm_screenDisconnectAction"
     private static let sizeKey = "pm_lastOutputSize"
 
-    init(source: DisplaySource, defaults: UserDefaults) {
+    init(source: DisplaySource, defaults: UserDefaults, taken: @escaping () -> Set<OutputDisplay.ID> = { [] }) {
         self.source = source
         self.defaults = defaults
-        all = source.displays()
+        self.taken = taken
+        let plugged = source.displays(), taken = taken()
+        self.plugged = plugged
+        all = plugged.filter { !taken.contains($0.id) }
         chosen = defaults.string(forKey: Self.chosenKey)
         onChange = defaults.string(forKey: Self.actionKey).flatMap(ChangeAction.init) ?? .ask
         if let size = defaults.string(forKey: Self.sizeKey).map(NSSizeFromString), size.width > 0, size.height > 0 { lastSize = size }
+    }
+
+    private func read() {
+        let taken = taken()
+        plugged = source.displays()
+        all = plugged.filter { !taken.contains($0.id) }
+    }
+
+    /// The display with the app's own window.
+    var operators: OutputDisplay.ID? { source.operatorDisplay() }
+    /// Those with neither the app nor the output nor another screen on them.
+    var free: [OutputDisplay] { all.filter { $0.id != operators && (hasNone || $0.id != target.id) } }
+
+    /// Another screen took a display or gave one back. The output stays where it
+    /// is: none was plugged in, so there is nothing to ask either.
+    func shareAnew() -> Step {
+        let hadNone = hasNone
+        read()
+        if all.count > 1 { mayCoverApp = false }
+        if hadNone, !hasNone { return .placeAndShow }
+        if let placedOn, connected(placedOn) != nil, placedOn != operators { heldOn = placedOn }
+        return .place
     }
 
     private func connected(_ id: OutputDisplay.ID?) -> OutputDisplay? { id.flatMap { id in all.first { $0.id == id } } }
@@ -188,7 +217,7 @@ final class OutputDisplays {
     /// is there still.
     func update(isShowing: Bool, wasUsed: Bool = false) -> Step {
         let before = Set(all.map(\.id)), hadNone = hasNone
-        all = source.displays()
+        read()
         if all.count > 1 { mayCoverApp = false }
         guard isShowing else {
             emptied()

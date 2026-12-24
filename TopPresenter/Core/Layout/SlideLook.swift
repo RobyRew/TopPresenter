@@ -134,6 +134,21 @@ struct SlideLook {
         return text.style(own ?? stored ?? .init(), sizeFactor: 0.55, weight: .semibold)
     }
 
+    /// With the words of the next slide, where a box shows them.
+    func withNext(_ slide: PresentationManager.SlideValues?) -> PresentationManager.SlideValues? {
+        guard var slide, tokens.contains(where: showsNext) else { return slide }
+        slide.nextText = pm.wordsOfNext()
+        return slide
+    }
+
+    private func showsNext(_ token: String) -> Bool {
+        switch boxIdentity(fromToken: token) {
+        case .section(let section): source(of: section) == "next"
+        case .custom(let id): customBox(id)?.sourceRaw == "next"
+        default: false
+        }
+    }
+
     // MARK: Chords
 
     func chordSetting(for song: String) -> PresentationManager.ChordSetting {

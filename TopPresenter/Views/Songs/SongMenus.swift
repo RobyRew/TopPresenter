@@ -29,6 +29,7 @@ struct SongMenu: View {
 
     var body: some View {
         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(.song(id, version: version, slide: 0)) }
+        ShowOnScreen { .song(id, version: version, slide: 0) }
         if !isOpen {
             Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(.song(id, version: version, slide: 0)) }
             AddToServiceMenu { song.map { song in .song(song, version: song.versions.first { $0.id == version }) } }

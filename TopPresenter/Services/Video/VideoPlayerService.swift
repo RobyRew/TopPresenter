@@ -24,6 +24,8 @@ final class VideoPlayerService {
     var duration: TimeInterval = 0
     var currentFileName: String = ""
 
+    /// A video is there to be played, and does not play yet.
+    @ObservationIgnored var loaded: ((AVPlayerItem) -> Void)?
     private var timeObserver: Any?
     private var endObserver: (any NSObjectProtocol)?
     /// URL we hold security-scoped access on for the duration of playback (sandbox).
@@ -57,6 +59,7 @@ final class VideoPlayerService {
         player = AVPlayer(playerItem: playerItem)
         player?.volume = isMuted ? 0 : volume
         currentFileName = url.lastPathComponent
+        loaded?(playerItem)
 
         // Observe duration
         Task { @MainActor [weak self] in

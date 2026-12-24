@@ -27,6 +27,19 @@ final class PresentationManager {
     @ObservationIgnored let themeMediaRoot: URL
     let displays: OutputDisplays
     let window: OutputWindow
+    /// Those besides this one.
+    let screens: OutputScreens
+    /// What lies over the slides, on each of them.
+    let layers: Layers
+    /// What one click puts on a screen.
+    let scenes: OutputScenes
+    /// The cameras and microphones of this Mac.
+    let devices = CaptureDevices()
+    /// The shapes that are streamed at this moment.
+    var onAir: Set<StreamShape> = []
+    func isOnAir(_ shape: StreamShape) -> Bool { onAir.contains(shape) }
+    /// How the next slide begins, for whoever sings from a screen.
+    @ObservationIgnored var wordsOfNext: () -> String = { "" }
     @ObservationIgnored let history = PresentationHistoryRecorder()
     @ObservationIgnored let fitter = VerseFitter()
     @ObservationIgnored let verseSlides = VerseSlideCache()
@@ -131,7 +144,11 @@ final class PresentationManager {
          windows: @escaping () -> [NSWindow] = { NSApplication.shared.windows }) {
         self.defaults = defaults
         self.themeMediaRoot = themeMediaRoot
-        self.displays = OutputDisplays(source: displays, defaults: defaults)
+        let screens = OutputScreens(defaults: defaults)
+        self.screens = screens
+        layers = Layers(defaults: defaults)
+        scenes = OutputScenes(defaults: defaults)
+        self.displays = OutputDisplays(source: displays, defaults: defaults) { [weak screens] in screens?.displaysInUse ?? [] }
         window = OutputWindow(defaults: defaults, windows: windows)
         commonText = CommonText(storedIn: defaults)
         background = BackgroundConfig(storedIn: defaults)
@@ -155,6 +172,8 @@ final class PresentationManager {
             }
         }
         loadBackgroundMedia()
+        screens.pm = self
+        scenes.pm = self
     }
 
     @ObservationIgnored private var observers: [any NSObjectProtocol] = []
@@ -353,6 +372,7 @@ final class PresentationManager {
             shownLook = held(currentLook)
             liveContent = content
             isBlackScreen = false
+            screens.dress()
         }
     }
 
@@ -362,7 +382,7 @@ final class PresentationManager {
     var isOutOfDate: Bool {
         guard liveContent.isLive, let shownLook else { return false }
         _ = lookRevision
-        if correction != nil { return true }
+        if correction != nil || screens.isOutOfDate { return true }
         let key = outputProfileKey, look = currentLook, song = liveContent.chordSong
         return look.standalone(key) != shownLook.payload.standalone(key)
             || (key == "bible" && showsInterlinear != shownLook.showsInterlinear && look.standalone(key)?.options.interlinearModeRaw != "off")
@@ -383,6 +403,7 @@ final class PresentationManager {
         withAnimation(.easeInOut(duration: outputLook.duration(of: .change))) {
             shownLook = held(currentLook)
             liveContent = content
+            screens.dress()
         }
     }
 
@@ -600,7 +621,14 @@ final class PresentationManager {
         if !isHiddenByOperator { showWindow() }
     }
 
+    /// A display was given to another screen, or came back from it.
+    func displaysSharedAnew() {
+        if displays.shareAnew() == .placeAndShow { return moveToTarget() }
+        if isShowing { place() } else { settle() }
+    }
+
     func displaysChanged() {
+        defer { screens.arrange() }
         switch displays.update(isShowing: isShowing, wasUsed: shows > 0) {
         case .place: if isShowing { place() } else { settle() }
         case .placeAndShow: moveToTarget()

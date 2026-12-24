@@ -4,8 +4,10 @@
 //
 //  Created by Cosmin Calin on 14/03/2026.
 //
+//  Plays a sound file. With `AVPlayer` and not `AVAudioPlayer`: only what that
+//  one plays can be listened to for the stream.
+//
 
-import SwiftUI
 import AVFoundation
 import Observation
 
@@ -23,9 +25,15 @@ final class AudioPlayerManager {
     var duration: TimeInterval = 0
     var currentFileName: String = ""
 
-    // MARK: - Private
-    private var audioPlayer: AVAudioPlayer?
-    private var timer: Timer?
+    /// A file is there to be played, and does not play yet.
+    @ObservationIgnored var loaded: ((AVPlayerItem) -> Void)?
+    @ObservationIgnored private var player: AVPlayer?
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var endObserver: (any NSObjectProtocol)?
+    /// Open for as long as it may be played: the player reads on in it.
+    @ObservationIgnored private var scopedURL: URL?
+
+    var item: AVPlayerItem? { player?.currentItem }
 
     // MARK: - Computed
     var progress: Double {
@@ -33,134 +41,106 @@ final class AudioPlayerManager {
         return currentTime / duration
     }
 
-    var formattedCurrentTime: String {
-        formatTime(currentTime)
-    }
-
-    var formattedDuration: String {
-        formatTime(duration)
-    }
+    var formattedCurrentTime: String { formatTime(currentTime) }
+    var formattedDuration: String { formatTime(duration) }
 
     // MARK: - Playback Controls
 
     /// Load a file for playback. Returns false when it cannot be opened.
     @discardableResult
     func loadAudio(url: URL) -> Bool {
-        stop()
-
-        do {
-            let player = try AVAudioPlayer(contentsOf: url)
-            // enableRate has to be set BEFORE prepareToPlay; set after it, the
-            // rate is ignored and the Speed control did nothing.
-            player.enableRate = true
-            player.prepareToPlay()
-            player.volume = isMuted ? 0 : volume
-            player.rate = playbackSpeed
-            audioPlayer = player
-            duration = player.duration
-            currentTime = 0
-            currentFileName = url.lastPathComponent
-            return true
-        } catch {
-            // Drop the previous track as well: it used to survive the failed
-            // load, so the play() that followed restarted the last song.
-            audioPlayer = nil
-            duration = 0
-            currentTime = 0
-            currentFileName = ""
-            print("Error loading audio: \(error.localizedDescription)")
+        // What was there goes first: it used to survive a failed load, so the
+        // play() that followed restarted the last song.
+        unload()
+        let isOpen = url.startAccessingSecurityScopedResource()
+        // Read at once: a player says only later that it cannot play a file.
+        guard let file = try? AVAudioFile(forReading: url), file.length > 0 else {
+            if isOpen { url.stopAccessingSecurityScopedResource() }
             return false
         }
+        scopedURL = isOpen ? url : nil
+        let item = AVPlayerItem(url: url)
+        // Faster or slower, and as high as it was.
+        item.audioTimePitchAlgorithm = .spectral
+        let player = AVPlayer(playerItem: item)
+        player.automaticallyWaitsToMinimizeStalling = false
+        player.volume = isMuted ? 0 : volume
+        self.player = player
+        duration = Double(file.length) / file.processingFormat.sampleRate
+        currentFileName = url.lastPathComponent
+
+        timeObserver = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self] time in
+            Task { @MainActor [weak self] in
+                guard let self, isPlaying else { return }
+                currentTime = min(time.seconds, duration)
+            }
+        }
+        endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
+            Task { @MainActor [weak self] in self?.stop() }
+        }
+        loaded?(item)
+        return true
     }
 
     func play() {
-        audioPlayer?.play()
+        player?.playImmediately(atRate: playbackSpeed)
         isPlaying = true
-        startTimer()
     }
 
     func pause() {
-        audioPlayer?.pause()
+        player?.pause()
         isPlaying = false
-        stopTimer()
     }
 
+    /// It stays there, and begins again from its start.
     func stop() {
-        audioPlayer?.stop()
-        audioPlayer?.currentTime = 0
+        player?.pause()
+        player?.seek(to: .zero)
         isPlaying = false
         currentTime = 0
-        stopTimer()
+    }
+
+    private func unload() {
+        stop()
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        (player, timeObserver, endObserver) = (nil, nil, nil)
+        scopedURL?.stopAccessingSecurityScopedResource()
+        scopedURL = nil
+        duration = 0
+        currentFileName = ""
     }
 
     func togglePlayPause() {
-        if isPlaying {
-            pause()
-        } else {
-            play()
-        }
+        if isPlaying { pause() } else { play() }
     }
 
     func seek(to time: TimeInterval) {
-        audioPlayer?.currentTime = time
+        player?.seek(to: CMTime(seconds: time, preferredTimescale: 44_100), toleranceBefore: .zero, toleranceAfter: .zero)
         currentTime = time
     }
 
-    func seekToProgress(_ progress: Double) {
-        let time = progress * duration
-        seek(to: time)
-    }
+    func seekToProgress(_ progress: Double) { seek(to: progress * duration) }
 
     func setVolume(_ newVolume: Float) {
         volume = max(0, min(1, newVolume))
-        if !isMuted {
-            audioPlayer?.volume = volume
-        }
+        if !isMuted { player?.volume = volume }
     }
 
     func toggleMute() {
         isMuted.toggle()
-        audioPlayer?.volume = isMuted ? 0 : volume
+        player?.volume = isMuted ? 0 : volume
     }
 
     func setPlaybackSpeed(_ speed: Float) {
         playbackSpeed = max(0.5, min(2.0, speed))
-        audioPlayer?.rate = playbackSpeed
+        if isPlaying { player?.rate = playbackSpeed }
     }
 
-    func skipForward(seconds: TimeInterval = 10) {
-        let newTime = min(currentTime + seconds, duration)
-        seek(to: newTime)
-    }
-
-    func skipBackward(seconds: TimeInterval = 10) {
-        let newTime = max(currentTime - seconds, 0)
-        seek(to: newTime)
-    }
+    func skipForward(seconds: TimeInterval = 10) { seek(to: min(currentTime + seconds, duration)) }
+    func skipBackward(seconds: TimeInterval = 10) { seek(to: max(currentTime - seconds, 0)) }
 
     // MARK: - Private Methods
-
-    private func startTimer() {
-        stopTimer()
-        timer = Timer.scheduledTimer(withTimeInterval: 0.1, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                if let player = self.audioPlayer {
-                    self.currentTime = player.currentTime
-                    if !player.isPlaying && self.isPlaying {
-                        self.isPlaying = false
-                        self.stopTimer()
-                    }
-                }
-            }
-        }
-    }
-
-    private func stopTimer() {
-        timer?.invalidate()
-        timer = nil
-    }
 
     private func formatTime(_ time: TimeInterval) -> String {
         let minutes = Int(time) / 60
@@ -168,9 +148,11 @@ final class AudioPlayerManager {
         return String(format: "%d:%02d", minutes, seconds)
     }
 
-    // isolated deinit (SE-0371, native Swift 6.1+): runs ON the main actor so it
-    // may touch the MainActor-isolated timer state safely.
+    // isolated deinit (SE-0371, native Swift 6.1+): runs ON the main actor, where
+    // the player and its observers belong.
     isolated deinit {
-        stopTimer()
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        scopedURL?.stopAccessingSecurityScopedResource()
     }
 }

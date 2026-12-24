@@ -1,0 +1,129 @@
+{
+  "sourceLanguage" : "en",
+  "strings" : {
+    "NSCameraUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eine Kamera ist auf den Bildschirmen, im Stream und in Aufnahmen zu sehen, wenn du sie hinzufügst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A camera is shown on the screens, in the stream and in recordings when you add it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una cámara se muestra en las pantallas, en la emisión y en las grabaciones cuando la añades."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une caméra apparaît sur les écrans, dans la diffusion et les enregistrements quand vous l’ajoutez."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O cameră apare pe ecrane, în transmisie și în înregistrări atunci când o adaugi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Камера видна на экранах, в трансляции и в записях, когда вы её добавляете."
+          }
+        }
+      }
+    },
+    "NSMicrophoneUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Mikrofon oder Mischpult ist im Stream und in Aufnahmen zu hören, wenn du es hinzufügst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A microphone or mixing desk is heard in the stream and in recordings when you add it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un micrófono o una mesa de mezclas se oye en la emisión y en las grabaciones cuando lo añades."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un micro ou une table de mixage s’entend dans la diffusion et les enregistrements quand vous l’ajoutez."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un microfon sau un mixer se aude în transmisie și în înregistrări atunci când îl adaugi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Микрофон или микшер слышен в трансляции и в записях, когда вы его добавляете."
+          }
+        }
+      }
+    },
+    "NSLocalNetworkUsageDescription" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Stream geht an einen Server in diesem Netzwerk, wenn du seine Adresse einträgst."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The stream goes to a server in this network when you enter its address."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La emisión va a un servidor de esta red cuando introduces su dirección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La diffusion va vers un serveur de ce réseau quand vous saisissez son adresse."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmisia merge la un server din această rețea când îi introduci adresa."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Трансляция идёт на сервер в этой сети, когда вы вводите его адрес."
+          }
+        }
+      }
+    }
+  },
+  "version" : "1.0"
+}

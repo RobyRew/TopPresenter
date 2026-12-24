@@ -22,6 +22,8 @@ nonisolated enum Palette {
     static let heldFill = Color(light: 0x0A78B5, dark: 0x0A78B5)
     /// Something is not as it should be: no screen, a missing file. Dark words
     /// on it, never white ones.
+    /// Loud enough: only in a level meter.
+    static let meter = Color(light: 0x2E8B57, dark: 0x3CCB7F)
     static let warning = Color(light: 0xB36B00, dark: 0xFFB340)
     static let warningFill = Color(light: 0xFFB340, dark: 0xFFB340)
     static let onWarning = Color(light: 0x1A1206, dark: 0x1A1206)

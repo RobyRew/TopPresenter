@@ -40,6 +40,9 @@ struct SidebarView: View {
             Section {
                 ForEach(AppState.SidebarItem.library) { row($0, $0.localizedName) }
             } header: { heading(String(localized: "Bibliotecă", comment: "Sidebar section")) }
+            Section {
+                ForEach([AppState.SidebarItem.screens, .stream, .sound]) { row($0, $0.localizedName) }
+            } header: { heading(String(localized: "Studio", comment: "Sidebar section — screens, the stream and its sound")) }
         }
         .listStyle(.sidebar)
         .modifier(SidebarGround())
@@ -89,10 +92,28 @@ struct SidebarView: View {
     private func heading(_ text: String) -> some View { Text(text).foregroundStyle(Palette.secondary) }
 
     private func row(_ page: AppState.SidebarItem, _ name: String) -> some View {
-        Label { Text(name) } icon: { Image(systemName: page.systemImage).foregroundStyle(Palette.secondary) }
+        Label {
+            HStack(spacing: 6) {
+                Text(name)
+                if page == .stream { OnAirMark() }
+            }
+        } icon: { Image(systemName: page.systemImage).foregroundStyle(Palette.secondary) }
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(.rect)
             .tag(SidebarPlace.page(page))
+    }
+}
+
+/// On every page it can be seen that people are listening.
+private struct OnAirMark: View {
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        if studio.broadcast.isOnAir {
+            Text(String(localized: "On air", comment: "State of the stream")).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.live)
+        } else if studio.broadcast.isRecording {
+            Image(systemName: "record.circle.fill").font(.system(size: 11)).foregroundStyle(Palette.live).accessibilityLabel(String(localized: "Recording", comment: "State"))
+        }
     }
 }
 

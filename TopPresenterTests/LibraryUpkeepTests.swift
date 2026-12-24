@@ -14,12 +14,6 @@ import Testing
 import os
 @testable import TopPresenter
 
-@MainActor private func temporaryFolder(_ name: String) throws -> URL {
-    let folder = FileManager.default.temporaryDirectory.appending(path: "\(name)-\(UUID().uuidString)")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    return folder
-}
-
 @MainActor private func library(in folder: URL) throws -> ModelContainer {
     let schema = Schema(versionedSchema: SchemaV2.self)
     return try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
@@ -57,8 +51,7 @@ final class LibraryBehindTheWindowsTests {
     }
 
     @Test func aWindowSeesTheSongAnImportReplaced() async throws {
-        let folder = try temporaryFolder("behind")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("behind")
         let (store, window, song) = try await openSong(in: folder, ["întâi", "al doilea"])
         let version = try #require(window.selectedSongVersion), revision = window.songRevision
 
@@ -90,8 +83,7 @@ final class LibraryBehindTheWindowsTests {
     }
 
     @Test func aWindowSeesTheArrangementAnImportAdded() async throws {
-        let folder = try temporaryFolder("behind")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("behind")
         let (store, window, song) = try await openSong(in: folder, ["întâi"])
         #expect(song.versions.count == 1)
         try store.write([.append(song: song.id, record("Unu", ["alt text"]).versions)], collection: "Cor")
@@ -101,8 +93,7 @@ final class LibraryBehindTheWindowsTests {
 
     /// What a window has not saved yet is not taken from it.
     @Test func readingASongAgainKeepsAnUnsavedEdit() async throws {
-        let folder = try temporaryFolder("behind")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("behind")
         let (store, window, song) = try await openSong(in: folder, ["întâi"])
         song.author = "Nesalvat"
         try store.write([.replace(song: song.id, record("Nou", ["altul"]), places: [0], isSong: true)], collection: "Cor")
@@ -114,8 +105,7 @@ final class LibraryBehindTheWindowsTests {
     /// Without its log of changes a library is still read and written by every
     /// context.
     @Test func trimmingTheLogOfChangesKeepsContextsInStep() async throws {
-        let folder = try temporaryFolder("trim")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("trim")
         let container = try library(in: folder)
         let main = container.mainContext
         let song = Song(title: "Unu")
@@ -176,8 +166,7 @@ struct PutAsideLibraryTests {
     /// connection to the copy closes while a test moves it.
     private func leave(_ title: String, at url: URL) throws {
         let fm = FileManager.default
-        let folder = try temporaryFolder("source")
-        defer { try? fm.removeItem(at: folder) }
+        let folder = try libraryFolder("source")
         let source = folder.appending(path: url.lastPathComponent)
         let container = open(source, label: "source").container
         try withExtendedLifetime(container) {
@@ -193,8 +182,7 @@ struct PutAsideLibraryTests {
     /// The disk was full: the library was moved aside, no new one could be
     /// made, and the next start opened an empty one and said nothing.
     @Test func withAFullDiskTheLibraryStaysInItsPlace() throws {
-        let folder = try temporaryFolder("full")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("full")
         let url = folder.appending(path: "library.store")
         try leave("Păstrat", at: url)
 
@@ -210,8 +198,7 @@ struct PutAsideLibraryTests {
     /// An older version cannot open what a newer one made. It put the library
     /// aside and started an empty one, and the newer one opened that later.
     @Test func aLibraryOfANewerBuildStaysWhereItIs() throws {
-        let folder = try temporaryFolder("newer")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("newer")
         let url = folder.appending(path: "library.store")
         try leave("a mea", at: url)
         try "151".write(to: StoreRecovery.marker(of: url), atomically: true, encoding: .utf8)
@@ -224,8 +211,7 @@ struct PutAsideLibraryTests {
     }
 
     @Test func aNewLibraryBesideOneThatWasPutAsideIsSaid() throws {
-        let folder = try temporaryFolder("beside")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("beside")
         let url = folder.appending(path: "library.store")
         try Data(repeating: 7, count: 64_000).write(to: url)
         guard case .startedFreshAfterQuarantine(let aside, _) = open(url, label: "beside").result else {
@@ -243,8 +229,7 @@ struct PutAsideLibraryTests {
     /// A build from before the marks put the library aside and started an empty
     /// one. The next start of this one said nothing.
     @Test func aLibraryAnOlderBuildPutAsideIsSaid() throws {
-        let folder = try temporaryFolder("older")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("older")
         let url = folder.appending(path: "library.store"), fm = FileManager.default
         try leave("a mea", at: url)
         #expect(open(url, label: "older").result == .opened)
@@ -260,9 +245,9 @@ struct PutAsideLibraryTests {
     }
 
     @Test func aLibraryPutAsideComesBackAtTheNextStart() throws {
-        let folder = try temporaryFolder("return")
+        let folder = try libraryFolder("return")
         let label = "return\(UUID().uuidString.prefix(6))"
-        defer { try? FileManager.default.removeItem(at: folder); StoreRecovery.cancelReturn(label: label) }
+        defer { StoreRecovery.cancelReturn(label: label) }
         let url = folder.appending(path: "library.store")
         try leave("Prima", at: url)
 
@@ -289,9 +274,9 @@ struct PutAsideLibraryTests {
     /// The library that was in use lay in its folder, and the app started with
     /// an empty one.
     @Test func aLibraryThatStillDoesNotOpenLeavesTheOtherInUse() throws {
-        let folder = try temporaryFolder("damaged")
+        let folder = try libraryFolder("damaged")
         let label = "damaged\(UUID().uuidString.prefix(6))"
-        defer { try? FileManager.default.removeItem(at: folder); StoreRecovery.cancelReturn(label: label) }
+        defer { StoreRecovery.cancelReturn(label: label) }
         let url = folder.appending(path: "library.store")
         try leave("În folosință", at: url)
         // It has its mark, which is older than the folder the damaged one is
@@ -323,8 +308,7 @@ struct PutAsideLibraryTests {
 struct LibraryUpkeepTests {
 
     @Test func songbooksWithoutSongsGo() async throws {
-        let folder = try temporaryFolder("books")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("books")
         let container = try library(in: folder)
         let main = container.mainContext
         let used = Songbook(name: "Folosită"), song = Song(title: "Unu")
@@ -336,8 +320,7 @@ struct LibraryUpkeepTests {
     }
 
     @Test func anImportLeavesASongThatIsBeingEdited() async throws {
-        let folder = try temporaryFolder("edited")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("edited")
         let container = try library(in: folder)
         let main = container.mainContext
         main.insert(SongCollection(name: "Cor", sourceFormat: "mixed"))
@@ -360,8 +343,7 @@ struct LibraryUpkeepTests {
 
     /// The panel for a folder does not ask before it writes over a file.
     @Test func anExportCanLeaveWhatIsInTheFolder() async throws {
-        let folder = try temporaryFolder("again")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("again")
         let container = try library(in: folder)
         let main = container.mainContext
         let module = BibleModule(name: "Probă", abbreviation: "PRB", language: "ro", sourceFormat: "test")
@@ -387,8 +369,7 @@ struct LibraryUpkeepTests {
 
     /// Stop was read between two Bibles only: with one, never.
     @Test func aStoppedBibleExportLeavesNoFile() async throws {
-        let folder = try temporaryFolder("stopped")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("stopped")
         let container = try library(in: folder)
         let main = container.mainContext
         let module = BibleModule(name: "Probă", abbreviation: "PRB", language: "ro", sourceFormat: "test")
@@ -488,8 +469,7 @@ struct LibraryUpkeepTests {
 
     /// A history from before its index was declared. SwiftData leaves it out.
     @Test func anOldHistoryGetsItsIndex() throws {
-        let folder = try temporaryFolder("history")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("history")
         let url = folder.appending(path: "History.store")
         let container = try ModelContainer(for: PresentationEvent.self, SearchEvent.self, configurations: ModelConfiguration(url: url))
         let store = try SQLiteDatabase(url: url, readOnly: false)
@@ -511,8 +491,7 @@ struct LibraryUpkeepTests {
 
     /// One size and the same first 64 KB, another last byte.
     @Test func filesThatDifferAfterTheirFirst64KilobytesAreTwo() throws {
-        let folder = try temporaryFolder("bytes")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("bytes")
         let one = Data(repeating: 1, count: 70_000) + [1], other = Data(repeating: 1, count: 70_000) + [2]
         let files = try [("a", one), ("b", other), ("c", one), ("d", Data([1]))].map { name, data in
             let url = folder.appending(path: name)
@@ -525,8 +504,7 @@ struct LibraryUpkeepTests {
     /// Two folders with a file of the same name, one of them damaged: each row
     /// says what became of ITS file.
     @Test func theResultOfAFileIsItsOwn() async throws {
-        let folder = try temporaryFolder("rows")
-        defer { try? FileManager.default.removeItem(at: folder) }
+        let folder = try libraryFolder("rows")
         let container = try library(in: folder)
         var files: [PendingImportFile] = []
         for (name, text) in [("Cor", "Un vers\n\nal doilea\n"), ("Tineret", "")] {
