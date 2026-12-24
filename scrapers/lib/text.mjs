@@ -57,6 +57,8 @@ export const letters = text => reread(String(text ?? ''))
   // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
   .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
   .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  // "glori?ed", "over?ows": two letters printed as one, which were lost.
+  .replace(/(?<=\b(?:glori|satis|magni|sancti|cruci|puri|justi))\?(?=e[ds]|er)/gi, 'fi').replace(/(?<=\bover)\?(?=ow)/gi, 'fl').replace(/(?<=\ba)\?(?=ect)/gi, 'ff')
   .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
 
 /** One line of text out of a piece of HTML. */
@@ -83,6 +85,8 @@ export function romanian(text, within = text) {
   return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
     // "§i" is Și where one code page had § in the place of Ş.
     .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
+    // "ve?nic", "via?a": the letter was lost before the page was written. Never in an address.
+    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâî])\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
     // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
     .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
     // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
@@ -90,8 +94,16 @@ export function romanian(text, within = text) {
     .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
 }
 
-/** Romanian, or too short to tell; and no other language that is known here. */
-export const isRomanian = text => !isPortuguese(String(text)) && ['ro', ''].includes(language(String(text).replace(/[ãõÃÕ]/g, 'a')));
+/**
+ * Romanian, or too short to tell; and no other language that is known here. A
+ * longer text whose language is not clear has to have a letter only Romanian
+ * has: "bontà" is Italian and "så" Swedish.
+ */
+export const isRomanian = text => {
+  if (isPortuguese(String(text))) return false;
+  const code = language(String(text).replace(/[ãõÃÕ]/g, 'a'));
+  return code === 'ro' || (code === '' && (words(text).split(' ').length < 8 || /[șțşţăŞŢȘȚĂ]/.test(text)));
+};
 
 export const fold = text => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 
@@ -126,7 +138,7 @@ export function spelledAsIn(title, lyrics) {
 }
 
 const COMMON = {
-  ro: 'si sa in cu pe la ce nu ca din mai tu te eu ne lui este domnul sfant isus esti meu mea numai pentru cand toate slava',
+  ro: 'si sa in cu pe la ce nu ca din mai tu te eu ne lui este domnul sfant isus esti meu mea numai pentru cand toate slava am ai iar dar sunt spre prin fara dupa inima viata cine unde cum tau tai cel azi voi vom isuse doamne tine mine lumea cerul iubire har crucea',
   en: 'the and of to in is you your my i that with for lord we all me his are be holy jesus will from love',
   es: 'el la de que y en los tu mi se por con las su eres senor para una santo jesus gloria',
   pt: 'o a de que e em os teu meu eu por com seu nao senhor para uma santo jesus voce',

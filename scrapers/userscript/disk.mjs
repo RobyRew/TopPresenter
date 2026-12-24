@@ -32,10 +32,26 @@ export class PickedFolder {
     await stream.close();
   }
 
+  /** What a file says, or null where there is none. */
+  async text(path) {
+    const parts = path.split('/'), name = parts.pop();
+    try { return await (await (await (await this.#folder(parts, false)).getFileHandle(name)).getFile()).text(); } catch (error) {
+      if (['NotFoundError', 'TypeMismatchError'].includes(error.name)) return null;
+      throw error;
+    }
+  }
+
   async move(from, to) {
-    const parts = from.split('/'), name = parts.pop(), folder = await this.#folder(parts, false);
-    await this.write(to, await (await folder.getFileHandle(name)).getFile());
+    const parts = from.split('/'), name = parts.pop(), folder = await this.#folder(parts, false), key = path => path.normalize('NFC').toLowerCase();
+    // "domnul" to "Domnul" is the same file on most disks: written under its new
+    // name and then taken away under the old one, it would be gone.
+    const isSame = key(from) === key(to), between = `${to}.part`, data = await (await folder.getFileHandle(name)).getFile();
+    await this.write(isSame ? between : to, await data.arrayBuffer());
     await folder.removeEntry(name);
+    if (!isSame) return;
+    const written = to.split('/'), last = written.pop(), target = await this.#folder(written, true);
+    await this.write(to, await (await (await target.getFileHandle(`${last}.part`)).getFile()).arrayBuffer());
+    await target.removeEntry(`${last}.part`);
   }
 
   async finish() {}

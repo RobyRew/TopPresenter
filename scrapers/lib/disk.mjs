@@ -26,6 +26,9 @@ export class Folder {
     await rename(`${file}.part`, file);
   }
 
+  /** What a file says, or null where there is none. */
+  async text(name) { return readFile(path.join(this.root, name), 'utf8').catch(error => { if (error.code === 'ENOENT') return null; throw error; }); }
+
   async move(from, to) {
     await mkdir(path.dirname(path.join(this.root, to)), { recursive: true });
     await rename(path.join(this.root, from), path.join(this.root, to));

@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { withoutCode } from '../lib/html.mjs';
+import { PickedFolder } from '../userscript/disk.mjs';
 import { Visits } from '../userscript/visits.mjs';
 
 /** What the browser remembers, and a folder. */
@@ -17,6 +18,7 @@ class Shelf {
   constructor(held = {}) { this.held = new Map(Object.entries(held)); }
   async *files() { for (const [path, text] of this.held) yield { path, text: async () => text }; }
   async write(path, data) { this.held.set(path, data); }
+  async text(path) { return this.held.get(path) ?? null; }
   async move(from, to) { this.held.set(to, this.held.get(from)); this.held.delete(from); }
 }
 const document = (id, title, ...lines) => ({ format: 'TopPresenter Song', exportInfo: { exporterVersion: '3' }, song: { title, _extensions: { x: { id } }, versions: [{ sections: [{ lines: lines.map(text => ({ text })) }] }] } });
@@ -66,6 +68,59 @@ test('the beginning of a song does not take the place of the whole', async () =>
   assert.match(shelf.held.get('Unu.tpsong'), /"e"/);
   assert.equal((await save(it, '1', 'Unu|a|b|c|d')).state, 'updated');
   assert.equal((await save(it, '1', 'Unu|a', { isSure: true })).state, 'updated');
+});
+
+test('words without the chords do not take the place of both', async () => {
+  const shelf = new Shelf(), it = await visits(new Remembered(), shelf), chords = [{ sym: 'G', pos: 0 }];
+  const chart = document('1', 'Unu', 'a', 'b', 'c'), bare = structuredClone(chart);
+  for (const line of chart.song.versions[0].sections[0].lines) line.chords = chords;
+  await it.save({ key: '1' }, { document: chart, folder: '', name: 'Unu' });
+  assert.equal((await it.save({ key: '1' }, { document: bare, folder: '', name: 'Unu' })).state, 'less');
+});
+
+test('a file the browser does not know of is not written over', async () => {
+  const shelf = new Shelf({ 'Aleluia.tpsong': JSON.stringify(document('9', 'Aleluia', 'altă cântare')), 'Slavă.tpsong': JSON.stringify(document('2', 'Slavă', 'a', 'b', 'c', 'd')) });
+  const it = await visits(new Remembered(), shelf);
+  await save(it, '1', 'Aleluia|a');
+  assert.deepEqual([...shelf.held.keys()].sort(), ['Aleluia (1).tpsong', 'Aleluia.tpsong', 'Slavă.tpsong']);
+  assert.match(shelf.held.get('Aleluia.tpsong'), /altă cântare/);
+  assert.equal((await save(it, '2', 'Slavă|a')).state, 'less', 'the same song, and more of it');
+  // Taken out of the folder by hand: saved again.
+  shelf.held.delete('Aleluia (1).tpsong');
+  assert.equal((await save(it, '1', 'Aleluia|a')).state, 'written');
+  assert.ok(shelf.held.has('Aleluia (1).tpsong'));
+});
+
+test('a page saved by hand is not saved again under the next address', async () => {
+  let time = 0;
+  const it = await new Visits(site, { memory: new Remembered(), disk: () => new Shelf(), locks: null, now: () => time }).open();
+  assert.ok(it.read({ key: '1' }, 'Unu|a'));
+  assert.deepEqual([it.settled({ key: '2' }, 'Unu|a'), it.settled({ key: '2' }, 'Unu|a'), it.read({ key: '2' }, 'Unu|a')], [null, null, null]);
+  time = 5000;
+  assert.ok(it.read({ key: '2' }, 'Unu|a'), 'two songs with the same words');
+});
+
+/** A folder of a disk that does not tell "a" from "A". */
+class Handle {
+  constructor(held = new Map()) { this.held = held; }
+  #missing() { return Object.assign(new Error('missing'), { name: 'NotFoundError' }); }
+  async getDirectoryHandle(name, { create } = {}) { const key = name.toLowerCase(); if (!this.held.has(key)) { if (!create) throw this.#missing(); this.held.set(key, { name, entry: new Handle() }); } return this.held.get(key).entry; }
+  async getFileHandle(name, { create } = {}) {
+    const key = name.toLowerCase();
+    if (!this.held.has(key)) { if (!create) throw this.#missing(); this.held.set(key, { name, data: '' }); }
+    const file = this.held.get(key);
+    return { getFile: async () => new Blob([file.data]), createWritable: async () => ({ write: async data => { file.data = typeof data === 'string' ? data : new TextDecoder().decode(data); }, close: async () => {} }) };
+  }
+  async removeEntry(name) { if (!this.held.delete(name.toLowerCase())) throw this.#missing(); }
+}
+test('a file whose name changes in its capitals only is still there', async () => {
+  const handle = new Handle(), disk = new PickedFolder(handle);
+  await disk.write('Carte/glorie.tpsong', 'cuvinte');
+  await disk.move('Carte/glorie.tpsong', 'Carte/Glorie.tpsong');
+  const { held } = await handle.getDirectoryHandle('Carte');
+  assert.deepEqual([...held.values()], [{ name: 'Glorie.tpsong', data: 'cuvinte' }]);
+  await disk.move('Carte/Glorie.tpsong', 'Alta/Glorie.tpsong');
+  assert.deepEqual([await disk.text('Carte/Glorie.tpsong'), await disk.text('Alta/Glorie.tpsong')], [null, 'cuvinte']);
 });
 
 test('markup inside a script is not the page', () => {

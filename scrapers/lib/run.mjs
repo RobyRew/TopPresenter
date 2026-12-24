@@ -75,6 +75,6 @@ export function summary(report) {
   return [
     `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
     ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
-    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
+    ...(report.notListed.length ? [`${report.notListed.length} files here are not listed by the site any more (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
   ];
 }

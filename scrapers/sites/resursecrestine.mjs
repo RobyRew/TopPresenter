@@ -18,7 +18,42 @@ const literal = (html, before) => {
   const m = html.match(new RegExp(`${before}\\s*("(?:[^"\\\\]|\\\\.)*")`, 's'));
   try { return m ? JSON.parse(m[1]) : null; } catch { return null; }
 };
-const isNoName = text => /^\W*$|^(?:album|albun|autor)?\s*(?:necuno\p{L}*|anecunoscut|cunoscut|unoscut)\.?$|^anonim$|^n\s*\/?\s*a\.?$|^unknown(?:\s+(?:album|author|artist))?$|^(?:album|author|artist)\s+unknown$|^f[aă]r[aă]\s+(?:alb\w*|volum)$/iu.test(text.trim());
+const isNoName = text => /^\W*$|^(?:album|albun|autor)?\s*(?:necuno\p{L}*|anecunoscut|cunoscut|unoscut)(?:\s+(?:de\s+mine|inc[aă]))?\.?$|^(?:muzic[aă]|c[aâ]nt[aă]ri|c[aâ]ntece)\s+cre[sșş]tin[aăe]$|^anonim$|^n\s*\/?\s*a\.?$|^unknown(?:\s+(?:album|author|artist))?$|^(?:album|author|artist)\s+unknown$|^f[aă]r[aă]\s+(?:alb\w*|volum)$/iu.test(text.trim());
+
+const isNoTitle = text => /^\W*(?:unnamed|untitled|f[aă]r[aă]\s+titlu|no\s+title)?\W*$/iu.test(text);
+
+/**
+ * What the one who wrote the chart says to the players, out of the words:
+ * "Scuze dacă…", "Original +3", "(În original se cântă în Mi major)",
+ * "Csus2 = 030010", a line of dashes, and the title above the first verse.
+ */
+export function remarks(lines, title = '') {
+  const isRemark = text => /^[-–—_=*~.\s]{4,}$/.test(text)
+    || /^\W*(?:sf[aâîş]+r[sșş]it\w*|oprire|solo\s+(?:de\s+)?(?:chitar|pian|vioar)\p{L}*.*)\W*$/iu.test(text)
+    || /^\W*original\w*\s*[:+-]?\s*[+-]?\d\W*$/iu.test(text)
+    || /^\W*tonalit\p{L}*(?:\s+original[aă]?)?\s*:/iu.test(text)
+    || /^\W*(?:un\s+(?:mic\s+)?sfat|not[aă]|n\.?\s?b\.?|p\.?\s?s\.?|obs(?:erva[tțţ]i\p{L}*)?)\s*:/iu.test(text)
+    || /^\W*\p{L}[\w#♯♭()/]*\s*=\s*[x\d-]{4,12}\W*$/iu.test(text)
+    || /^\W*(?:acorduri|c[aâ]ppo\s*:?\s*\d+.*)\W*:?\W*$/iu.test(text)
+    || /(?<!\p{L})(?:scuze\s+(?:dac[aă]|pentru)|semiton\p{L}*|capodastru\p{L}*|tabulatur\p{L}*|(?:se\s+c[aâî]nt[aă]|c[aâî]nta[tțţ]i|o\s+c[aâî]nt[aă])\s+(?:in|[iî]n|cu)\s+(?:original|acord\p{L}*|(?:do|re|mi|fa|sol|la|si|[A-H])(?:\s|-|#|b)*(?:major|minor|\p{Lu}))|coard[aă]\s+de\s+(?:jos|sus)|repet[aă]\s+toat[aă]\s+c[aâî]ntar\p{L}*|variant[aă]\s+(?:live|originala)|acordul\s+normal)(?!\p{L})/iu.test(text)
+    || /^\s*\(\s*[iî]n\s+original.*\)\s*$/iu.test(text);
+  const about = [], kept = [];
+  for (const line of lines) {
+    if (!line.text.trim() || !isRemark(line.text)) { kept.push(line); continue; }
+    if (/\p{L}/u.test(line.text)) about.push(line);
+    // Chords above a line of dashes are played.
+    if (line.chords?.length) kept.push({ ...line, text: '' });
+  }
+  // "Pe muntele sfânt", alone above the song.
+  const at = kept.findIndex(line => line.text.trim());
+  if (at >= 0 && title && !kept[at].chords?.length && !kept[at + 1]?.text.trim() && !kept[at + 1]?.chords?.length && kept.slice(at + 1).filter(line => line.text.trim()).length > 4 && !heading(kept[at].text)) {
+    const own = words(kept[at].text), name = words(title);
+    // Only where the song goes on with the same words: it can as well be its first line.
+    const next = words(kept.slice(at + 1).find(line => line.text.trim())?.text ?? '');
+    if (own.length > 7 && (own === name || name.startsWith(`${own} `) || own.startsWith(`${name} `)) && next.startsWith(own.slice(0, 8))) kept.splice(at, 1);
+  }
+  return { lines: kept, about: about.map(line => line.text.trim()).filter(text => /\p{L}/u.test(text)) };
+}
 
 /** The text as it was typed: "<br />" at the end of a line is no word of it. */
 const typed = source => romanian(entities(source).replace(/<\/?(?:br|p|b|i|u|em|strong|span|div|font)\b[^>]*>/gi, ''));
@@ -62,7 +97,7 @@ export function information(lines) {
     if (/^(text|versuri|autor text|cuvinte)$/.test(label)) take('authorWords', m[2]);
     else if (/^(muzica|melodie|melodia|compozitor)$/.test(label)) take('authorMusic', m[2]);
     else if (/^(text|versuri) si (muzica|melodie)$|^(muzica|melodie) si (text|versuri)$|^autor$/.test(label)) { take('authorWords', m[2]); take('authorMusic', m[2]); }
-    else if (/^traduce|^traducator/.test(label)) take('authorTranslation', m[2]);
+    else if (/^traduce|^traducator|^adaptare$/.test(label)) take('authorTranslation', m[2]);
     else if (/^titlu(l)? original$/.test(label)) take('original', m[2]);
     else if (/^(gama|tonalitate|tonalitatea|key|ton)$/.test(label)) take('key', readKey(m[2]));
     else if (/^capo/.test(label)) take('capo', m[2].match(/\d+/)?.[0] ?? '');
@@ -70,6 +105,10 @@ export function information(lines) {
     else if (/\b(?:gama|tonalitatea?)\s+(?=(?:do|re|mi|fa|sol|la|si|[A-H])(?!\p{L}))/iu.test(line)) take('key', readKey(line.replace(/^.*?\b(?:gama|tonalitatea?)\s+/i, '')));
     else if (!m && KEY_PART.test(line)) take('key', readKey(line.match(KEY_PART)[1]));
     else if (!m && /^(?:do|re|mi|fa|sol|la|si|[A-H])\s?(?:#|b|diez|bemol)?\s*(?:M|m|major|minor)?\s*$/i.test(line)) take('key', readKey(line));
+    // "Traducere și adaptare Ana Probă din limba rusă", "Titlul original este „…”".
+    const by = !m && line.match(/^\s*trad\p{L}*(?:\s+(?:și|si|şi)\s+adaptare)?\s+(?:de\s+)?((?:\p{L}?\p{Lu}[\p{L}.-]*\s*){1,4})(?=din\s|$|[,.])/u), own = line.match(/titlul?\s+original\s+(?:este|e)\s*:?\s*[„“"«']?([^„“”"«»]{3,80})[”“"»']/iu);
+    if (by) take('authorTranslation', by[1]);
+    if (own) take('original', own[1]);
     const number = line.match(/c[âa]ntarea\s+(?:nr\.?\s*)?(\d+)/i) ?? line.match(/\bnr\.?\s*(\d+)/i);
     if (number) take('number', number[1]);
     if (capoOf(line)) take('capo', String(capoOf(line)));
@@ -109,6 +148,16 @@ function header(html) {
   };
 }
 
+/** "Text: Ana Probă muzică: Ion Exemplu", "Ana Probă (versuri) și Ion Exemplu (muzică)" → who wrote which. */
+export function roles(name) {
+  const isWords = part => /^(?:text|versuri|vers|cuvinte|lyrics)/i.test(part), out = { words: '', music: '' };
+  const ROLE = '(?:text|versuri?|cuvinte|lyrics|muzic[aă]|melodie|compozi[tțţ]\\p{L}*(?:\\s+muzical[aă])?|music)';
+  const before = [...name.matchAll(new RegExp(`(?<!\\p{L})(${ROLE})\\s*:\\s*(.+?)(?=[\\s,;/&-]*(?:(?:[șsş]i|and)\\s+)?${ROLE}\\s*:|$)`, 'giu'))];
+  const after = [...name.matchAll(new RegExp(`([^()]+?)\\s*\\(\\s*(${ROLE})\\s*\\)`, 'giu'))].map(m => [m[0], m[2], m[1].replace(/^[\s,;/&-]*(?:(?:[șsş]i|and)\s+)?/i, '')]);
+  for (const [, role, who] of before.length ? before : after) out[isWords(role) ? 'words' : 'music'] ||= who.trim().replace(/[\s,;.-]+$/, '');
+  return out.words && out.music ? out : null;
+}
+
 /** "Kenneth Morris - Traducere RO" → the author, and that this is a translation. */
 function author(name) {
   const m = name.match(/^(.*?)[\s,(-]*(?<!\p{L})trad(?:u[cs]\p{L}*)?(?!\p{L})\.?\s*(?:ro(?!\p{L})|rom[aâ]n[aă](?!\p{L}))?\s*[:.-]?\s*(.*?)\s*\)?$/iu);
@@ -124,6 +173,15 @@ function author(name) {
  */
 export function title(text, chords = []) {
   const out = { title: text, key: '', capo: 0 };
+  // "„Privind la Hristos”.", "Nu-i nimeni ca Tine,", "06 E timpul", "325. Lăudați": quotes around it, what ends a line, the number it has in a list.
+  out.title = out.title.replace(/^[„“”"«]([^„“”"«»]+)[”“"»]\s*\.?$/u, '$1').replace(/^(?:0\d\.?|\d{1,4}\.)\s+(?=\p{L})/u, '').replace(/[\s,;]+$/, '');
+  // "… - Mi maj (melodia „La miezul nopții”)"
+  const tune = out.title.match(/^(.{3,}?)\s*\(\s*((?:pe\s+)?melodia\s*:?\s+[^()]+)\)\s*$/iu);
+  if (tune) { out.title = tune[1]; out.about = tune[2].replace(/^\p{L}/u, c => c.toUpperCase()); }
+  // Who sings it on the recording: "Răpirea - Frații Exemplu", "Răscumpărătorul - BBSO".
+  const singer = out.title.match(/^(.{4,}?)\s+[-–]\s+((?:Fra[tțţ]ii|Familia|Fam\.|Grupul?|Corul?|Trupa|Echipa|Forma[tțţ]ia|Orchestra|Trio|Duo|Quartet\p{L}*|Cvartet\p{L}*)\s+\p{Lu}.*|\p{Lu}{4,6})$/u);
+  if (singer && !readKey(singer[2]).startsWith(singer[2])) { out.title = singer[1]; out.performer = singer[2]; }
+  text = out.title;
   // "- D", "(Sol)": a letter can also say which version it is, so only when it
   // is a chord of the song.
   const tail = text.match(/^(.{3,}?)\s*(?:[-–]\s*((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?m?)|\(\s*((?:do|re|mi|fa|sol|la|si|[A-H])[#b]?m?)\s*\))\s*$/i);
@@ -136,15 +194,19 @@ export function title(text, chords = []) {
   m = out.title.match(/^(.{3,}?)\s+[-–(]\s*((?:do|re|mi|fa|sol|la|si)\s?(?:#|b|diez|bemol)?\s+(?:maj|min)\w*)\.?\)?\s*$/i);
   if (m) { out.title = m[1]; out.key ||= readKey(m[2]); }
   out.title = out.title.replace(/\s*[-–(]\s*(?:cu\s+)?acorduri\)?\s*$/i, '').trim();
-  if (out.title === out.title.toLowerCase()) out.title = out.title.replace(/\p{L}/u, c => c.toUpperCase());
+  if (out.title.length > 6 && out.title === out.title.toUpperCase() && /\p{L}{2}.*\s/u.test(out.title)) out.title = out.title.toLowerCase().replace(/(?<!\p{L})(?:isuse?|cristos|hristos|dumnezeu\p{L}*|doamne|domnul\p{L}*|iehova|israel|sion|betleem)(?!\p{L})/gu, word => word[0].toUpperCase() + word.slice(1));
+  if (out.title === out.title.toLowerCase() || /^\p{Ll}/u.test(out.title)) out.title = out.title.replace(/\p{L}/u, c => c.toUpperCase());
   return out;
 }
 
 function document(section, item, html, { lines, about, order, version = {} }) {
-  const page = header(html), named = title(page.title, lines.flatMap(l => l.chords ?? []).map(c => c.sym));
+  const page = header(html), named = title(isNoTitle(page.title) ? '' : page.title, lines.flatMap(l => l.chords ?? []).map(c => c.sym));
+  const said = remarks(lines, page.title);
+  about = [...about, ...said.about, ...(named.about ? [named.about] : [])];
   const told = information(about);
-  const who = author(isNoName(page.author) ? '' : page.author);
-  let units = stanzas(lines);
+  const who = author(isNoName(page.author) ? '' : page.author), role = roles(page.author);
+  if (role) { told.authorWords ||= role.words; told.authorMusic ||= role.music; who.name = [...new Set([role.words, role.music])].join(', '); }
+  let units = stanzas(said.lines);
   // "C:" is the "Cor": the chorus, or, in a song that has a "Refren" too, what ends it.
   const isCor = unit => unit.word === 'c' || unit.word === 'cor' || unit.word === 'corul';
   if (units.some(isCor) && units.some(u => u.kind === 'chorus' && !isCor(u))) {
@@ -156,6 +218,8 @@ function document(section, item, html, { lines, about, order, version = {} }) {
   if (!shape.sections.some(s => s.lines.some(l => l.text))) return null;
 
   const text = shape.sections.flatMap(s => s.lines).map(l => l.text).join('\n');
+  // Nobody gave it a title: its first line, as hymnals do.
+  named.title ||= (shape.sections.find(s => s.type !== 'intro' && s.lines.some(l => l.text))?.lines.find(l => l.text).text ?? '').replace(/^\s*\/:\s*|\s*:\/.*$/g, '').replace(/[\s,;.!:]+$/, '');
   const original = named.title.match(/^.+?\s*\(((?!orig|melodi|pe melodi|vers|variant|acord|live|psalm|capo|instr)[^()]*\p{L}\s+\p{L}[^()]*)\)\s*$/iu);
   // One word in brackets may as well be "(Colind)"; a translation has an original.
   const oneWord = who.isTranslation && named.title.match(/^.+?\s*\(([A-Za-z']{5,})\)\s*$/);
@@ -184,7 +248,7 @@ function document(section, item, html, { lines, about, order, version = {} }) {
       key: 'resursecrestine',
       fields: {
         section, id: item.id, siteTitle: named.title === page.title ? '' : page.title, theme: page.theme, addedBy: page.addedBy, added: page.added, references: page.references, related: page.related,
-        youtube: page.youtube, sungOrder: order.join(' '), keyInferred: !known && chords.length > 0,
+        youtube: page.youtube, performer: named.performer, sungOrder: order.join(' '), keyInferred: !known && chords.length > 0,
       },
     },
   });

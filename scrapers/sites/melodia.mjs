@@ -8,7 +8,7 @@
 
 import { chord, key as readKey } from '../lib/chords.mjs';
 import { elements, linkedData, withoutCode } from '../lib/html.mjs';
-import { outline, stanzas } from '../lib/song-text.mjs';
+import { credits, outline, stanzas } from '../lib/song-text.mjs';
 import { entities, isRomanian, language, letters, plain, romanian } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
@@ -43,13 +43,24 @@ export function units(html, fix = letters) {
   return [...byKey].flatMap(([key, read]) => stanzas([{ text: `${key.replace(/-\d+$/, '')}:` }]).map(unit => ({ ...unit, label: '', lines: read })));
 }
 
+/** Links and names of authors typed under the last verse → out of what is sung. */
+export function sungUnits(units) {
+  const about = [];
+  const kept = units.map(unit => {
+    const said = credits(unit.lines);
+    about.push(...said.about);
+    return { ...unit, lines: said.lines };
+  }).filter(unit => unit.lines.some(l => l.text.trim() || l.chords));
+  return { units: kept, about };
+}
+
 const answer = (faq, about) => plain(faq?.mainEntity?.find(q => q.name?.toLowerCase().includes(about))?.acceptedAnswer?.text ?? '');
 
 export function page(slug, whole) {
   const html = withoutCode(whole);
   // The song as a whole tells its language, not one line of it.
   const fix = isRomanian(units(html).flatMap(unit => unit.lines).map(l => l.text).join('\n')) ? text => romanian(text, '') : letters;
-  const shape = outline(units(html, fix), { isSung: true });
+  const sung = sungUnits(units(html, fix)), shape = outline(sung.units, { isSung: true });
   if (!shape.sections.some(s => s.lines.some(l => l.text))) return null;
   const data = linkedData(html), song = data.MusicComposition ?? {}, faq = data.FAQPage, own = elements(html, e => e.attributes['data-song-id'] !== undefined)[0]?.attributes ?? {};
   const dataset = name => elements(html, e => e.attributes[name] !== undefined)[0]?.attributes[name] ?? '';
@@ -66,6 +77,7 @@ export function page(slug, whole) {
     song: {
       title, titles: inside ? [inside] : [], language: spoken, authorMusic: fix(music), authorWords: fix(words), themes,
       author: fix([...new Set([music, words].filter(Boolean))].join(', ')), copyright: plain(html.match(/<span>\s*(All rights reserved[\s\S]*?)<\/span>/i)?.[1] ?? ''),
+      notes: sung.about.join('\n'),
     },
     version: {
       language: spoken, key: readKey(typeof mobile.key === 'string' && mobile.key ? mobile.key : song.musicalKey ?? ''), tempo: dataset('data-bpm'),

@@ -2,6 +2,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { VERSION } from '../lib/tpsong.mjs';
 import { chartHeading } from '../lib/song-text.mjs';
 import { line, spelled, tidy } from '../tidy.mjs';
 
@@ -78,4 +79,34 @@ test('a second time changes nothing', () => {
     assert.ok(once.song.versions[0].sections.some(s => s.repeat > 1));
     assert.deepEqual(tidy(once), once);
   }
+});
+
+test('a second time keeps what only the first one could know', () => {
+  const once = {
+    schemaVersion: '1.0.0', format: 'TopPresenter Song', exportInfo: { source: 'cantaricrestine.ro', exporterVersion: '1.0.0', tidied: '2.0.0' },
+    song: {
+      title: 'Glorie Ție', language: 'ro', songNumber: '7', songbook: { name: 'Un caiet', number: '7' }, notes: 'Pe melodia altei cântări',
+      versions: [{ name: '', language: 'ro', source: 'https://example.org/7', arrangement: ['v1', 'c', 'v2', 'c'],
+        sections: [section('v1', 'verse', 'Strofa 1', 'Îți cânt și azi, Domnul meu'), section('c', 'chorus', 'Refren', 'Glorie Ție în veci'), section('v2', 'verse', 'Strofa 2', 'Un rând nou pentru Tine')] }],
+      _extensions: { cantaricrestine: { id: '7', category: 'cn', categoryName: 'Un caiet', sungOrder: '1 R 2 R' } },
+    },
+  };
+  const { song, exportInfo } = tidy(once);
+  const said = ({ songbook, songNumber, notes, versions: [{ source, arrangement, sections }], _extensions: { cantaricrestine: { id, category, sungOrder } } }) =>
+    ({ songbook, songNumber, notes, source, arrangement, words: sections.map(s => s.lines.map(l => l.text)), id, category, sungOrder });
+  assert.deepEqual(said(song), said(once.song));
+  assert.deepEqual([exportInfo.exporterVersion, exportInfo.tidied], ['1.0.0', VERSION]);
+});
+
+test('a link or an author under the last verse is no line of the song', () => {
+  const page = older('melodia.ro', {
+    title: 'Glorie Ție', language: 'ro', themes: [], author: '', authorMusic: '', authorWords: '', copyright: '',
+    versions: [{ name: '', language: 'ro', key: 'C', capo: 0, tempo: '', timeSignature: '', source: '', arrangement: ['v1', 'v2'],
+      sections: [section('v1', 'verse', 'Strofa 1', 'Îți cânt și azi, Domnul meu', 'Celui ve?nic, via?a mea'), section('v2', 'verse', 'Strofa 2', 'Versuri: Ion Popescu', 'https:/www. youtube. com/watch? v=abc')] }],
+    _extensions: { melodia: { id: '1', slug: 'glorie-tie' } },
+  });
+  const once = tidy(page), { song } = once;
+  assert.deepEqual(song.versions[0].sections.map(s => s.lines.map(l => l.text)), [['Îți cânt și azi, Domnul meu', 'Celui veșnic, viața mea']]);
+  assert.match(song.notes, /Versuri: Ion Popescu\nhttps:\/\/www\.youtube\.com\/watch\?v=abc/);
+  assert.deepEqual(tidy(once), once);
 });

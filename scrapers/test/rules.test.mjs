@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import { chart, chord, chordLine, key } from '../lib/chords.mjs';
 import { attributes, byClass, elements, linkedData } from '../lib/html.mjs';
 import { credits, heading, nameChoruses, orderLine, outline, repeats, stanzas, textLines } from '../lib/song-text.mjs';
-import { entities, language, plain, romanian, spelledAsIn } from '../lib/text.mjs';
+import { entities, language, letters, plain, romanian, spelledAsIn } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 import { verse } from '../lib/bible-text.mjs';
 
@@ -171,7 +171,7 @@ test('what stands before "1." is not a second first verse', () => {
 test('an answer in the chorus belongs to it, and a bridge at the end stays there', () => {
   assert.deepEqual(read('1. Unu\n\nR: Refren aici\nE: Vino!\n\n2. Doi\n\n3. Trei').arrangement, ['v1', 'c', 'v2', 'c', 'v3', 'c']);
   assert.deepEqual(read('1. Unu\n\nR: Refren aici\n\n2. Doi\n\nB: Punte').arrangement, ['v1', 'c', 'v2', 'c', 'b1']);
-  assert.deepEqual(read('1. Unu\n\n2. Doi\n\nR: Refren aici\n\n3. Trei').inferred, false, 'not known after which verses');
+  assert.deepEqual(read('1. Unu\n\n2. Doi\n\nR: Refren aici\n\n3. Trei').arrangement, ['v1', 'v2', 'c', 'v3', 'c']);
 });
 
 test('who wrote it is not sung', () => {
@@ -206,4 +206,9 @@ test('chords in small letters, with a dot, beside a name, played twice', () => {
   assert.deepEqual(played.filter(l => l.text || l.chords).map(l => [l.text, (l.chords ?? []).map(c => c.sym).join(' ')]),
     [['Refren:', ''], ['Un rând nou', 'G D'], ['', 'Em G Em G'], ['Intro x2:', ''], ['', 'Am G']]);
   assert.deepEqual(labels(outline(nameChoruses(stanzas(played)))), [['c', 'chorus', 1], ['int1', 'interlude', 1], ['i', 'intro', 2]]);
+});
+
+test('letters that were lost on the way are put back, and a question stays one', () => {
+  assert.deepEqual(['glori?ed', 'satis?ed', 'over?ows', 'a?ection', 'Are you satisfied?Yes'].map(letters), ['glorified', 'satisfied', 'overflows', 'affection', 'Are you satisfied?Yes']);
+  assert.deepEqual(['ve?nic', 'via?a', 'gre?urile', 'Cine ești?Tu', 'ce?pentru', 'watch?v=abc'].map(t => romanian(t, '')), ['veșnic', 'viața', 'greșurile', 'Cine ești?Tu', 'ce?pentru', 'watch?v=abc']);
 });

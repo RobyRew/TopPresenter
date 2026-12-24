@@ -7,18 +7,19 @@
 //   node scrapers/tidy.mjs <folder> [--dry]
 //
 // Each keeps its id, its date and the version that wrote it, so the next visit
-// to its page still replaces it. What this version wrote is left alone, and a
-// file that has been through here comes out as it went in.
+// to its page still replaces it. What this version wrote is left alone, and so
+// is a file that has been through here: `tidied` in it says by which version.
 
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { bars, chord } from './lib/chords.mjs';
 import { Folder } from './lib/disk.mjs';
 import { fileName as fileNameOf } from './lib/library.mjs';
-import { chartHeading, outline, stanzas } from './lib/song-text.mjs';
+import { chartHeading, credits, outline, stanzas } from './lib/song-text.mjs';
 import { entities, isRomanian, language, letters, plain, romanian, words } from './lib/text.mjs';
 import { songDocument, VERSION } from './lib/tpsong.mjs';
 import { song as cantaricrestine } from './sites/cantaricrestine.mjs';
+import { sungUnits } from './sites/melodia.mjs';
 
 /** The rule for the letters of a whole text. */
 const spelling = whole => (isRomanian(whole) ? text => romanian(text, '') : letters);
@@ -50,30 +51,30 @@ function sung(version, fix) {
 const SITES = {
   'melodia.ro'(song, fix) {
     const [version] = song.versions, own = song._extensions.melodia, title = fix(plain(song.title)), inside = title.match(/\(([^()]*\p{L}\s+\p{L}[^()]*)\)\s*$/u)?.[1] ?? '';
-    const units = sung(version, fix).map(s => ({ kind: s.type === 'outro' ? 'ending' : s.type, number: null, part: '', repeat: s.repeat ?? 1, label: '', lines: s.lines }));
+    const { units, about } = sungUnits(sung(version, fix).map(s => ({ kind: s.type === 'outro' ? 'ending' : s.type, number: null, part: '', repeat: s.repeat ?? 1, label: '', lines: s.lines })));
     // 'Link">' stood where the name was looked for.
     const name = text => (/[<>]/.test(text ?? '') ? '' : fix(plain(text)));
     return songDocument({
       source: 'melodia.ro', outline: outline(units, { isSung: true }),
       song: {
         title, titles: inside ? [inside] : [], language: song.language, author: name(song.author), authorMusic: name(song.authorMusic), authorWords: name(song.authorWords),
-        themes: (song.themes ?? []).map(t => fix(plain(t))), copyright: name(song.copyright),
+        themes: (song.themes ?? []).map(t => fix(plain(t))), copyright: name(song.copyright), notes: about.join('\n') || song.notes,
       },
-      version: { language: song.language, key: version.key, tempo: version.tempo, timeSignature: version.timeSignature, source: version.source },
+      version: { language: song.language, key: version.key, tempo: version.tempo ?? own.bpm, timeSignature: version.timeSignature, source: version.source },
       // The rest was the same example text on every page, and a table of all the capos there are.
-      extra: { key: 'melodia', fields: { id: own.id, slug: own.slug, url: own.url, published: own.published, year: own.year, songMap: own.songMap } },
+      extra: { key: 'melodia', fields: { id: own.id, slug: own.slug, url: own.url, published: own.published, year: own.year ?? own.composedYear, songMap: own.songMap, meetingsCount: own.meetingsCount } },
     });
   },
   'worshiptogether.com'(song, fix) {
     const [version] = song.versions, own = song._extensions.worshipTogether, spoken = own.url.includes('/es/') ? 'es' : own.url.includes('/pt/') ? 'pt' : 'en';
-    const lines = sung(version, fix).flatMap(s => {
+    const { lines, about } = credits(sung(version, fix).flatMap(s => {
       const label = plain(s.label), heading = { ...(label ? chartHeading(label, { isSure: true }) : { kind: s.type, number: null, part: '', label: '', word: '' }) };
       heading.repeat = Math.max(heading.repeat ?? 1, s.repeat ?? 1);
       // "Chorus 2X" once in the order it is sung is twice.
       const lines = s.lines.map(l => { const inside = l.chords ? null : chartHeading(l.text); return inside ? { ...l, heading: inside } : l; });
       // "Verse" was also the name for a heading that was not known, which became its first line.
       return [{ text: '' }, ...(/^verse$/i.test(label) && lines[0]?.heading ? [] : [{ text: label, heading: heading.kind ? heading : null }]), ...lines];
-    });
+    }));
     const title = fix(plain(song.title)), inside = title.match(/\(([^()]*\p{L}\s+\p{L}[^()]*)\)/u)?.[1] ?? '';
     // Each value ran on into the label of the next one: "Ben Cantelon Theme(s):".
     const author = fix(plain(song.author)).replace(/\s*(?:Theme|Tempo|BPM|Scripture|Ministr|CCLI|Original Key|Recommended Key)[^:]*:.*$/s, '').trim();
@@ -83,7 +84,7 @@ const SITES = {
       source: 'worshiptogether.com', outline: outline(stanzas(lines), { names: spoken }),
       song: {
         title, titles: inside ? [inside] : [], language: song.language, author: author || own.artists, ccliNumber: song.ccliNumber, themes: themes.map(t => fix(plain(t))).filter(t => !/^[A-G][#b]?$/.test(t)),
-        copyright, notes: own.scripture ? `${spoken === 'en' ? 'Scripture' : 'Escritura'}: ${plain(own.scripture)}` : '',
+        copyright, notes: [own.scripture ? `${spoken === 'en' ? 'Scripture' : 'Escritura'}: ${plain(own.scripture)}` : '', ...about].filter(Boolean).join('\n'),
       },
       version: { language: song.language, key: version.key, tempo: version.tempo, source: own.url },
       extra: {
@@ -101,8 +102,8 @@ const SITES = {
       return `${type === 'verse' ? `${count[type]}. ` : type === 'chorus' ? 'R: ' : ''}${repeat > 1 ? '/: ' : ''}${lines.map(l => fix(l.text)).join('\n')}${repeat > 1 ? ` :/${repeat > 2 ? ` x${repeat}` : ''}` : ''}`;
     }).join('\n\n');
     const made = cantaricrestine({
-      id: own.id, denumire: song.title, numar: song.songNumber ?? '', categoria_simbol: own.categorySymbol, categoria: song.songbook?.name ?? song.themes?.[0] ?? '',
-      descriere: text, url: own.url, url_fisier: own.pptUrl, data_adaugare: own.added ?? own.dataAdaugare,
+      id: own.id, denumire: own.siteTitle ?? song.title, numar: song.songNumber ?? '', categoria_simbol: own.categorySymbol ?? own.category, categoria: own.categoryName ?? song.songbook?.name ?? song.themes?.[0] ?? '',
+      descriere: text, url: own.url ?? version.source, url_fisier: own.pptUrl, data_adaugare: own.added ?? own.dataAdaugare, img_coperta_categorie: own.cover,
     });
     if (made && twin) made.song.versions = [{ ...twin.versions[0], source: made.song.versions[0].source }];
     return made;
@@ -148,7 +149,21 @@ export function tidy(document, twin) {
   // Known only from the page: in the file the chorus is already where it is sung.
   const [before = {}] = Object.values(song?._extensions ?? {}), [now = {}] = Object.values(made?.song._extensions ?? {});
   for (const key of ['writtenOrder', 'unevenRepeats']) if (before[key] && !now[key]) now[key] = before[key];
-  return { ...(made ?? spelled(document)), exportInfo: document.exportInfo };
+  const after = made ?? spelled(document);
+  // Read a second time, by other rules: what the first time found on the way is not in the words any more.
+  if (made && document.exportInfo.tidied) after.song = keeping(after.song, song);
+  return { ...after, exportInfo: { ...document.exportInfo, tidied: VERSION } };
+}
+
+/** `now`, and what only `before` has: notes, the book, the order it is sung in. */
+function keeping(now, before) {
+  const [key] = Object.keys(now._extensions ?? before._extensions ?? {}), { versions: [version], ...fields } = now, [old] = before.versions;
+  const ids = version.sections.map(s => s.id), isSung = !version.arrangement && old.arrangement?.every(id => ids.includes(id));
+  return {
+    ...before, ...fields,
+    versions: [{ ...version, ...(old.source && { source: old.source }), ...(isSung && { arrangement: old.arrangement }) }, ...before.versions.slice(1)],
+    ...(key && { _extensions: { [key]: { ...before._extensions?.[key], ...now._extensions?.[key] } } }),
+  };
 }
 
 /** Which songs are the same words: letters and order of the lines aside. */
@@ -169,7 +184,7 @@ async function main() {
     if (!/\.(?:tpsong|tpbible)$/.test(file)) continue;
     taken.add(file.normalize('NFC').toLowerCase());
     const document = JSON.parse(await text());
-    if (document.exportInfo?.exporterVersion !== VERSION) older.push(file);
+    if (document.exportInfo?.exporterVersion !== VERSION && document.exportInfo?.tidied !== VERSION) older.push(file);
     else if (document.song?._extensions?.cantaricrestine) { const key = sameWords(document.song); if (key) twins.set(key, document.song); }
   }
   const count = { files: older.length, changed: 0, renamed: 0, twins: 0 };

@@ -76,6 +76,8 @@ const letters = text => reread(String(text ?? ''))
   // "Şapte\ufffd": in every Bible and song that has one after a word it was an ellipsis.
   .replace(/(?<!\p{L}(?=\ufffd\p{L}))\ufffd/gu, '…')
   .replace(/[\u00ad\u200b\u2060\ufeff]/g, '').replace(/\u2011/g, '-').replace(/\u2215/g, '/').replace(/[\u02bc\u1fef]/g, "'")
+  // "glori?ed", "over?ows": two letters printed as one, which were lost.
+  .replace(/(?<=\b(?:glori|satis|magni|sancti|cruci|puri|justi))\?(?=e[ds]|er)/gi, 'fi').replace(/(?<=\bover)\?(?=ow)/gi, 'fl').replace(/(?<=\ba)\?(?=ect)/gi, 'ff')
   .replace(/[ŞşŢţ]/g, c => CEDILLA[c]);
 
 /** One line of text out of a piece of HTML. */
@@ -102,6 +104,8 @@ function romanian(text, within = text) {
   return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
     // "§i" is Și where one code page had § in the place of Ş.
     .replace(/(?<!\p{L})§(?=i(?!\p{L}))/gu, 'Ș')
+    // "ve?nic", "via?a": the letter was lost before the page was written. Never in an address.
+    .replace(/(?<![\w./=&-])(\p{L}+)\?(?=([tnaeiuăâî])\p{L}*(?![\w/=&]))/gu, (_, before, after) => before + ('tn'.includes(after) || /gre$/i.test(before) ? 'ș' : 'ț'))
     // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
     .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
     // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
@@ -109,8 +113,16 @@ function romanian(text, within = text) {
     .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
 }
 
-/** Romanian, or too short to tell; and no other language that is known here. */
-const isRomanian = text => !isPortuguese(String(text)) && ['ro', ''].includes(language(String(text).replace(/[ãõÃÕ]/g, 'a')));
+/**
+ * Romanian, or too short to tell; and no other language that is known here. A
+ * longer text whose language is not clear has to have a letter only Romanian
+ * has: "bontà" is Italian and "så" Swedish.
+ */
+const isRomanian = text => {
+  if (isPortuguese(String(text))) return false;
+  const code = language(String(text).replace(/[ãõÃÕ]/g, 'a'));
+  return code === 'ro' || (code === '' && (words(text).split(' ').length < 8 || /[șțşţăŞŢȘȚĂ]/.test(text)));
+};
 
 const fold = text => String(text ?? '').normalize('NFD').replace(/\p{M}+/gu, '').toLowerCase();
 
@@ -145,7 +157,7 @@ function spelledAsIn(title, lyrics) {
 }
 
 const COMMON = {
-  ro: 'si sa in cu pe la ce nu ca din mai tu te eu ne lui este domnul sfant isus esti meu mea numai pentru cand toate slava',
+  ro: 'si sa in cu pe la ce nu ca din mai tu te eu ne lui este domnul sfant isus esti meu mea numai pentru cand toate slava am ai iar dar sunt spre prin fara dupa inima viata cine unde cum tau tai cel azi voi vom isuse doamne tine mine lumea cerul iubire har crucea',
   en: 'the and of to in is you your my i that with for lord we all me his are be holy jesus will from love',
   es: 'el la de que y en los tu mi se por con las su eres senor para una santo jesus gloria',
   pt: 'o a de que e em os teu meu eu por com seu nao senhor para uma santo jesus voce',
@@ -224,12 +236,35 @@ function verse(html, { book = 1, keepsSpaces = false } = {}) {
     else last.strong = value;
   };
 
+  // A word of an interlinear: what is printed, its number and form in the
+  // original, and what it means. `before` and `after`: "(" and ",".
+  const finish = () => {
+    const { wd = '', sr, mf: morph, before: lead = '', after: tail = '' } = word, gloss = word.ro || word.en || '', bare = wd.replace(SIGNS, '').trim();
+    word = null;
+    const text = bare && lead + bare + tail, last = runs.at(-1);
+    if (!text && !gloss) { if (wd && sr) untranslated.push({ letters, strong: strongs(sr, book), ...(morph && { morph }) }); if (lead + tail) say(lead + tail); return; }
+    // "was the father" "of ←": more of what the word before it means.
+    const spoken = runs.findLast(run => run.text.trim());
+    if (!text && spoken?.isWord && spoken.gloss) spoken.gloss += ` ${gloss}`;
+    else {
+      const space = last?.text && text && !NO_SPACE_AFTER.test(last.text) && !NO_SPACE_BEFORE.test(text) ? ' ' : '';
+      say(space + text, { isWord: true, ...(sr && { strong: strongs(sr, book) }), ...(morph && { morph }), ...(gloss && { gloss }) });
+    }
+    if (gloss) glosses.push(gloss);
+  };
+
   for (const m of String(html ?? '').matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+|<)/gi)) {
     const [, slash, tag, attributes, words] = m;
     if (words !== undefined) {
       if (silent) continue;
       if (capture) { capture.text += entities(words); continue; }
-      if (word) continue;                                   // between the parts of an interlinear word
+      if (word) {
+        // Between its parts: "(" before it, or its meaning without the tag for it.
+        const loose = entities(words).replace(SIGNS, '').trim();
+        if (/\p{L}/u.test(loose)) word.loose = [word.loose, loose].filter(Boolean).join(' ');
+        else if (loose) word[word.wd ? 'after' : 'before'] = (word[word.wd ? 'after' : 'before'] ?? '') + loose;
+        continue;
+      }
       for (const piece of entities(words).split(/([*%^])/)) {
         if (/^[*%^]$/.test(piece)) marks.push({ isReference: piece === '*', letters });
         else if (piece.replace(SIGNS, '')) say(piece.replace(SIGNS, ''));
@@ -246,10 +281,19 @@ function verse(html, { book = 1, keepsSpaces = false } = {}) {
       if (isSilent) silent += 1;
       else if (silent) continue;
       else if (entry.isWoc) woc += 1;
-      else if (['wd', 'sr', 'mf', 'ro', 'en'].includes(name)) capture = { name, text: '' };
+      else if (['wd', 'sr', 'mf', 'ro', 'en'].includes(name)) {
+        // Two words in one <i>.
+        if (name === 'wd' && word?.wd) { word.en ??= word.loose; finish(); word = {}; }
+        capture = { name, text: '' };
+      }
       else if (entry.isAdded) {
         // <i> around <wd>, <ro>… is one word of an interlinear, elsewhere italics.
-        if (/^\s*<(?:wd|sr|mf|ro|en)\b/i.test(html.slice(m.index + m[0].length))) { word = {}; entry.isWord = true; } else added += 1;
+        if (/^[^<\p{L}]*<(?:wd|sr|mf|ro|en)\b/iu.test(html.slice(m.index + m[0].length))) {
+          // The end of the word before it is not there.
+          if (word?.wd) finish();
+          word = {};
+          entry.isWord = true;
+        } else added += 1;
       }
       continue;
     }
@@ -262,18 +306,14 @@ function verse(html, { book = 1, keepsSpaces = false } = {}) {
     if (capture?.name === name) {
       const text = capture.text.replace(/\s+/g, ' ').trim();
       capture = null;
-      if (word) word[name] ??= text;
+      // "poarta": the numbers of the article and of the noun.
+      if (word && ['sr', 'mf'].includes(name) && word[name] && text && !word.loose) word[name] += ` ${text}`;
+      else if (word) word[name] ??= text;
       else if (name === 'sr') { if (text) number(strongs(text, book)); }
-      else if (text) say(text);
+      else if (text.replace(SIGNS, '').trim()) say(text.replace(SIGNS, ''));
     }
     if (entry.isWord) {
-      const { wd = '', sr, mf: morph } = word, gloss = word.ro || word.en || '', text = wd.replace(SIGNS, '').trim();
-      word = null;
-      if (!text && !gloss) { if (wd && sr) untranslated.push({ letters, strong: strongs(sr, book), ...(morph && { morph }) }); continue; }
-      const before = runs.at(-1)?.text ?? '';
-      const space = before && text && !NO_SPACE_AFTER.test(before) && !NO_SPACE_BEFORE.test(text) ? ' ' : '';
-      say(space + text, { isWord: true, ...(sr && { strong: strongs(sr, book) }), ...(morph && { morph }), ...(gloss && { gloss }) });
-      if (gloss) glosses.push(gloss);
+      if (word) { if (word.wd && word.loose) word.en ??= word.loose; finish(); }
     } else if (entry.isAdded) added -= 1;
   }
 
@@ -344,7 +384,9 @@ function songDocument({ source, song, version, outline, extra }) {
     versions: null,
     _extensions: { [extra.key]: compact({ ...extra.fields, writtenOrder: inferred ? written : null, unevenRepeats: uneven }) },
   });
-  document.versions = [{ name: '', ...compact(version), ...(isPlain ? {} : { arrangement }), sections }];
+  // Two spaces where one was meant. Above chords they are room for these.
+  const single = line => (line.chords?.length || !/ {2}/.test(line.text) ? line : { ...line, text: line.text.trim().replace(/ {2,}/g, ' ') });
+  document.versions = [{ name: '', ...compact(version), ...(isPlain ? {} : { arrangement }), sections: sections.map(s => ({ ...s, lines: s.lines.map(single) })) }];
   return {
     schemaVersion: '1.0.0', format: 'TopPresenter Song',
     exportInfo: { source, exportDate: new Date().toISOString(), exporterVersion: VERSION },
@@ -856,6 +898,7 @@ function lineCount(document) {
   const lines = (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []);
   return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
 }
+const chordCount = document => (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []).reduce((n, line) => n + (line.chords?.length ?? 0), 0);
 const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
 
 class Library {
@@ -868,7 +911,7 @@ class Library {
       this.taken.add(this.#key(path));
       try {
         const document = JSON.parse(await text()), id = this.id(document);
-        if (id) this.known.set(String(id), { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document) });
+        if (id) this.known.set(String(id), await this.#entry(path, document));
       } catch { /* not one of ours */ }
     }
     return this;
@@ -877,26 +920,53 @@ class Library {
   /** As `open` left it another time. */
   with(known) {
     this.known = new Map(known);
+    this.isRemembered = true;
     for (const { path } of this.known.values()) this.taken.add(this.#key(path));
     return this;
   }
 
   /** "written", "updated" or "same". Files are never deleted here. */
   async save(id, document, folder, name) {
-    const before = this.known.get(String(id)), hash = await content(document);
-    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
-    const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
-    const version = document.exportInfo?.exporterVersion ?? '', isSame = before?.hash === hash && before.path === wanted;
+    const [base, extension] = await this.meet(id, document, folder, name);
+    const before = this.known.get(String(id)), entry = await this.#entry('', document), { hash, version } = entry;
+    const wanted = this.#free(base, extension, id, before?.path), isSame = before?.hash === hash && before.path === wanted;
     if (isSame && before.version === version) { this.same += 1; return 'same'; }
     if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
     await this.disk.write(wanted, JSON.stringify(document, null, 2));
     this.taken.add(this.#key(wanted));
-    this.known.set(String(id), { path: wanted, hash, version, lines: lineCount(document) });
+    this.known.set(String(id), { ...entry, path: wanted });
     // Written all the same: --renew goes by the version in the file.
     if (isSame) { this.same += 1; return 'same'; }
     if (before) { this.updated += 1; return 'updated'; }
     this.written += 1;
     return 'written';
+  }
+
+  async #entry(path, document) {
+    return { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document), chords: chordCount(document) };
+  }
+
+  /**
+   * A browser remembers what it saved, and the folder may hold more: put there
+   * by the command, or by another browser. The files in the way are looked at
+   * before one is written: the song itself, or another one whose name it has.
+   */
+  async meet(id, document, folder, name) {
+    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/'), extension = document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong';
+    // Taken out of the folder since: it is written again.
+    const own = this.known.get(String(id));
+    if (this.isRemembered && own && this.disk.text && await this.disk.text(own.path) === null) { this.known.delete(String(id)); this.taken.delete(this.#key(own.path)); }
+    for (const path of this.disk.text ? [base + extension, `${base} (${id})${extension}`] : []) {
+      if (this.taken.has(this.#key(path))) continue;
+      const text = await this.disk.text(path);
+      if (text === null) continue;
+      this.taken.add(this.#key(path));
+      try {
+        const document = JSON.parse(text);
+        if (String(this.id(document)) === String(id) && !this.known.has(String(id))) this.known.set(String(id), await this.#entry(path, document));
+      } catch { /* not one of ours, and not to be written over */ }
+    }
+    return [base, extension];
   }
 
   // The usual macOS volume does not tell "Domnul" from "domnul".
@@ -910,7 +980,7 @@ class Library {
 }
 
 const fileName = name => String(name).replace(/[/\\:?%*|"<>\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').replace(/^\.+/, '').trim().slice(0, 120) || 'x';
-return { lineCount, Library, fileName };
+return { lineCount, chordCount, Library, fileName };
 })();
 
 modules['lib/run.mjs'] = (() => {
@@ -991,7 +1061,7 @@ function summary(report) {
   return [
     `${report.new} new, ${report.changed} changed, ${report.unchanged} unchanged, ${report.skipped} skipped, ${report.withoutContent.length} without content, ${report.failed.length} failed`,
     ...report.missing.map(line => `not all listed: ${line}`), ...report.incomplete.map(line => `not whole: ${line}`), ...report.failed.slice(0, 10),
-    ...(report.notListed.length ? [`${report.notListed.length} files here are of songs the site no longer lists (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
+    ...(report.notListed.length ? [`${report.notListed.length} files here are not listed by the site any more (in _completeness.json); they are kept`] : []), ...(report.stopped ? [report.stopped] : []),
   ];
 }
 return { run, summary };
@@ -1032,10 +1102,26 @@ class PickedFolder {
     await stream.close();
   }
 
+  /** What a file says, or null where there is none. */
+  async text(path) {
+    const parts = path.split('/'), name = parts.pop();
+    try { return await (await (await (await this.#folder(parts, false)).getFileHandle(name)).getFile()).text(); } catch (error) {
+      if (['NotFoundError', 'TypeMismatchError'].includes(error.name)) return null;
+      throw error;
+    }
+  }
+
   async move(from, to) {
-    const parts = from.split('/'), name = parts.pop(), folder = await this.#folder(parts, false);
-    await this.write(to, await (await folder.getFileHandle(name)).getFile());
+    const parts = from.split('/'), name = parts.pop(), folder = await this.#folder(parts, false), key = path => path.normalize('NFC').toLowerCase();
+    // "domnul" to "Domnul" is the same file on most disks: written under its new
+    // name and then taken away under the old one, it would be gone.
+    const isSame = key(from) === key(to), between = `${to}.part`, data = await (await folder.getFileHandle(name)).getFile();
+    await this.write(isSame ? between : to, await data.arrayBuffer());
     await folder.removeEntry(name);
+    if (!isSame) return;
+    const written = to.split('/'), last = written.pop(), target = await this.#folder(written, true);
+    await this.write(to, await (await (await target.getFileHandle(`${last}.part`)).getFile()).arrayBuffer());
+    await target.removeEntry(`${last}.part`);
   }
 
   async finish() {}

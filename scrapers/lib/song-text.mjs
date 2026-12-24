@@ -1,7 +1,9 @@
 // The lyrics of a song as a site has them → sections and the order they are
 // sung in. The same rules as SongOutline.swift in the app: a heading is a whole
-// word and what may follow it, a stanza that comes back is one section, and no
-// two sections have one id.
+// word and what may follow it, a stanza that comes back is one section, no two
+// sections have one id, and a chorus written once is sung after every verse.
+// What a site leaves unmarked is only guessed here (nameChoruses): the app takes
+// a file as it is.
 
 import { fold, words } from './text.mjs';
 
@@ -11,8 +13,8 @@ const KINDS = {
   verse: 'v verse vers verset verso versul strofa strophe estrofa couplet versszak куплет строфа',
   chorus: 'c r ref refren refrenul refrain refrao chorus cor corul coro estribillo припев приспів',
   bridge: 'b bridge pod punte puntea puente pont ponte bruecke brucke мост',
-  prechorus: 'p prechorus prerefren prerefrain prestribillo preestribillo precoro prerefrao',
-  intro: 'i intro introducere introduccion introduction introducao introduzione',
+  prechorus: 'p pre prechorus prerefren prerefrain prestribillo preestribillo precoro prerefrao',
+  intro: 'i intro intr introducere introduccion introduction introducao introduzione',
   ending: 'e ending end outro final finale coda incheiere',
   tag: 't tag',
   interlude: 'interlude interludiu interludio instrumental solo vamp turnaround channel breakdown',
@@ -45,7 +47,8 @@ export function heading(line) {
   const whole = out => ({ number: null, part: '', repeat: 1, rest: '', at: line.length, label: '', ...out });
   const rest = after => ({ rest: after.trim(), at: after.trim() ? line.lastIndexOf(after.trim()) : line.length });
 
-  let m = inner.match(/^(\d{1,3})\s*(?:[.)]\s*(?!\d)(.*))?$/s);
+  // "2: Un stâlp de nor", and not "2:8" or "3 :/".
+  let m = inner.match(/^(\d{1,3})\s*(?:(?:[.)]|:(?!\s*[/|\d]))\s*(?!\d)(.*))?$/s);
   if (m) return whole({ kind: null, number: +m[1], ...rest(m[2] ?? '') });
 
   m = inner.match(/^(pre[\s-]?)?(\p{L}{1,16})(?!\p{L})(.*)$/isu);
@@ -64,7 +67,8 @@ export function heading(line) {
   if (take(/^\s*(?:[.:](?!\s*\/{1,2}\s*$)\s*)+/)) marked = true;
   // "Ref. 2 /: Text"
   if (marked && number === null && (hit = take(/^\s*(\d{1,2})\s*(?=[.:)]|\/{1,2}\s?:|$)[.:)]*/))) number = +hit[1];
-  if ((hit = take(/^\s*\(?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis)\s*\)?(?![\p{L}\d])/iu))) {
+  // "C: 3x/: cu tine :/ Isuse" repeats three words of a line and not the chorus.
+  if ((hit = take(/^\s*\(?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis)\s*\)?(?![\p{L}\d]|\s*(?:\/{1,2}|\|{1,2})\s?:)/iu))) {
     repeat = +(hit[1] ?? hit[2] ?? 2);
     if (take(/^\s*[.:]+/)) marked = true;
   }
@@ -75,7 +79,7 @@ export function heading(line) {
   } else if (word.length === 1 && m[2] !== 'R' && !wrapped && number === null && !marked) {
     return null;                                            // "E" is a word
   }
-  return whole({ kind, number, part, repeat, word, label: tail.trim() || word.length === 1 ? '' : text.replace(/^[[(#*\s]+|[\])\s:.]+$/g, ''), ...rest(tail) });
+  return whole({ kind, number, part, repeat, word, label: tail.trim() || word.length === 1 ? '' : text.replace(/[\s(]*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|(?<=\s)bis)[\s):.]*$/i, '').replace(/^[[(#*\s]+|[\])\s:.]+$/g, ''), ...rest(tail) });
 }
 
 const BESIDE = new Set('half chord chords reprise freely build out up down to same as mod rap together with oh spontaneous espontaneo espontanea y and'.split(' '));
@@ -104,7 +108,7 @@ export function chartHeading(line, { isSure = false } = {}) {
 const OPEN = /(?:\/{1,2}|\|{1,2}|\[)\s?:/g;
 // With spaces between, and not where the slash opens the next one: "zice: /: Text".
 const CLOSE = /:(?:\/{1,2}|\|{1,2}|\]|\s{1,3}(?:\/{1,2}|\|{1,2}|\])(?!\s?:))/g;
-const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(?:\s*(\d{1,2}))?)(?:\s*ori)?\s*\)?`;
+const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(?:\s*[x×]?\s*(\d{1,2}))?)(?:\s*ori)?\s*\)?`;
 
 /**
  * Marks written one way, "/: … :/ x3", and `repeat` for a stanza that is
@@ -118,6 +122,10 @@ export function repeats(lines) {
   if (lines.some(line => /\/;\s*\p{L}/u.test(line.text)) && lines.some(line => /;\/(?![:/])/.test(line.text))) {
     lines = lines.map(line => ({ ...line, text: line.text.replace(/\/;(?=\s*\p{L})/gu, '/:').replace(/;\/(?![:/])/g, ':/') }));
   }
+  // "… împăcat! : \\": the other slash.
+  lines = percents(lines.map(line => (/:\s*\\|\\\s*:/.test(line.text) ? { ...line, text: line.text.replace(/\s*:\s*\\/g, ' :/').replace(/\\\s*:/g, '/:') } : line)));
+  // "3x /: cu tine :/ Isuse": how often, behind what is repeated.
+  lines = lines.map(line => (line.chords?.length ? line : { ...line, text: line.text.replace(/(?<![\p{L}\d])(\d)\s*[x×]\s*((?:\/{1,2}|\|{1,2})\s?:[^:]+:\s?(?:\/{1,2}|\|{1,2}))(?!\s*[x×]?\s*\d)/giu, '$2 x$1') }));
   // "… viață. /X3" under a stanza without marks closes it.
   const last = lines.at(-1);
   if (last && /\S\s*\/\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×])\s*$/i.test(last.text) && !lines.some((line, i) => (/[:/|]\s*\S*[:/|]/.test(line.text) || (i < lines.length - 1 && line.text.includes('/'))))) {
@@ -132,6 +140,16 @@ export function repeats(lines) {
       .replace(CLOSE, ':/').replace(OPEN, '/:');
     return shifted(line, text);
   });
+  // Opened twice and closed once, at the very end; or opened and never closed.
+  const count = mark => out.reduce((sum, l) => sum + l.text.split(mark).length - 1, 0), slips = [count('/:'), count(':/')];
+  if (slips[0] === 2 && slips[1] === 1 && /^\s*\/:/.test(out[0].text) && /:\/\s*(?:\(?\s*(?:[x×]\s*\d|\d\s*[x×])\s*\)?)?[\s.,;!]*$/i.test(out.at(-1).text)) {
+    const at = out.findLastIndex(l => l.text.includes('/:')), from = out[at].text.lastIndexOf('/:');
+    if (at || from > out[0].text.indexOf('/:')) out[at] = shifted(out[at], (out[at].text.slice(0, from) + out[at].text.slice(from + 2)).replace(/ {2,}/g, ' '), from, 2);
+  } else if (slips[0] === 1 && slips[1] === 0) {
+    const last = out.findLastIndex(l => l.text.trim());
+    out[last] = { ...out[last], text: `${out[last].text.trimEnd()} :/` };
+  }
+  out = counted(out);
   const all = out.map(l => l.text).join('\n');
   const opens = all.split('/:').length - 1, closes = all.split(':/').length - 1;
   let repeat = 1;
@@ -155,7 +173,45 @@ export function repeats(lines) {
     repeat = +(end[1] ?? end[2] ?? end[3] ?? 2);
     out = out.map(line => (line.text.includes(':/') ? trimmed({ ...line, text: line.text.slice(0, line.text.lastIndexOf(':/')) }) : line)).filter(line => line.text || line.chords?.length);
   }
-  return { lines: out, repeat: Math.min(Math.max(repeat, 1), 20), isUneven: opens !== closes };
+  // What stands between two marks is sung twice: ":/ x2" says it again.
+  out = out.map(line => (/:\/\s*\(?\s*(?:[x×]\s*2|2\s*[x×]|bis)\s*\)?(?![\p{L}\d])/iu.test(line.text) ? { ...line, text: line.text.replace(/:\/\s*\(?\s*(?:[x×]\s*2|2\s*[x×]|bis)\s*\)?(?![\p{L}\d])/giu, ':/') }
+    : /:\/\s*\(?\s*\d\s*[x×]/i.test(line.text) ? { ...line, text: line.text.replace(/:\/\s*\(?\s*(\d)\s*[x×]\s*\)?/gi, ':/ x$1') } : line));
+  return { lines: out, repeat: Math.min(Math.max(repeat, 1), 20), isUneven: opens !== closes || slips[0] !== slips[1] };
+}
+
+/** "% Un rând … alt rând %": marks as well, where each has its other half. */
+function percents(lines) {
+  const START = /^\s*%\s*(?=[\p{L}„“"'])/u, END = /\s*%(?=\s*(?:\(?\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|bis)\s*\)?)?\s*[.,;!]?\s*$)/iu;
+  const starts = lines.filter(line => START.test(line.text)).length;
+  if (!starts || starts !== lines.filter(line => END.test(line.text) && line.text.trim() !== '%').length) return lines;
+  return lines.map(line => {
+    const text = line.text.replace(END, ' :/');
+    return START.test(text) ? shifted(line, text.replace(START, '/: '), text.match(START)[0].length - 1, text.match(START)[0].length - 3) : { ...line, text };
+  });
+}
+
+/**
+ * "Un rând x2" without marks around anything. Far to the right of the last line
+ * it counts the stanza, as it does under a stanza of one line; at the end of a
+ * line it counts that line.
+ */
+function counted(lines) {
+  const COUNTED = /^(.*?\S)(\s+|(?=\())\(?\s*(?:[x×]\s*([2-9])|([2-9])\s*[x×])\s*\)?\s*[.,;!]?\s*$/i;
+  if (lines.some(line => /[/|]\s?:|:\s?[/|]/.test(line.text))) return lines;
+  const at = lines.map((line, i) => (COUNTED.test(line.text) && /\p{L}{2}/u.test(line.text) ? i : -1)).filter(i => i >= 0);
+  if (!at.length) return lines;
+  const [, words, gap, before, after] = lines[at[0]].text.match(COUNTED), times = +(before ?? after);
+  if (at.length === 1 && at[0] === lines.length - 1 && (lines.length === 1 || gap.length > 2)) {
+    return lines.map((line, i) => {
+      const text = i === at[0] ? `${words} :/ x${times}` : line.text;
+      return i ? { ...line, text } : shifted(line, `/:${text}`, -1, -2);
+    });
+  }
+  return lines.map((line, i) => {
+    if (!at.includes(i)) return line;
+    const [, words, , before, after] = line.text.match(COUNTED), times = +(before ?? after);
+    return shifted(line, `/: ${words} :/${times > 2 ? ` x${times}` : ''}`, -1, -3);
+  });
 }
 
 const ENDS_OPEN = /(?:\/{1,2}|\|{1,2}):\s*((?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|bis)\s*)?$/i;
@@ -256,8 +312,23 @@ function singleSpaced(lines) {
   const full = lines.filter(line => !isEmpty(line)).length;
   const together = lines.filter((line, i) => i > 0 && !isEmpty(line) && !isEmpty(lines[i - 1])).length;
   const hasPairs = lines.some((line, i) => i > 0 && i < lines.length - 1 && isEmpty(line) && isEmpty(lines[i - 1]));
-  if (full < (hasPairs ? 4 : 6) || together > full * 0.15) return lines;
+  if (full < (hasPairs ? 4 : 6) || together > full * 0.15) return hasPairs ? spacedStanzas(lines, isEmpty) : lines;
   return lines.filter((line, i) => !isEmpty(line) || (i > 0 && isEmpty(lines[i - 1])));
+}
+
+/** The same for one stanza of a song that has others written close together. */
+function spacedStanzas(lines, isEmpty) {
+  const out = [];
+  for (let i = 0; i < lines.length;) {
+    let end = i;
+    while (end < lines.length && !(isEmpty(lines[end]) && isEmpty(lines[end + 1] ?? { text: '' }))) end++;
+    const block = lines.slice(i, end), full = block.filter(line => !isEmpty(line));
+    const isSpaced = full.length >= 3 && block.length === full.length * 2 - 1 && block.every((line, k) => isEmpty(line) === (k % 2 === 1)) && !full.some(line => heading(line.text)?.kind === null);
+    out.push(...(isSpaced ? full : block));
+    while (end < lines.length && isEmpty(lines[end])) out.push(lines[end++]);
+    i = end;
+  }
+  return out;
 }
 
 /**
@@ -289,8 +360,10 @@ export function nameChoruses(units, title = '') {
 
   if (!isNumbered) {
     const marked = units.filter(u => u.kind === 'chorus' && has(u)).map(text);
+    const guessed = isMarked || units.some(u => has(u) && !u.kind && (isNamed(u) || seen.get(text(u)) > 1)) ? new Set() : unlikeTheOthers(units, title);
     return units.map((unit, i) => {
       if (unit.kind || !has(unit)) return unit;
+      if (guessed.has(unit)) return { ...unit, kind: 'chorus', isGuessed: guessed.reason };
       const named = i > 0 && isNamed(unit);
       // With one marked, perhaps only its last time: the others with its words.
       const isIt = isMarked ? marked.some(words => words.startsWith(text(unit))) : named || seen.get(text(unit)) > 1;
@@ -331,6 +404,46 @@ export function nameChoruses(units, title = '') {
   });
 }
 
+/** How many syllables a line has, near enough to compare two lines. */
+const syllables = text => (fold(text).match(/[aeiouy]+/g) ?? []).length;
+
+/**
+ * The second of several stanzas that nothing marks is the chorus when the song
+ * is named after it, when it alone is repeated, or when the others are built
+ * alike and it is not.
+ */
+function unlikeTheOthers(units, title) {
+  const all = units.filter(u => u.lines.length && !u.isPlayed), none = new Set();
+  if (all.length < 2 || all.some(u => u.kind || u.number !== null)) return none;
+  const read = all.map(u => { const { lines, repeat } = repeats(u.lines); return { lines: lines.map(l => l.text).filter(t => t.trim()), repeat }; });
+  const [first, second, ...rest] = read;
+  const opening = stanza => words(stanza.lines[0] ?? ''), name = words(title);
+  if (!second.lines.length || all.length > 12) return none;
+  const isTitle = name.length > 9 && name.includes(' ') && opening(second).startsWith(name) && !opening(first).startsWith(name.split(' ').slice(0, 2).join(' ')) && !words(first.lines.join(' ')).includes(name);
+  // Its first line opens another stanza as well, and none beside it.
+  const again = all.slice(2).filter((_, i) => i > 0 && opening(rest[i]).length > 9 && opening(rest[i]) === opening(second));
+  const others = [first, ...rest.filter((_, i) => !again.includes(all[i + 2]))];
+  const returns = again.length > 0 && opening(first) !== opening(second) && others.length > again.length;
+  let isUnlike = '';
+  if (others.length >= 2 && !isTitle && !returns) {
+    const sizes = new Set(others.map(o => o.lines.length)), alone = second.repeat > 1 && others.every(o => o.repeat === 1);
+    if (sizes.size === 1) {
+      const apart = (a, b) => a.lines.reduce((sum, line, i) => sum + Math.abs(syllables(line) - syllables(b.lines[i])), 0) / a.lines.length;
+      const alike = Math.max(...others.slice(1).map(o => apart(others[0], o)));
+      if (second.lines.length !== others[0].lines.length) {
+        // Four lines written as five, or two verses without the space between
+        // them, are no other stanza. Of three stanzas any can be the odd one.
+        const sum = o => o.lines.reduce((all, line) => all + syllables(line), 0), usual = others.reduce((all, o) => all + sum(o), 0) / others.length;
+        const share = sum(second) / usual, perLine = share * others[0].lines.length / second.lines.length;
+        const isSplit = Math.abs(share - 1) < 0.18 || (Math.abs(share - Math.round(share)) < 0.12 * Math.round(share) && Math.abs(perLine - 1) < 0.1);
+        isUnlike = alone ? 'repeat+size' : others.length > 2 && alike <= 1.5 && !isSplit ? 'size' : '';
+      }
+      else isUnlike = alone ? 'repeat' : others.length > 2 && alike <= 1.2 && Math.min(...others.map(o => apart(o, second))) >= Math.max(1.8, alike * 2) ? 'metre' : '';
+    } else isUnlike = alone && sizes.size <= 2 ? 'repeat-uneven' : '';
+  }
+  return isTitle || returns || isUnlike ? Object.assign(new Set([all[1], ...(returns ? again : [])]), { reason: isTitle ? 'title' : returns ? 'returns' : isUnlike }) : none;
+}
+
 // ── Sections and their order ────────────────────────────────────────────────
 
 const PREFIX = { verse: 'v', chorus: 'c', bridge: 'b', prechorus: 'p', intro: 'i', ending: 'e', tag: 't', interlude: 'int', other: 's' };
@@ -359,7 +472,10 @@ export function outline(units, { names = 'ro', order = null, isSung = false } = 
       if (again) sung.push(again.id);
       continue;
     }
-    if (known.has(key)) {
+    // The same words over other chords are the chorus a tone higher.
+    const chords = lines.flatMap(l => l.chords ?? []).map(c => c.sym), before = known.get(key) && sections.find(s => s.id === known.get(key));
+    if (before && chords.length && !before.lines.some(l => l.chords?.length)) before.lines = lines.map(({ text, chords }) => (chords?.length ? { text, chords } : { text }));
+    if (known.has(key) && !isOtherwisePlayed(before.lines.flatMap(l => l.chords ?? []).map(c => c.sym), chords)) {
       // Written again with a number of its own: "R: … :/ x3" at the end.
       const id = known.get(key), before = sections.find(s => s.id === id).repeat ?? 1, now = Math.max(repeat, unit.repeat ?? 1);
       for (let n = before === 1 ? now : 1; n > 0; n--) sung.push(id);
@@ -385,27 +501,62 @@ export function outline(units, { names = 'ro', order = null, isSung = false } = 
   }
 
   const written = [...sung];
-  let arrangement = sung, inferred = false;
+  let arrangement = sung, inferred = units.some(u => u.isGuessed);
   const asked = order && order.map(token => find(token, sections, meta)).filter(Boolean);
   if (asked?.length && asked.length === order.length) arrangement = asked;
   else if (!isSung) {
-    // A hymn prints its chorus once, after the first verse, and sings it after
-    // every one. Left as printed it was projected once.
-    const choruses = sections.filter(s => s.type === 'chorus');
-    const verses = sections.filter(s => s.type === 'verse');
-    const at = choruses.length === 1 ? sung.indexOf(choruses[0].id) : -1;
-    // A bridge after the last verse stays there.
-    const end = sections.findLastIndex(s => s.type === 'verse');
-    const others = sections.slice(0, end + 1).every(s => ['verse', 'chorus'].includes(s.type));
-    if (others && at === 1 && verses.length > 1 && sung.filter(id => id === choruses[0].id).length === 1 && sung.length === sections.length) {
-      arrangement = verses.flatMap((verse, i) => {
-        const next = verses[i + 1];                         // 1, 1b: the chorus after the last part
-        return next && meta.get(next.id).number === meta.get(verse.id).number ? [verse.id] : [verse.id, choruses[0].id];
-      }).concat(sections.slice(end + 1).map(s => s.id));
-      inferred = true;
-    }
+    const again = afterEveryVerse(sections, sung, meta);
+    if (again) { arrangement = again; inferred = true; }
   }
   return { sections, arrangement, written, inferred, uneven };
+}
+
+/** More than half of the chords are others: played in another key, or another song's. */
+function isOtherwisePlayed(before, now) {
+  if (before.length < 2 || now.length < 2) return false;
+  const root = sym => sym.match(/^[A-H][#b]?m?(?!aj)/)?.[0] ?? sym, roots = new Set(before.map(root));
+  return now.filter(sym => !roots.has(root(sym))).length > now.length / 2;
+}
+
+/**
+ * A hymn prints its chorus once, after the first verse or before it, and sings
+ * it after every one; left as printed it was projected once. The same for the
+ * first of two choruses, up to where the second stands. Null for a song that
+ * writes its chorus out more than once: it says itself where it is sung.
+ */
+function afterEveryVerse(sections, sung, meta) {
+  const kind = id => meta.get(id).kind, choruses = sung.filter(id => kind(id) === 'chorus');
+  if (!choruses.length || sung.length !== sections.length) return null;
+  // Verses with what belongs to each of them: 1, 1b, and the bridge behind it.
+  const groups = [];
+  let lead = [];
+  for (const id of sung) {
+    const open = groups.at(-1);
+    if (kind(id) === 'verse' && (!open || open.rest.length || meta.get(open.verses.at(-1)).number !== meta.get(id).number)) groups.push({ verses: [id], rest: [] });
+    else if (kind(id) === 'verse') open.verses.push(id);
+    else if (open) open.rest.push(id);
+    else lead.push(id);
+  }
+  const own = group => group.rest.filter(id => kind(id) === 'chorus');
+  let current = lead.filter(id => kind(id) === 'chorus').slice(-1), pattern = [], changed = false;
+  // Printed under the last verse only, it can be meant for the end.
+  if (!groups.length || (!current.length && groups.findIndex(g => own(g).length) === groups.length - 1)) return null;
+  const out = [...lead];
+  for (const group of groups) {
+    out.push(...group.verses);
+    if (own(group).length) {
+      current = own(group);
+      pattern = group.rest.slice(0, group.rest.indexOf(current[0])).map(kind);
+      out.push(...group.rest);
+    } else if (current.length) {
+      // Behind the bridge where the first one stands there too, else before it.
+      let at = 0;
+      while (at < group.rest.length && pattern[at] === kind(group.rest[at])) at++;
+      out.push(...group.rest.slice(0, at), ...current, ...group.rest.slice(at));
+      changed = true;
+    } else out.push(...group.rest);
+  }
+  return changed ? out : null;
 }
 
 /** A token of a sung order ("1", "R", "R2", "B", "C") → a section's id. */

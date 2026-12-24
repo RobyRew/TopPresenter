@@ -39,12 +39,35 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
     else last.strong = value;
   };
 
+  // A word of an interlinear: what is printed, its number and form in the
+  // original, and what it means. `before` and `after`: "(" and ",".
+  const finish = () => {
+    const { wd = '', sr, mf: morph, before: lead = '', after: tail = '' } = word, gloss = word.ro || word.en || '', bare = wd.replace(SIGNS, '').trim();
+    word = null;
+    const text = bare && lead + bare + tail, last = runs.at(-1);
+    if (!text && !gloss) { if (wd && sr) untranslated.push({ letters, strong: strongs(sr, book), ...(morph && { morph }) }); if (lead + tail) say(lead + tail); return; }
+    // "was the father" "of ←": more of what the word before it means.
+    const spoken = runs.findLast(run => run.text.trim());
+    if (!text && spoken?.isWord && spoken.gloss) spoken.gloss += ` ${gloss}`;
+    else {
+      const space = last?.text && text && !NO_SPACE_AFTER.test(last.text) && !NO_SPACE_BEFORE.test(text) ? ' ' : '';
+      say(space + text, { isWord: true, ...(sr && { strong: strongs(sr, book) }), ...(morph && { morph }), ...(gloss && { gloss }) });
+    }
+    if (gloss) glosses.push(gloss);
+  };
+
   for (const m of String(html ?? '').matchAll(/<(\/?)([a-z][a-z0-9]*)\b([^>]*)>|([^<]+|<)/gi)) {
     const [, slash, tag, attributes, words] = m;
     if (words !== undefined) {
       if (silent) continue;
       if (capture) { capture.text += entities(words); continue; }
-      if (word) continue;                                   // between the parts of an interlinear word
+      if (word) {
+        // Between its parts: "(" before it, or its meaning without the tag for it.
+        const loose = entities(words).replace(SIGNS, '').trim();
+        if (/\p{L}/u.test(loose)) word.loose = [word.loose, loose].filter(Boolean).join(' ');
+        else if (loose) word[word.wd ? 'after' : 'before'] = (word[word.wd ? 'after' : 'before'] ?? '') + loose;
+        continue;
+      }
       for (const piece of entities(words).split(/([*%^])/)) {
         if (/^[*%^]$/.test(piece)) marks.push({ isReference: piece === '*', letters });
         else if (piece.replace(SIGNS, '')) say(piece.replace(SIGNS, ''));
@@ -61,10 +84,19 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
       if (isSilent) silent += 1;
       else if (silent) continue;
       else if (entry.isWoc) woc += 1;
-      else if (['wd', 'sr', 'mf', 'ro', 'en'].includes(name)) capture = { name, text: '' };
+      else if (['wd', 'sr', 'mf', 'ro', 'en'].includes(name)) {
+        // Two words in one <i>.
+        if (name === 'wd' && word?.wd) { word.en ??= word.loose; finish(); word = {}; }
+        capture = { name, text: '' };
+      }
       else if (entry.isAdded) {
         // <i> around <wd>, <ro>… is one word of an interlinear, elsewhere italics.
-        if (/^\s*<(?:wd|sr|mf|ro|en)\b/i.test(html.slice(m.index + m[0].length))) { word = {}; entry.isWord = true; } else added += 1;
+        if (/^[^<\p{L}]*<(?:wd|sr|mf|ro|en)\b/iu.test(html.slice(m.index + m[0].length))) {
+          // The end of the word before it is not there.
+          if (word?.wd) finish();
+          word = {};
+          entry.isWord = true;
+        } else added += 1;
       }
       continue;
     }
@@ -77,18 +109,14 @@ export function verse(html, { book = 1, keepsSpaces = false } = {}) {
     if (capture?.name === name) {
       const text = capture.text.replace(/\s+/g, ' ').trim();
       capture = null;
-      if (word) word[name] ??= text;
+      // "poarta": the numbers of the article and of the noun.
+      if (word && ['sr', 'mf'].includes(name) && word[name] && text && !word.loose) word[name] += ` ${text}`;
+      else if (word) word[name] ??= text;
       else if (name === 'sr') { if (text) number(strongs(text, book)); }
-      else if (text) say(text);
+      else if (text.replace(SIGNS, '').trim()) say(text.replace(SIGNS, ''));
     }
     if (entry.isWord) {
-      const { wd = '', sr, mf: morph } = word, gloss = word.ro || word.en || '', text = wd.replace(SIGNS, '').trim();
-      word = null;
-      if (!text && !gloss) { if (wd && sr) untranslated.push({ letters, strong: strongs(sr, book), ...(morph && { morph }) }); continue; }
-      const before = runs.at(-1)?.text ?? '';
-      const space = before && text && !NO_SPACE_AFTER.test(before) && !NO_SPACE_BEFORE.test(text) ? ' ' : '';
-      say(space + text, { isWord: true, ...(sr && { strong: strongs(sr, book) }), ...(morph && { morph }), ...(gloss && { gloss }) });
-      if (gloss) glosses.push(gloss);
+      if (word) { if (word.wd && word.loose) word.en ??= word.loose; finish(); }
     } else if (entry.isAdded) added -= 1;
   }
 

@@ -20,7 +20,9 @@ export function songDocument({ source, song, version, outline, extra }) {
     versions: null,
     _extensions: { [extra.key]: compact({ ...extra.fields, writtenOrder: inferred ? written : null, unevenRepeats: uneven }) },
   });
-  document.versions = [{ name: '', ...compact(version), ...(isPlain ? {} : { arrangement }), sections }];
+  // Two spaces where one was meant. Above chords they are room for these.
+  const single = line => (line.chords?.length || !/ {2}/.test(line.text) ? line : { ...line, text: line.text.trim().replace(/ {2,}/g, ' ') });
+  document.versions = [{ name: '', ...compact(version), ...(isPlain ? {} : { arrangement }), sections: sections.map(s => ({ ...s, lines: s.lines.map(single) })) }];
   return {
     schemaVersion: '1.0.0', format: 'TopPresenter Song',
     exportInfo: { source, exportDate: new Date().toISOString(), exporterVersion: VERSION },

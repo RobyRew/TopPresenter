@@ -5,7 +5,7 @@
 // What is in the folder is remembered by the browser, so a page with a list can
 // show which songs of it are new without reading 27 000 files again.
 
-import { Library, lineCount } from '../lib/library.mjs';
+import { chordCount, Library, lineCount } from '../lib/library.mjs';
 
 const wait = request => new Promise((done, fail) => { request.onsuccess = () => done(request.result); request.onerror = () => fail(request.error); });
 
@@ -35,8 +35,8 @@ export class Memory {
 
 export class Visits {
   /** `disk(folder)`: writes into it; with null, gives the file to the browser to save. */
-  constructor(site, { memory = new Memory(), disk, locks = globalThis.navigator?.locks } = {}) {
-    Object.assign(this, { site, memory, disk, locks, folder: null, known: new Map(), next: [] });
+  constructor(site, { memory = new Memory(), disk, locks = globalThis.navigator?.locks, now = Date.now } = {}) {
+    Object.assign(this, { site, memory, disk, locks, now, folder: null, known: new Map(), next: [] });
   }
 
   async open() {
@@ -67,27 +67,37 @@ export class Visits {
    * place has the new address before it has the new song.
    */
   settled(item, html) {
-    const key = String(item.key), result = this.read(item, html);
-    if (this.seen?.key !== key) this.seen = { key, words: null, before: this.seen?.words ?? null };
-    const words = result && JSON.stringify([result.document.song.title, result.document.song.versions.map(v => v.sections)]);
-    const isSettled = words !== null && words === this.seen.words && words !== this.seen.before;
-    this.seen.words = words;
-    return isSettled ? result : null;
+    const { result, words, last } = this.#look(item, html);
+    return words !== null && words === last && words !== this.seen.before ? result : null;
   }
 
-  read(item, html) { return this.site.made(item, html); }
+  /** The song of a page a person asked for: as it stands, unless it is still the one before. */
+  read(item, html) {
+    const { result, words } = this.#look(item, html);
+    return words !== null && words === this.seen.before && this.now() - this.seen.since < 3000 ? null : result;
+  }
+
+  #look(item, html) {
+    const key = String(item.key), result = this.site.made(item, html);
+    if (this.seen?.key !== key) this.seen = { key, words: null, before: this.seen?.words ?? null, since: this.now() };
+    const last = this.seen.words, words = result && JSON.stringify([result.document.song.title, result.document.song.versions.map(v => v.sections)]);
+    this.seen.words = words;
+    return { result, words, last };
+  }
 
   /**
    * Writes what was read → "written", "updated" or "same"; "less" when the file
    * holds clearly more of the song: a page shows a visitor who is not signed in
-   * only the beginning, and that must not take the place of the whole.
+   * only the beginning, or the words without the chords, and that must not take
+   * the place of the whole.
    */
   async save(item, result, { isSure = false } = {}) {
     const write = async () => {
       // Another tab may have saved one since.
       const library = new Library(this.disk(this.folder), this.site.id).with(await this.memory.known());
+      await library.meet(item.key, result.document, result.folder, result.name);
       const before = library.known.get(String(item.key));
-      if (!isSure && lineCount(result.document) < (before?.lines ?? 0) * 0.6) return 'less';
+      if (!isSure && (lineCount(result.document) < (before?.lines ?? 0) * 0.6 || chordCount(result.document) < (before?.chords ?? 0) * 0.6)) return 'less';
       const state = await library.save(item.key, result.document, result.folder, result.name);
       await this.memory.learn([[String(item.key), library.known.get(String(item.key))]]);
       this.known = library.known;

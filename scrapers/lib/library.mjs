@@ -17,6 +17,7 @@ export function lineCount(document) {
   const lines = (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []);
   return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
 }
+export const chordCount = document => (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []).reduce((n, line) => n + (line.chords?.length ?? 0), 0);
 const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
 
 export class Library {
@@ -29,7 +30,7 @@ export class Library {
       this.taken.add(this.#key(path));
       try {
         const document = JSON.parse(await text()), id = this.id(document);
-        if (id) this.known.set(String(id), { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document) });
+        if (id) this.known.set(String(id), await this.#entry(path, document));
       } catch { /* not one of ours */ }
     }
     return this;
@@ -38,26 +39,53 @@ export class Library {
   /** As `open` left it another time. */
   with(known) {
     this.known = new Map(known);
+    this.isRemembered = true;
     for (const { path } of this.known.values()) this.taken.add(this.#key(path));
     return this;
   }
 
   /** "written", "updated" or "same". Files are never deleted here. */
   async save(id, document, folder, name) {
-    const before = this.known.get(String(id)), hash = await content(document);
-    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/');
-    const wanted = this.#free(base, document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong', id, before?.path);
-    const version = document.exportInfo?.exporterVersion ?? '', isSame = before?.hash === hash && before.path === wanted;
+    const [base, extension] = await this.meet(id, document, folder, name);
+    const before = this.known.get(String(id)), entry = await this.#entry('', document), { hash, version } = entry;
+    const wanted = this.#free(base, extension, id, before?.path), isSame = before?.hash === hash && before.path === wanted;
     if (isSame && before.version === version) { this.same += 1; return 'same'; }
     if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
     await this.disk.write(wanted, JSON.stringify(document, null, 2));
     this.taken.add(this.#key(wanted));
-    this.known.set(String(id), { path: wanted, hash, version, lines: lineCount(document) });
+    this.known.set(String(id), { ...entry, path: wanted });
     // Written all the same: --renew goes by the version in the file.
     if (isSame) { this.same += 1; return 'same'; }
     if (before) { this.updated += 1; return 'updated'; }
     this.written += 1;
     return 'written';
+  }
+
+  async #entry(path, document) {
+    return { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document), chords: chordCount(document) };
+  }
+
+  /**
+   * A browser remembers what it saved, and the folder may hold more: put there
+   * by the command, or by another browser. The files in the way are looked at
+   * before one is written: the song itself, or another one whose name it has.
+   */
+  async meet(id, document, folder, name) {
+    const base = [...folder.split('/').filter(Boolean), name].map(fileName).join('/'), extension = document.format === 'TopPresenter Bible' ? '.tpbible' : '.tpsong';
+    // Taken out of the folder since: it is written again.
+    const own = this.known.get(String(id));
+    if (this.isRemembered && own && this.disk.text && await this.disk.text(own.path) === null) { this.known.delete(String(id)); this.taken.delete(this.#key(own.path)); }
+    for (const path of this.disk.text ? [base + extension, `${base} (${id})${extension}`] : []) {
+      if (this.taken.has(this.#key(path))) continue;
+      const text = await this.disk.text(path);
+      if (text === null) continue;
+      this.taken.add(this.#key(path));
+      try {
+        const document = JSON.parse(text);
+        if (String(this.id(document)) === String(id) && !this.known.has(String(id))) this.known.set(String(id), await this.#entry(path, document));
+      } catch { /* not one of ours, and not to be written over */ }
+    }
+    return [base, extension];
   }
 
   // The usual macOS volume does not tell "Domnul" from "domnul".
