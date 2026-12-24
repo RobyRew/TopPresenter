@@ -33,7 +33,7 @@ nonisolated struct BibleContentDigest: Equatable {
                 for verse in chapter.verses {
                     add(book: book.bookNumber, chapter: chapter.chapterNumber, verse: verse.verseNumber, text: verse.text,
                         details: [BibleRichData.encode(verse.runs), BibleRichData.encode(verse.footnotes),
-                                  BibleRichData.encode(verse.crossReferences), verse.gloss])
+                                  BibleRichData.encode(verse.crossReferences)], gloss: verse.gloss)
                 }
             }
         }
@@ -50,7 +50,7 @@ nonisolated struct BibleContentDigest: Equatable {
                 add(headings: chapter.headings, book: book.bookNumber, chapter: chapter.chapterNumber)
                 for verse in chapter.verses {
                     add(book: book.bookNumber, chapter: chapter.chapterNumber, verse: verse.verseNumber, text: verse.text,
-                        details: [verse.runsJSON, verse.footnotesJSON, verse.crossRefsJSON, verse.gloss])
+                        details: [verse.runsJSON, verse.footnotesJSON, verse.crossRefsJSON], gloss: verse.gloss)
                 }
             }
         }
@@ -76,24 +76,51 @@ nonisolated struct BibleContentDigest: Equatable {
             \(books) join ZBIBLECHAPTER c on c.ZBOOK = b.Z_PK join ZBIBLEVERSE v on v.ZCHAPTER = c.Z_PK
             """, id) { row in
             add(book: Int(row.int(0)), chapter: Int(row.int(1)), verse: Int(row.int(2)), text: row.string(3),
-                details: (4...7).map { row.string($0) })
+                details: (4...6).map { row.string($0) }, gloss: row.string(7))
         }
         return true
     }
 
     // Added up, so the order rows are read in does not matter.
 
-    private mutating func add(book: Int, chapter: Int, verse: Int, text: String, details parts: [String?]) {
+    private mutating func add(book: Int, chapter: Int, verse: Int, text: String, details parts: [String?], gloss: String) {
         verses += 1
         let place = UInt64(book) << 32 | UInt64(chapter) << 16 | UInt64(verse)
         words &+= Self.mixed(Self.hash(text.utf8) ^ Self.mixed(place))
         for (index, part) in parts.enumerated() {
             guard let part, !part.isEmpty, part != "[]" else { continue }
-            // JSON made by the same encoder may still have its keys in another
-            // order: what lies between the quotation marks, in any order.
-            var sum: UInt64 = 0
-            for piece in part.utf8.split(separator: 0x22) { sum &+= Self.mixed(Self.hash(piece)) }
-            details &+= Self.mixed(sum ^ Self.mixed(place &+ UInt64(index + 1) << 56))
+            details &+= Self.mixed(Self.unordered(part) ^ Self.mixed(place &+ UInt64(index + 1) << 56))
+        }
+        if !gloss.isEmpty { details &+= Self.mixed(Self.hash(gloss.utf8) ^ Self.mixed(place &+ UInt64(4) << 56)) }
+    }
+
+    /// The same for JSON with its keys in any order: the encoder has none, and
+    /// two rows with the same notes can differ in it. Texts and numbers count
+    /// whole, everything between them mark by mark. Whole, "]," after a list in
+    /// the middle was not "]}" after one at the end, and a Bible imported a
+    /// second time was now and then another one.
+    private static func unordered(_ json: String) -> UInt64 {
+        var sum: UInt64 = 0, value = start, isInText = false, isEscaped = false
+        for byte in json.utf8 {
+            if isInText, byte != 0x22 || isEscaped {
+                isEscaped = byte == 0x5C && !isEscaped
+                value = joined(value, byte)
+            } else if byte == 0x22 || !isWord(byte) {
+                if isInText || value != start { sum &+= mixed(value) }
+                value = start
+                if byte == 0x22 { isInText.toggle() } else { sum &+= mixed(UInt64(byte)) }
+            } else {
+                value = joined(value, byte)
+            }
+        }
+        return sum &+ mixed(value)
+    }
+
+    /// Of a number, `true` or `null`.
+    private static func isWord(_ byte: UInt8) -> Bool {
+        switch byte {
+        case 0x30...0x39, 0x41...0x5A, 0x61...0x7A, 0x2B, 0x2D, 0x2E: true
+        default: false
         }
     }
 
@@ -104,11 +131,9 @@ nonisolated struct BibleContentDigest: Equatable {
         }
     }
 
-    private static func hash(_ bytes: some Sequence<UInt8>) -> UInt64 {
-        var value: UInt64 = 0xcbf2_9ce4_8422_2325
-        for byte in bytes { value = (value ^ UInt64(byte)) &* 0x0000_0100_0000_01b3 }
-        return value
-    }
+    private static let start: UInt64 = 0xcbf2_9ce4_8422_2325
+    private static func joined(_ value: UInt64, _ byte: UInt8) -> UInt64 { (value ^ UInt64(byte)) &* 0x0000_0100_0000_01b3 }
+    private static func hash(_ bytes: some Sequence<UInt8>) -> UInt64 { bytes.reduce(start, joined) }
 
     private static func mixed(_ value: UInt64) -> UInt64 {
         var z = value &+ 0x9e37_79b9_7f4a_7c15

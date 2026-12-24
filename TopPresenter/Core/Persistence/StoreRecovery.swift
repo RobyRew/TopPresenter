@@ -44,6 +44,12 @@ nonisolated enum StoreRecovery {
         case openedAfterMovingSidecars(movedTo: URL)
         /// The library is a new, empty one. The old one is at `movedTo`, untouched.
         case startedFreshAfterQuarantine(movedTo: URL, reason: String)
+        /// The one that was asked back still does not open, and is at `movedTo`
+        /// again. This is the library that was in use.
+        case returnedDidNotOpen(movedTo: URL, reason: String)
+        /// A newer TopPresenter used this library last, and this one cannot open
+        /// it. Nothing was moved; this session keeps its data in memory only.
+        case madeByNewerBuild(String)
         /// Nothing on disk worked. This session keeps its data in memory only.
         /// `movedTo`: where the library is, when it is not in its place.
         case inMemoryFallback(reason: String, movedTo: URL? = nil)
@@ -53,9 +59,9 @@ nonisolated enum StoreRecovery {
         /// Where the old files went, when anything was moved.
         var recoveredFolder: URL? {
             switch self {
-            case .opened: nil
+            case .opened, .madeByNewerBuild: nil
             case .openedAfterMovingSidecars(let url): url
-            case .startedFreshAfterQuarantine(let url, _): url
+            case .startedFreshAfterQuarantine(let url, _), .returnedDidNotOpen(let url, _): url
             case .inMemoryFallback(_, let url): url
             }
         }
@@ -65,6 +71,8 @@ nonisolated enum StoreRecovery {
             case .opened: ""
             case .openedAfterMovingSidecars: String(localized: "Biblioteca a fost reparată", comment: "Store recovery title")
             case .startedFreshAfterQuarantine: String(localized: "Biblioteca nu a putut fi deschisă", comment: "Store recovery title")
+            case .returnedDidNotOpen: String(localized: "Biblioteca nu a putut fi adusă înapoi", comment: "Store recovery title")
+            case .madeByNewerBuild: String(localized: "Biblioteca este de la o versiune mai nouă", comment: "Store recovery title")
             case .inMemoryFallback: String(localized: "Nu se poate scrie pe disc", comment: "Store recovery title")
             }
         }
@@ -84,6 +92,11 @@ nonisolated enum StoreRecovery {
                 let text = String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ Import / Export.",
                                   comment: "Store recovery message")
                 return reason.isEmpty ? text : "\(text)\n\n\(reason)"
+            case .returnedDidNotOpen(_, let reason):
+                let text = String(localized: "Tot nu se deschide și este păstrată mai departe. TopPresenter folosește biblioteca de până acum.", comment: "Store recovery message")
+                return reason.isEmpty ? text : "\(text)\n\n\(reason)"
+            case .madeByNewerBuild(let build):
+                return String(localized: "A fost folosită ultima dată cu TopPresenter build \(build), iar versiunea aceasta nu o poate deschide. A rămas neatinsă la locul ei. Instalează din nou versiunea mai nouă; până atunci NIMIC din ce faci nu se salvează.", comment: "Store recovery message")
             case .inMemoryFallback(let reason, _):
                 return String(localized: "Biblioteca nu poate fi citită sau scrisă (\(reason)). TopPresenter funcționează, dar NIMIC din ce faci acum nu se salvează. Verifică spațiul liber pe disc și repornește.",
                               comment: "Store recovery message")
@@ -102,18 +115,27 @@ nonisolated enum StoreRecovery {
     ///   in the recovery FOLDER NAME. Deliberately not localized: the folder
     ///   outlives the session, and an operator reading it over the phone needs
     ///   it spellable.
+    /// - Parameter isGoingBack: to the library in use until now, after another
+    ///   one did not open and was put aside again.
     /// - Parameter make: opens a store; a test stands in for a full disk here.
     static func open(
         schema: Schema, configuration: ModelConfiguration, label: String,
+        build: String = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0",
+        isGoingBack: Bool = false,
         make: (Schema, ModelConfiguration) throws -> ModelContainer = { try ModelContainer(for: $0, configurations: [$1]) }
     ) -> Outcome {
         let storeURL = configuration.url
-        if !configuration.isStoredInMemoryOnly { applyRequestedReturn(to: storeURL, label: label) }
+        let replaced = configuration.isStoredInMemoryOnly ? nil : applyRequestedReturn(to: storeURL, label: label)
         let wasThere = FileManager.default.fileExists(atPath: storeURL.path)
+        let lastOpened = date(of: marker(of: storeURL), .modificationDate)
 
         var reason = ""
         func attempt() -> ModelContainer? {
-            do { return try make(schema, configuration) } catch {
+            do {
+                let container = try make(schema, configuration)
+                if !configuration.isStoredInMemoryOnly { try? build.write(to: marker(of: storeURL), atomically: true, encoding: .utf8) }
+                return container
+            } catch {
                 if reason.isEmpty { reason = describe(error) }
                 return nil
             }
@@ -122,8 +144,11 @@ nonisolated enum StoreRecovery {
         // 1
         if let container = attempt() {
             // New, beside a library that was put aside: say so, whatever
-            // happened in between.
-            if !wasThere, !configuration.isStoredInMemoryOnly, let folder = putAside(beside: storeURL, label: label).first {
+            // happened in between. Put aside after this library was last opened
+            // by a build that leaves a mark, it was an older one that did it,
+            // and that one told nobody.
+            if !configuration.isStoredInMemoryOnly, replaced == nil, !isGoingBack, let folder = putAside(beside: storeURL, label: label).first,
+               !wasThere || lastOpened.flatMap({ last in date(of: folder, .creationDate).map { $0 > last } }) ?? false {
                 return Outcome(container: container, result: .startedFreshAfterQuarantine(movedTo: folder, reason: ""))
             }
             return Outcome(container: container, result: .opened)
@@ -133,12 +158,30 @@ nonisolated enum StoreRecovery {
         Thread.sleep(forTimeInterval: 0.5)
         if let container = attempt() { return Outcome(container: container, result: .opened) }
 
+        // Damaged it is not: a later build changed its schema. Put aside, an
+        // empty library took its place, and the later build then opened that
+        // one without a word.
+        if let theirs = try? String(contentsOf: marker(of: storeURL), encoding: .utf8), wasThere,
+           theirs.compare(build, options: .numeric) == .orderedDescending,
+           let container = try? ModelContainer(for: schema, configurations: [ModelConfiguration(schema: schema, isStoredInMemoryOnly: true)]) {
+            return Outcome(container: container, result: .madeByNewerBuild(theirs))
+        }
+
         // 2
         if let folder = moveSidecars(of: storeURL, label: label) {
             if let container = attempt() { return Outcome(container: container, result: .openedAfterMovingSidecars(movedTo: folder)) }
             // They were not the problem, and the log holds the newest commits:
             // back beside the store, before anything else happens to it.
             _ = bringBack(from: folder, to: storeURL, over: sidecars(of: storeURL))
+        }
+
+        // Asked back, and not to be opened: the library it changed places with
+        // is the one to go on with. That one lay in its folder, and the app
+        // started with nothing.
+        if let replaced, let folder = quarantine(storeURL, label: label), bringBack(from: replaced, to: storeURL) {
+            let previous = open(schema: schema, configuration: configuration, label: label, build: build, isGoingBack: true, make: make)
+            return previous.result == .opened
+                ? Outcome(container: previous.container, result: .returnedDidNotOpen(movedTo: folder, reason: reason)) : previous
         }
 
         // 3
@@ -158,6 +201,13 @@ nonisolated enum StoreRecovery {
 
         // The schema itself is unusable: a programming error, not a disk one.
         fatalError("The \(label) schema cannot be instantiated even in memory: \(reason)")
+    }
+
+    /// Beside the store: the build that opened it last.
+    static func marker(of storeURL: URL) -> URL { storeURL.appendingPathExtension("build") }
+
+    private static func date(of file: URL, _ which: FileAttributeKey) -> Date? {
+        (try? FileManager.default.attributesOfItem(atPath: file.path))?[which] as? Date
     }
 
     /// The system's sentence, without the dictionaries behind it.
@@ -188,14 +238,17 @@ nonisolated enum StoreRecovery {
 
     static func cancelReturn(label: String) { UserDefaults.standard.removeObject(forKey: requestKey(label)) }
 
-    private static func applyRequestedReturn(to storeURL: URL, label: String) {
-        guard let name = requestedReturn(label: label) else { return }
+    /// Where the library that was in use is now, when they changed places.
+    private static func applyRequestedReturn(to storeURL: URL, label: String) -> URL? {
+        guard let name = requestedReturn(label: label) else { return nil }
         // Once: a library that does not open must not be tried at every launch.
         cancelReturn(label: label)
-        guard let folder = putAside(beside: storeURL, label: label).first(where: { $0.lastPathComponent == name }) else { return }
+        guard let folder = putAside(beside: storeURL, label: label).first(where: { $0.lastPathComponent == name }) else { return nil }
         let current = quarantine(storeURL, label: label)
-        guard !FileManager.default.fileExists(atPath: storeURL.path) else { return }
-        if !bringBack(from: folder, to: storeURL), let current { _ = bringBack(from: current, to: storeURL) }
+        guard !FileManager.default.fileExists(atPath: storeURL.path) else { return nil }
+        if bringBack(from: folder, to: storeURL) { return current }
+        if let current { _ = bringBack(from: current, to: storeURL) }
+        return nil
     }
 
     // MARK: Moving

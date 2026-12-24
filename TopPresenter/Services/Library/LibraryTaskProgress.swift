@@ -66,11 +66,15 @@ final class LibraryTaskProgress {
     private var itemDurations: [TimeInterval] = []
 
     var isCancelled = false
+    /// False for a job that is one step from beginning to end: its Stop button
+    /// greyed out as if it had been heard, and nothing stopped.
+    private(set) var canStop = true
 
     // MARK: - Driving it
 
-    func begin(_ kind: Kind, total: Int) {
+    func begin(_ kind: Kind, total: Int, canStop: Bool = true) {
         self.kind = kind
+        self.canStop = canStop
         self.total = total
         completed = 0
         currentItem = ""
@@ -159,14 +163,6 @@ final class LibraryTaskProgress {
         let mean = itemDurations.reduce(0, +) / Double(itemDurations.count)
         let remaining = Double(total - completed) - (itemFraction >= 0 ? itemFraction : 0)
         return max(mean * remaining, 0)
-    }
-
-    /// An estimate BEFORE anything starts, from the bytes about to be read.
-    /// Rough on purpose, and labelled as rough where it is shown.
-    static func estimate(forBytes bytes: Int) -> TimeInterval {
-        // ~8 MB/s end to end for a Bible on a warm store: parse, insert,
-        // chunked saves. Measured on this project's own library, not guessed.
-        Double(bytes) / (8 * 1024 * 1024)
     }
 
     // MARK: - Formatting

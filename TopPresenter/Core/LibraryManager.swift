@@ -74,40 +74,42 @@ final class LibraryManager {
         isAutoFillActive = false
     }
 
-    /// Forget whatever song is open, including anything the editor is holding.
+    /// Forget whatever song is open. Not the editor: a song that is open in one
+    /// is never deleted, and a new song in it is not the selected one. Closing
+    /// it here threw away what was typed when another window deleted the song
+    /// selected in this one.
     func clearSongSelection() {
-        songToEdit = nil
-        songEditIsNew = false
-        songEditVersionID = nil
-        songEditSectionKey = nil
         selectedSongVersion = nil
         selectedSong = nil
-        selectedSongCollection = nil
     }
 
     // MARK: - Song State
-    var selectedSongCollection: SongCollection?
     var selectedSong: Song?
     var selectedSongVersion: SongVersion?
     /// The song-LIBRARY browser's live filter text (global search lives in ⌘K).
-    /// Shared so clickable chips in the detail can search by tag/source.
+    /// Shared so that a click on the author in the detail searches for it.
     var songLibraryQuery: String = ""
+    /// The list shows only songs that have this.
+    var songTrait: SongTrait?
 
-    /// When set, the Songs view presents the visual song editor for this song.
-    var songToEdit: Song?
-    /// When opening the editor from a specific slide, open this version and focus this section.
-    var songEditVersionID: UUID?
-    var songEditSectionKey: String?
-    /// The song in `songToEdit` was created by „Cântec nou" and has never been
-    /// saved by hand. Cancelling the editor DELETES it — reverting an empty song
-    /// to its empty snapshot would leave a blank row in the library, which is
-    /// how a cancelled creation silently becomes a permanent untitled song.
-    var songEditIsNew = false
+    /// Lists the songs that have something in common with the selected one. As
+    /// words to search for, a theme or a songbook found nothing: the words of
+    /// a song are its lyrics, titles and authors.
+    func listSongs(with trait: SongTrait) {
+        songLibraryQuery = ""
+        songTrait = trait
+    }
+
+    /// When set, the Songs view presents the song editor.
+    var songEditor: SongEditRequest?
 
     // Selected slide (version-aware; drives the sidebar preview + projection from the filmstrip).
-    var songSlideText: String = ""
-    var songSlideLabel: String = ""
-    var songSlideIndex: Int = 0
+    /// nil: none, which is not the same as one without words.
+    private(set) var selectedSongSlide: SongSlide?
+
+    /// The custom slide being edited, by id: a position goes stale when one is
+    /// deleted or added.
+    var selectedSlideID: UUID?
 
     // MARK: - Media State
     /// The media item highlighted in the Media view — drives the tab title and
@@ -141,7 +143,8 @@ final class LibraryManager {
         let wantBook = selectedBook?.bookNumber
         let wantCanon = selectedBook?.canonicalNumber
         let wantChapter = selectedChapter?.chapterNumber
-        let wantVerses = selectedVerses.map { $0.verseNumber }
+        // What one translation prints as 16 and 17 is "16-17" in another.
+        let wantVerses = VerseNumbers(selectedVerses.map(\.numbers))
 
         selectedBibleModule = module
         isAutoFillActive = false
@@ -154,8 +157,7 @@ final class LibraryManager {
         // The same BOOK, identified by name (see BibleBook.canonicalNumber);
         // the raw number only when the book cannot be identified. Else the
         // first book.
-        let match = wantCanon.map { canon in books.first { $0.canonicalNumber == canon } }
-            ?? books.first { $0.bookNumber == wantBook }
+        let match = module.book(canon: wantCanon, number: wantBook)
         let book = match ?? books[0]
         let keptBook = match != nil
         selectedBook = book
@@ -171,13 +173,23 @@ final class LibraryManager {
         selectedChapter = chapter
 
         let verses = chapter.sortedVerses
-        if keptChapter, !wantVerses.isEmpty {
-            let kept = verses.filter { wantVerses.contains($0.verseNumber) }
+        if keptChapter, let wantVerses {
+            let kept = verses.filter(wantVerses.includes)
             selectedVerses = kept.isEmpty ? Array(verses.prefix(1)) : kept
         } else {
             // Different book/chapter → land on the first available verse.
             selectedVerses = Array(verses.prefix(1))
         }
+    }
+
+    /// The translation that was open last, whatever the window starts with:
+    /// ⌘K found no passage in a window that had not shown the Bible yet.
+    func openRememberedTranslation(in context: ModelContext, defaults: UserDefaults = .standard) {
+        guard selectedBibleModule == nil, defaults.object(forKey: "rememberLastModule") as? Bool ?? true,
+              let name = defaults.string(forKey: "defaultBibleModuleName"), !name.isEmpty else { return }
+        var remembered = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.name == name })
+        remembered.fetchLimit = 1
+        if let module = (try? context.fetch(remembered))?.first { selectModule(module) }
     }
 
     func selectBook(_ book: BibleBook) {
@@ -203,6 +215,39 @@ final class LibraryManager {
         }
         // Keep sorted by verse number
         selectedVerses.sort { $0.verseNumber < $1.verseNumber }
+        verseAnchor = verse.id
+    }
+
+    /// Where ⇧ extends the selection from: the verse last chosen on its own.
+    /// One that is no longer selected does not count (`anchorIndex`).
+    private var verseAnchor: UUID?
+
+    private func anchorIndex(in verses: [BibleVerse]) -> Int? {
+        let anchor = selectedVerses.first { $0.id == verseAnchor } ?? selectedVerses.first
+        return verses.firstIndex { $0.id == anchor?.id }
+    }
+
+    /// ⇧-click: everything from there to this verse.
+    func extendVerseSelection(to verse: BibleVerse) {
+        let verses = cachedSortedVerses
+        guard let to = verses.firstIndex(where: { $0.id == verse.id }), let from = anchorIndex(in: verses) else { return selectVerse(verse) }
+        isAutoFillActive = false
+        autoFillPageStarts.removeAll()
+        verseAnchor = verses[from].id
+        selectedVerses = Array(verses[min(from, to)...max(from, to)])
+    }
+
+    /// ↑ and ↓, with ⇧ moving the end that is not the anchor. The verse that
+    /// was moved to.
+    func moveVerseSelection(_ delta: Int, extending: Bool) -> BibleVerse? {
+        let verses = cachedSortedVerses
+        guard !verses.isEmpty else { return nil }
+        let last = verses.firstIndex { $0.id == selectedVerses.last?.id }
+        let isUpwards = extending && last != nil && anchorIndex(in: verses) == last
+        let end = isUpwards ? verses.firstIndex { $0.id == selectedVerses.first?.id } : last
+        let verse = verses[min(max((end ?? -1) + delta, 0), verses.count - 1)]
+        if extending { extendVerseSelection(to: verse) } else { selectVerse(verse) }
+        return verse
     }
 
     /// A selection made by hand ends the run of auto-fill pages: the page
@@ -212,6 +257,7 @@ final class LibraryManager {
         isAutoFillActive = false
         autoFillPageStarts.removeAll()
         selectedVerses = [verse]
+        verseAnchor = verse.id
     }
 
     func clearVerseSelection() {
@@ -380,182 +426,52 @@ final class LibraryManager {
         }
     }
 
-    /// Automatically selects as many consecutive verses as can fit on the
-    /// presentation screen, starting from the first currently selected verse
-    /// (or verse 1 if none selected).
-    func autoFillVerses(
-        fontSize: Double,
-        fontName: String,
-        lineSpacing: Double,
-        padding: Double,
-        screenSize: CGSize,
-        layout: String = "inline",
-        showPrefix: Bool = false
-    ) {
-        guard selectedChapter != nil else { return }
-        let sorted = cachedSortedVerses
-        guard !sorted.isEmpty else { return }
-
-        // Determine start index
-        let startIndex: Int
-        if let first = selectedVerses.first,
-           let idx = sorted.firstIndex(where: { $0.id == first.id }) {
-            startIndex = idx
-        } else {
-            startIndex = 0
-        }
-
-        let count = Self.versesCountThatFits(
-            sorted: sorted,
-            startIndex: startIndex,
-            fontSize: fontSize,
-            fontName: fontName,
-            lineSpacing: lineSpacing,
-            padding: padding,
-            screenSize: screenSize,
-            layout: layout,
-            showPrefix: showPrefix
-        )
-
-        let endIndex = min(startIndex + max(count, 1), sorted.count)
-        selectedVerses = Array(sorted[startIndex..<endIndex])
+    /// Selects as many verses as go into the box, from the first one selected.
+    func autoFillVerses(in box: VerseBoxMeasure) {
+        let verses = cachedSortedVerses
+        guard selectedChapter != nil, !verses.isEmpty else { return }
+        let start = firstSelectedIndex(in: verses)
+        selectedVerses = Array(verses[start..<min(start + max(versesThatFit(box), 1), verses.count)])
         isAutoFillActive = true
     }
 
-    /// How many verses fit on screen starting from the first selected verse.
-    /// Returns 0 if nothing is selected.
-    func versesCountThatFits(
-        fontSize: Double,
-        fontName: String,
-        lineSpacing: Double,
-        padding: Double,
-        screenSize: CGSize,
-        layout: String = "inline",
-        showPrefix: Bool = false
-    ) -> Int {
-        guard let chapter = selectedChapter else { return 0 }
-        let sorted = cachedSortedVerses
-        guard !sorted.isEmpty else { return 0 }
-
-        let startIndex: Int
-        if let first = selectedVerses.first,
-           let idx = sorted.firstIndex(where: { $0.id == first.id }) {
-            startIndex = idx
-        } else {
-            startIndex = 0
+    /// How many verses go into the box, from the first one selected.
+    func versesThatFit(_ box: VerseBoxMeasure) -> Int {
+        let verses = cachedSortedVerses
+        guard let chapter = selectedChapter, !verses.isEmpty else { return 0 }
+        let start = firstSelectedIndex(in: verses)
+        // Asked several times while the panel is drawn, and each answer sets
+        // the text once per verse.
+        let key = FitKey(chapter: chapter.id, start: start, count: verses.count, box: box)
+        if let fitCache, fitCache.key == key { return fitCache.value }
+        var words = BiblePassage.Words(verses: [], reference: "")
+        var fitting = 0
+        for verse in verses[start...] {
+            words.verses.append(.init(number: verse.numberLabel, text: verse.text))
+            guard box.fits(words) else { break }
+            fitting = words.verses.count
         }
+        fitCache = (key, fitting)
+        return fitting
+    }
 
-        // The preview panel reads this up to four times per render, and each
-        // answer lays out the verse text once per candidate verse — quadratic in
-        // the passage. Remember the last answer for the same inputs.
-        let key = FitKey(chapter: chapter.id, start: startIndex, verseCount: sorted.count,
-                         fontSize: fontSize, fontName: fontName, lineSpacing: lineSpacing,
-                         padding: padding, width: screenSize.width, height: screenSize.height,
-                         layout: layout, showPrefix: showPrefix)
-        if let cached = fitCache, cached.key == key { return cached.value }
-        let value = Self.versesCountThatFits(
-            sorted: sorted,
-            startIndex: startIndex,
-            fontSize: fontSize,
-            fontName: fontName,
-            lineSpacing: lineSpacing,
-            padding: padding,
-            screenSize: screenSize,
-            layout: layout,
-            showPrefix: showPrefix
-        )
-        fitCache = (key, value)
-        return value
+    private func firstSelectedIndex(in verses: [BibleVerse]) -> Int {
+        selectedVerses.first.flatMap { first in verses.firstIndex { $0.id == first.id } } ?? 0
     }
 
     private struct FitKey: Hashable {
         let chapter: UUID
-        let start: Int
-        let verseCount: Int
-        let fontSize: Double
-        let fontName: String
-        let lineSpacing: Double
-        let padding: Double
-        let width: Double
-        let height: Double
-        let layout: String
-        let showPrefix: Bool
+        let start: Int, count: Int
+        let box: VerseBoxMeasure
     }
     @ObservationIgnored private var fitCache: (key: FitKey, value: Int)?
 
-    /// Pure calculation: how many consecutive verses from `startIndex` fit on screen.
-    private static func versesCountThatFits(
-        sorted: [BibleVerse],
-        startIndex: Int,
-        fontSize: Double,
-        fontName: String,
-        lineSpacing: Double,
-        padding: Double,
-        screenSize: CGSize,
-        layout: String,
-        showPrefix: Bool
-    ) -> Int {
-        // Resolve the NSFont
-        let nsFont: NSFont
-        if fontName == "System" || fontName.isEmpty {
-            nsFont = NSFont.systemFont(ofSize: fontSize)
-        } else {
-            nsFont = NSFont(name: fontName, size: fontSize) ?? NSFont.systemFont(ofSize: fontSize)
-        }
-
-        // `screenSize` is the point size of the FIXED verse text box — the reference,
-        // translation, and subtitle live in their own boxes and need no reserve here.
-        // Match the output layout: .padding(.horizontal, padding) inside the box,
-        // .lineSpacing(lineSpacing * fontSize * 0.1).
-        let availableWidth = max(screenSize.width - padding * 2, 50)
-        let availableHeight = max(screenSize.height * 0.98, 50)
-
-        // Build paragraph style matching SwiftUI's .lineSpacing() modifier
-        // SwiftUI .lineSpacing adds EXTRA spacing between lines (not a multiplier)
-        let extraLineSpacing = lineSpacing * fontSize * 0.1
-        let paragraphStyle = NSMutableParagraphStyle()
-        paragraphStyle.lineSpacing = extraLineSpacing
-        paragraphStyle.alignment = .center
-
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: nsFont,
-            .paragraphStyle: paragraphStyle
-        ]
-
-        // For "newLine" layout, verses are separated by \n which creates a full line break.
-        // For "inline", verses are separated by " " (space).
-        let separator = layout == "newLine" ? "\n" : " "
-
-        // Greedily add whole verses while they fit
-        var fittingCount = 0
-        for i in startIndex..<sorted.count {
-            let candidateVerses = Array(sorted[startIndex...i])
-            let text = candidateVerses.map { v in
-                showPrefix ? "(\(v.numberLabel)) \(v.text)" : v.text
-            }.joined(separator: separator)
-
-            let boundingRect = (text as NSString).boundingRect(
-                with: CGSize(width: availableWidth, height: .greatestFiniteMagnitude),
-                options: [.usesLineFragmentOrigin, .usesFontLeading],
-                attributes: attributes
-            )
-
-            // Add a small safety margin (5%) to account for SwiftUI vs NSString rendering differences
-            let measuredHeight = boundingRect.height * 1.05
-
-            if measuredHeight > availableHeight {
-                break // This verse doesn't fit — stop before adding it
-            }
-            fittingCount = candidateVerses.count
-        }
-
-        return fittingCount
-    }
-
     // MARK: - Song Navigation
-    func selectCollection(_ collection: SongCollection) {
-        selectedSongCollection = collection
-        selectedSong = nil
+    /// Open the editor on a song: on its original arrangement and first
+    /// section, unless others are named.
+    func editSong(_ song: Song, version: SongVersion? = nil, section: String? = nil) {
+        guard !SongEditing.refusesChange(of: song.id) else { return }
+        songEditor = SongEditRequest(song: song.id, version: version?.id, section: section)
     }
 
     /// Bumped by `openSong`: the Songs list scrolls to the selection on every
@@ -573,14 +489,19 @@ final class LibraryManager {
     /// Goes up when the open song was written behind this window. SwiftUI is
     /// not told of that, so what shows the song is made again.
     private(set) var songRevision = 0
+    /// The date of the open song when this window last read it. The windows
+    /// share the song object: read again for the first of them, it has the new
+    /// date already when the next one compares.
+    @ObservationIgnored private var songReadDate: Date?
 
     /// After a change of the library: the open song as it is now.
     func rereadSelectedSong() {
-        guard songToEdit == nil, let song = selectedSong else { return }
-        let shown = selectedSongVersion?.id, before = song.modifiedDate
+        guard let song = selectedSong else { return }
+        let shown = selectedSongVersion?.id, before = songReadDate
         guard song.modelContext?.currentSong(song.id) != nil else { return clearSongSelection() }
         let version = song.versions.first { $0.id == shown }
         guard version == nil || song.modifiedDate != before else { return }
+        songReadDate = song.modifiedDate
         selectedSongVersion = version ?? song.activeVersion
         songRevision &+= 1
     }
@@ -588,23 +509,49 @@ final class LibraryManager {
     func selectSong(_ song: Song) {
         song.modelContext?.currentSong(song.id)
         selectedSong = song
+        songReadDate = song.modifiedDate
         selectedSongVersion = song.activeVersion
-        songSlideText = ""
-        songSlideLabel = ""
-        songSlideIndex = 0
+        selectedSongSlide = nil
     }
 
     func selectSongVersion(_ version: SongVersion) {
         selectedSongVersion = version
-        songSlideText = ""
-        songSlideLabel = ""
+        selectedSongSlide = nil
+    }
+
+    /// The song to take again after an import wrote over it, and which of its
+    /// arrangements was open.
+    @ObservationIgnored private var songBeingReplaced: (song: UUID, version: UUID?)?
+
+    /// An import is about to write over these songs: the rows of the open one
+    /// are let go of until that is done.
+    func songsWillBeReplaced(_ songs: Set<UUID>) {
+        guard let song = selectedSong, songs.contains(song.id) else { return }
+        songBeingReplaced = (song.id, selectedSongVersion?.id)
+        clearSongSelection()
+    }
+
+    /// The same song, arrangement and slide as before. Selected anew it was back
+    /// on its first slide, and → put the second one on the projector.
+    func songsWereReplaced(in context: ModelContext) {
+        guard let kept = songBeingReplaced else { return }
+        songBeingReplaced = nil
+        guard selectedSong == nil, let song = context.currentSong(kept.song) else { return }
+        selectedSong = song
+        songReadDate = song.modifiedDate
+        selectedSongVersion = song.versions.first { $0.id == kept.version } ?? song.activeVersion
+        selectedSongSlide?.place.forgetPart()
+        songRevision &+= 1
     }
 
     /// Select a built slide (from the filmstrip) for preview/projection.
-    func selectSongSlide(text: String, label: String, index: Int, count: Int) {
-        songSlideText = text
-        songSlideLabel = label
-        songSlideIndex = index
+    func select(_ slide: SongSlide?) { selectedSongSlide = slide }
+
+    /// Which of `slides` is the selected one; nil without slides, the first
+    /// with nothing selected.
+    func songSlidePosition(in slides: [SongSlide]) -> Int? {
+        guard let selectedSongSlide else { return slides.isEmpty ? nil : 0 }
+        return slides.place(of: selectedSongSlide)
     }
 
     // MARK: - Private Helpers

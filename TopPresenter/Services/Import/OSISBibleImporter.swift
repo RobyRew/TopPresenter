@@ -135,7 +135,8 @@ nonisolated private final class OSISReader: BibleXMLReader {
             builder?.poetry(indent: nil)
             return .none
         case "lb", "lg", "item", "list", "row", "cell", "milestone", "closer", "salute", "signed": lineBreak(); return .none
-        case "figure", "index", "rdggroup" where note == nil: return .drop
+        case "figure", "index": return .drop
+        case "rdggroup" where note == nil: return .drop
         default: return .none
         }
     }

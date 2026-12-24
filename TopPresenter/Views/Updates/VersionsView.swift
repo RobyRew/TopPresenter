@@ -105,29 +105,27 @@ struct VersionsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack {
-                Label(String(localized: "Toate versiunile", comment: "Versions title"), systemImage: "shippingbox")
-                    .font(.headline)
-                Spacer()
-                Button(String(localized: "Închide", comment: "Close")) { dismiss() }
+        NavigationStack {
+            Group {
+                if loading {
+                    ProgressView()
+                } else if let error {
+                    ContentUnavailableView(String(localized: "Nu s-au putut încărca versiunile", comment: "Error"),
+                                           systemImage: "wifi.exclamationmark", description: Text(error))
+                } else if items.isEmpty {
+                    ContentUnavailableView(String(localized: "Nicio versiune publicată încă", comment: "Empty"), systemImage: "shippingbox",
+                                           description: Text(String(localized: "Apare aici după prima lansare cu actualizări.", comment: "Empty detail")))
+                } else {
+                    List(items) { row($0) }
+                }
             }
-            .padding(12)
-            Divider()
-
-            if loading {
-                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else if let error {
-                ContentUnavailableView(String(localized: "Nu s-au putut încărca versiunile", comment: "Error"),
-                                       systemImage: "wifi.exclamationmark", description: Text(error))
-            } else if items.isEmpty {
-                ContentUnavailableView(String(localized: "Nicio versiune publicată încă", comment: "Empty"),
-                                       systemImage: "shippingbox",
-                                       description: Text(String(localized: "Apare aici după prima lansare cu actualizări.", comment: "Empty detail")))
-            } else {
-                List(items) { row($0) }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .navigationTitle(String(localized: "Toate versiunile", comment: "Versions title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close", comment: "Button")) { dismiss() } }
             }
         }
+        .frame(width: 580, height: 540)
         .task { await load() }
     }
 
@@ -140,14 +138,14 @@ struct VersionsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(display).fontWeight(.semibold)
-                    if !item.channel.isEmpty { tag(item.channel.uppercased(), .orange) }
-                    if isCurrent { tag(String(localized: "curent", comment: "Current version tag"), .green) }
+                    if !item.channel.isEmpty { Badge(item.channel, tint: .orange) }
+                    if isCurrent { Badge(String(localized: "curent", comment: "Current version tag"), tint: .green) }
                 }
                 if !item.notes.isEmpty {
                     Text(stripHTML(item.notes)).font(.caption).foregroundStyle(.secondary).lineLimit(3)
                 }
                 if !item.pubDate.isEmpty {
-                    Text(item.pubDate).font(.caption2).foregroundStyle(.tertiary)
+                    Text(item.pubDate).font(.caption).foregroundStyle(.tertiary)
                 }
             }
             Spacer()
@@ -175,12 +173,6 @@ struct VersionsView: View {
             }
         }
         .padding(.vertical, 3)
-    }
-
-    private func tag(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.system(size: 9, weight: .semibold))
-            .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(color.opacity(0.2), in: Capsule()).foregroundStyle(color)
     }
 
     private func load() async {

@@ -33,43 +33,48 @@ enum MediaPresenter {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
 
-        // Another file starts at 100%, centred: the zoom and pan set for the
-        // previous photo carried over (and survived relaunch). Re-presenting
-        // the same file keeps its framing.
-        if kind != .audio, pm.liveContent.mediaURL != url { pm.resetMediaFraming() }
-
         switch kind {
         case .image:
-            pm.showMedia(kind: "image", url: url)
+            guard pm.showMedia(.image, url: url) else { return false }
         case .video:
             video.loadVideo(url: url)
             video.isLooping = pm.videoLoopsByDefault
             video.play()
-            pm.showMedia(kind: "video", url: url)
+            pm.showMedia(.video, url: url)
         case .audio:
             guard audio.loadAudio(url: url) else { return false }
             audio.play()
         case .document:
-            pm.showDocument(url: url, page: page)
+            guard pm.showDocument(url: url, page: page) else { return false }
         }
         backfillDurationIfNeeded(item, url: url)
+        if kind != .audio, !pm.showsLiveMedia { reportNoBox(pm) }
         return true
     }
 
-    /// The alert for a file that could not be presented.
-    static func reportUnavailable(_ item: MediaItem, in appState: AppState) {
-        appState.showError(
-            String(localized: "Media file not available", comment: "Alert title"),
-            message: String(localized: "“\(item.name)” could not be opened. The file may have been moved or deleted.",
-                            comment: "Alert message"))
+    /// They are drawn in their box and nowhere else. Older versions filled the
+    /// screen when it was hidden or gone.
+    private static func reportNoBox(_ pm: PresentationManager) {
+        AppNotices.shared.failed(
+            String(localized: "The layout for media has nowhere to show this", comment: "Notice"),
+            String(localized: "Its “Media (live)” box is hidden or was removed, so only the background is on the output.", comment: "Notice"),
+            action: .init(title: String(localized: "Show the Box", comment: "Notice button — the box media are drawn in")) { [weak pm] in pm?.showLiveMediaBox() })
     }
 
-    /// Use an image (or GIF/video) as the global output background.
+    static func reportUnavailable(_ item: MediaItem) { reportUnavailable(item.name) }
+
+    static func reportUnavailable(_ name: String) {
+        AppNotices.shared.failed(
+            String(localized: "Media file not available", comment: "Alert title"),
+            String(localized: "“\(name)” could not be opened. The file may have been moved or deleted.", comment: "Alert message"))
+    }
+
+    /// The background all presenters share.
     static func setAsBackground(_ item: MediaItem, pm: PresentationManager) {
-        guard let url = item.resolvedURL else { return }
+        guard let url = item.resolvedURL else { return reportUnavailable(item) }
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        pm.setBackgroundMedia(from: url)
+        if !pm.setBackgroundMedia(from: url) { reportUnavailable(item) }
     }
 
     /// Lazily fill `durationSeconds` for video/audio imported before the field

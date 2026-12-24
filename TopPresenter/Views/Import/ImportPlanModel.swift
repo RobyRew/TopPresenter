@@ -2,28 +2,27 @@
 //  ImportPlanModel.swift
 //  TopPresenter
 //
-//  Everything the import sheet knows, with no view attached — so the rules
-//  about what gets selected, what counts as a duplicate and when the advanced
-//  mode is warranted can be tested without driving a UI.
+//  Everything the import sheet knows, with no view attached: what gets
+//  selected and what counts as a duplicate is tested without driving a UI.
 //
 
 import Foundation
-import SwiftData
 
-@MainActor
 @Observable
 final class ImportPlanModel {
 
-    // MARK: - Rows
+    // MARK: Rows
 
-    struct Row: Identifiable {
+    nonisolated struct Row: Identifiable, Sendable {
         let id: UUID
         let url: URL
         let category: DroppedFileCategory
+        /// The name as the filter field looks for it.
+        let folded: String
         var isSelected = true
         var status: ImportFileStatus = .pending
         /// Set when this file duplicates an EARLIER file in the same batch.
-        /// The row says which one, because "deselected, no reason given" is
+        /// The row says which one: "deselected, no reason given" is
         /// indistinguishable from a bug.
         var duplicateOf: String?
 
@@ -31,171 +30,145 @@ final class ImportPlanModel {
         var fileName: String { url.lastPathComponent }
     }
 
-    struct Unsupported: Identifiable {
+    nonisolated struct Unsupported: Identifiable, Sendable {
         let id = UUID()
         let url: URL
         let reason: String
         var fileName: String { url.lastPathComponent }
     }
 
-    enum Mode: String, CaseIterable, Identifiable {
-        case simple, advanced
-        var id: String { rawValue }
-        var displayName: String {
-            switch self {
-            case .simple: return String(localized: "Simple", comment: "Import mode")
-            case .advanced: return String(localized: "Advanced", comment: "Import mode")
-            }
-        }
-    }
-
     enum Stage: Equatable {
         case empty, scanning, planning, running, finished
     }
 
-    // MARK: - State
+    /// The list as the table shows it: positions in `rows` and `unsupported`,
+    /// under the kind they belong to.
+    enum Line {
+        case kind(ImportKind), file(Int)
+        case notRecognised, unsupported(Int)
+    }
 
-    var rows: [Row] = []
-    var unsupported: [Unsupported] = []
-    var truncations: [ImportScanner.Truncation] = []
+    /// One kind in the plan.
+    struct Share: Identifiable, Equatable {
+        let kind: ImportKind
+        var total = 0
+        var selected = 0
+        var id: ImportKind { kind }
+    }
+
+    // MARK: State
+
+    private(set) var stage: Stage = .empty
+    private(set) var rows: [Row] = []
+    private(set) var unsupported: [Unsupported] = []
+    private(set) var truncations: [ImportScanner.Truncation] = []
+    /// Files found by the scan that is going on.
+    private(set) var found = 0
+    /// Kept beside the rows and not counted off them: the sheet is drawn again
+    /// for every file that was imported, and there can be 28 000.
+    private(set) var shares: [Share] = []
+    private(set) var lines: [Line] = []
+    /// Moves when `lines` does.
+    private(set) var linesSerial = 0
+
     var policies: [ImportKind: DuplicatePolicy] = [:]
     var songCollectionName = String(localized: "Imported Songs", comment: "Default song collection")
-    var stage: Stage = .empty
-    var summary: ImportCoordinator.Summary?
-    var filterText = ""
-    /// nil until the operator overrides it; `mode` falls back to `autoMode`.
-    var modeOverride: Mode?
+    var filterText = "" { didSet { if filterText != oldValue { arrange() } } }
+    /// After the import: only the files that did not get in.
+    var showsOnlyMissed = false { didSet { if showsOnlyMissed != oldValue { arrange() } } }
+    private(set) var missed = 0
+    private(set) var summary: ImportCoordinator.Summary?
     /// Preselect a kind when the sheet is opened from a specific library.
     var preselectedKinds: Set<ImportKind> = []
 
     /// What the operator actually chose — the folder, not the files inside it.
     ///
-    /// Kept because access is granted for THESE urls, not for the ones the walk
-    /// discovers underneath them. The scan holds them itself; the import is
-    /// handed them so it can hold them too, since it outlives this model.
+    /// Access is granted for THESE urls, not for the ones the walk discovers
+    /// underneath them. The scan holds them itself; the import is handed them
+    /// so it can hold them too, since it outlives this model.
     private(set) var roots: [URL] = []
 
-    var mode: Mode { modeOverride ?? autoMode }
-
-    /// Advanced pays for itself only when there is something to decide: several
-    /// kinds at once, a lot of files, duplicates to look at, or files that were
-    /// not recognised. A three-photo drop should not open a control panel.
-    var autoMode: Mode {
-        let kinds = Set(rows.compactMap(\.kind))
-        if rows.count > 3 || kinds.count > 1 { return .advanced }
-        if rows.contains(where: { $0.duplicateOf != nil }) || !unsupported.isEmpty { return .advanced }
-        return .simple
-    }
-
     var selectedRows: [Row] { rows.filter(\.isSelected) }
-    var kindsPresent: [ImportKind] { ImportCoordinator.kindOrder.filter { kind in rows.contains { $0.kind == kind } } }
+    var selectedCount: Int { shares.reduce(0) { $0 + $1.selected } }
+    var canImport: Bool { stage == .planning && selectedCount > 0 }
 
-    func rows(for kind: ImportKind) -> [Row] {
-        let matching = rows.filter { $0.kind == kind }
-        guard !filterText.isEmpty else { return matching }
-        let needle = filterText.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil)
-        return matching.filter {
-            $0.fileName.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).contains(needle)
-        }
+    // MARK: Building the plan
+
+    private nonisolated struct Findings: Sendable {
+        var rows: [Row] = []
+        var unsupported: [Unsupported] = []
+        var truncations: [ImportScanner.Truncation] = []
     }
 
-    var canImport: Bool { stage == .planning && !selectedRows.isEmpty }
+    @ObservationIgnored private var scan: Task<Findings, Never>?
 
-    /// Total bytes of everything currently selected.
-    ///
-    /// Bibles and songs only: media is referenced in place, never read, and
-    /// its bytes made a folder of videos look like an hour of importing. Sizes
-    /// are remembered per row; the view reads this on every redraw, and it
-    /// used to stat every selected file each time.
-    var selectedBytes: Int {
-        selectedRows.reduce(0) { total, row in
-            guard row.kind == .bible || row.kind == .song else { return total }
-            if let known = byteSizes[row.id] { return total + known }
-            let size = (try? row.url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-            byteSizes[row.id] = size
-            return total + size
-        }
-    }
-    @ObservationIgnored private var byteSizes: [UUID: Int] = [:]
-
-    /// Roughly how long this plan will take, BEFORE it starts.
-    ///
-    /// Deliberately coarse and labelled as such where it is shown. It exists so
-    /// "this is a ten-minute job, go make coffee" is knowable in advance rather
-    /// than discovered four minutes in — which is the complaint that started
-    /// all of this. Anything under half a minute is not worth saying.
-    var preflightEstimate: TimeInterval? {
-        let estimate = LibraryTaskProgress.estimate(forBytes: selectedBytes)
-        return estimate >= 30 ? estimate : nil
-    }
-
-    // MARK: - Building the plan
-
-    /// Expand and classify a selection. Runs the walk off the main actor: a
-    /// Documents-sized tree would otherwise block the UI while it is scanned.
+    /// Looks through a selection, off the main thread.
     func load(_ urls: [URL]) async {
+        cancelScan()
         stage = .scanning
+        found = 0
         roots = urls
-        let scan = await Task.detached(priority: .userInitiated) {
+        let task = Task.detached(priority: .userInitiated) { [weak self] in
             // A bookmark-restored folder grants nothing until its scope is
             // open, so the walk has to run inside it or it finds nothing.
-            ImportScanner.withScopedRoots(urls) { ImportScanner.scan(urls) }
-        }.value
-        let classified = await Task.detached(priority: .userInitiated) { [files = scan.files] in
-            DragDropImportHandler.classify(files)
-        }.value
-
-        truncations = scan.truncations
-        // Two sources: files the scanner refused to open (it knows the
-        // extension is not ours) and files it collected but the classifier
-        // could not identify (the extension looked plausible, the contents
-        // were not). Both are the operator's question to have answered.
-        unsupported = scan.rejected.map { Unsupported(url: $0, reason: Self.reason(unsupported: $0)) }
-            + classified.compactMap { file in
-                guard file.category.kind == nil else { return nil }
-                return Unsupported(url: file.url, reason: Self.reason(unsupported: file.url))
+            ImportScanner.withScopedRoots(urls) {
+                Self.look(through: urls) { count in
+                    Task { @MainActor [weak self] in self?.found = max(self?.found ?? 0, count) }
+                }
             }
-        rows = classified.compactMap { file in
-            guard file.category.kind != nil else { return nil }
-            return Row(id: file.id, url: file.url, category: file.category)
         }
-        await markDuplicatesWithinBatch(roots: urls)
-        applyPreselection()
+        scan = task
+        let findings = await task.value
+        guard scan == task else { return }
+        scan = nil
+        rows = findings.rows
+        unsupported = findings.unsupported
+        truncations = findings.truncations
+        // Opened from the Songs tab, the Bibles of the same folder are shown
+        // and not ticked.
+        if !preselectedKinds.isEmpty {
+            for index in rows.indices where !preselectedKinds.contains(rows[index].kind ?? .media) { rows[index].isSelected = false }
+        }
+        count()
+        arrange()
         stage = rows.isEmpty && unsupported.isEmpty ? .empty : .planning
     }
 
-    /// Two paths in one folder holding the same bytes — `Biblia.tpbible` and
-    /// `Biblia copy.tpbible`. The scanner drops the same PATH twice; it cannot
-    /// see this. The first is kept, the rest are deselected, and each says what
-    /// it matched so the operator can disagree.
-    ///
-    /// Beside the scan, off the main thread and inside the same security scopes.
-    private func markDuplicatesWithinBatch(roots: [URL]) async {
-        let urls = rows.map(\.url)
-        let duplicates = await Task.detached(priority: .userInitiated) {
-            ImportScanner.withScopedRoots(roots) { DuplicateResolver.identicalFiles(urls) }
-        }.value
-        guard urls.count == rows.count else { return }
-        for (index, original) in duplicates {
-            rows[index].isSelected = false
-            rows[index].duplicateOf = rows[original].fileName
-        }
+    /// The sheet was closed, or given something else to look through.
+    func cancelScan() {
+        scan?.cancel()
+        scan = nil
     }
 
-    /// Opening the sheet from the Songs tab should not silently import the
-    /// Bibles that happened to be in the same folder — but it must still SHOW
-    /// them, so the operator can include them deliberately.
-    private func applyPreselection() {
-        guard !preselectedKinds.isEmpty else { return }
-        for index in rows.indices where !preselectedKinds.contains(rows[index].kind ?? .media) {
-            rows[index].isSelected = false
+    private nonisolated static func look(through urls: [URL], onProgress: (Int) -> Void) -> Findings {
+        let scan = ImportScanner.scan(urls, isCancelled: { Task.isCancelled }, onProgress: onProgress)
+        onProgress(scan.files.count)
+        var findings = Findings(truncations: scan.truncations)
+        // Two sources: files the scanner refused to open (the extension is not
+        // ours) and files it collected but the classifier could not identify.
+        findings.unsupported = scan.rejected.map { Unsupported(url: $0, reason: reason(unsupported: $0)) }
+        for file in DragDropImportHandler.classify(scan.files) {
+            if file.category.kind == nil {
+                findings.unsupported.append(Unsupported(url: file.url, reason: reason(unsupported: file.url)))
+            } else {
+                findings.rows.append(Row(id: file.id, url: file.url, category: file.category, folded: searchFold(file.fileName)))
+            }
         }
+        guard !Task.isCancelled else { return findings }
+        // Two paths holding the same bytes, `Biblia.tpbible` and
+        // `Biblia copy.tpbible`: the first is kept, the others are not ticked
+        // and say what they match.
+        for (index, original) in DuplicateResolver.identicalFiles(findings.rows.map(\.url)) {
+            findings.rows[index].isSelected = false
+            findings.rows[index].duplicateOf = findings.rows[original].fileName
+        }
+        return findings
     }
 
     /// Internal rather than private so the messages can be pinned: this is the
     /// only thing an operator sees about a file the app would not take, and the
     /// `.json` case exists precisely because "unrecognised" was not enough.
-    static func reason(unsupported url: URL) -> String {
+    nonisolated static func reason(unsupported url: URL) -> String {
         let ext = url.pathExtension.lowercased()
         var isDirectory: ObjCBool = false
         if FileManager.default.fileExists(atPath: url.path, isDirectory: &isDirectory),
@@ -217,32 +190,64 @@ final class ImportPlanModel {
                       comment: "Unsupported file reason")
     }
 
-    // MARK: - Selection
+    // MARK: The list
 
-    func setSelected(_ isSelected: Bool, for id: UUID) {
-        guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
+    private func arrange() {
+        let words = searchTokens(filterText)
+        func isShown(_ row: Row) -> Bool {
+            // What was asked for and did not get in, not what was left unticked.
+            if showsOnlyMissed {
+                guard row.isSelected else { return false }
+                if case .success = row.status { return false }
+            }
+            return words.allSatisfy(row.folded.contains)
+        }
+        var byKind: [ImportKind: [Line]] = [:]
+        for (index, row) in rows.enumerated() where isShown(row) { byKind[row.kind ?? .media, default: []].append(.file(index)) }
+        var lines: [Line] = []
+        for kind in ImportCoordinator.kindOrder {
+            guard let files = byKind[kind] else { continue }
+            lines.append(.kind(kind))
+            lines += files
+        }
+        if !unsupported.isEmpty, words.isEmpty, !showsOnlyMissed {
+            // Never swallowed: every file that was passed over is listed, with
+            // the reason it was.
+            lines.append(.notRecognised)
+            lines += unsupported.indices.map(Line.unsupported)
+        }
+        self.lines = lines
+        linesSerial += 1
+    }
+
+    private func count() {
+        var shares: [ImportKind: Share] = [:]
+        for row in rows {
+            let kind = row.kind ?? .media
+            shares[kind, default: Share(kind: kind)].total += 1
+            if row.isSelected { shares[kind]?.selected += 1 }
+        }
+        self.shares = ImportCoordinator.kindOrder.compactMap { shares[$0] }
+    }
+
+    // MARK: Selection
+
+    func setSelected(_ isSelected: Bool, at index: Int) {
+        guard stage == .planning, rows.indices.contains(index) else { return }
         rows[index].isSelected = isSelected
+        count()
     }
 
     func setSelected(_ isSelected: Bool, forKind kind: ImportKind) {
-        for index in rows.indices where rows[index].kind == kind {
-            rows[index].isSelected = isSelected
-        }
+        guard stage == .planning else { return }
+        for index in rows.indices where rows[index].kind == kind { rows[index].isSelected = isSelected }
+        count()
     }
 
-    func allSelected(in kind: ImportKind) -> Bool {
-        let matching = rows.filter { $0.kind == kind }
-        return !matching.isEmpty && matching.allSatisfy(\.isSelected)
-    }
+    // MARK: Running
 
-    // MARK: - Running
-
-    /// Hand the job to the app-wide runner and step aside.
-    ///
-    /// The sheet used to own the work, which meant closing it was not an
-    /// option and the app was unusable until seventy Bibles finished. The
-    /// runner outlives the sheet: close it and the progress strip in the main
-    /// window carries on, with the same cancel button.
+    /// Hands the job to the app-wide runner. The sheet may be closed: the strip
+    /// in the main window carries on, with the same Stop button.
     func run(using runner: LibraryTaskRunner, presentationManager: PresentationManager? = nil) {
         // The sheet walks the folders itself and hands over files, so the
         // importer no longer sees which ones came out of a folder; it used to
@@ -267,19 +272,14 @@ final class ImportPlanModel {
             presentationManager: presentationManager,
             roots: roots
         ) { [weak self] id, status in
-            // Rows stay mounted while this runs and their statuses animate in
-            // place, so the list never jumps out from under the operator.
-            guard let self else { return }
-            // The rows do not move while a run is on; the scan is the fallback
-            // for the case they did.
-            if let index = position[id], index < self.rows.count, self.rows[index].id == id {
-                self.rows[index].status = status
-            } else if let index = self.rows.firstIndex(where: { $0.id == id }) {
-                self.rows[index].status = status
-            }
+            // The rows do not move while a run is on.
+            guard let self, let index = position[id], rows.indices.contains(index), rows[index].id == id else { return }
+            rows[index].status = status
         }
         // Running only if the runner took the job: another one may hold it.
-        if runSerial != nil { stage = .running }
+        guard runSerial != nil else { return }
+        filterText = ""
+        stage = .running
     }
 
     /// The runner's serial for the import THIS sheet started; nil when none.
@@ -288,17 +288,13 @@ final class ImportPlanModel {
     /// Called by the sheet when the runner reports the job finished.
     func adopt(_ summary: ImportCoordinator.Summary) {
         self.summary = summary
+        missed = rows.count { row in
+            guard row.isSelected else { return false }
+            if case .success = row.status { return false }
+            return true
+        }
         stage = .finished
-    }
-
-    func reset() {
-        roots = []
-        rows = []
-        unsupported = []
-        truncations = []
-        summary = nil
-        filterText = ""
-        modeOverride = nil
-        stage = .empty
+        // What did not get in is what there is to do something about.
+        if missed > 0 { showsOnlyMissed = true } else { arrange() }
     }
 }

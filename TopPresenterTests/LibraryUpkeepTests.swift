@@ -11,6 +11,7 @@ import CoreData
 import Foundation
 import SwiftData
 import Testing
+import os
 @testable import TopPresenter
 
 @MainActor private func temporaryFolder(_ name: String) throws -> URL {
@@ -61,7 +62,7 @@ final class LibraryBehindTheWindowsTests {
         let (store, window, song) = try await openSong(in: folder, ["întâi", "al doilea"])
         let version = try #require(window.selectedSongVersion), revision = window.songRevision
 
-        try store.write([.replace(song: song.id, record("Nou", ["altul"]))], collection: "Cor")
+        try store.write([.replace(song: song.id, record("Nou", ["altul"]), places: [0], isSong: true)], collection: "Cor")
         window.rereadSelectedSong()
         #expect(window.songRevision == revision + 1, "what shows the song is made again")
         #expect(song.title == "Nou")
@@ -72,6 +73,21 @@ final class LibraryBehindTheWindowsTests {
 
         window.rereadSelectedSong()
         #expect(window.songRevision == revision + 1, "nothing was written since")
+
+        // Slide and arrangement stay where they were, and → goes on from there.
+        try store.write([.append(song: song.id, record("Nou", ["în engleză", "și altul"]).versions)], collection: "Cor")
+        window.rereadSelectedSong()
+        let english = try #require(song.sortedVersions.last)
+        window.selectSongVersion(english)
+        window.select(SongSlideCache.slides(for: song, version: english)[1])
+        window.songsWillBeReplaced([UUID()])
+        #expect(window.selectedSong?.id == song.id)
+        window.songsWillBeReplaced([song.id])
+        #expect(window.selectedSong == nil)
+        try store.write([.replace(song: song.id, record("Nou", ["altul"]), places: [0], isSong: true)], collection: "Cor")
+        window.songsWereReplaced(in: try #require(containers.last).mainContext)
+        #expect(window.selectedSong?.id == song.id)
+        #expect(window.selectedSongSlide?.text == "și altul")
     }
 
     @Test func aWindowSeesTheArrangementAnImportAdded() async throws {
@@ -79,7 +95,7 @@ final class LibraryBehindTheWindowsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let (store, window, song) = try await openSong(in: folder, ["întâi"])
         #expect(song.versions.count == 1)
-        try store.write([.append(song: song.id, record("Unu", ["alt text"]).versions, searchText: "alt text")], collection: "Cor")
+        try store.write([.append(song: song.id, record("Unu", ["alt text"]).versions)], collection: "Cor")
         window.rereadSelectedSong()
         #expect(song.sortedVersions.map { $0.sortedSections.map(\.plainText) } == [["întâi"], ["alt text"]])
     }
@@ -90,7 +106,7 @@ final class LibraryBehindTheWindowsTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let (store, window, song) = try await openSong(in: folder, ["întâi"])
         song.author = "Nesalvat"
-        try store.write([.replace(song: song.id, record("Nou", ["altul"]))], collection: "Cor")
+        try store.write([.replace(song: song.id, record("Nou", ["altul"]), places: [0], isSong: true)], collection: "Cor")
         window.rereadSelectedSong()
         #expect(song.author == "Nesalvat")
         #expect(song.sortedVerses.map(\.text) == ["altul"])
@@ -192,6 +208,22 @@ struct PutAsideLibraryTests {
         #expect(try titles(next.container) == ["Păstrat"])
     }
 
+    /// An older version cannot open what a newer one made. It put the library
+    /// aside and started an empty one, and the newer one opened that later.
+    @Test func aLibraryOfANewerBuildStaysWhereItIs() throws {
+        let folder = try temporaryFolder("newer")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.store")
+        try leave("a mea", at: url)
+        try "151".write(to: StoreRecovery.marker(of: url), atomically: true, encoding: .utf8)
+        let older = StoreRecovery.open(schema: schema, configuration: ModelConfiguration(schema: schema, url: url), label: "library", build: "144") { _, _ in throw FullDisk() }
+        #expect(older.result == .madeByNewerBuild("151"))
+        #expect(StoreRecovery.putAside(beside: url, label: "library").isEmpty)
+        let newer = StoreRecovery.open(schema: schema, configuration: ModelConfiguration(schema: schema, url: url), label: "library", build: "151")
+        #expect(newer.result == .opened)
+        #expect(try titles(newer.container) == ["a mea"])
+    }
+
     @Test func aNewLibraryBesideOneThatWasPutAsideIsSaid() throws {
         let folder = try temporaryFolder("beside")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -207,6 +239,25 @@ struct PutAsideLibraryTests {
         }
         #expect(open(url, label: "beside").result.recoveredFolder?.lastPathComponent == aside.lastPathComponent)
         #expect(open(url, label: "beside").result == .opened)
+    }
+
+    /// A build from before the marks put the library aside and started an empty
+    /// one. The next start of this one said nothing.
+    @Test func aLibraryAnOlderBuildPutAsideIsSaid() throws {
+        let folder = try temporaryFolder("older")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "library.store"), fm = FileManager.default
+        try leave("a mea", at: url)
+        #expect(open(url, label: "older").result == .opened)
+        try fm.setAttributes([.modificationDate: Date.now.addingTimeInterval(-60)], ofItemAtPath: StoreRecovery.marker(of: url).path)
+        let aside = folder.appending(path: "Recovered-older-store-20260101T000000")
+        try fm.createDirectory(at: aside, withIntermediateDirectories: true)
+        for name in ["library.store", "library.store-wal", "library.store-shm"] where fm.fileExists(atPath: folder.appending(path: name).path) {
+            try fm.moveItem(at: folder.appending(path: name), to: aside.appending(path: name))
+        }
+        try leave("goală", at: url)
+        #expect(open(url, label: "older").result.recoveredFolder?.lastPathComponent == aside.lastPathComponent)
+        #expect(open(url, label: "older").result == .opened, "said once")
     }
 
     @Test func aLibraryPutAsideComesBackAtTheNextStart() throws {
@@ -234,6 +285,35 @@ struct PutAsideLibraryTests {
         #expect(other.lastPathComponent != aside.lastPathComponent)
         StoreRecovery.requestReturn(of: other, label: label)
         #expect(try titles(open(url, label: label).container) == ["A doua"])
+    }
+
+    /// The library that was in use lay in its folder, and the app started with
+    /// an empty one.
+    @Test func aLibraryThatStillDoesNotOpenLeavesTheOtherInUse() throws {
+        let folder = try temporaryFolder("damaged")
+        let label = "damaged\(UUID().uuidString.prefix(6))"
+        defer { try? FileManager.default.removeItem(at: folder); StoreRecovery.cancelReturn(label: label) }
+        let url = folder.appending(path: "library.store")
+        try leave("În folosință", at: url)
+        // It has its mark, which is older than the folder the damaged one is
+        // put in: taken for a library put aside since, the app said that it had
+        // started with an empty one.
+        #expect(open(url, label: label).result == .opened)
+        let aside = folder.appending(path: "Recovered-\(label)-store-20260101T000000")
+        try FileManager.default.createDirectory(at: aside, withIntermediateDirectories: true)
+        let damaged = Data(repeating: 7, count: 64_000)
+        try damaged.write(to: aside.appending(path: "library.store"))
+
+        StoreRecovery.requestReturn(of: aside, label: label)
+        let outcome = open(url, label: label)
+        #expect(try titles(outcome.container) == ["În folosință"])
+        guard case .returnedDidNotOpen(let kept, _) = outcome.result else {
+            Issue.record("\(outcome.result)"); return
+        }
+        #expect(try Data(contentsOf: kept.appending(path: "library.store")) == damaged)
+        #expect(StoreRecovery.putAside(beside: url, label: label).map(\.lastPathComponent) == [kept.lastPathComponent])
+        #expect(outcome.result.recoveredFolder == kept && !outcome.result.isClean)
+        #expect(open(url, label: label).result == .opened, "said once")
     }
 }
 
@@ -269,14 +349,65 @@ struct LibraryUpkeepTests {
 
         let file = folder.appending(path: "Mare ești.txt")
         try "unu\n\ndoi\n\nun alt vers\n".write(to: file, atomically: true, encoding: .utf8)
-        SongEditing.begin(id, in: main)
+        SongEditing.begin(id)
         let run = SongImport(collection: "Cor", policy: .replace, library: store)
         let first = await run.run([.init(url: file)], isCancelled: { false }, progress: nil)
-        SongEditing.end(id, in: main)
+        SongEditing.end(id)
         #expect(first.replacedTitles.isEmpty && first.skipped.count == 1)
-        #expect(SongEditing.open.isEmpty)
+        #expect(!SongEditing.open.contains(id))
         let second = await run.run([.init(url: file)], isCancelled: { false }, progress: nil)
         #expect(second.replacedTitles == ["Mare ești"])
+    }
+
+    /// The panel for a folder does not ask before it writes over a file.
+    @Test func anExportCanLeaveWhatIsInTheFolder() async throws {
+        let folder = try temporaryFolder("again")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try library(in: folder)
+        let main = container.mainContext
+        let module = BibleModule(name: "Probă", abbreviation: "PRB", language: "ro", sourceFormat: "test")
+        let book = BibleBook(name: "Ioan", bookNumber: 43, testament: "NT", abbreviation: "In"), chapter = BibleChapter(chapterNumber: 1)
+        let verse = BibleVerse(verseNumber: 1, text: "La început"), song = Song(title: "Unu"), choir = SongCollection(name: "Cor", sourceFormat: "mixed")
+        for model in [module, book, chapter, verse, song, choir] as [any PersistentModel] { main.insert(model) }
+        book.module = module; chapter.book = book; verse.chapter = chapter; song.collection = choir
+        try main.save()
+
+        let target = folder.appending(path: "export")
+        try FileManager.default.createDirectory(at: target.appending(path: "Cor"), withIntermediateDirectories: true)
+        let bible = ExportNaming.filename(for: module)
+        try "a mea".write(to: target.appending(path: bible), atomically: true, encoding: .utf8)
+        let taken: Set<String> = [bible.lowercased(), "cor"]
+        let actor = LibraryMaintenanceActor(modelContainer: container)
+        let bibles = await actor.exportBibleModules(ids: [module.id], toFolder: target, taken: taken, onProgress: { _, _ in }, isCancelled: { false })
+        let songs = await actor.exportSongs(collectionIDs: [choir.id], toFolder: target, taken: taken, onProgress: { _, _ in }, isCancelled: { false })
+        #expect(bibles.exported == 1 && songs.exported == 1)
+        #expect(try String(contentsOf: target.appending(path: bible), encoding: .utf8) == "a mea")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).count == 4)
+        #expect(FileManager.default.fileExists(atPath: target.appending(path: "Cor (2)/Unu.tpsong").path))
+    }
+
+    /// Stop was read between two Bibles only: with one, never.
+    @Test func aStoppedBibleExportLeavesNoFile() async throws {
+        let folder = try temporaryFolder("stopped")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let container = try library(in: folder)
+        let main = container.mainContext
+        let module = BibleModule(name: "Probă", abbreviation: "PRB", language: "ro", sourceFormat: "test")
+        main.insert(module)
+        for number in 1...3 {
+            let book = BibleBook(name: "Cartea \(number)", bookNumber: number, testament: "OT", abbreviation: "C\(number)")
+            main.insert(book)
+            book.module = module
+        }
+        try main.save()
+        let target = folder.appending(path: "export")
+        try FileManager.default.createDirectory(at: target, withIntermediateDirectories: true)
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let outcome = await LibraryMaintenanceActor(modelContainer: container).exportBibleModules(
+            ids: [module.id], toFolder: target, onProgress: { _, _ in },
+            isCancelled: { asked.withLock { $0 += 1; return $0 > 2 } })
+        #expect(outcome.wasCancelled && outcome.exported == 0 && outcome.failures.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: target.path).isEmpty)
     }
 
     /// By its longest word alone, and among the first 500 rows only, the song
@@ -290,7 +421,7 @@ struct LibraryUpkeepTests {
         context.insert(wanted)
         try context.save()
         let session = SessionService.createSession(name: "S", context: context)
-        let item = SessionService.append(.song(wanted, version: nil), to: session, context: context)
+        let item = try #require(SessionService.append(.song(wanted, version: nil), to: session, context: context))
         var payload = SessionService.payload(for: item)
         payload.songID = ""
         payload.songTitle = "DOMNUL MEU ISUS"
@@ -301,6 +432,54 @@ struct LibraryUpkeepTests {
             return
         }
         #expect(found.id == wanted.id)
+    }
+
+    /// Only a song of the same name was there when the session was opened. The
+    /// right one was imported, and the other one went on being projected.
+    @Test func aSessionTakesTheRightSongOnceItIsThere() throws {
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let other = Song(title: "Isus"), wanted = Song(title: "Isus")
+        context.insert(other)
+        try context.save()
+        let session = SessionService.createSession(name: "S", context: context)
+        let item = try #require(SessionService.append(.song(other, version: nil), to: session, context: context))
+        var payload = SessionService.payload(for: item)
+        payload.songID = wanted.id.uuidString
+        item.payloadJSON = payload.encodedJSON()
+        func found() -> UUID? {
+            guard case .song(let song, _) = SessionService.resolve(item, context: context) else { return nil }
+            return song.id
+        }
+        #expect(found() == other.id)
+        context.insert(wanted)
+        try context.save()
+        Notification.Name.postLibraryChange(.song)
+        #expect(found() == wanted.id)
+    }
+
+    /// A history from before its index was declared. SwiftData leaves it out.
+    @Test func anOldHistoryGetsItsIndex() throws {
+        let folder = try temporaryFolder("history")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let url = folder.appending(path: "History.store")
+        let container = try ModelContainer(for: PresentationEvent.self, SearchEvent.self, configurations: ModelConfiguration(url: url))
+        let store = try SQLiteDatabase(url: url, readOnly: false)
+        func indexes() throws -> [String] {
+            var names: [String] = []
+            try store.each("select name from sqlite_master where type = 'index' and sql like '%(ZSONGKEY %'") { names.append($0.string(0)) }
+            return names
+        }
+        let own = try indexes()
+        #expect(own.count == 1)
+        try store.execute("drop index \(own[0])")
+        for _ in 0..<2 { HistoryStore.addIndex(to: url) }
+        #expect(try indexes() == own)
+        let context = ModelContext(container)
+        context.insert(PresentationEvent(timestamp: .now, sessionID: UUID(), dwellSeconds: 3, contentType: "song", songKey: "title:a|"))
+        try context.save()
+        #expect(HistoryReader(context: context).events(#Predicate { $0.songKey == "title:a|" }).count == 1)
     }
 
     /// One size and the same first 64 KB, another last byte.

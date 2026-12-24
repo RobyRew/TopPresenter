@@ -28,8 +28,6 @@ struct ContentAreaView: View {
                 HistoryView()
             case .settings:
                 SettingsContentView()
-            case .account:
-                ProfileView()
             }
         }
     }

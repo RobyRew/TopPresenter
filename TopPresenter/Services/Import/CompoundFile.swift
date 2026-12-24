@@ -14,7 +14,6 @@ nonisolated struct CompoundFile {
     enum ReadError: Error { case notACompoundFile, damaged }
 
     private static let endOfChain: UInt32 = 0xFFFF_FFFE
-    private static let freeSector: UInt32 = 0xFFFF_FFFF
 
     private let bytes: [UInt8]
     private let sectorSize: Int

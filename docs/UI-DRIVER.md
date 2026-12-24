@@ -58,11 +58,11 @@ Coordinates are points from the top-left of the window's picture.
 | `scroll\twindow\tx\ty\tlines` | Scroll wheel |
 | `type\twindow\ttext` | Inserts text where the cursor is (`\\n` for a line break) |
 | `key\twindow\tcombo` | `return`, `escape`, `down`, `cmd+a`, `cmd+shift+s` … |
-| `menu\tFile>Batch Export...` | Presses a menu bar item; `menus` lists them |
+| `menu\tFile>Export Bibles…` | Presses a menu bar item, by its title in the language the copy runs in; `menus` lists them |
 | `drop\tpath1\|path2` | What a drop on the window posts: the import sheet opens with these files |
 | `open\tpath1\|path2` | What Finder sends when a file is opened with the app |
 | `db\tcounts` | Library counts; also `n` (songs and Bibles only, cheap enough to poll), `songs`, `song:<title>`, `bibles`, `sessions`, `verseindex:<abbreviation>` |
-| `indextime` | Times the phases of a full song index build |
+| `indextime` | Times the song catalogue as at launch; `indextime\tfull` makes it again from nothing |
 | `focus\twindow` | First responder, key window, whether the app is active |
 | `hit\twindow\tx\ty` | The chain of views under a point |
 | `wait\tms`, `quit` | |

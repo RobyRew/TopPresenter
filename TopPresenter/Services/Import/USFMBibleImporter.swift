@@ -193,6 +193,8 @@ nonisolated struct USFMReader {
     private var buffer = ""
     /// Words of a chapter before its first verse number.
     private var beforeVerses = ""
+    /// Read before the `\c` of their chapter: "\ms1 BOOK 2" above Psalm 42.
+    private var nextHeadings: [(text: String, level: Int)] = []
     private var styles: [(marker: String, kind: String)] = []
     private var note: Note?
     private var word: Word?
@@ -290,6 +292,7 @@ nonisolated struct USFMReader {
         case "mt": begin(.field("mt"))
         case "c":
             endParagraph()
+            nextHeadings += chapter?.takeWaitingHeadings() ?? []
             finishChapter()
             place = .chapterNumber
             if name.count > 1 { startChapter(level) }
@@ -473,7 +476,7 @@ nonisolated struct USFMReader {
             let before = book?.names[name].map { $0 + " " } ?? ""
             book?.names[name] = before + words
         case .introduction: if chapter == nil { book?.introduction.append(words) }
-        case .heading(let level): chapter?.heading(words, level: level)
+        case .heading(let level): if chapter == nil { nextHeadings.append((words, level)) } else { chapter?.heading(words, level: level) }
         case .parallel: chapter?.reference(BibleChapterBuilder.targets(in: words), onHeading: true)
         default: break
         }
@@ -481,6 +484,8 @@ nonisolated struct USFMReader {
 
     private mutating func startChapter(_ number: Int) {
         chapter = BibleChapterBuilder(number: number)
+        for heading in nextHeadings { chapter?.heading(heading.text, level: heading.level) }
+        nextHeadings = []
         beforeVerses = ""
         place = .body
     }
@@ -505,6 +510,7 @@ nonisolated struct USFMReader {
         finishChapter()
         if let book { books.append(book) }
         book = nil
+        nextHeadings = []
         place = .nowhere
         inSidebar = false
     }

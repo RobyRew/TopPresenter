@@ -193,22 +193,14 @@ extension ImportService {
         guard !candidates.isEmpty else { return .unique }
         incoming.describe(BibleContentDigest(of: result))
 
-        func rank(_ verdict: DuplicateVerdict) -> Int {
-            switch verdict {
-            case .identical: 3
-            case .sameIdentityDifferentContent: 2
-            case .probable: 1
-            case .unique: 0
-            }
-        }
         var best = DuplicateVerdict.unique
         for index in candidates {
             let module = library[index]
             var existing = BibleIdentity(contentID: module.contentID, abbreviation: module.abbreviation, language: module.language, name: module.name)
             existing.describe(BibleContentDigest(of: module, in: container))
             let verdict = DuplicateResolver.verdict(for: incoming, against: [existing]).reindexed(to: index)
-            if rank(verdict) > rank(best) { best = verdict }
-            if rank(best) == 3 { break }
+            if verdict.isStronger(than: best) { best = verdict }
+            if case .identical = best { break }
         }
         return best
     }
@@ -391,12 +383,14 @@ nonisolated private extension BibleImportVerse {
     }
 
     func filled(from other: BibleImportVerse) -> BibleImportVerse {
-        // Runs carry the words again: only from a verse with the same ones.
+        // Runs carry the words again, and the extensions say how many verses
+        // they are ("16-17"): only from a verse with the same ones.
         let runs = runs ?? (text == other.text ? other.runs : nil)
+        let theirExtensions = text == other.text || other.verseEnd == nil ? other.extensionsJSON : nil
         return BibleImportVerse(
             verseNumber: verseNumber, text: text, runs: runs, footnotes: footnotes ?? other.footnotes,
             crossReferences: crossReferences ?? other.crossReferences,
             hasWordsOfChrist: hasWordsOfChrist || runs?.contains { $0.kind == "woc" } == true, poetryIndent: poetryIndent ?? other.poetryIndent,
-            gloss: gloss.isEmpty ? other.gloss : gloss, extensionsJSON: extensionsJSON ?? other.extensionsJSON)
+            gloss: gloss.isEmpty ? other.gloss : gloss, extensionsJSON: extensionsJSON ?? theirExtensions)
     }
 }

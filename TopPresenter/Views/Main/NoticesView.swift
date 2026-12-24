@@ -21,7 +21,7 @@ struct NoticesView: View {
             }
         }
         .padding(14)
-        .animation(reduceMotion ? .easeOut(duration: 0.15) : .snappy(duration: 0.3), value: notices.notices)
+        .animation(reduceMotion ? Motion.quick : Motion.standard, value: notices.notices)
     }
 }
 
@@ -43,6 +43,13 @@ private struct NoticeRow: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            if let action = notice.action {
+                Button(action.title) {
+                    action.run()
+                    close()
+                }
+                .controlSize(.small)
+            }
             Button(String(localized: "Close", comment: "Button"), systemImage: "xmark", action: close)
                 .labelStyle(.iconOnly)
                 .buttonStyle(.borderless)
@@ -52,7 +59,7 @@ private struct NoticeRow: View {
         .padding(.vertical, 10)
         .frame(maxWidth: 460, alignment: .leading)
         .fixedSize(horizontal: true, vertical: false)
-        .floatingSurface(in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .floatingSurface(in: RoundedRectangle(cornerRadius: Corner.floating, style: .continuous))
         .accessibilityElement(children: .contain)
     }
 }

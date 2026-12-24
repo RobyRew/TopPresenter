@@ -153,13 +153,6 @@ enum ChordTransposer {
 
     // MARK: - Capo
 
-    /// The chord shapes a capo'd player actually fingers: the sounding chords
-    /// transposed DOWN by the capo fret (capo raises pitch, so shapes sit lower).
-    static func shapeChord(_ soundingSymbol: String, capo: Int, preferFlats: Bool) -> String {
-        guard capo != 0 else { return soundingSymbol }
-        return transpose(soundingSymbol, by: -capo, preferFlats: preferFlats)
-    }
-
     /// Common open-position keys guitarists capo from.
     static let openShapeKeys = ["G", "E", "D", "A", "C"]
 

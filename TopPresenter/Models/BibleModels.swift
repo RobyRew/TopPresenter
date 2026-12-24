@@ -173,7 +173,7 @@ final class BibleBook {
             // in a file whose numbering we DO trust, means an edition that names
             // books differently — Douay-Rheims calls 1 Samuel "1 Kings". Renaming
             // it would put the wrong book on screen, so leave it as written.
-            if bookNumberIsCanonical && number != bookNumber { return name }
+            if isRenamed(from: number) { return name }
             if let localized = BibleBookLocalization.name(number: number, language: language) {
                 return localized
             }
@@ -196,9 +196,17 @@ final class BibleBook {
         if let n = BibleBookLocalization.canonicalNumber(forName: name) {
             // An edition naming books differently (Douay-Rheims "1 Kings" is
             // 1 Samuel) in a file whose numbering we trust: the number wins.
-            return bookNumberIsCanonical && n != bookNumber ? bookNumber : n
+            return isRenamed(from: n) ? bookNumber : n
         }
         return bookNumberIsCanonical ? bookNumber : nil
+    }
+
+    /// The edition calls this book what others call book `number`. Only inside
+    /// one testament: the OSIS importer up to 1.0.1-beta.1 counted books as it
+    /// met them and took the testament from the count, so Matthew in an NT-only
+    /// module is book 1 of the "OT", which looks trustworthy and is Genesis.
+    private func isRenamed(from number: Int) -> Bool {
+        bookNumberIsCanonical && number != bookNumber && (number <= 39) == (bookNumber <= 39)
     }
 
     /// For grouping and colour: the canonical number when one can be told,
@@ -399,3 +407,7 @@ nonisolated enum BibleRichData {
     }
 }
 
+extension BibleModule {
+    /// "EDC100", or the whole name of a translation without an abbreviation.
+    nonisolated var shortName: String { abbreviation.isEmpty ? name : abbreviation }
+}

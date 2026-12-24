@@ -2,256 +2,253 @@
 //  HistoryView.swift
 //  TopPresenter
 //
-//  The presentation-history view (sidebar ▸ History, in the main window): what
-//  songs and Bible passages were shown, how often, and when. Reads the separate
-//  HistoryStore; exports CSV / JSON.
+//  What was shown to the congregation, how often and when, and what was looked
+//  for with ⌘K.
 //
 
-import SwiftUI
 import AppKit
-
-private let historyDateFormat: DateFormatter = {
-    let f = DateFormatter(); f.dateStyle = .medium; f.timeStyle = .short; return f
-}()
-private func fmt(_ d: Date) -> String { historyDateFormat.string(from: d) }
+import SwiftUI
+import UniformTypeIdentifiers
 
 struct HistoryView: View {
-    @Environment(HistoryStore.self) private var store
+    private enum Page: String, CaseIterable, Identifiable {
+        case songs, bible, searches
+        var id: String { rawValue }
+        var title: String {
+            switch self {
+            case .songs: String(localized: "Songs", comment: "History tab")
+            case .bible: String(localized: "Bible", comment: "History tab")
+            case .searches: String(localized: "Căutări", comment: "History tab")
+            }
+        }
+    }
 
-    @State private var tab = "songs"
-    @State private var songs: [SongHistorySummary] = []
-    @State private var bible: [BibleHistorySummary] = []
-    @State private var searches: [SearchHistorySummary] = []
-    @State private var selectedSong: String?
+    private struct Log: Sendable {
+        var songs: [SongHistorySummary] = []
+        var bible: [BibleHistorySummary] = []
+        var searches: [SearchHistorySummary] = []
+        var isEmpty: Bool { songs.isEmpty && bible.isEmpty && searches.isEmpty }
+    }
+
+    @Environment(HistoryStore.self) private var store
+    @AppStorage("historyPage") private var page = Page.songs
+    /// nil until it has been read.
+    @State private var log: Log?
     @State private var query = ""
+    @State private var selectedSong: String?
+    @State private var bibleOrder = [KeyPathComparator(\BibleHistorySummary.lastPresented, order: .reverse)]
+    @State private var searchOrder = [KeyPathComparator(\SearchHistorySummary.lastUsed, order: .reverse)]
 
     var body: some View {
         VStack(spacing: 0) {
-            header
+            HStack(spacing: 8) {
+                LibrarySearchField(text: $query, placeholder: String(localized: "Filter", comment: "History filter"))
+                Picker(String(localized: "Presentation History", comment: "History window title"), selection: $page) {
+                    ForEach(Page.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize()
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
             Divider()
-            if songs.isEmpty && bible.isEmpty && searches.isEmpty {
-                emptyState
-            } else if tab == "songs" {
-                songsPane
-            } else if tab == "bible" {
-                biblePane
+            HistoryRecoveryNote(result: store.recovery)
+            if let log {
+                if log.isEmpty { empty } else { content(log) }
             } else {
-                searchesPane
+                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear(perform: reload)
-    }
-
-    private func reload() {
-        songs = store.songSummaries()
-        bible = store.bibleSummaries()
-        searches = store.searchSummaries()
-    }
-
-    // MARK: Header
-
-    private var header: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "clock.arrow.circlepath").font(.title2).foregroundStyle(appAccent)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(String(localized: "Presentation History", comment: "History window title")).font(.headline)
-                Text(String(localized: "\(store.totalEvents()) shows recorded", comment: "History subtitle"))
-                    .font(.caption).foregroundStyle(.secondary)
-            }
-            Picker("", selection: $tab) {
-                Text(String(localized: "Songs", comment: "History tab")).tag("songs")
-                Text(String(localized: "Bible", comment: "History tab")).tag("bible")
-                Text(String(localized: "Căutări", comment: "History tab")).tag("searches")
-            }
-            .pickerStyle(.segmented).frame(width: 280).labelsHidden()
-
-            Spacer()
-
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField(String(localized: "Filter", comment: "History filter"), text: $query)
-                    .textFieldStyle(.plain).frame(width: 150)
-            }
-            .padding(.horizontal, 8).padding(.vertical, 4)
-            .background(.quaternary, in: RoundedRectangle(cornerRadius: 6))
-
-            Button { reload() } label: { Image(systemName: "arrow.clockwise") }
-                .help(String(localized: "Refresh", comment: "History"))
-
-            Menu {
-                Button(String(localized: "Export CSV…", comment: "History export")) { exportCSV() }
-                Button(String(localized: "Export JSON…", comment: "History export")) { exportJSON() }
-            } label: { Label(String(localized: "Export", comment: "History"), systemImage: "square.and.arrow.up") }
-                .menuStyle(.borderlessButton).fixedSize()
+        .task(id: store.revision) {
+            let read = try? await store.read { Log(songs: $0.songSummaries(), bible: $0.bibleSummaries(), searches: $0.searchSummaries()) }
+            if !Task.isCancelled { log = read ?? Log() }
         }
-        .padding(12)
+        .onLibraryAction(of: .history) { if $0 == .exportHistory { HistoryExport.ask(store) } }
     }
 
-    private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "clock.badge.questionmark").font(.system(size: 52)).foregroundStyle(.secondary)
-            Text(String(localized: "No presentation history yet", comment: "History empty")).font(.title3)
-            Text(String(localized: "Songs and Bible verses you present on screen will be tracked here.", comment: "History empty detail"))
-                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+    private var empty: some View {
+        ContentUnavailableView(String(localized: "No presentation history yet", comment: "History empty"), systemImage: "clock.arrow.circlepath",
+                               description: Text(String(localized: "Songs and Bible verses you present on screen will be tracked here.", comment: "History empty detail")))
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    @ViewBuilder private func content(_ log: Log) -> some View {
+        switch page {
+        case .songs: songs(log.songs.filter { matches($0.title) })
+        // A row saved as „Geneza 1:1" is found by "geneza" and by "genesis",
+        // whichever the operator reads on screen.
+        case .bible: bible(log.bible.filter { matches($0.reference, BibleBookLocalization.localizedReference($0.reference), $0.translation) })
+        case .searches: searches(log.searches.filter { matches($0.query, $0.lastResultTitle) })
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity).padding()
+    }
+
+    private func matches(_ texts: String...) -> Bool {
+        let words = searchTokens(query)
+        guard !words.isEmpty else { return true }
+        let text = searchFold(texts.joined(separator: " "))
+        return words.allSatisfy(text.contains)
+    }
+
+    @ViewBuilder private func nothingFound(_ isEmpty: Bool) -> some View {
+        if isEmpty, !query.isEmpty { ContentUnavailableView.search(text: query) }
     }
 
     // MARK: Songs
 
-    private var filteredSongs: [SongHistorySummary] {
-        query.isEmpty ? songs : songs.filter { $0.title.localizedCaseInsensitiveContains(query) }
-    }
-
-    private var songsPane: some View {
-        HSplitView {
-            List(filteredSongs, selection: $selectedSong) { s in
+    private func songs(_ songs: [SongHistorySummary]) -> some View {
+        ResizableSplit(storageKey: "split_history", minLeading: 240, maxFraction: 0.45) {
+            List(songs, selection: $selectedSong) { song in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(s.title).font(.callout.weight(.medium)).lineLimit(1)
-                    HStack(spacing: 8) {
-                        Label("\(s.timesPresented)×", systemImage: "rectangle.on.rectangle").labelStyle(.titleAndIcon)
-                        Text("·").foregroundStyle(.secondary)
-                        Text(fmt(s.lastPresented))
-                    }.font(.caption2).foregroundStyle(.secondary)
-                }.tag(s.songKey)
-            }
-            .frame(minWidth: 280, idealWidth: 320, maxWidth: 420)
-
-            songDetail.frame(minWidth: 360)
-        }
-    }
-
-    @ViewBuilder private var songDetail: some View {
-        if let key = selectedSong, let s = songs.first(where: { $0.songKey == key }) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    Text(s.title).font(.title2.bold())
-                    HStack(spacing: 24) {
-                        stat("\(s.timesPresented)", String(localized: "times presented", comment: "History stat"))
-                        stat("\(s.verseShows)", String(localized: "verse shows", comment: "History stat"))
-                    }
-                    Text(String(localized: "First: \(fmt(s.firstPresented))   ·   Last: \(fmt(s.lastPresented))", comment: "History dates"))
+                    Text(song.title).lineLimit(1)
+                    Text("\(song.timesPresented)× · \(song.lastPresented.formatted(date: .abbreviated, time: .omitted))")
                         .font(.caption).foregroundStyle(.secondary)
-
-                    sectionTitle(String(localized: "Sessions", comment: "History"))
-                    ForEach(Array(store.sessions(forSongKey: key).enumerated()), id: \.offset) { _, sess in
-                        HStack {
-                            Image(systemName: "calendar").foregroundStyle(.secondary)
-                            Text(fmt(sess.date))
-                            Spacer()
-                            Text(String(localized: "\(sess.verses) verses", comment: "History")).foregroundStyle(.secondary)
-                        }.font(.callout).padding(.vertical, 2)
-                    }
-
-                    sectionTitle(String(localized: "Per-verse", comment: "History"))
-                    ForEach(store.verseTallies(forSongKey: key)) { t in
-                        HStack {
-                            Text(t.label)
-                            Spacer()
-                            Text("\(t.count)×").foregroundStyle(appAccent)
-                        }.font(.callout).padding(.vertical, 1)
-                    }
                 }
-                .frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                .tag(song.songKey)
             }
-        } else {
-            Text(String(localized: "Select a song to see its history", comment: "History placeholder"))
-                .foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay { nothingFound(songs.isEmpty) }
+        } trailing: {
+            if let song = songs.first(where: { $0.songKey == selectedSong }) {
+                SongHistoryPane(song: song)
+            } else {
+                ContentUnavailableView(String(localized: "Select a song to see its history", comment: "History placeholder"), systemImage: "music.note")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
         }
     }
 
     // MARK: Bible
 
-    /// Filters against BOTH wordings: a row saved as „Geneza 1:1" has to be
-    /// findable by typing either "geneza" or "genesis", whichever the operator
-    /// is reading on screen.
-    private var filteredBible: [BibleHistorySummary] {
-        query.isEmpty ? bible : bible.filter {
-            $0.reference.localizedCaseInsensitiveContains(query)
-                || BibleBookLocalization.localizedReference($0.reference)
-                    .localizedCaseInsensitiveContains(query)
-                || $0.translation.localizedCaseInsensitiveContains(query)
-        }
-    }
-
-    private var biblePane: some View {
-        Table(filteredBible) {
-            // Rows persist the reference in the translation's language; the
-            // operator reads it in the app's.
-            TableColumn(String(localized: "Reference", comment: "History column")) {
+    private func bible(_ rows: [BibleHistorySummary]) -> some View {
+        Table(rows.sorted(using: bibleOrder), sortOrder: $bibleOrder) {
+            // Kept in the translation's language, read in the app's.
+            TableColumn(String(localized: "Reference", comment: "History column"), value: \.reference) {
                 Text(BibleBookLocalization.localizedReference($0.reference))
             }
-            TableColumn(String(localized: "Translation", comment: "History column")) { Text($0.translation) }.width(110)
-            TableColumn(String(localized: "Times", comment: "History column")) { Text("\($0.timesPresented)×") }.width(70)
-            TableColumn(String(localized: "Shows", comment: "History column")) { Text("\($0.shows)") }.width(70)
-            TableColumn(String(localized: "Last presented", comment: "History column")) { Text(fmt($0.lastPresented)) }
+            TableColumn(String(localized: "Translation", comment: "History column"), value: \.translation) { Text($0.translation) }.width(110)
+            TableColumn(String(localized: "Times", comment: "History column"), value: \.timesPresented) { Text("\($0.timesPresented)×").monospacedDigit() }.width(70)
+            TableColumn(String(localized: "Shows", comment: "History column"), value: \.shows) { Text("\($0.shows)").monospacedDigit() }.width(70)
+            TableColumn(String(localized: "Last presented", comment: "History column"), value: \.lastPresented) {
+                Text($0.lastPresented.formatted(date: .abbreviated, time: .shortened))
+            }
         }
+        .overlay { nothingFound(rows.isEmpty) }
     }
 
     // MARK: ⌘K searches
 
-    private var filteredSearches: [SearchHistorySummary] {
-        query.isEmpty ? searches : searches.filter {
-            $0.query.localizedCaseInsensitiveContains(query)
-                || $0.lastResultTitle.localizedCaseInsensitiveContains(query)
-        }
-    }
-
-    private var searchesPane: some View {
-        Table(filteredSearches) {
-            TableColumn(String(localized: "Căutare", comment: "History column")) {
-                Text($0.query).fontWeight(.medium)
+    private func searches(_ rows: [SearchHistorySummary]) -> some View {
+        Table(rows.sorted(using: searchOrder), sortOrder: $searchOrder) {
+            TableColumn(String(localized: "Căutare", comment: "History column"), value: \.query)
+            TableColumn(String(localized: "De câte ori", comment: "History column"), value: \.count) { Text("\($0.count)×").monospacedDigit() }.width(90)
+            TableColumn(String(localized: "Ultima dată", comment: "History column"), value: \.lastUsed) {
+                Text($0.lastUsed.formatted(date: .abbreviated, time: .shortened))
             }
-            TableColumn(String(localized: "De câte ori", comment: "History column")) { Text("\($0.count)×") }.width(80)
-            TableColumn(String(localized: "Ultima dată", comment: "History column")) { Text(fmt($0.lastUsed)) }.width(160)
-            TableColumn(String(localized: "Deschis", comment: "History column")) { s in
-                if s.lastResultTitle.isEmpty {
-                    Text(verbatim: "—").foregroundStyle(.tertiary)
-                } else {
-                    HStack(spacing: 5) {
-                        Image(systemName: searchKindIcon(s.lastResultKind))
-                            .font(.caption).foregroundStyle(.secondary)
-                        Text(s.lastResultTitle).lineLimit(1)
-                    }
+            .width(170)
+            TableColumn(String(localized: "Deschis", comment: "History column"), value: \.lastResultTitle) { row in
+                if !row.lastResultTitle.isEmpty {
+                    Label(row.lastResultTitle, systemImage: Self.symbol(of: row.lastResultKind)).lineLimit(1)
                 }
             }
         }
+        .overlay { nothingFound(rows.isEmpty) }
     }
 
-    private func searchKindIcon(_ kind: String) -> String {
+    private static func symbol(of kind: String) -> String {
         switch kind {
-        case "song": return "music.note"
-        case "verse": return "text.quote"
-        case "reference": return "book.fill"
-        case "media": return "photo.on.rectangle"
-        case "session": return "list.bullet.rectangle"
-        default: return "magnifyingglass"
+        case "song": "music.note"
+        case "verse": "text.quote"
+        case "reference": "book"
+        case "media": "photo.on.rectangle"
+        case "session": "list.bullet.rectangle"
+        default: "magnifyingglass"
+        }
+    }
+}
+
+/// One song: how often, in which services, which of its slides.
+private struct SongHistoryPane: View {
+    let song: SongHistorySummary
+    @Environment(HistoryStore.self) private var store
+    @State private var detail = SongHistoryDetail()
+
+    private struct Request: Equatable { let key: String; let revision: Int }
+
+    var body: some View {
+        Form {
+            Section(song.title) {
+                LabeledContent(String(localized: "times presented", comment: "History stat"), value: "\(song.timesPresented)")
+                LabeledContent(String(localized: "verse shows", comment: "History stat"), value: "\(song.verseShows)")
+                LabeledContent(String(localized: "Prima dată", comment: "History — first time shown"), value: song.firstPresented.formatted(date: .long, time: .shortened))
+                LabeledContent(String(localized: "Ultima dată", comment: "History column"), value: song.lastPresented.formatted(date: .long, time: .shortened))
+            }
+            Section(String(localized: "Sessions", comment: "History")) {
+                ForEach(detail.services) { service in
+                    LabeledContent(service.date.formatted(date: .long, time: .shortened)) {
+                        Text(String(localized: "\(service.slides) slides", comment: "Slide count"))
+                    }
+                }
+            }
+            Section(String(localized: "Per-verse", comment: "History")) {
+                ForEach(detail.slides) { LabeledContent($0.label, value: "\($0.count)×") }
+            }
+        }
+        .formStyle(.grouped)
+        .monospacedDigit()
+        .task(id: Request(key: song.songKey, revision: store.revision)) {
+            let key = song.songKey
+            if let read = try? await store.read({ $0.detail(ofSongKey: key) }), !Task.isCancelled { detail = read }
+        }
+    }
+}
+
+/// The history is not the library: when its file does not open, only this
+/// screen has something to say about it.
+private struct HistoryRecoveryNote: View {
+    let result: StoreRecovery.Result
+
+    var body: some View {
+        if !result.isClean {
+            HStack(spacing: 10) {
+                Label(text, systemImage: "exclamationmark.triangle").font(.callout)
+                Spacer(minLength: 8)
+                if let folder = result.recoveredFolder {
+                    Button(String(localized: "Show in Finder", comment: "Button")) { NSWorkspace.shared.activateFileViewerSelecting([folder]) }
+                }
+            }
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .background(.yellow.opacity(0.12))
+            Divider()
         }
     }
 
-    // MARK: Bits
-
-    private func stat(_ value: String, _ label: String) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Text(value).font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(appAccent)
-            Text(label).font(.caption).foregroundStyle(.secondary)
+    private var text: String {
+        switch result {
+        case .opened, .returnedDidNotOpen: ""       // the history is never asked back
+        case .openedAfterMovingSidecars: String(localized: "Ultimele intrări din istoric ar putea lipsi.", comment: "History recovery")
+        case .startedFreshAfterQuarantine: String(localized: "Istoricul vechi nu a putut fi deschis și a fost păstrat deoparte. Acesta este unul nou.", comment: "History recovery")
+        case .madeByNewerBuild: String(localized: "Istoricul este de la o versiune mai nouă și a rămas neatins. Ce proiectezi acum nu rămâne în el.", comment: "History recovery")
+        case .inMemoryFallback: String(localized: "Istoricul nu poate fi scris pe disc: ce proiectezi acum nu rămâne în el.", comment: "History recovery")
         }
     }
-    private func sectionTitle(_ s: String) -> some View {
-        Text(s).font(.headline).padding(.top, 4)
-    }
+}
 
-    // MARK: Export
-
-    private func save(_ text: String, suggested: String) {
+enum HistoryExport {
+    /// The kind of file is chosen in the panel, next to its name.
+    static func ask(_ store: HistoryStore) {
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = suggested
-        panel.canCreateDirectories = true
-        if panel.runModal() == .OK, let url = panel.url {
-            try? text.write(to: url, atomically: true, encoding: .utf8)
+        panel.allowedContentTypes = [.commaSeparatedText, .json]
+        panel.showsContentTypes = true
+        panel.nameFieldStringValue = "TopPresenter-History"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let asTable = url.pathExtension.lowercased() != "json"
+        Task {
+            do {
+                try await store.read { log in
+                    let text = asTable ? HistoryExportService.eventsCSV(log.events()) : try HistoryExportService.json(log)
+                    try text.write(to: url, atomically: true, encoding: .utf8)
+                }
+                AppNotices.shared.done(String(localized: "Istoricul a fost exportat", comment: "Notice"), url.lastPathComponent)
+            } catch {
+                AppNotices.shared.failed(String(localized: "Export Failed", comment: "Alert title"), error.localizedDescription)
+            }
         }
     }
-    private func exportCSV() { save(HistoryExportService.eventsCSV(store.exportEvents()), suggested: "TopPresenter-History.csv") }
-    private func exportJSON() { save((try? HistoryExportService.json(store)) ?? "{}", suggested: "TopPresenter-History.json") }
 }

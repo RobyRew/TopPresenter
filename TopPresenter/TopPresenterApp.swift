@@ -47,7 +47,8 @@ struct TopPresenterApp: App {
         let history = HistoryStore()
         let pm = PresentationManager()
         pm.videoService = video
-        pm.historyStore = history
+        pm.history.store = history
+        SongSlideCache.showsChords = { [weak pm] in pm?.look(in: "song").showsChords ?? false }
         let audio = AudioPlayerManager()
         let runner = SessionRunner()
         runner.pm = pm
@@ -155,6 +156,8 @@ struct TopPresenterApp: App {
 /// different Bible sources at the same time.
 struct MainWindowRoot: View {
     @Environment(\.modelContext) private var modelContext
+    @Environment(PresentationManager.self) private var presentationManager
+    @Environment(SessionRunner.self) private var sessionRunner
     @State private var appState = AppState()
     @State private var libraryManager = LibraryManager()
 
@@ -208,6 +211,15 @@ struct MainWindowRoot: View {
             .onReceive(NotificationCenter.default.publisher(for: .bibleWillBeReplaced)) { note in
                 moveSelection(from: note.userInfo?["old"] as? PersistentIdentifier, to: note.userInfo?["id"] as? UUID)
             }
+            .onReceive(NotificationCenter.default.publisher(for: .songsWillBeReplaced)) { note in
+                if let songs = note.userInfo?["songs"] as? Set<UUID> { libraryManager.songsWillBeReplaced(songs) }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .songsWereReplaced)) { note in
+                libraryManager.songsWereReplaced(in: modelContext)
+                let songs = note.userInfo?["songs"] as? Set<UUID> ?? []
+                presentationManager.songsWereReplaced(songs)
+                sessionRunner.songsWereReplaced(songs)
+            }
             .onReceive(NotificationCenter.default.publisher(for: .libraryWillDelete)) { note in
                 if let rows = note.userInfo?["rows"] as? DoomedRows { letGo(of: rows) }
             }
@@ -239,8 +251,7 @@ struct MainWindowRoot: View {
         case .songs(let ids):
             if let song, ids.contains(song.id) { libraryManager.clearSongSelection() }
         case .collections(let ids):
-            let shown = [libraryManager.selectedSongCollection?.id, song?.collection?.id].compactMap(\.self)
-            if shown.contains(where: ids.contains) { libraryManager.clearSongSelection() }
+            if let shown = song?.collection?.id, ids.contains(shown) { libraryManager.clearSongSelection() }
         case .allSongs:
             libraryManager.clearSongSelection()
         }
@@ -254,6 +265,12 @@ struct MainWindowRoot: View {
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearBibleSelection() }
         }
         libraryManager.rereadSelectedSong()
+        // The list went on showing the songs of a collection that is gone:
+        // none, under the name "All Collections".
+        if let id = libraryManager.songCollectionFilter {
+            let d = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == id })
+            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.songCollectionFilter = nil }
+        }
         if let schedule = libraryManager.selectedSchedule {
             let id = schedule.id
             let d = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.id == id })
@@ -264,11 +281,6 @@ struct MainWindowRoot: View {
             let d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
             if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedMediaItem = nil }
         }
-        if let collection = libraryManager.selectedSongCollection {
-            let id = collection.id
-            let d = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == id })
-            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.selectedSongCollection = nil }
-        }
     }
 
     private func openFromSpotlight(kind: String, id: UUID) {
@@ -278,7 +290,6 @@ struct MainWindowRoot: View {
             d.fetchLimit = 1
             guard let song = (try? modelContext.fetch(d))?.first else { return }
             appState.selectedSidebarItem = .songs
-            if let col = song.collection { libraryManager.selectCollection(col) }
             libraryManager.openSong(song)
         case "session":
             var d = FetchDescriptor<ServiceSchedule>(predicate: ServiceSchedule.predicate(forID: id))

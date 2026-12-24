@@ -40,18 +40,16 @@ final class LibraryTaskRunner {
         if failed { AppNotices.shared.failed(title, detail) } else { AppNotices.shared.done(title, detail) }
     }
 
-    /// Set when a job was asked for while another was running; the strip
-    /// raises the alert. These requests used to be dropped silently.
-    var busyNotice = false
     /// Identifies the import the sheet started, so it adopts only its own summary.
     private(set) var importSerial = 0
     /// The import `lastSummary` belongs to.
     private(set) var lastSummarySerial = 0
 
-    /// True when a job is running, after flagging it for the operator.
+    /// True when a job is running, after telling the operator. These requests
+    /// used to be dropped silently.
     private func refuseWhileBusy() -> Bool {
         guard isBusy else { return false }
-        busyNotice = true
+        AppNotices.shared.busy()
         return true
     }
 
@@ -152,9 +150,9 @@ final class LibraryTaskRunner {
     ///
     /// The ids are read on the main context BEFORE the job starts, because that
     /// is the only thread allowed to touch those objects; everything after is
-    /// the actor's.
-    ///
-    func deleteBibleModules(_ modules: [BibleModule], searchIndex: SearchIndex?) {
+    /// the actor's. `onFinish` gets what was done, in words.
+    func deleteBibleModules(_ modules: [BibleModule], searchIndex: SearchIndex?,
+                            onFinish: @escaping @MainActor (String) -> Void = { _ in }) {
         guard !modules.isEmpty, !refuseWhileBusy() else { return }
         let ids = modules.map(\.id)
         for id in ids { searchIndex?.moduleDeleted(id) }
@@ -168,8 +166,10 @@ final class LibraryTaskRunner {
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
-            say(Self.note(outcome), failed: !outcome.failures.isEmpty)
+            let note = Self.note(outcome)
+            say(note, failed: !outcome.failures.isEmpty)
             progress.end()
+            onFinish(note)
             Notification.Name.postLibraryChange(.bible)
             await makeMaintenance().tidyUp()
         }
@@ -189,7 +189,11 @@ final class LibraryTaskRunner {
     func moveSongs(from source: SongCollection, to target: SongCollection) {
         guard !refuseWhileBusy() else { return }
         let sourceID = source.id, targetID = target.id, name = target.name
-        progress.begin(.importing, total: 1)
+        // Done stores the whole song, with the collection it had when the
+        // editor opened.
+        let edited = SongEditing.open.first { container.mainContext.currentSong($0)?.collection?.id == sourceID }
+        if let edited, SongEditing.refusesChange(of: edited) { return }
+        progress.begin(.importing, total: 1, canStop: false)
         current = Task { [weak self] in
             guard let self else { return }
             progress.startItem(name)
@@ -231,7 +235,8 @@ final class LibraryTaskRunner {
     func deleteAllSongs(onFinish: @escaping @MainActor (Bool) -> Void = { _ in }) {
         guard !refuseWhileBusy(), !SongEditing.refusesDeletion() else { return onFinish(false) }
         Notification.Name.postWillDelete(.allSongs)
-        progress.begin(.deleting, total: 3)
+        // The first of the three takes the collections with all their songs.
+        progress.begin(.deleting, total: 3, canStop: false)
         current = Task { [weak self] in
             guard let self else { return }
             let outcome = await makeMaintenance().deleteAllSongs(
@@ -253,25 +258,24 @@ final class LibraryTaskRunner {
     /// thread, reported in the strip, cancellable, and the sheet may close.
     /// Returns false when nothing was started (another library job is running),
     /// so the caller can say so instead of closing as if it had worked.
+    /// `taken`: names in the folder that are not to be used again.
     @discardableResult
-    func exportBibleModules(_ modules: [BibleModule], to folder: URL) -> Bool {
+    func exportBibleModules(_ modules: [BibleModule], to folder: URL, named: String? = nil, taken: Set<String> = []) -> Bool {
         guard !isBusy, !modules.isEmpty else { return false }
         let ids = modules.map(\.id)
         progress.begin(.exporting, total: ids.count)
-        current = Task { [weak self] in
+        current = Task { [weak self, progress] in
             guard let self else { return }
             let outcome = await makeMaintenance().exportBibleModules(
-                ids: ids, toFolder: folder,
+                ids: ids, toFolder: folder, named: named, taken: taken,
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
                 onItemProgress: { [weak self] in self?.progress.setItemFraction($0) },
-                isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
+                isCancelled: { progress.isCancelledNow }
             )
             // The reasons, not just a count: "2 failed" told nobody what to fix.
-            say(outcome.failures.isEmpty
+            report(outcome, outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) exported.", comment: "Export result")
-                : String(localized: "\(outcome.exported) exported, \(outcome.failures.count) failed.",
-                         comment: "Export result") + "\n" + outcome.failures.joined(separator: "\n"),
-                failed: !outcome.failures.isEmpty)
+                : String(localized: "\(outcome.exported) exported, \(outcome.failures.count) failed.", comment: "Export result"))
             progress.end()
         }
         return true
@@ -280,14 +284,14 @@ final class LibraryTaskRunner {
     /// Export songs (some collections, or nil for all) to a folder, off the
     /// main thread, reported in the strip. Returns false when another job runs.
     @discardableResult
-    func exportSongs(collections: [SongCollection]?, to folder: URL) -> Bool {
+    func exportSongs(collections: [SongCollection]?, to folder: URL, taken: Set<String> = []) -> Bool {
         guard !isBusy else { return false }
         let ids = collections?.map(\.id)
         progress.begin(.exporting, total: max(ids?.count ?? 1, 1))
         current = Task { [weak self] in
             guard let self else { return }
             let outcome = await makeMaintenance().exportSongs(
-                collectionIDs: ids, toFolder: folder,
+                collectionIDs: ids, toFolder: folder, taken: taken,
                 // "All songs" does not know its collections until the actor
                 // has listed them: the total stayed 1, so the strip read
                 // 1/1 with a full bar from the second collection on.
@@ -296,40 +300,26 @@ final class LibraryTaskRunner {
                 onItemProgress: { [weak self] in self?.progress.setItemFraction($0) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
-            var note = outcome.failures.isEmpty
+            report(outcome, outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) songs exported.", comment: "Export result")
-                : String(localized: "\(outcome.exported) songs exported, \(outcome.failures.count) failed.",
-                         comment: "Export result") + "\n" + outcome.failures.prefix(20).joined(separator: "\n")
-            // A stopped export read as a finished one.
-            if outcome.wasCancelled {
-                note = String(localized: "Cancelled — \(note)", comment: "Import summary when stopped part-way")
-            }
-            say(note, failed: !outcome.failures.isEmpty)
+                : String(localized: "\(outcome.exported) songs exported, \(outcome.failures.count) failed.", comment: "Export result"))
             progress.end()
         }
         return true
     }
 
-    /// Export one module to a chosen file, off the main thread. Not a strip
-    /// job: the export sheet stays open and shows its own progress.
-    func exportBibleModule(_ module: BibleModule, format: SupportedExportFormat, to url: URL,
-                           onProgress: @escaping @MainActor @Sendable (Double, String) -> Void,
-                           onFinish: @escaping @MainActor @Sendable (String?) -> Void) {
-        let id = module.id
-        let actor = makeMaintenance()
-        Task {
-            do {
-                try await actor.exportBibleModule(id: id, format: format, to: url, onProgress: onProgress)
-                onFinish(nil)
-            } catch {
-                onFinish(error.localizedDescription)
-            }
-        }
+    /// The folders an export of these collections (nil: all) would make.
+    func exportFolders(of collections: [SongCollection]?) -> [String] {
+        let all = collections ?? (try? container.mainContext.fetch(FetchDescriptor<SongCollection>())) ?? []
+        return all.map { LibraryMaintenanceActor.safeFileName($0.name) }
+            + (collections == nil ? [LibraryMaintenanceActor.safeFileName(LibraryMaintenanceActor.noCollection)] : [])
     }
 
-    /// Verse count of one module, computed off the main thread.
-    func verseCount(of moduleID: UUID) async -> Int {
-        await makeMaintenance().verseCount(moduleID: moduleID)
+    private func report(_ outcome: LibraryMaintenanceActor.ExportOutcome, _ result: String) {
+        // A stopped export read as a finished one.
+        let headline = outcome.wasCancelled
+            ? String(localized: "Cancelled — \(result)", comment: "Import summary when stopped part-way") : result
+        say(([headline] + outcome.failures.prefix(20)).joined(separator: "\n"), failed: !outcome.failures.isEmpty)
     }
 
     func cancel() { progress.cancel() }

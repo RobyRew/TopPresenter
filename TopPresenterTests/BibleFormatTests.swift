@@ -329,6 +329,24 @@ struct USFMFormatTests {
         #expect(chapter.verses.first?.verseEnd == 2)
     }
 
+    /// They were lost before the first chapter, and shown at the end of the
+    /// chapter before any other.
+    @Test func aHeadingAboveAChapterNumberBelongsToThatChapter() async throws {
+        let chapters = try #require(try await parse("""
+        \\id PSA
+        \\mt1 Psalms
+        \\ms1 BOOK 1
+        \\c 1
+        \\v 1 Blessed is the man
+        \\ms1 BOOK 2
+        \\c 42
+        \\d A Maskil.
+        \\v 1 As the hart panteth
+        """).books.first?.chapters)
+        #expect(chapters.map { $0.headings?.map(\.text) } == [["BOOK 1"], ["BOOK 2", "A Maskil."]])
+        #expect(chapters.map { $0.headings?.first?.beforeVerse } == [1, 1])
+    }
+
     @Test func redLetterAndStrongsNumbersAreRuns() async throws {
         let chapter = try await chapter("""
         \\id JHN

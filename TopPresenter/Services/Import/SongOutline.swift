@@ -31,7 +31,7 @@ nonisolated struct SongHeading: Equatable, Sendable {
         let table: [(SongSectionKind, String)] = [
             (.verse, "v verse vers verset verso versul strofa strophe estrofa couplet cobla stanza strophe versszak zwrotka sloka куплет строфа вірш"),
             (.chorus, "c r ref refren refrenul refrain refrao refran chorus cor corul coro estribillo tornada refrén kar припев приспів хор"),
-            (.bridge, "b bridge punte puntea puente pont ponte brucke most hid мост бридж міст"),
+            (.bridge, "b bridge pod punte puntea puente pont ponte brucke most hid мост бридж міст"),
             (.prechorus, "p prechorus prerefren prerefrain prestribillo preestribillo precoro prerefrao предприпев"),
             (.intro, "i intro introducere introduccion introduction introducao einleitung vorspiel вступление вступ"),
             (.ending, "e ending end outro final finale coda schluss incheiere concluzie конец концовка окончание кінцівка"),
@@ -61,6 +61,15 @@ nonisolated struct SongHeading: Equatable, Sendable {
         }
         func skipSpaces() { text = text.drop { $0 == " " || $0 == "\t" || $0 == "\u{A0}" } }
         skipSpaces()
+
+        // "-CHORUS-", "* Refren *", "» REFREN ↻": drawn around a heading. With
+        // words behind it, it is a lyric in a list.
+        if let first = text.first, "-–—*=~_#»►▶•".contains(first) {
+            let drawing = CharacterSet(charactersIn: "-–—*=~_#»►▶•«↻⟳").union(.whitespaces)
+            guard let head = SongHeading(text.trimmingCharacters(in: drawing)), head.kind != nil, head.rest.isEmpty else { return nil }
+            self = head
+            return
+        }
 
         // "2. Text", "2)", "2"
         let lead = text.prefix(while: \.isNumber)

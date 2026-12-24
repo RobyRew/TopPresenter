@@ -147,8 +147,6 @@ enum SongSectionLabeling {
 
 // MARK: - Compatibility shims for the existing call sites
 
-let songSectionTypes = SongSectionKind.allCases.map(\.rawValue)
-
 func songTypeColor(_ type: String) -> Color { SongSectionKind.classify(type).color }
 
 func songTypeLabel(_ type: String) -> String { SongSectionKind.classify(type).localizedName }

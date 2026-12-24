@@ -85,7 +85,7 @@ final class ImportCoordinator {
         }
     }
 
-    /// Per-kind duplicate policy. Kinds absent take `DuplicatePolicy.suggested`.
+    /// Per-kind duplicate policy. Kinds absent take `DuplicatePolicy.batchDefault`.
     var policies: [ImportKind: DuplicatePolicy] = [:]
 
     /// Media before sessions, always — see the note at the top of the file.

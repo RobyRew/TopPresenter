@@ -75,18 +75,6 @@ nonisolated enum SupportedBibleFormat: String, CaseIterable, Identifiable {
 // never be read back, so "export" meant two different things depending on which
 // you picked. After this, only TopPresenter can read what TopPresenter writes —
 // and everything it writes, it can read back whole.
-nonisolated enum SupportedExportFormat: String, CaseIterable, Identifiable {
-    case topPresenter = "toppresenter"
-
-    var id: String { rawValue }
-    var displayName: String { String(localized: "TopPresenter Bible", comment: "Export format") }
-    var fileExtension: String { TopPresenterFormat.bible.fileExtension }
-    var formatDescription: String {
-        String(localized: "Native format with all metadata, cross-references, footnotes and section headings",
-               comment: "Export format description")
-    }
-}
-
 // MARK: - USFM Book Abbreviation Mapping
 nonisolated enum USFMBookIDs {
     static let mapping: [String: (name: String, number: Int)] = [

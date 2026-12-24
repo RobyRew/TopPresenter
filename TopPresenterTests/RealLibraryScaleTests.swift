@@ -85,7 +85,7 @@ struct RealLibraryBibleScaleUp {
         print("bible scale-up: \(have) modules present, \(files.count) files")
         guard have < files.count else { return }
         let clock = ContinuousClock()
-        let elapsed = try await clock.measure {
+        let elapsed = await clock.measure {
             for file in files {
                 _ = try? await ImportService.importBibleDetached(
                     fileURL: file, format: .topPresenter, container: container, resolution: .keepBoth)

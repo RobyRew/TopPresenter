@@ -1,0 +1,181 @@
+//
+//  SlideLook.swift
+//  TopPresenter
+//
+//  How a slide of one presenter looks: which boxes it has, where they are, how
+//  their text is set, what is behind them. The projector, the preview card and
+//  the theme editor all ask here.
+//
+
+import SwiftUI
+
+extension PresentationManager {
+    /// Zoom and place of a photo or video in its box.
+    struct MediaFraming: Equatable {
+        /// 1…3
+        var zoom = 1.0
+        /// In parts of the box, so that it is the same on every screen.
+        var panX = 0.0, panY = 0.0
+
+        /// The picture never leaves a part of its box empty.
+        var within: MediaFraming {
+            let limit = (zoom - 1) / 2
+            return MediaFraming(zoom: zoom, panX: min(max(panX, -limit), limit), panY: min(max(panY, -limit), limit))
+        }
+    }
+
+    /// Transpose (−11…11) and capo (0…11) of the chords of one song.
+    struct ChordSetting: Equatable {
+        var semitones = 0
+        var capo = 0
+        /// The shapes that are played: a capo lowers them.
+        var net: Int { semitones - capo }
+    }
+
+    /// A whole look that is not the current one: as it was when the output was
+    /// frozen, or as it would be with the theme the pointer rests on.
+    struct HeldLook {
+        var payload: ThemePayload
+        var media: [String: BackgroundMedia]
+        var chords: [String: ChordSetting]
+        var framings: [URL: MediaFraming]
+    }
+}
+
+struct SlideLook {
+    let pm: PresentationManager
+    /// The presenter.
+    let key: String
+    var held: PresentationManager.HeldLook?
+
+    private var heldLayout: PresentationManager.LayoutProfile? {
+        held.map { $0.payload.profiles[key] ?? .defaultProfile(for: key) }
+    }
+
+    // MARK: Reading a part of the layout
+    //
+    // A view is told of changes to the part it read, and of no other.
+
+    func box<T>(_ token: String, _ read: (PresentationManager.LayoutProfile) -> T) -> T {
+        heldLayout.map(read) ?? pm.readBox(token, in: key, read)
+    }
+
+    func structure<T>(_ read: (PresentationManager.LayoutProfile) -> T) -> T {
+        heldLayout.map(read) ?? pm.readStructure(in: key, read)
+    }
+
+    func chrome<T>(_ read: (PresentationManager.LayoutProfile) -> T) -> T {
+        heldLayout.map(read) ?? pm.readChrome(in: key, read)
+    }
+
+    private func section<T>(_ section: TextBoxSection, _ read: (PresentationManager.LayoutProfile, String) -> T) -> T {
+        box(PresentationManager.sectionToken(section)) { read($0, section.rawValue) }
+    }
+
+    // MARK: The boxes
+
+    /// From the back to the front.
+    var tokens: [String] { structure { $0.tokens(for: key) } }
+
+    func frame(of section: TextBoxSection) -> PresentationManager.TextBoxFrame {
+        self.section(section) { $0.frames[$1] } ?? PresentationManager.defaultFrame(for: section)
+    }
+
+    func isVisible(_ section: TextBoxSection) -> Bool { self.section(section) { layout, _ in layout.isVisible(section, for: key) } }
+    func isRemoved(_ section: TextBoxSection) -> Bool { structure { $0.removedSections.contains(section.rawValue) } }
+    func scope(of section: TextBoxSection) -> String { self.section(section) { $0.displayOn[$1] } ?? "all" }
+    func source(of section: TextBoxSection) -> String { self.section(section) { $0.sources[$1] } ?? "auto" }
+    func sourceFormat(of section: TextBoxSection) -> String { self.section(section) { $0.sourceFormats[$1] } ?? "" }
+    func staticText(of section: TextBoxSection) -> String { self.section(section) { $0.staticTexts[$1] } ?? "" }
+
+    func text(of section: TextBoxSection, _ slide: PresentationManager.SlideValues, now: Date = .now) -> String {
+        slide.text(source: source(of: section), format: sourceFormat(of: section), auto: slide.text(of: section),
+                   staticText: staticText(of: section), now: now)
+    }
+
+    func customBox(_ id: UUID) -> PresentationManager.CustomTextBox? {
+        box(PresentationManager.customToken(id)) { layout in layout.customTextBoxes.first { $0.id == id } }
+    }
+
+    func mediaBox(_ id: UUID) -> PresentationManager.MediaBox? {
+        box(PresentationManager.mediaToken(id)) { layout in layout.mediaBoxes.first { $0.id == id } }
+    }
+
+    // MARK: The text in them
+
+    /// What every text starts from: the settings of the presenter's own theme,
+    /// if it wears one, else the common ones.
+    var text: PresentationManager.CommonText { chrome(\.text) ?? held?.payload.text ?? pm.commonText }
+    var options: PresentationManager.ContentOptions { chrome(\.options) }
+
+    /// `own` in place of what the box says itself: with an empty one, how it
+    /// would look without.
+    func style(of section: TextBoxSection, own: PresentationManager.BoxTextStyle? = nil) -> PresentationManager.ResolvedBoxStyle {
+        let defaults = PresentationManager.styleDefaults(for: section), text = text, options = options
+        return text.style(own ?? self.section(section) { $0.styles[$1] } ?? .init(), sizeFactor: defaults.sizeFactor,
+                          weight: defaults.weight, opacity: defaults.opacity,
+                          transform: section == .reference && options.referenceUppercase ? "upper" : options.textTransformRaw,
+                          autoFit: section == .verseContent && text.autoFitVerseFont)
+    }
+
+    func style(ofCustom own: PresentationManager.BoxTextStyle) -> PresentationManager.ResolvedBoxStyle {
+        text.style(own, sizeFactor: PresentationManager.customBoxSizeFactor, transform: options.textTransformRaw)
+    }
+
+    /// The letters of the chords.
+    func chordStyle(own: PresentationManager.BoxTextStyle? = nil) -> PresentationManager.ResolvedBoxStyle {
+        let stored = box(PresentationManager.sectionToken(.chords)) { $0.styles[PresentationManager.chordRowStyleKey] }
+        return text.style(own ?? stored ?? .init(), sizeFactor: 0.55, weight: .semibold)
+    }
+
+    // MARK: Chords
+
+    func chordSetting(for song: String) -> PresentationManager.ChordSetting {
+        held.map { $0.chords[song] ?? .init() } ?? pm.chordSetting(for: song)
+    }
+
+    /// The words with the chords as they are played.
+    func chordLines(_ slide: PresentationManager.SlideValues) -> [SongLine] {
+        chordSetting(for: slide.chordSong).applied(to: slide.songLines, key: slide.songKey)
+    }
+
+    /// The chart has the words in it as well: with both boxes on, they lay one
+    /// over the other. Only where the chart is drawn: it was enough that its box
+    /// was not hidden, so songs with chords had no words at all once the box was
+    /// deleted, or shown on the first slide only.
+    func chordsReplaceVerse(_ slide: PresentationManager.SlideValues, onEverySlide: Bool = false) -> Bool {
+        slide.hasChords && showsChords
+            && (onEverySlide || slide.matches(scope: scope(of: .chords)))
+    }
+
+    /// The box of the chords is there and not hidden.
+    var showsChords: Bool { key == "song" && isVisible(.chords) && !isRemoved(.chords) }
+
+    // MARK: Behind and around them
+
+    var background: PresentationManager.ActiveBackground {
+        let own = heldLayout.map(\.background) ?? pm.readBackground(in: key)
+        func media(_ slot: String) -> PresentationManager.BackgroundMedia? { held.map { $0.media[slot] } ?? pm.backgroundMedia[slot] }
+        if own.enabled { return .init(config: own, media: media(key)) }
+        return .init(config: held?.payload.background ?? pm.background, media: media(PresentationManager.commonBackground))
+    }
+
+    /// Clearing the output leaves the background there.
+    var backgroundStays: Bool { held?.payload.backgroundStaysOnHide ?? pm.backgroundStaysOnHide }
+
+    func framing(of file: URL?) -> PresentationManager.MediaFraming {
+        file.flatMap { (held?.framings ?? pm.framings)[$0] } ?? .init()
+    }
+}
+
+extension PresentationManager.ChordSetting {
+    /// `key`: that of the song. It decides between A♯ and B♭, after the change:
+    /// the chart is spelled in the key of the shapes that are played.
+    func applied(to lines: [SongLine], key: String) -> [SongLine] {
+        guard net % 12 != 0 else { return lines }
+        let base = key.isEmpty ? "C" : key
+        let played = ChordTransposer.transpose(base, by: net, preferFlats: ChordTransposer.preferFlats(forKey: base))
+        let flats = ChordTransposer.preferFlats(forKey: played)
+        return lines.map { ChordTransposer.transpose(line: $0, by: net, preferFlats: flats) }
+    }
+}

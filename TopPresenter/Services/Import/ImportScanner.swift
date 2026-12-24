@@ -133,11 +133,13 @@ nonisolated enum ImportScanner {
     /// Expand a selection into importable sources.
     ///
     /// Pure file inspection and safe to run off-main; `isCancelled` is consulted
-    /// every 256 entries so a huge tree stays interruptible.
+    /// every 256 entries so a huge tree stays interruptible, and `onProgress`
+    /// is told then how many files were found.
     static func scan(
         _ urls: [URL],
         budget: Budget = .default,
-        isCancelled: () -> Bool = { false }
+        isCancelled: () -> Bool = { false },
+        onProgress: (Int) -> Void = { _ in }
     ) -> Result {
         let fm = FileManager.default
         var result = Result()
@@ -182,10 +184,13 @@ nonisolated enum ImportScanner {
             guard !stopped else { return }
 
             result.visitedEntries += 1
-            if result.visitedEntries % 256 == 0, isCancelled() {
-                note(.cancelled)
-                stopped = true
-                return
+            if result.visitedEntries % 256 == 0 {
+                onProgress(result.files.count)
+                if isCancelled() {
+                    note(.cancelled)
+                    stopped = true
+                    return
+                }
             }
             guard result.visitedEntries <= budget.maxVisitedEntries else {
                 note(.entries(budget.maxVisitedEntries))

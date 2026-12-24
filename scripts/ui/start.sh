@@ -6,8 +6,11 @@ WORK="${TP_UI_WORK:-/private/tmp/toppresenter-ui}"
 CONFIG="${TP_UI_CONFIG:-Debug}"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 APP="$WORK/dd-$CONFIG/Build/Products/$CONFIG/TopPresenter.app"
-pkill -f 'xcodebuild test-without-building' 2>/dev/null
-pkill -f "/TopPresenter.app/Contents/MacOS/TopPresenter" 2>/dev/null
+# Only this folder's own session: the installed app may be open, and another
+# project may be running its tests. Without "/private", which xcodebuild drops
+# from the paths it is given.
+pkill -f "xcodebuild test-without-building -xctestrun .*${WORK#/private}/" 2>/dev/null
+pkill -f "${APP#/private}/Contents/MacOS/TopPresenter" 2>/dev/null
 rm -rf "$WORK/ui"; mkdir -p "$WORK/ui"; : > "$WORK/ui/cmd.txt"; rm -rf "$WORK/run.xcresult"
 RUN=$(ls "$WORK/dd-$CONFIG"/Build/Products/*.xctestrun | head -1)
 cd "$REPO"

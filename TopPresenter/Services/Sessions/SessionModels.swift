@@ -22,6 +22,8 @@ struct SessionItemPayload: Codable, Equatable {
     var chapter = 0
     var verseStart = 0
     var verseEnd = 0
+    /// "16,18-20", only when a verse between the two is left out.
+    var verses = ""
     /// The module the passage was added from. Resolved before the
     /// abbreviation, which two installed editions can share. "" for items made
     /// before this existed, and for items from another library.
@@ -52,6 +54,7 @@ struct SessionItemPayload: Codable, Equatable {
         chapter = try c.decodeIfPresent(Int.self, forKey: .chapter) ?? 0
         verseStart = try c.decodeIfPresent(Int.self, forKey: .verseStart) ?? 0
         verseEnd = try c.decodeIfPresent(Int.self, forKey: .verseEnd) ?? 0
+        verses = try c.decodeIfPresent(String.self, forKey: .verses) ?? ""
         moduleID = try c.decodeIfPresent(String.self, forKey: .moduleID) ?? ""
         songKey = try c.decodeIfPresent(String.self, forKey: .songKey) ?? ""
         songTitle = try c.decodeIfPresent(String.self, forKey: .songTitle) ?? ""
@@ -61,6 +64,9 @@ struct SessionItemPayload: Codable, Equatable {
         mediaID = try c.decodeIfPresent(String.self, forKey: .mediaID) ?? ""
         mediaName = try c.decodeIfPresent(String.self, forKey: .mediaName) ?? ""
     }
+
+    /// Sessions saved before `verses` have the first and the last.
+    var verseNumbers: VerseNumbers? { VerseNumbers(verses) ?? VerseNumbers([verseStart...max(verseStart, verseEnd)]) }
 
     var isEmpty: Bool { self == SessionItemPayload() }
 
@@ -84,11 +90,11 @@ struct SessionItemPayload: Codable, Equatable {
 enum SessionItemDraft {
     case bible(translation: String, bookNumber: Int, bookName: String,
                chapter: Int, verseStart: Int, verseEnd: Int,
-               displayReference: String, snapshotText: String, moduleID: UUID? = nil)
+               displayReference: String, snapshotText: String, moduleID: UUID? = nil, verses: VerseNumbers? = nil)
     /// Whole song + optional specific arrangement; slides derive at present time.
     case song(Song, version: SongVersion?)
     case media(MediaItem)
-    case text(title: String, content: String)
+    case text(title: String, content: String, subtitle: String = "")
     case blank
 }
 

@@ -1,0 +1,195 @@
+//
+//  ThemeActions.swift
+//  TopPresenter
+//
+//  What can be done with a theme, once for the gallery and for the editor's
+//  menu. Each had its own set, and both acted on the theme common to all even
+//  when the presenter in front of the operator wore another.
+//
+
+import SwiftUI
+
+/// What has to be asked before it is done.
+enum ThemeDialog: Equatable {
+    case save, combine
+    case rename(PresentationManager.Theme), delete(PresentationManager.Theme)
+}
+
+/// The same choices for a card and for the theme in use.
+struct ThemeActionsMenu: View {
+    @Environment(PresentationManager.self) private var pm
+    let theme: PresentationManager.Theme
+    @Binding var dialog: ThemeDialog?
+
+    var body: some View {
+        Button(String(localized: "Actualizează din aspectul curent", comment: "Context menu"), systemImage: "arrow.triangle.2.circlepath") {
+            pm.updateTheme(id: theme.id)
+            AppNotices.shared.done(String(localized: "Tema a fost actualizată", comment: "Notice"), theme.name)
+        }
+        Button(String(localized: "Redenumește…", comment: "Context menu"), systemImage: "pencil") { dialog = .rename(theme) }
+        Button(String(localized: "Exportă…", comment: "Context menu"), systemImage: "square.and.arrow.up") { pm.askAndExport(theme) }
+        Divider()
+        Button(String(localized: "Șterge", comment: "Context menu"), systemImage: "trash", role: .destructive) { dialog = .delete(theme) }
+    }
+}
+
+/// What concerns no theme in particular.
+struct ThemeLibraryMenu: View {
+    @Environment(PresentationManager.self) private var pm
+    @Binding var dialog: ThemeDialog?
+
+    var body: some View {
+        Button(String(localized: "Importă teme…", comment: "Themes menu"), systemImage: "square.and.arrow.down") {
+            NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [ImportKind.theme.rawValue]])
+        }
+        Button(String(localized: "Combină teme…", comment: "Themes menu"), systemImage: "rectangle.on.rectangle") { dialog = .combine }
+            .disabled(pm.themes.isEmpty)
+        Divider()
+        Toggle(String(localized: "Câte o temă pentru fiecare prezentator", comment: "Themes menu"),
+               isOn: Binding(get: { pm.usesPerPresenterThemes }, set: { pm.setUsesPerPresenterThemes($0) }))
+        if pm.hasOwnLook(pm.activeProfileKey) {
+            Button(String(localized: "\(PresentationManager.contentKeyLabel(pm.activeProfileKey)): revino la tema comună", comment: "Themes menu — presenter name first")) {
+                pm.wearCommonTheme()
+            }
+        }
+    }
+}
+
+extension PresentationManager {
+    /// Puts a theme on the edited presenter, or on all of them.
+    func wear(_ theme: Theme) {
+        guard !applyTheme(id: theme.id) else { return }
+        AppNotices.shared.failed(
+            String(localized: "Tema „\(theme.name)” nu se poate aplica aici", comment: "Notice"),
+            String(localized: "Nu are niciun aspect pentru \(Self.contentKeyLabel(activeProfileKey)).", comment: "Notice — presenter name"))
+    }
+
+    func askAndExport(_ theme: Theme) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = ExportNaming.filename(theme.name, format: .theme)
+        panel.message = String(localized: "Exportă tema ca pachet .tptheme (include toate fișierele media)", comment: "Export panel message")
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do {
+            let missing = try exportTheme(id: theme.id, to: url)
+            if missing.isEmpty {
+                AppNotices.shared.done(String(localized: "Tema a fost exportată", comment: "Notice"), url.lastPathComponent)
+            } else {
+                AppNotices.shared.failed(String(localized: "Tema a fost exportată fără unele fișiere", comment: "Notice"),
+                                         String(localized: "Nu se mai găsesc: \(missing.formatted(.list(type: .and)))", comment: "Notice — file names"))
+            }
+        } catch {
+            AppNotices.shared.failed(String(localized: "Export Failed", comment: "Alert title"), error.localizedDescription)
+        }
+    }
+
+    /// A theme somebody wears stays: that presenter would lose its look with
+    /// nothing to say why.
+    fileprivate func deleteOrSayWhyNot(_ theme: Theme) {
+        let wearers = deleteTheme(id: theme.id)
+        guard !wearers.isEmpty else { return }
+        let who = wearers.map(Self.contentKeyLabel).formatted(.list(type: .and))
+        AppNotices.shared.failed(
+            String(localized: "„\(theme.name)” este în uz", comment: "Theme delete refused — title"),
+            String(localized: "Este tema pentru \(who). Schimbă tema acelor prezentatoare înainte de a o șterge.", comment: "Theme delete refused — body"))
+    }
+}
+
+extension View {
+    func themeDialogs(_ dialog: Binding<ThemeDialog?>) -> some View { modifier(ThemeDialogs(dialog: dialog)) }
+}
+
+private struct ThemeDialogs: ViewModifier {
+    @Environment(PresentationManager.self) private var pm
+    @Binding var dialog: ThemeDialog?
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .onChange(of: dialog) { _, new in
+                if case .rename(let theme) = new { name = theme.name } else { name = "" }
+            }
+            .alert(String(localized: "Temă nouă", comment: "New theme alert title"), isPresented: isShown { $0 == .save }) {
+                TextField(String(localized: "Numele temei", comment: "Theme name field"), text: $name)
+                Button(String(localized: "Salvează", comment: "Save button")) { pm.saveCurrentAsTheme(named: chosenName) }
+                // Four presenters may be wearing four themes.
+                if pm.usesPerPresenterThemes {
+                    Button(String(localized: "Doar \(PresentationManager.contentKeyLabel(pm.activeProfileKey))", comment: "Save theme scope — active presenter only")) {
+                        pm.saveCurrentAsTheme(named: chosenName, onlyProfile: pm.activeProfileKey)
+                    }
+                }
+                Button(String(localized: "Anulează", comment: "Cancel button"), role: .cancel) {}
+            } message: {
+                Text(String(localized: "Salvează aspectul curent (casete, stiluri, fundal, media) ca temă.", comment: "New theme alert message"))
+            }
+            .alert(String(localized: "Redenumește tema", comment: "Rename theme alert title"),
+                   isPresented: isShown { if case .rename = $0 { true } else { false } }, presenting: renamed) { theme in
+                TextField(String(localized: "Numele temei", comment: "Theme name field"), text: $name)
+                Button(String(localized: "Salvează", comment: "Save button")) { pm.renameTheme(id: theme.id, to: chosenName) }
+                Button(String(localized: "Anulează", comment: "Cancel button"), role: .cancel) {}
+            }
+            .confirmDestructive(String(localized: "Șterge tema", comment: "Themes menu"), item: deleted, name: \.name) { pm.deleteOrSayWhyNot($0) }
+            .sheet(isPresented: isShown { $0 == .combine }) { CombineThemesSheet() }
+    }
+
+    private var chosenName: String {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? String(localized: "Temă fără nume", comment: "Default theme name") : trimmed
+    }
+
+    private var renamed: PresentationManager.Theme? { if case .rename(let theme) = dialog { theme } else { nil } }
+
+    private var deleted: Binding<PresentationManager.Theme?> {
+        Binding(get: { if case .delete(let theme) = dialog { theme } else { nil } }, set: { if $0 == nil { dialog = nil } })
+    }
+
+    private func isShown(_ matches: @escaping (ThemeDialog) -> Bool) -> Binding<Bool> {
+        Binding(get: { dialog.map(matches) ?? false }, set: { if !$0 { dialog = nil } })
+    }
+}
+
+/// The look of each presenter from a theme of its own, saved as a new theme.
+/// It was a menu that had to be opened once for every presenter.
+private struct CombineThemesSheet: View {
+    @Environment(PresentationManager.self) private var pm
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var picks: [String: UUID] = [:]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField(String(localized: "Numele temei", comment: "Theme name field"), text: $name,
+                          prompt: Text(String(localized: "Se alege din temele combinate", comment: "Combine themes — empty name")))
+                Section {
+                    ForEach(PresentationManager.profileKeys, id: \.self) { key in
+                        Picker(PresentationManager.contentKeyLabel(key), selection: $picks[key]) {
+                            Text(String(localized: "Aspectul de acum", comment: "Combine themes — keep the current look")).tag(UUID?.none)
+                            Divider()
+                            ForEach(pm.themes.filter { $0.payload.profiles[key] != nil }) { Text($0.name).tag(UUID?.some($0.id)) }
+                        }
+                    }
+                } footer: {
+                    Text(String(localized: "Se face o temă nouă. Temele alese rămân cum sunt.", comment: "Combine themes hint"))
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+            .navigationTitle(String(localized: "Combină teme", comment: "Sheet title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Anulează", comment: "Cancel button")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Creează", comment: "Button")) { create() }.disabled(picks.isEmpty)
+                }
+            }
+        }
+        .frame(width: 420, height: 360)
+    }
+
+    private func create() {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let theme = pm.combineThemes(picks: picks, name: trimmed.isEmpty ? nil : trimmed) {
+            AppNotices.shared.done(String(localized: "Tema a fost creată", comment: "Notice"), theme.name)
+        }
+        dismiss()
+    }
+}

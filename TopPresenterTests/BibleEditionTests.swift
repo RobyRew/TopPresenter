@@ -14,7 +14,7 @@ import Testing
 @Suite("Bible editions — the same one again, a corrected one, a merge", .serialized)
 @MainActor struct BibleEditionTests {
 
-    private final class Library {
+    @MainActor private final class Library {
         let folder: URL
         let container: ModelContainer
 
@@ -63,6 +63,31 @@ import Testing
         #expect(try library.modules.count == 1)
     }
 
+    /// The encoder writes the keys of a note in any order.
+    @Test func theOrderOfTheKeysMakesNoDifference() throws {
+        let library = try Library(), context = library.container.mainContext
+        func digest(references: String, notes: String) throws -> BibleContentDigest {
+            let module = BibleModule(name: "B", abbreviation: "B", language: "ro", sourceFormat: "test")
+            context.insert(module)
+            let book = BibleBook(name: "Ioan", bookNumber: 43, testament: "NT")
+            book.module = module
+            let chapter = BibleChapter(chapterNumber: 3)
+            chapter.book = book
+            BibleVerse(verseNumber: 16, text: "Fiindcă", footnotesJSON: notes, crossRefsJSON: references).chapter = chapter
+            try context.save()
+            return BibleContentDigest(of: module, in: library.container)
+        }
+        let one = try digest(references: #"[{"label":"cf.","targets":["Deut 33:3","Ioan 10:28"]}]"#,
+                             notes: #"[{"marker":"a","text":"Sau: \"în puterea\""}]"#)
+        let other = try digest(references: #"[{"targets":["Deut 33:3","Ioan 10:28"],"label":"cf."}]"#,
+                               notes: #"[{"text":"Sau: \"în puterea\"","marker":"a"}]"#)
+        #expect(one == other)
+        let changed = try digest(references: #"[{"targets":["Deut 33:3","Ioan 10:29"],"label":"cf."}]"#,
+                                 notes: #"[{"text":"Sau: \"în puterea\"","marker":"a"}]"#)
+        #expect(one != changed)
+        #expect(one.wordsDigest == changed.wordsDigest)
+    }
+
     @Test func aCorrectedEditionTakesTheIdOfTheOneItReplaces() async throws {
         let library = try Library()
         _ = try await library.add(library.file([3: [16: "Fiindca atat", 17: "Dumnezeu"], 4: [1: "Domnul"]]))
@@ -90,16 +115,34 @@ import Testing
         #expect(try library.count(BibleVerse.self) == 3)
     }
 
+    /// The other edition prints 16 and 17 as one: verse 16 here has its own
+    /// words and stays one verse.
+    @Test func aMergeDoesNotTakeTheRangeOfOtherWords() async throws {
+        let library = try Library()
+        func usfm(_ name: String, _ verses: String) throws -> URL {
+            let directory = library.folder.appending(path: name).appending(path: "Edition (EDT)")
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            try "\\id JHN\n\\c 3\n\\p\n\(verses)\n".write(to: directory.appending(path: "44-JHN.usfm"), atomically: true, encoding: .utf8)
+            return directory
+        }
+        _ = try await library.add(usfm("one", "\\v 16 For God\n\\v 17 For he sent"), format: .usfm)
+        #expect(try await library.add(usfm("two", "\\v 16-17 For God, for he sent\n\\v 18 Whoever believes"), format: .usfm, .merge) == .merged)
+        let module = try #require(try library.modules.first)
+        #expect(library.words(module) == [3: [16: "For God", 17: "For he sent", 18: "Whoever believes"]])
+        let verses = try #require(module.books.first?.chapters.first?.verses)
+        #expect(verses.allSatisfy { $0.lastNumber == $0.verseNumber })
+    }
+
     @Test func aWindowIsToldWhileBothEditionsExist() async throws {
         let library = try Library()
         _ = try await library.add(library.file([3: [16: "vechi"]]))
         let open = try #require(try library.container.mainContext.fetch(FetchDescriptor<BibleModule>()).first)
         let id = open.id, old = open.persistentModelID
         var told: (old: PersistentIdentifier?, texts: [String])?
-        let context = library.container.mainContext
         let observer = NotificationCenter.default.addObserver(forName: .bibleWillBeReplaced, object: nil, queue: nil) { note in
             let was = note.userInfo?["old"] as? PersistentIdentifier, now = note.userInfo?["id"] as? UUID
             MainActor.assumeIsolated {
+                let context = library.container.mainContext
                 guard was == old, let now else { return }           // another suite's
                 let found = try? context.fetch(FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == now })).first
                 told = (was, found?.books.first?.chapters.first?.verses.map(\.text) ?? [])

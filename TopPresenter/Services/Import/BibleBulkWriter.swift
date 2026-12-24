@@ -51,12 +51,6 @@ import Foundation
 import SwiftData
 import Synchronization
 
-/// Thrown when `ImportService.usesBulkBibleWriter` is off, so the decline shows
-/// up in `lastDeclineReason` as a decision rather than a failure.
-nonisolated struct BulkWriterDisabled: Error, CustomStringConvertible {
-    var description: String { "The Core Data fast path is switched off." }
-}
-
 nonisolated enum BibleBulkWriter {
 
     // MARK: Diagnostics
@@ -194,7 +188,7 @@ nonisolated enum BibleBulkWriter {
         context.undoManager = nil
 
         var written = 0
-        try context.performAndWait {
+        try context.sync {
             let module = NSManagedObject(entity: moduleEntity, insertInto: context)
             fields.apply(to: module)
             written += 1

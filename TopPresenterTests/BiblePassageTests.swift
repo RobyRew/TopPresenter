@@ -56,6 +56,16 @@ import Testing
         #expect(try gospel.passage(1, 2, 6, 8).reference == "Ioan 3:1-2,6,8")
     }
 
+    @Test func verseNumbersKeepTheirGaps() {
+        #expect(VerseNumbers([20...20, 16...17, 18...18])?.text == "16-18,20")
+        #expect(VerseNumbers([16...20, 17...18])?.text == "16-20", "one inside another")
+        #expect(VerseNumbers("16-18,20") == VerseNumbers([16...18, 20...20]))
+        #expect(VerseNumbers("") == nil && VerseNumbers("abc") == nil)
+        let some = VerseNumbers([16...16, 18...20])
+        #expect(some?.includes(17, 17) == false && some?.includes(17, 18) == true && some?.includes(21, 21) == false)
+        #expect(some?.hasGap == true && some?.first == 16 && some?.last == 20)
+    }
+
     @Test func severalVersesAreLaidOutAsAsked() throws {
         let passage = try Gospel().passage(2, 4)
         #expect(passage.text() == "textul 2 textul 4")
@@ -92,7 +102,111 @@ import Testing
         }
         #expect(field("Ioan 3:5", "ref") == "Ioan 3:4-5")
         #expect(field("Ioan 3:5", "text") == "textul 4")
-        #expect(field("Ioan 3:2-4", "full") == "(2) textul 2 (4-5) textul 4 — Ioan 3:2-5")
+        #expect(field("Ioan 3:2-4", "full") == "(2) textul 2 (4-5) textul 4 — Ioan 3:2,4-5")
+    }
+
+    @Test func aSessionKeepsTheGapOfASelection() throws {
+        let gospel = try Gospel()
+        let session = SessionService.createSession(name: "", context: gospel.context)
+        let draft = try #require(SessionItemDraft.bible(gospel.passage(1, 6)))
+        let item = try #require(SessionService.append(draft, to: session, context: gospel.context))
+        #expect(SessionService.payload(for: item).verses == "1,6")
+        guard case .bible(let passage) = SessionService.resolve(item, context: gospel.context) else {
+            Issue.record("the passage was not found"); return
+        }
+        #expect(passage.verses.map(\.verseNumber) == [1, 6])
+    }
+
+    @Test func aPassageIsFoundInAnotherTranslation() throws {
+        let gospel = try Gospel()
+        // An NT-only module numbered by a counter.
+        gospel.book.bookNumber = 4
+        #expect(gospel.book.canonicalNumber == 43)
+        let found = gospel.module.passage(in: gospel.module.book(canon: 43, number: 43), chapter: 3, verses: VerseNumbers([5...5, 8...9]))
+        #expect(found?.verses.map(\.verseNumber) == [4, 8])
+        #expect(gospel.module.book(canon: 4, number: 4) == nil, "Numbers, which it does not have")
+        #expect(gospel.module.passage(in: gospel.book, chapter: 3, verses: VerseNumbers([7...7])) == nil)
+    }
+
+    /// Up to 1.0.1-beta.1 such a module was also stored as an Old Testament.
+    @Test func aCounterAndAWrongTestamentDoNotRenameABook() {
+        let matthew = BibleBook(name: "Matei", bookNumber: 1, testament: "OT")
+        #expect(matthew.canonicalNumber == 40)
+        #expect(matthew.displayName(language: "en") == "Matthew")
+        let kings = BibleBook(name: "1 Kings", bookNumber: 9, testament: "OT")
+        #expect(kings.canonicalNumber == 9, "Douay-Rheims: 1 Samuel")
+    }
+}
+
+@Suite("Verses chosen in the list")
+@MainActor struct VerseSelectionTests {
+    private let gospel: Gospel
+    private let library = LibraryManager()
+
+    init() throws {
+        gospel = try Gospel()
+        library.selectModule(gospel.module)
+    }
+
+    private var chosen: [Int] { library.selectedVerses.map(\.verseNumber) }
+    private func verse(_ number: Int) throws -> BibleVerse { try #require(library.cachedSortedVerses.first { $0.verseNumber == number }) }
+
+    @Test func shiftExtendsFromTheVerseChosenLast() throws {
+        library.selectVerse(try verse(4))
+        library.extendVerseSelection(to: try verse(8))
+        #expect(chosen == [4, 6, 8])
+        library.extendVerseSelection(to: try verse(1))
+        #expect(chosen == [1, 2, 4], "to the other side of it")
+        library.toggleVerseSelection(try verse(8))
+        library.extendVerseSelection(to: try verse(6))
+        #expect(chosen == [6, 8], "⌘-click chose where it starts")
+    }
+
+    @Test func theArrowsMoveOneEndOfIt() throws {
+        library.selectVerse(try verse(4))
+        #expect(library.moveVerseSelection(1, extending: true)?.verseNumber == 6)
+        #expect(chosen == [4, 6])
+        _ = library.moveVerseSelection(-1, extending: true)
+        #expect(library.moveVerseSelection(-1, extending: true)?.verseNumber == 2)
+        #expect(chosen == [2, 4])
+        #expect(library.moveVerseSelection(-1, extending: true)?.verseNumber == 1)
+        #expect(library.moveVerseSelection(-1, extending: true)?.verseNumber == 1, "there is none above")
+        #expect(chosen == [1, 2, 4])
+        #expect(library.moveVerseSelection(1, extending: false)?.verseNumber == 6)
+        #expect(chosen == [6])
+    }
+
+    /// What one translation prints as 4 and 5 is one verse in the other.
+    @Test func anotherTranslationKeepsWhatWasChosen() throws {
+        let other = BibleModule(name: "Alta", abbreviation: "ALT", language: "ro", sourceFormat: "test")
+        let book = BibleBook(name: "Ioan", bookNumber: 4, testament: "NT", abbreviation: "In"), chapter = BibleChapter(chapterNumber: 3)
+        gospel.context.insert(other)
+        book.module = other
+        chapter.book = book
+        for number in 1...8 {
+            let verse = BibleVerse(verseNumber: number, text: "alt text \(number)")
+            gospel.context.insert(verse)
+            verse.chapter = chapter
+        }
+        library.selectVerse(try verse(4))
+        library.selectModule(other)
+        #expect(chosen == [4, 5])
+        library.selectVerse(try verse(5))
+        library.selectModule(gospel.module)
+        #expect(chosen == [4])
+    }
+
+    @Test func theTranslationOfTheLastTimeIsOpened() throws {
+        let defaults = try #require(UserDefaults(suiteName: "remembered-\(UUID().uuidString)"))
+        defaults.set("Probă", forKey: "defaultBibleModuleName")
+        let window = LibraryManager()
+        window.openRememberedTranslation(in: gospel.context, defaults: defaults)
+        #expect(window.selectedBibleModule?.id == gospel.module.id)
+
+        defaults.set(false, forKey: "rememberLastModule")
+        let another = LibraryManager()
+        another.openRememberedTranslation(in: gospel.context, defaults: defaults)
+        #expect(another.selectedBibleModule == nil)
     }
 }
 

@@ -14,6 +14,8 @@ import SwiftData
 struct AddToSessionMenu: View {
     /// Built lazily on tap — nil means nothing to add (menu hidden).
     let draft: () -> SessionItemDraft?
+    /// Says so in its own way; without it a notice does.
+    var added: ((ServiceSchedule) -> Void)?
 
     @Query(sort: \ServiceSchedule.date, order: .reverse) private var schedules: [ServiceSchedule]
     @Environment(\.modelContext) private var modelContext
@@ -22,15 +24,16 @@ struct AddToSessionMenu: View {
         Menu {
             ForEach(schedules.prefix(8)) { schedule in
                 Button {
-                    append(to: schedule)
+                    if let draft = draft() { append(draft, to: schedule) }
                 } label: {
                     Text(verbatim: "\(schedule.name) – \(schedule.date.formatted(date: .abbreviated, time: .omitted))")
                 }
             }
             if !schedules.isEmpty { Divider() }
             Button {
-                let session = SessionService.createSession(name: "", context: modelContext)
-                append(to: session)
+                // First what goes in it: with nothing to add, an empty session
+                // was left behind.
+                if let draft = draft() { append(draft, to: SessionService.createSession(name: "", context: modelContext)) }
             } label: {
                 Label(String(localized: "Sesiune nouă…", comment: "Menu — create session and add"),
                       systemImage: "plus")
@@ -41,9 +44,9 @@ struct AddToSessionMenu: View {
         }
     }
 
-    private func append(to schedule: ServiceSchedule) {
-        guard let draft = draft() else { return }
-        SessionService.append(draft, to: schedule, context: modelContext)
+    private func append(_ draft: SessionItemDraft, to schedule: ServiceSchedule) {
+        guard SessionService.append(draft, to: schedule, context: modelContext) != nil else { return }
+        if let added { return added(schedule) }
         AppNotices.shared.done(
             String(localized: "Adăugat la sesiune", comment: "Toast title"),
             String(localized: "Elementul a fost adăugat la „\(schedule.name)”.", comment: "Toast message")

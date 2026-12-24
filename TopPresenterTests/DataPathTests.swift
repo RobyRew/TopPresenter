@@ -529,11 +529,50 @@ struct SessionRunnerAnchorTests {
         let current = runner.currentItemID(context: ctx)
         #expect(current == items[2].id)
 
-        ctx.delete(items[0])
-        try ctx.save()
-        runner.reanchor(to: current, context: ctx)
-        #expect(runner.currentItemID(context: ctx) == items[2].id,
+        let second = items[2].id
+        runner.reorder(schedule, moving: [items[0].id], context: ctx) {
+            ctx.delete(items[0])
+            try? ctx.save()
+        }
+        #expect(runner.currentItemID(context: ctx) == second,
                 "the runner moved to a different item when an earlier one was deleted")
+    }
+
+    /// A B C D E with C live: C goes, then A, then D is put before B. What
+    /// comes next was one further each time.
+    @Test func theGapOfADeletedItemStaysWhereItWas() throws {
+        let container = try memoryContainer()
+        let ctx = container.mainContext
+        let schedule = ServiceSchedule(name: "Duminică")
+        ctx.insert(schedule)
+        for (order, title) in ["A", "B", "C", "D", "E"].enumerated() {
+            let item = ScheduleItem(title: title, itemType: "text", content: title, order: order)
+            ctx.insert(item)
+            item.schedule = schedule
+        }
+        try ctx.save()
+        func item(_ title: String) throws -> ScheduleItem { try #require(schedule.items.first { $0.title == title }) }
+        let runner = SessionRunner()
+        func delete(_ title: String) throws {
+            let gone = try item(title)
+            runner.reorder(schedule, moving: [gone.id], context: ctx) {
+                ctx.delete(gone)
+                try? ctx.save()
+            }
+        }
+        runner.start(schedule, at: 2, context: ctx)
+        try delete("C")
+        #expect(runner.isBetweenItems)
+        try delete("A")
+        #expect(schedule.sortedItems.map(\.title) == ["B", "D", "E"])
+        #expect(runner.itemIndex == 1, "the gap is after B")
+
+        let d = try item("D"), e = try item("E")
+        runner.reorder(schedule, moving: [e.id], context: ctx) { (d.order, e.order) = (e.order, d.order) }
+        runner.next(context: ctx)
+        #expect(runner.currentItemID(context: ctx) == e.id, "an item put into the gap is the next one")
+        runner.previous(context: ctx)
+        #expect(runner.currentItemID(context: ctx) == (try item("B")).id)
     }
 }
 

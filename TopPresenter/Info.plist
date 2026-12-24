@@ -22,6 +22,16 @@
 	<array>
 		<dict>
 			<key>UTTypeIdentifier</key>
+			<string>com.robyrew.toppresenter.song-section</string>
+			<key>UTTypeDescription</key>
+			<string>TopPresenter Song Section</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+			</array>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
 			<string>com.robyrew.toppresenter.bible</string>
 			<key>UTTypeDescription</key>
 			<string>TopPresenter Bible</string>

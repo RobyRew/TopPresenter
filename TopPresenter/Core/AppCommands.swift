@@ -17,7 +17,7 @@ struct FileCommands: Commands {
         CommandGroup(replacing: .newItem) {
             Section {
                 Button(String(localized: "New Schedule", comment: "Menu item")) {
-                    NotificationCenter.default.post(name: .newSchedule, object: nil)
+                    LibraryAction.newSession.post()
                 }
                 .keyboardShortcut("n", modifiers: [.command])
 
@@ -34,26 +34,24 @@ struct FileCommands: Commands {
 
             Section {
                 Button(String(localized: "Import Bible...", comment: "Menu item")) {
-                    NotificationCenter.default.post(name: .importBible, object: nil)
+                    Notification.Name.postImport(.bible)
                 }
                 .keyboardShortcut("i", modifiers: [.command])
 
                 Button(String(localized: "Import Songs...", comment: "Menu item")) {
-                    NotificationCenter.default.post(name: .importSongs, object: nil)
+                    Notification.Name.postImport(.song)
                 }
                 .keyboardShortcut("i", modifiers: [.command, .shift])
             }
 
             Section {
-                Button(String(localized: "Export Bible Module...", comment: "Menu item")) {
+                Button(String(localized: "Export Bibles…", comment: "Menu item")) {
                     NotificationCenter.default.post(name: .exportBible, object: nil)
                 }
                 .keyboardShortcut("e", modifiers: [.command])
 
-                Button(String(localized: "Batch Export...", comment: "Menu item")) {
-                    NotificationCenter.default.post(name: .batchExport, object: nil)
-                }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
+                Button(String(localized: "Exportă toate cântecele…", comment: "Menu — export every song"), action: LibraryAction.exportSongs.post)
+                    .keyboardShortcut("e", modifiers: [.command, .shift])
             }
         }
     }
@@ -67,7 +65,7 @@ struct SettingsCommands: Commands {
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button(String(localized: "Setări…", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .openSettings, object: nil)
+                AppState.SidebarItem.settings.open()
             }
             .keyboardShortcut(",", modifiers: [.command])
         }
@@ -137,37 +135,15 @@ struct ViewCommands: Commands {
         CommandGroup(after: .sidebar) {
             Divider()
 
-            Button(String(localized: "Bible", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToBible, object: nil)
+            ForEach(Array(AppState.SidebarItem.contentItems.enumerated()), id: \.element) { place, module in
+                Button(module.localizedName) { module.open() }
+                    .keyboardShortcut(KeyEquivalent(Character("\(place + 1)")), modifiers: [.command])
             }
-            .keyboardShortcut("1", modifiers: [.command])
-
-            Button(String(localized: "Songs", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToSongs, object: nil)
-            }
-            .keyboardShortcut("2", modifiers: [.command])
-
-            Button(String(localized: "Media", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToMedia, object: nil)
-            }
-            .keyboardShortcut("3", modifiers: [.command])
-
-            Button(String(localized: "Schedule", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToSchedule, object: nil)
-            }
-            .keyboardShortcut("4", modifiers: [.command])
-
-            Button(String(localized: "Custom Slides", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToCustomSlides, object: nil)
-            }
-            .keyboardShortcut("5", modifiers: [.command])
 
             Divider()
 
-            Button(String(localized: "Presentation History", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .navigateToHistory, object: nil)
-            }
-            .keyboardShortcut("y", modifiers: [.command])
+            Button(String(localized: "Presentation History", comment: "Menu item")) { AppState.SidebarItem.history.open() }
+                .keyboardShortcut("y", modifiers: [.command])
 
             Divider()
 
@@ -237,9 +213,6 @@ struct HelpCommands: Commands {
 // MARK: - Notification Names
 nonisolated extension Notification.Name {
     // File
-    static let newSchedule = Notification.Name("TopPresenter.newSchedule")
-    static let importBible = Notification.Name("TopPresenter.importBible")
-    static let importSongs = Notification.Name("TopPresenter.importSongs")
     static let exportBible = Notification.Name("TopPresenter.exportBible")
 
     // Presentation
@@ -253,31 +226,24 @@ nonisolated extension Notification.Name {
     static let resetFontSize = Notification.Name("TopPresenter.resetFontSize")
 
     // View / Navigation
-    static let navigateToBible = Notification.Name("TopPresenter.navigateToBible")
-    static let navigateToSongs = Notification.Name("TopPresenter.navigateToSongs")
-    static let navigateToMedia = Notification.Name("TopPresenter.navigateToMedia")
-    static let navigateToSchedule = Notification.Name("TopPresenter.navigateToSchedule")
-    static let navigateToCustomSlides = Notification.Name("TopPresenter.navigateToCustomSlides")
-    static let navigateToHistory = Notification.Name("TopPresenter.navigateToHistory")
-    static let openSettings = Notification.Name("TopPresenter.openSettings")
+    /// userInfo "module": the `SidebarItem` the front window goes to.
+    static let openModule = Notification.Name("TopPresenter.openModule")
+    /// userInfo "action": a `LibraryAction` for the front window.
+    static let libraryAction = Notification.Name("TopPresenter.libraryAction")
     static let focusSearch = Notification.Name("TopPresenter.focusSearch")
     static let quickSearch = Notification.Name("TopPresenter.quickSearch")
 
-    // Batch operations
-    static let batchExport = Notification.Name("TopPresenter.batchExport")
+    // Import and the library
     /// The ONE import entry point. userInfo: "urls" -> [URL] (optional — an
     /// empty sheet opens on its drop zone), "kinds" -> [String] raw
     /// `ImportKind` values to preselect when opened from a specific library.
     static let importFiles = Notification.Name("TopPresenter.importFiles")
 
-    // Bible module actions
-    static let deleteBibleModule = Notification.Name("TopPresenter.deleteBibleModule")
-    static let deleteSongCollection = Notification.Name("TopPresenter.deleteSongCollection")
-
-    // Panel communication (content area → preview panel).
-    // Media/schedule selection now flows through LibraryManager (selectedMediaItem /
-    // selectedSchedule) — no notification round-trips.
-    static let slideSelected = Notification.Name("TopPresenter.slideSelected")
+    /// Open the import sheet with one kind ticked. The other files of a folder
+    /// are listed too, but not included on their own.
+    static func postImport(_ kind: ImportKind) {
+        NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [kind.rawValue]])
+    }
 
     /// The song/media/session library changed (import, edit, delete) —
     /// SearchIndex listens and schedules a debounced background rebuild.
@@ -287,6 +253,11 @@ nonisolated extension Notification.Name {
     /// one it replaces ("old", a `PersistentIdentifier`) is about to be deleted.
     /// Posted on the main thread and answered before the deletion.
     static let bibleWillBeReplaced = Notification.Name("TopPresenter.bibleWillBeReplaced")
+
+    /// An import writes over these songs (`userInfo["songs"]`, ids), and did.
+    /// Posted on the main thread around each batch.
+    nonisolated static let songsWillBeReplaced = Notification.Name("TopPresenter.songsWillBeReplaced")
+    nonisolated static let songsWereReplaced = Notification.Name("TopPresenter.songsWereReplaced")
 
     /// Rows are about to go: `userInfo["rows"]` is a `DoomedRows`.
     static let libraryWillDelete = Notification.Name("TopPresenter.libraryWillDelete")
@@ -337,11 +308,6 @@ nonisolated extension Notification.Name {
                        Notification.Name.changedSongIDsKey: ids])
     }
 
-    // Content area toolbar actions
-    static let importMedia = Notification.Name("TopPresenter.importMedia")
-    static let addScheduleItem = Notification.Name("TopPresenter.addScheduleItem")
-    static let addSlide = Notification.Name("TopPresenter.addSlide")
-
     // Layout
     static let openLayoutEditor = Notification.Name("TopPresenter.openLayoutEditor")
 
@@ -351,4 +317,28 @@ nonisolated extension Notification.Name {
 
 nonisolated enum DoomedRows: Sendable {
     case bibles([UUID]), songs([UUID]), collections([UUID]), allSongs
+}
+
+/// What the "+" menu, the menu bar and the empty states ask of the module that
+/// owns it. The front window goes to that module first when it shows another.
+enum LibraryAction: String {
+    case newSong, newSession, newSlide, addToSession, exportSongs, exportSlides, exportHistory
+
+    var module: AppState.SidebarItem {
+        switch self {
+        case .newSong, .exportSongs: .songs
+        case .newSession, .addToSession: .schedule
+        case .newSlide, .exportSlides: .customSlides
+        case .exportHistory: .history
+        }
+    }
+
+    func post() { NotificationCenter.default.post(name: .libraryAction, object: nil, userInfo: ["action": rawValue]) }
+
+    static func from(_ note: Notification) -> LibraryAction? { (note.userInfo?["action"] as? String).flatMap(LibraryAction.init) }
+}
+
+extension AppState.SidebarItem {
+    /// Take the front window to this module.
+    func open() { NotificationCenter.default.post(name: .openModule, object: nil, userInfo: ["module": rawValue]) }
 }

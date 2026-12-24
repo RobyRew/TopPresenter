@@ -186,6 +186,13 @@ nonisolated struct BibleChapterBuilder {
         }
     }
 
+    /// The headings no verse has followed yet: at the end of a chapter they
+    /// are those of the next one.
+    mutating func takeWaitingHeadings() -> [(text: String, level: Int)] {
+        defer { waiting = [] }
+        return waiting
+    }
+
     /// `onHeading`: the note hangs on a heading, and goes with the verse the
     /// heading stands before.
     mutating func footnote(_ text: String, marker: String = "", onHeading: Bool = false) {

@@ -302,6 +302,9 @@ final class SearchIndex {
         }
     }
 
+    /// The books of a translation, while the index holds that one.
+    func books(of module: UUID) -> [BookIndexEntry] { module == publishedVerseModuleID ? books : [] }
+
     /// O(1) capture for the palette's detached query.
     /// `verseModule`: the translation the caller shows. When the published
     /// verses belong to another module (a switch still decoding), the snapshot

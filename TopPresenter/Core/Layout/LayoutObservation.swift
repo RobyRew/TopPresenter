@@ -1,26 +1,71 @@
-import Foundation
+//
+//  LayoutObservation.swift
+//  TopPresenter
+//
+//  What a view that reads a layout is told of.
+//
+
 import Observation
 
-/// A per-box observation token.
+/// Observation follows the properties of objects and knows nothing of the
+/// entries of a dictionary. The layouts are values in one dictionary, so while
+/// that was observed itself, a box moved by one point drew every view again
+/// that had read anything of any layout.
 ///
-/// The Observation framework tracks *stored properties of reference types*, and
-/// it has no per-key granularity inside a `Dictionary`. `PresentationManager`
-/// keeps every box of every presenter in ONE stored property (`profiles`), so
-/// while that property was observed directly, nudging a single box by one point
-/// invalidated every view that had ever read a layout value: the whole editor
-/// canvas, the box list, all four inspector tabs, the preview.
-///
-/// Giving each box its own object restores granularity without giving up value
-/// semantics. `LayoutProfile` stays a `struct`, so undo snapshots and theme
-/// payloads remain free — and, more importantly, remain *correct*: a captured
-/// snapshot cannot alias the live layout the way a graph of classes would. A
-/// view body that touches `tick` subscribes to THIS box and to nothing else.
-///
-/// The counter wraps (`&+=`). Nothing reads its value — only the fact that it
-/// changed — so wrapping is fine, and a wrap would need 4 billion edits to the
-/// same box in one session anyway.
+/// The layouts stay values: a stored undo step cannot change with the current
+/// one. Each presenter has one of these beside its layout, and each box one of
+/// its own. Nobody reads the numbers, only that they changed.
 @Observable
-final class BoxObservationToken {
-    var tick: UInt32 = 0
-    init() {}
+final class LayoutObservation {
+    /// Anything at all.
+    fileprivate(set) var whole: UInt32 = 0
+    /// Which boxes there are, and their order.
+    fileprivate(set) var structure: UInt32 = 0
+    /// Options, transitions and the text settings of its own: what the boxes
+    /// take over.
+    fileprivate(set) var chrome: UInt32 = 0
+    /// The background. No box asks for it: its sliders styled every text again.
+    fileprivate(set) var background: UInt32 = 0
+
+    @Observable
+    final class Box {
+        fileprivate(set) var tick: UInt32 = 0
+    }
+
+    /// Those of deleted boxes stay: taking them out would be a change made
+    /// while a view reads.
+    @ObservationIgnored private var boxes: [String: Box] = [:]
+
+    func box(_ token: String) -> Box {
+        if let known = boxes[token] { return known }
+        let new = Box()
+        boxes[token] = new
+        return new
+    }
+
+    // MARK: Changes
+
+    func boxChanged(_ token: String) {
+        box(token).tick &+= 1
+        whole &+= 1
+    }
+
+    func chromeChanged() {
+        chrome &+= 1
+        whole &+= 1
+    }
+
+    func backgroundChanged() {
+        background &+= 1
+        whole &+= 1
+    }
+
+    /// Right whatever it was that changed.
+    func allChanged() {
+        whole &+= 1
+        structure &+= 1
+        chrome &+= 1
+        background &+= 1
+        for box in boxes.values { box.tick &+= 1 }
+    }
 }

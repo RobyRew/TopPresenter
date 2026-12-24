@@ -102,6 +102,11 @@ nonisolated struct SongRecord: Sendable {
         // The file's own mark wins; else the first that names a songbook.
         original = result.versions.firstIndex(where: \.isOriginal)
             ?? versions.firstIndex(where: { !$0.songbookName.isEmpty }) ?? 0
+        // The song is in the book of its original.
+        if songbook == nil, !versions[original].songbookName.isEmpty {
+            songbook = Songbook(name: versions[original].songbookName)
+            if songbookNumber.isEmpty { songbookNumber = versions[original].songbookNumber }
+        }
         for i in versions.indices where i != original && versions[i].describesItself(unlike: versions[original]) {
             versions[i].overridesMetadata = true
         }
@@ -113,8 +118,19 @@ nonisolated struct SongRecord: Sendable {
     /// of every arrangement.
     var searchText: String {
         Song.makeSearchText(title: title, titles: titles + versions.map(\.displayTitle).filter { !$0.isEmpty && $0 != title },
-                            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber,
-                            lyrics: versions.flatMap(\.sections).map(\.plainText).filter { !$0.isEmpty }.joined(separator: " "))
+                            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber, themes: themes,
+                            lyrics: (versions.flatMap(\.sections).map(\.plainText)
+                                     + versions.flatMap { [$0.author, $0.songbookNumber] }.filter { $0 != author })
+                                .filter { !$0.isEmpty }.joined(separator: " "))
+    }
+
+    /// An arrangement for its chords, with the key they are written in: the
+    /// file may name that for the song only.
+    func chords(of index: Int) -> Version {
+        var version = versions[index]
+        if version.key.isEmpty { version.key = key }
+        if version.tempo.isEmpty { version.tempo = tempo }
+        return version
     }
 
     /// This song as an arrangement of one already in the library: what the
@@ -143,6 +159,22 @@ nonisolated struct SongRecord: Sendable {
 }
 
 nonisolated extension SongRecord.Version {
+    /// "Original" is what an arrangement is called that nobody gave a name.
+    var isUnnamed: Bool { name.isEmpty || name == "Original" }
+
+    /// As one more of a song that has others.
+    func named(at order: Int) -> Self {
+        guard order > 0, isUnnamed else { return self }
+        var version = self
+        version.name = "Versiunea \(order + 1)"
+        return version
+    }
+
+    /// What `SongRecord.searchText` has of an arrangement.
+    var searchText: String {
+        ([displayTitle, author, songbookNumber] + sections.map(\.plainText)).filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
     /// A play order names sections by key, so two with the same key show one
     /// twice and the other never. The first keeps its key.
     fileprivate mutating func makeSectionKeysUnique() {

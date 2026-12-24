@@ -28,9 +28,7 @@ struct SongChordControl: View {
 
     // MARK: Derived state
 
-    private var songKey: String {
-        HistoryStore.songKey(ccli: song.ccliNumber, title: song.title, source: song.collection?.sourceFormat ?? "")
-    }
+    private var songKey: String { song.chordKey }
     private var originalKey: String {
         if let k = version?.key, !k.isEmpty { return k }
         return song.key
@@ -124,8 +122,9 @@ struct SongChordControl: View {
             VStack(alignment: .leading, spacing: 6) {
                 Text(String(localized: "Transpune", comment: "Transpose")).font(.caption).foregroundStyle(.secondary)
                 HStack {
-                    Button { bump(-1) } label: { Image(systemName: "minus.circle.fill").font(.title2) }
-                        .buttonStyle(.plain).disabled(semitones <= -11)
+                    Button(String(localized: "Un semiton mai jos", comment: "Transpose button"), systemImage: "minus.circle.fill") { bump(-1) }
+                        .help(String(localized: "Un semiton mai jos", comment: "Transpose button"))
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).disabled(semitones <= -11)
                     Spacer()
                     VStack(spacing: 0) {
                         Text(soundingKey.isEmpty ? "—" : soundingKey)
@@ -134,8 +133,9 @@ struct SongChordControl: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button { bump(1) } label: { Image(systemName: "plus.circle.fill").font(.title2) }
-                        .buttonStyle(.plain).disabled(semitones >= 11)
+                    Button(String(localized: "Un semiton mai sus", comment: "Transpose button"), systemImage: "plus.circle.fill") { bump(1) }
+                        .help(String(localized: "Un semiton mai sus", comment: "Transpose button"))
+                        .labelStyle(.iconOnly).buttonStyle(.borderless).font(.title2).disabled(semitones >= 11)
                 }
                 Menu {
                     ForEach(ChordTransposer.keyWheel, id: \.self) { k in

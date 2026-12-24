@@ -86,6 +86,36 @@ struct PlainTextFormatTests {
         #expect(fromUTF16.versions.first?.sections.last?.lines.first?.text == "Să fii cu Domnul")
     }
 
+    /// KOI8-R has its small letters where Windows-1251 has the capitals.
+    @Test(arguments: ["[G]ГОСПОДЬ, [C]ТЫ МОЯ СИЛА", "Бо[G]же, Ты [D]мо[Am]я на[C]де[G]жда и [D]си[G]ла", "Господь пастырь мой",
+                      "[C]Бо[G]же", "боже ты мой бог\nтебя ищу я от ранней зари"])
+    func cyrillicInItsOwnCodePage(_ text: String) throws {
+        let koi8 = String.Encoding(rawValue: CFStringConvertEncodingToNSStringEncoding(0x0A02))
+        for page in [String.Encoding.windowsCP1251, koi8] {
+            let data = try #require(text.data(using: page))
+            #expect(String(data: data, encoding: TextFileDecoding.ansiEncoding(of: data)) == text)
+        }
+    }
+
+    /// і ї є ґ are not among the letters of KOI8-R, nor where 1251 has the others.
+    @Test func ukrainianInItsCodePage() throws {
+        let text = "[G]Ти мій Бог, [C]я Твій, і Ти мій"
+        let data = try #require(text.data(using: .windowsCP1251))
+        #expect(TextFileDecoding.ansiEncoding(of: data) == .windowsCP1251)
+    }
+
+    /// OpenSong files have no extension; what follows the dot is the title.
+    @Test func aTitleAfterADotIsNoExtension() throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "names-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let song = "<?xml version=\"1.0\"?><song><title>Aleluia</title><lyrics>[V1]\n Aleluia, amin</lyrics></song>"
+        for name in ["12.Aleluia", "Nr. 3 Slavă"] { try song.write(to: folder.appending(path: name), atomically: true, encoding: .utf8) }
+        try song.write(to: folder.appending(path: "raport.docx"), atomically: true, encoding: .utf8)
+        #expect(Set(ImportScanner.scan([folder]).files.map(\.lastPathComponent)) == ["12.Aleluia", "Nr. 3 Slavă"])
+        #expect(ImportCatalog.possibleKinds(for: folder.appending(path: "12.Aleluia")).contains(.song))
+    }
+
     @Test func aLineOfSpacesSeparatesStanzas() {
         let result = PlainTextSongImporter.parse(content: "Unu\n   \nDoi", fallbackTitle: "x")
         #expect(result.versions.first?.sections.count == 2)

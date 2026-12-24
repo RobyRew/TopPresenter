@@ -12,57 +12,51 @@
 //  long is left — and offers the one button that matters, Stop.
 //
 
-import Combine
 import SwiftUI
 
 struct LibraryTaskBar: View {
     @Environment(LibraryTaskRunner.self) private var tasks
-    /// Ticks the clock so elapsed/remaining update while a single long file
-    /// runs. One second is enough for a job measured in minutes, and cheap.
-    @State private var now = Date()
-    private let tick = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        @Bindable var tasks = tasks
-        // Always present (zero-sized when idle) so the alert has a host.
-        VStack(spacing: 0) {
-            running
-        }
-        .alert(String(localized: "Another library task is still running. Try again when it finishes.",
-                      comment: "Alert message"),
-               isPresented: $tasks.busyNotice) {
-            Button(String(localized: "OK", comment: "Alert button"), role: .cancel) {}
-        }
+        if tasks.progress.isRunning { strip.transition(.move(edge: .bottom).combined(with: .opacity)) }
     }
 
-    @ViewBuilder private var running: some View {
-        if tasks.progress.isRunning {
-            VStack(spacing: 6) {
-                HStack(spacing: 10) {
-                    Text(tasks.progress.statusLine)
-                        .font(.callout.weight(.medium))
-                        .lineLimit(1)
-                        .truncationMode(.middle)
-                    Spacer(minLength: 12)
-                    Text(tasks.progress.timingLine)
-                        .font(.caption.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                    Button(String(localized: "Stop", comment: "Button")) { tasks.cancel() }
-                        .controlSize(.small)
-                        .disabled(tasks.progress.isCancelled)
-                }
-                ProgressView(value: tasks.progress.fraction)
-                    .progressViewStyle(.linear)
+    private var strip: some View {
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                Text(tasks.progress.statusLine).font(.callout.weight(.medium)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 12)
+                LibraryTaskTiming()
+                LibraryTaskStop().controlSize(.small)
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 9)
-            .background(.regularMaterial)
-            .overlay(alignment: .top) { Divider() }
-            .transition(.move(edge: .bottom).combined(with: .opacity))
-            .onReceive(tick) { now = $0 }
-            // Reading `now` in the body is what makes the timing line tick;
-            // without it SwiftUI has no reason to re-render between items.
-            .id(tasks.progress.isRunning ? Int(now.timeIntervalSince1970) : 0)
+            ProgressView(value: tasks.progress.fraction)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 9)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider() }
+    }
+}
+
+struct LibraryTaskStop: View {
+    @Environment(LibraryTaskRunner.self) private var tasks
+
+    var body: some View {
+        if tasks.progress.canStop {
+            Button(String(localized: "Stop", comment: "Button")) { tasks.cancel() }.disabled(tasks.progress.isCancelled)
+        }
+    }
+}
+
+/// How long the job has taken and how long is left, moving while one long file
+/// is worked on. Only this text is drawn each second: the whole strip used to
+/// be made anew, by an identity that changed with the clock.
+struct LibraryTaskTiming: View {
+    @Environment(LibraryTaskRunner.self) private var tasks
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            Text(tasks.progress.timingLine).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
         }
     }
 }

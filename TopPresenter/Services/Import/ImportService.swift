@@ -192,7 +192,8 @@ final class ImportService {
                 // Same rule as the Bible/Song walk: the selected folder plus at
                 // most TWO subfolder levels (enumerator level 1 = direct child).
                 if en.level > 3 { en.skipDescendants(); continue }
-                guard songFileExtensions.contains(f.pathExtension.lowercased()) else { continue }
+                guard songFileExtensions.contains(f.pathExtension.lowercased())
+                    || ImportCatalog.candidacy(of: f) == .probe && detectSongFormat(fileURL: f) != nil else { continue }
                 if (try? f.resourceValues(forKeys: keys))?.isRegularFile == true {
                     out.append(f)
                 }
@@ -251,25 +252,6 @@ final class ImportService {
         }
 
         return nil
-    }
-
-    // MARK: - Private Helpers
-
-    /// Gives a song the content of a parsed file: used by the song editor's
-    /// Cancel, which rebuilds the song from the snapshot taken when it opened.
-    ///
-    /// - `preservesTimestamps`: cancelling an edit changed nothing, so
-    ///   `modifiedDate` is left exactly as it was.
-    /// - `preservingVersionIDs`: the rebuilt arrangements are the SAME ones, so
-    ///   they get their ids back; sessions and the history point at them.
-    ///   Only when there are as many as before: if an edit added or removed
-    ///   one, position no longer says which is which.
-    nonisolated static func applyResult(_ result: SongImportResult, to song: Song, modelContext: ModelContext,
-                                        preservesTimestamps: Bool = false, preservingVersionIDs: Bool = false) {
-        let modified = song.modifiedDate
-        song.fill(with: SongRecord(result), versionIDs: preservingVersionIDs ? song.sortedVersions.map(\.id) : [], in: modelContext)
-        if preservesTimestamps { song.modifiedDate = modified }
-        Notification.Name.postSongChange([song.id])
     }
 
     // MARK: - Edit-log diff (coarse, human-readable change summaries)
@@ -333,17 +315,10 @@ final class ImportService {
     /// searchText, and re-link Song.songbook from the original's songbookName —
     /// call after changing which version is the original.
     static func applyOriginalVersionChange(for song: Song, modelContext: ModelContext) {
+        // An import may have added arrangements since this window read the song.
+        modelContext.currentSong(song.id)
+        SongFacts.copyOriginal(to: song, in: modelContext)
         song.rebuildFlattenedCache(in: modelContext)
-        if let active = song.activeVersion {
-            if !active.songbookName.isEmpty {
-                let all = (try? modelContext.fetch(FetchDescriptor<Songbook>())) ?? []
-                song.songbook = all.first { $0.name == active.songbookName } ?? {
-                    let book = Songbook(name: active.songbookName)
-                    modelContext.insert(book)
-                    return book
-                }()
-            }
-        }
         song.modifiedDate = .now
         modelContext.saveOrReport()
         Notification.Name.postSongChange([song.id])

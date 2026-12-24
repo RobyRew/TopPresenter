@@ -120,8 +120,17 @@ nonisolated enum ImportCatalog {
         case reject
     }
 
-    static func candidacy(of url: URL) -> Candidacy {
+    /// The extension of a name, empty when there is none. OpenSong names a file
+    /// after its song: in "12.Aleluia" the title follows the dot. What neither
+    /// the app nor the system knows as an extension is read as the name.
+    static func fileExtension(of url: URL) -> String {
         let ext = url.pathExtension.lowercased()
+        if ext.isEmpty || importableExtensions.contains(ext) || directoryExtensions.contains(ext) { return ext }
+        return UTType(filenameExtension: ext, conformingTo: .item)?.isDynamic == false ? ext : ""
+    }
+
+    static func candidacy(of url: URL) -> Candidacy {
+        let ext = fileExtension(of: url)
         if ext.isEmpty { return probesExtensionlessFiles ? .probe : .reject }
         if importableExtensions.contains(ext) { return .accept }
         // Compound extensions (`.bbl.mybible`) already match on their last
@@ -134,7 +143,7 @@ nonisolated enum ImportCatalog {
     /// is USFM, Unbound or a plain-text song). Deciding between them is the
     /// classifier's job, from content.
     static func possibleKinds(for url: URL) -> Set<ImportKind> {
-        let ext = url.pathExtension.lowercased()
+        let ext = fileExtension(of: url)
         guard !ext.isEmpty else {
             return Set(importable.filter(\.matchesExtensionless).map(\.kind))
         }

@@ -39,7 +39,8 @@ enum SongFactory {
         return created
     }
 
-    /// An empty song with one empty verse, ready to open in the editor.
+    /// An empty song with one empty verse, ready to open in the editor. Not
+    /// saved: the editor's Done does that.
     ///
     /// The version and its first section are created HERE rather than left to
     /// the editor's `ensureVersion`, which builds sections from the flattened
@@ -66,8 +67,6 @@ enum SongFactory {
         // presentable the moment it exists rather than only after a first save.
         let verse = SongVerse(label: section.label, verseType: section.type, text: "", order: 0)
         verse.song = song
-
-        context.saveOrReport()
         return song
     }
 }

@@ -44,7 +44,7 @@ actor SongCatalog {
         var removed: [UUID] = []
     }
 
-    private static let schemaVersion = 1
+    private static let schemaVersion = 2
     private static let batchSize = 1_000
 
     private let storeURL: URL
@@ -126,7 +126,7 @@ actor SongCatalog {
             language text not null, number text not null, songbook integer, collection integer, versions integer not null,
             media integer not null, verified integer not null, modified real not null, first_line text not null,
             ccli text not null, song_key text not null, web_host text not null, folded_title text not null,
-            title_key text not null);
+            title_key text not null, themes text not null, style text not null);
         create index song_id on song (id);
         create index song_title on song (title_key);
         create index song_ccli on song (ccli) where ccli <> '';
@@ -183,6 +183,14 @@ actor SongCatalog {
         try store.each("select Z_PK, ZID, ZNAME, ZSOURCEFORMAT from ZSONGCOLLECTION") {
             collections[$0.int(0)] = ($0.uuid(1), $0.string(2), $0.string(3))
         }
+        // The same few lists over and over: each is read and held once.
+        var themes: [String: [String]] = [:]
+        func themeNames(_ json: String) -> [String] {
+            if let known = themes[json] { return known }
+            let names = tpDecodeJSON(json, as: [String].self, fallback: [])
+            themes[json] = names
+            return names
+        }
         func read(_ row: SQLiteDatabase.Statement) {
             guard let id = row.uuid(1) else { return }
             let collection = row.isNull(7) ? nil : collections[row.int(7)]
@@ -193,11 +201,12 @@ actor SongCatalog {
                 versionCount: Int(row.int(8)), hasMedia: row.int(9) != 0, verified: row.int(10) != 0,
                 modifiedDate: Date(timeIntervalSinceReferenceDate: row.double(11)), firstLine: row.string(12), blob: "",
                 songKey: row.string(13).hasPrefix("title:") ? row.string(13) + "|" + (collection?.source ?? "").lowercased() : row.string(13),
-                sourceFormat: collection?.source ?? "", webHost: row.string(14), foldedTitle: row.string(15))
+                sourceFormat: collection?.source ?? "", webHost: row.string(14), foldedTitle: row.string(15),
+                themes: themeNames(row.string(16)), style: row.string(17))
         }
         let columns = """
         select pk, id, title, author, language, number, songbook, collection, versions, media, verified, modified,
-               first_line, song_key, web_host, folded_title from song
+               first_line, song_key, web_host, folded_title, themes, style from song
         """
         if let songs {
             let one = try catalog.prepare(columns + " where pk = ?")
@@ -363,7 +372,7 @@ actor SongCatalog {
         var title: String, author: String, language: String, number: String
         var songbook: Int64?, collection: Int64?
         var media: Bool, verified: Bool, modified: Double
-        var ccli: String, extensions: String, text: String
+        var ccli: String, extensions: String, themes: String, style: String, text: String
         var versions = 0
         var firstLine = ""
         var lyrics: [String] = []
@@ -394,7 +403,7 @@ actor SongCatalog {
         var place: [Int64: Int] = [:]
         try store.each("""
         select Z_PK, Z_OPT, ZID, ZTITLE, ZAUTHOR, ZLANGUAGE, ZSONGNUMBER, ZSONGBOOK, ZCOLLECTION, ZMEDIAJSON, ZVERIFIED,
-               ZMODIFIEDDATE, ZCCLINUMBER, ZEXTENSIONSJSON\(withLyrics ? ", ZSEARCHTEXT" : "") from ZSONG where Z_PK \(list)
+               ZMODIFIEDDATE, ZCCLINUMBER, ZEXTENSIONSJSON, ZTHEMESJSON, ZSTYLE\(withLyrics ? ", ZSEARCHTEXT" : "") from ZSONG where Z_PK \(list)
         """) { r in
             place[r.int(0)] = rows.count
             let media = r.string(9)
@@ -402,7 +411,8 @@ actor SongCatalog {
                             author: r.string(4), language: r.string(5), number: r.string(6),
                             songbook: r.isNull(7) ? nil : r.int(7), collection: r.isNull(8) ? nil : r.int(8),
                             media: media != "[]" && !media.isEmpty, verified: r.int(10) != 0, modified: r.double(11),
-                            ccli: SongText.ccli(r.string(12)), extensions: r.string(13), text: withLyrics ? r.string(14) : ""))
+                            ccli: SongText.ccli(r.string(12)), extensions: r.string(13),
+                            themes: r.string(14), style: r.string(15), text: withLyrics ? r.string(16) : ""))
         }
         try store.each("select ZSONG, count(*) from ZSONGVERSION where ZSONG \(list) group by ZSONG") {
             if let at = place[$0.int(0)] { rows[at].versions = Int($0.int(1)) }
@@ -435,7 +445,7 @@ actor SongCatalog {
         }
         rows = done.withLock { d in (0..<parts).flatMap { d[$0] ?? [] } }
 
-        let put = try catalog.prepare("insert or replace into song values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+        let put = try catalog.prepare("insert or replace into song values (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
         let dropText = try catalog.prepare("delete from song_text where rowid = ?")
         let putText = try catalog.prepare("insert into song_text (rowid, body) values (?, ?)")
         let dropLyrics = try catalog.prepare("delete from lyric where song = ?")
@@ -445,7 +455,7 @@ actor SongCatalog {
                          .text(r.number), r.songbook.map { .int($0) } ?? .null, r.collection.map { .int($0) } ?? .null,
                          .int(Int64(r.versions)), .int(r.media ? 1 : 0), .int(r.verified ? 1 : 0), .double(r.modified),
                          .text(r.firstLine), .text(r.ccli), .text(r.songKey), .text(r.webHost), .text(r.foldedTitle),
-                         .text(r.titleKey)])
+                         .text(r.titleKey), .text(r.themes), .text(r.style)])
             guard withLyrics else { continue }
             try dropText.run([.int(r.pk)])
             try putText.run([.int(r.pk), .text(r.words)])

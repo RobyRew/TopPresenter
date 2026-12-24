@@ -12,29 +12,7 @@ struct KeyboardShortcutsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        VStack(spacing: 0) {
-            // Header
-            HStack {
-                Image(systemName: "keyboard")
-                    .font(.title2)
-                    .foregroundStyle(appAccent)
-                Text(String(localized: "Keyboard Shortcuts", comment: "Sheet title"))
-                    .font(.title2.bold())
-                Spacer()
-                Button {
-                    dismiss()
-                } label: {
-                    Image(systemName: "xmark.circle.fill")
-                        .font(.title3)
-                        .foregroundStyle(.secondary)
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(.cancelAction)
-            }
-            .padding()
-
-            Divider()
-
+        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 24) {
                     // Every row that is also a menu item carries the MENU's
@@ -49,8 +27,8 @@ struct KeyboardShortcutsSheet: View {
                             ShortcutItem(keys: "⌘ T", description: String(localized: "Filă Nouă", comment: "Menu item — new tab")),
                             ShortcutItem(keys: "⌘ I", description: String(localized: "Import Bible...", comment: "Menu item")),
                             ShortcutItem(keys: "⇧ ⌘ I", description: String(localized: "Import Songs...", comment: "Menu item")),
-                            ShortcutItem(keys: "⌘ E", description: String(localized: "Export Bible Module...", comment: "Menu item")),
-                            ShortcutItem(keys: "⇧ ⌘ E", description: String(localized: "Batch Export...", comment: "Menu item")),
+                            ShortcutItem(keys: "⌘ E", description: String(localized: "Export Bibles…", comment: "Menu item")),
+                            ShortcutItem(keys: "⇧ ⌘ E", description: String(localized: "Exportă toate cântecele…", comment: "Menu — export every song")),
                             ShortcutItem(keys: "⌘ ,", description: String(localized: "Settings", comment: "Shortcut")),
                             ShortcutItem(keys: "Drag & Drop", description: String(localized: "Drop files onto the window to batch import", comment: "Shortcut")),
                         ]
@@ -95,6 +73,7 @@ struct KeyboardShortcutsSheet: View {
                             ShortcutItem(keys: "↑ ↓", description: String(localized: "Move the verse selection (verse list)", comment: "Shortcut")),
                             ShortcutItem(keys: "↵ Return", description: String(localized: "Show Selected on Screen", comment: "Shortcut")),
                             ShortcutItem(keys: "⌘ Click", description: String(localized: "Select Multiple Verses", comment: "Shortcut")),
+                            ShortcutItem(keys: "⇧ Click, ⇧↑ ⇧↓", description: String(localized: "Extinde selecția versetelor", comment: "Shortcut")),
                             ShortcutItem(keys: "Double Click", description: String(localized: "Show Verse on Screen", comment: "Shortcut")),
                         ]
                     )
@@ -137,6 +116,10 @@ struct KeyboardShortcutsSheet: View {
                 .controlSize(.regular)
             }
             .padding()
+            .navigationTitle(String(localized: "Keyboard Shortcuts", comment: "Sheet title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Close", comment: "Button")) { dismiss() } }
+            }
         }
         .frame(width: 480, height: 620)
     }
@@ -173,8 +156,8 @@ private struct ShortcutSection: View {
                     .background(index % 2 == 0 ? Color.clear : Color.primary.opacity(0.03))
                 }
             }
-            .background(.quaternary.opacity(0.3), in: RoundedRectangle(cornerRadius: 8))
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .background(.quaternary.opacity(0.3))
+            .clipShape(RoundedRectangle(cornerRadius: Corner.card, style: .continuous))
         }
     }
 }
@@ -193,17 +176,7 @@ private struct ShortcutKeysView: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            ForEach(caps, id: \.self) { key in
-                Text(key)
-                    .font(.system(.caption, design: .rounded, weight: .semibold))
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 3)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4)
-                            .stroke(Color.primary.opacity(0.15), lineWidth: 0.5)
-                    )
-            }
+            ForEach(caps, id: \.self) { KeyCap($0) }
         }
     }
 }

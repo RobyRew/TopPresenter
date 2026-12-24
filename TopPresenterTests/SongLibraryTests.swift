@@ -25,19 +25,19 @@ import Testing
     deinit { try? FileManager.default.removeItem(at: folder) }
 
     /// Sections as "v1: line / line"; a line may hold chords: "[G]Primul [D]rând".
-    func file(_ title: String, _ sections: [(String, [String])], order: [String]? = nil, more: [String: Any] = [:]) throws -> URL {
+    func file(_ title: String, _ sections: [(String, [String])], order: [String]? = nil, more: [String: Any] = [:], named name: String = UUID().uuidString) throws -> URL {
         var version: [String: Any] = ["name": "Original", "language": "ro", "sections": sections.enumerated().map { index, section in
             ["id": section.0, "type": section.0.hasPrefix("c") ? "chorus" : "verse", "label": section.0, "order": index,
              "lines": section.1.map(Self.line)] as [String: Any]
         }]
         if let order { version["arrangement"] = order }
         let song = ["title": title, "language": "ro", "versions": [version]].merging(more) { $1 }
-        let url = folder.appending(path: "\(UUID().uuidString).tpsong")
+        let url = folder.appending(path: "\(name).tpsong")
         try JSONSerialization.data(withJSONObject: ["format": "TopPresenter Song", "schemaVersion": "1.0.0", "song": song]).write(to: url)
         return url
     }
 
-    private static func line(_ text: String) -> [String: Any] {
+    static func line(_ text: String) -> [String: Any] {
         var words = "", chords: [[String: Any]] = []
         for part in text.split(separator: "[", omittingEmptySubsequences: false) {
             let halves = part.split(separator: "]", maxSplits: 1, omittingEmptySubsequences: false)
@@ -48,6 +48,11 @@ import Testing
 
     @discardableResult
     func add(_ files: URL..., to collection: String = "Test", policy: SongDuplicateResolution = .addAsVersion) async -> ImportService.SongBatchResult {
+        await add(files, to: collection, policy: policy)
+    }
+
+    @discardableResult
+    func add(_ files: [URL], to collection: String = "Test", policy: SongDuplicateResolution = .addAsVersion) async -> ImportService.SongBatchResult {
         await ImportService.importSongItems(urls: files, collectionName: collection, modelContext: ModelContext(container),
                                             duplicateResolution: policy)
     }
@@ -118,6 +123,485 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         #expect(song.activeVersion?.sortedSections.first?.lines.first?.chords.map(\.sym) == ["G", "D"])
     }
 
+    /// The words without chords were found first every time, and the chords
+    /// were added again with every import.
+    @Test func chordsOverOtherStanzasAreAddedOnce() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [("v1", verse.1 + chorus.1)]))
+        let chords = try library.file("Cântec", [("v1", ["[G]" + verse.1[0]] + verse.1.dropFirst()), chorus])
+        #expect(await library.add(chords).mergedTitles == ["Cântec"])
+        for _ in 0..<2 { #expect(await library.add(chords).skipped.count == 1) }
+        #expect(try library.count(SongVersion.self) == 2)
+    }
+
+    /// In a hymn book the title is the first line, a third of a short song.
+    @Test func twoShortSongsThatBeginAlikeStayTwo() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Domnul e bun", [("v1", ["Domnul e bun", "El ne iubește mereu", "Slavă numelui Său"])]))
+        await library.add(try library.file("Domnul e bun", [("v1", ["Domnul e bun", "Cântați cu bucurie", "Veniți înaintea Lui"])]))
+        #expect(try library.count(Song.self) == 2)
+        // Two of three lines are the same: another text of one song.
+        await library.add(try library.file("Domnul e bun", [("v1", ["Domnul e bun", "El ne iubește mereu", "Aleluia, amin"])]))
+        #expect(try library.count(Song.self) == 2)
+        #expect(try library.count(SongVersion.self) == 3)
+    }
+
+    /// Replacing the song would have taken its other arrangement away, so the
+    /// corrected file was skipped.
+    @Test func aCorrectedFileChangesItsOwnArrangementOnly() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]), try library.file("Cântec", [verse, chorus, second]))
+        let before = try #require(try library.songs().first)
+        let ids = before.sortedVersions.map(\.id)
+        let result = await library.add(try library.file("Cântec", [("v1", ["[A]" + verse.1[0]] + verse.1.dropFirst()), chorus],
+                                                       more: ["author": "Ana Probă"]), policy: .replace)
+        #expect(result.importedTitles == ["Cântec"] || result.mergedTitles.isEmpty)
+        let song = try #require(try library.songs().first)
+        #expect(song.id == before.id)
+        #expect(song.sortedVersions.map(\.id) == ids)
+        #expect(song.author == "Ana Probă")
+        #expect(song.sortedVersions.first?.sortedSections.first?.lines.first?.chords.map(\.sym) == ["A"])
+        #expect(song.sortedVersions.last?.sortedSections.count == 3)
+        #expect(song.searchText.contains("al doilea rând"), "the other arrangement is still found by its words")
+    }
+
+    /// The file has one of the two, with a line corrected: written over the
+    /// whole song, it took the other one away.
+    @Test func aCorrectedLineLeavesTheOtherArrangement() async throws {
+        let library = try DiskLibrary()
+        let english = ("v1", ["First line of a song made up", "goes over the green field", "to the edge of the village"])
+        let both = [[verse, chorus], [english]].map { sections in
+            ["name": "", "language": "ro", "sections": sections.enumerated().map { index, section in
+                ["id": section.0, "type": "verse", "label": section.0, "order": index, "lines": section.1.map { ["text": $0] }] as [String: Any]
+            }] as [String: Any]
+        }
+        await library.add(try library.file("Cântec", [], more: ["versions": both]))
+        let ids = try #require(try library.songs().first).sortedVersions.map(\.id)
+        #expect(ids.count == 2)
+        let corrected = ("v1", ["Primul rând corectat al cântecului"] + verse.1.dropFirst())
+        await library.add(try library.file("Cântec", [corrected, chorus]), policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.sortedVersions.map(\.id) == ids)
+        #expect(song.sortedVersions[0].sortedSections[0].lines[0].text == corrected.1[0])
+        #expect(song.sortedVersions[1].sortedSections[0].lines[0].text == english.1[0])
+        #expect(song.sortedVerses.map(\.text).first?.hasPrefix(corrected.1[0]) == true)
+    }
+
+    /// Two arrangements with the same words, in G and in D: each has its own
+    /// place, the third one of the library is neither.
+    @Test func eachArrangementIsGivenOnce() {
+        func version(_ words: String, chords: Int) -> KnownSong.Version { .init(sections: [words], chords: chords) }
+        let words = "unu\ndoi\ntrei", corrected = "unu\ndoi\npatru"
+        let song = KnownSong(id: UUID(), title: "", ccli: "", collection: "",
+                             versions: [version(words, chords: 0), version(words, chords: 4), version("alt\ntext", chords: 0)])
+        // One with chords goes over the one with chords, and a second one, or
+        // a bare one over that, is another arrangement.
+        #expect(song.places(of: [version(words, chords: 4), version(words, chords: 5)]) == [1, nil])
+        // The corrected one is not the one with chords, which would lose them.
+        #expect(song.places(of: [version(corrected, chords: 0), version(words, chords: 0)]) == [nil, 0])
+        #expect(song.places(of: [version("cu totul\naltceva", chords: 0)]) == [nil])
+        #expect(song.places(of: Array(repeating: version(words, chords: 0), count: 3)) == [0, nil, nil])
+
+        // All of the short one is in the long one, corrected or not.
+        let long = "unu\ndoi\ntrei\npatru\ncinci\nșase"
+        let both = KnownSong(id: UUID(), title: "", ccli: "", collection: "", versions: [version(words, chords: 0), version(long, chords: 0)])
+        let longer = version(long.replacingOccurrences(of: "șase", with: "șapte"), chords: 0)
+        #expect(both.places(of: [longer]) == [1])
+        #expect(both.places(of: [longer, version(corrected, chords: 0)]) == [1, 0])
+        // Two with the short words: the second one is not the long one.
+        #expect(both.places(of: [version(words, chords: 3), version(words, chords: 5)]) == [0, nil])
+        #expect(both.places(of: [version(corrected, chords: 3), version(corrected, chords: 5)]) == [0, nil])
+        #expect(song.places(of: [version(corrected, chords: 3), version(corrected, chords: 0)]) == [1, 0])
+        let bare = KnownSong(id: UUID(), title: "", ccli: "", collection: "", versions: [version(words, chords: 0), version(words, chords: 0)])
+        #expect(bare.places(of: [version(corrected, chords: 3), version(corrected, chords: 5)]) == [0, 1])
+
+        // The same lines in another order: the one sung in that order.
+        func sung(_ parts: String...) -> KnownSong.Version { .init(sections: parts, chords: 0) }
+        let orders = KnownSong(id: UUID(), title: "", ccli: "", collection: "",
+                               versions: [sung("a1\na2", "r1\nr2", "b1\nb2"), sung("a1\na2", "b1\nb2", "r1\nr2")])
+        #expect(orders.places(of: [sung("a1\nA0", "b1\nb2", "r1\nr2")]) == [1])
+        #expect(orders.places(of: [sung("a1\na2", "r1\nr2", "b1\nb0")]) == [0])
+
+        // From file to file: the first one was written over the short one.
+        var after = both
+        after.versions[0] = version(corrected, chords: 0)
+        let written = [0: version(words, chords: 0)]
+        #expect(after.places(of: [longer], written: written) == [1])
+        #expect(after.places(of: [version(corrected, chords: 0)], written: written) == [nil])
+        #expect(after.places(of: [version(words, chords: 0)], written: written) == [nil])
+    }
+
+    private func versions(_ all: [(name: String, sections: [(String, [String])])]) -> [String: Any] {
+        ["versions": all.map { version in
+            ["name": version.name, "language": "ro", "sections": version.sections.enumerated().map { index, section in
+                ["id": section.0, "type": "verse", "label": section.0, "order": index, "lines": section.1.map(DiskLibrary.line)] as [String: Any]
+            }] as [String: Any]
+        }]
+    }
+
+    private func chorded(_ chord: String, _ section: (String, [String])) -> (String, [String]) {
+        (section.0, ["[\(chord)]" + section.1[0]] + section.1.dropFirst())
+    }
+
+    /// The file has the arrangements in another order, or one more between
+    /// them. Written over by their number, a session row for the second one
+    /// projected the words of another.
+    @Test(arguments: [false, true]) func anArrangementKeepsItsIdWhateverTheOrderInTheFile(oneMore: Bool) async throws {
+        let library = try DiskLibrary()
+        let short = [verse, chorus], long = [verse, chorus, second], other = [("v1", ["Cu totul alte cuvinte aici", "care nu sunt nicăieri"])]
+        await library.add(try library.file("Cântec", [], more: versions([("Scurt", short), ("Lung", long)])))
+        let ids = try #require(try library.songs().first).sortedVersions.map(\.id)
+        let again = oneMore ? [("Lung", long), ("Alta", other), ("Scurt", short)] : [("Lung", long), ("Scurt", short)]
+        await library.add(try library.file("Cântec", [], more: versions(again)), policy: .replace)
+        let song = try #require(try library.songs().first), rows = song.sortedVersions
+        #expect(Array(rows.map(\.id).prefix(2)) == ids)
+        #expect(rows.map(\.sections.count) == (oneMore ? [2, 3, 1] : [2, 3]))
+        #expect(rows.map(\.name) == (oneMore ? ["Scurt", "Lung", "Alta"] : ["Scurt", "Lung"]))
+        // The first one of the file is the song.
+        #expect(song.activeVersion?.id == ids[1])
+        #expect(song.verses.count == 3)
+    }
+
+    /// The short words twice, in G and in D, written over a song that also has
+    /// a long arrangement: that one was gone.
+    @Test func twoOfAFileDoNotTakeTheLongerOne() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [], more: versions([("Scurt", [verse, chorus]), ("Lung", [verse, chorus, second])])))
+        await library.add(try library.file("Cântec", [], more: versions([("În G", [chorded("G", verse), chorus]), ("În D", [chorded("D", verse), chorus])])),
+                          policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.sortedVersions.map(\.sections.count) == [2, 3, 2])
+        #expect(song.searchText.contains("al doilea rând"))
+    }
+
+    /// Chords for two arrangements: the first import gave them to one, the next
+    /// to the other, and it was said nowhere.
+    @Test func everyArrangementGetsItsChords() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [], more: versions([("Scurt", [verse, chorus]), ("Lung", [verse, chorus, second])])))
+        let other = [("v1", ["Cu totul alte cuvinte aici", "care nu sunt nicăieri"])]
+        let file = try library.file("Cântec", [], more: versions([
+            ("Scurt", [chorded("G", verse), chorus]), ("Lung", [chorded("D", verse), chorus, second]), ("Alta", other)]))
+        #expect(await library.add(file).mergedTitles == ["Cântec"])
+        let song = try #require(try library.songs().first)
+        #expect(song.sortedVersions.map { $0.sortedSections.first?.lines.first?.chords.map(\.sym) } == [["G"], ["D"], []])
+        #expect(await library.add(file).skipped.count == 1)
+        #expect(try library.count(SongVersion.self) == 3)
+    }
+
+    /// A song whose two arrangements came from two files, one of them corrected
+    /// since: it was added as a third, for the other file had been first.
+    @Test(arguments: [true, false]) func twoFilesOfASongEachReplaceTheirOwn(shortIsFirst: Bool) async throws {
+        let library = try DiskLibrary()
+        let corrected = (second.0, ["Al doilea rând, corectat"] + second.1.dropFirst())
+        func files(_ last: (String, [String])) throws -> [URL] {
+            let two = [try library.file("Cântec", [verse, chorus], named: "a"), try library.file("Cântec", [verse, chorus, last], named: "b")]
+            return shortIsFirst ? two : two.reversed()
+        }
+        await library.add(try files(second))
+        let ids = try #require(try library.songs().first).sortedVersions.map(\.id)
+        #expect(ids.count == 2)
+        let report = await library.add(try files(corrected), policy: .replace)
+        #expect(report.replacedTitles == ["Cântec", "Cântec"])
+        let rows = try #require(try library.songs().first).sortedVersions
+        #expect(rows.map(\.id) == ids)
+        #expect(rows.contains { $0.sortedSections.last?.plainText.hasPrefix("Al doilea rând, corectat") == true })
+        #expect(rows.map(\.sections.count).sorted() == [2, 3])
+        // The same file twice in one run: once.
+        let twice = [try library.file("Cântec", [verse, chorus], named: "a"), try library.file("Cântec", [verse, chorus], named: "c")]
+        await library.add(twice, policy: .replace)
+        #expect(try library.count(SongVersion.self) == 2)
+    }
+
+    /// "Keep both" into another collection: one copy there, however often.
+    @Test func keptBothOnce() async throws {
+        let library = try DiskLibrary()
+        let files = try (0..<12).map { try library.file("Cântec \($0)", [("v1", ["Rândul \($0) al unui cântec oarecare", "și încă unul după el, \($0)"])], named: "\($0)") }
+        await library.add(files, to: "A")
+        for _ in 0..<3 { await library.add(files, to: "B", policy: .keepBoth) }
+        #expect(try library.count(Song.self) == 24)
+    }
+
+    /// Without the key the chords could not be transposed.
+    @Test func chordsBringTheirKey() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]))
+        await library.add(try library.file("Cântec", [chorded("G", verse), chorus], more: ["key": "G", "tempo": "72"]))
+        let song = try #require(try library.songs().first), version = try #require(song.activeVersion)
+        #expect(song.key == "G" && version.key == "G" && song.tempo == "72")
+        #expect(version.sortedSections.first?.lines.first?.chords.map(\.sym) == ["G"])
+    }
+
+    /// The words here have their diacritics, their line breaks and a translation;
+    /// a file typed without them brings the chords only.
+    @Test func chordsAreTakenWithoutTheSpelling() {
+        let here = [SongLine(text: "Și cerul, și pământul", translations: ["en": "Heaven"]), SongLine(text: "Îți cântă")]
+        let file = [SongLine(text: "Si cerul si pamantul iti canta", chords: [SongChord(sym: "G", pos: 3), SongChord(sym: "D", pos: 21)])]
+        let lines = SongLineEditing.puttingChords(of: file, on: here)
+        #expect(lines.map(\.text) == here.map(\.text) && lines[0].translations == ["en": "Heaven"])
+        #expect(lines[0].chords == [SongChord(sym: "G", pos: 3)])
+        #expect(lines[1].chords == [SongChord(sym: "D", pos: 0)])
+        // A turnaround stands after the words it follows.
+        let turn = SongLine(text: "", chords: [SongChord(sym: "Em", pos: 0)])
+        #expect(SongLineEditing.puttingChords(of: [turn] + file + [turn], on: here).map(\.text) == ["", here[0].text, here[1].text, ""])
+        #expect(SongLineEditing.puttingChords(of: [SongLine(text: "Si cerul si pamantul"), turn, SongLine(text: "iti canta")], on: here)[1] == turn)
+    }
+
+    /// The file has the licence number of the song and none of its words. The
+    /// only arrangement there was went for the translation.
+    @Test func aTranslationDoesNotReplaceTheSong() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus], more: ["ccliNumber": "14181"]))
+        let english = ("v1", ["First line of a song made up", "goes over the green field"])
+        let file = try library.file("Song", [english], more: ["ccliNumber": "14181"])
+        for _ in 0..<2 { await library.add(file, policy: .replace) }
+        let song = try #require(try library.songs().first)
+        #expect(song.title == "Cântec" && song.sortedVersions.map(\.sections.count) == [2, 1])
+    }
+
+    /// The long one's own file is in the folder too, after a shorter one.
+    @Test func aShorterFileDoesNotTakeThePlaceOfAnother() async throws {
+        let library = try DiskLibrary()
+        let long = try library.file("Cântec", [verse, chorus, second], named: "b")
+        await library.add(long)
+        let id = try #require(try library.songs().first?.activeVersion).id
+        await library.add([try library.file("Cântec", [verse, chorus], named: "a"), long], policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.activeVersion?.id == id)
+        #expect(song.sortedVersions.map(\.sections.count) == [3, 2])
+    }
+
+    /// One song in G and in D, over the same words here without chords.
+    @Test func twoOfAFileInTwoKeysAreBothTaken() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]))
+        let file = try library.file("Cântec", [], more: versions([("În G", [chorded("G", verse), chorus]), ("În D", [chorded("D", verse), chorus])]))
+        for _ in 0..<2 {
+            await library.add(file)
+            let song = try #require(try library.songs().first)
+            #expect(song.sortedVersions.map { $0.sortedSections.first?.lines.first?.chords.map(\.sym) } == [["G"], ["D"]])
+        }
+    }
+
+    /// The file's own first arrangement is not here, and its second is the one
+    /// that is the song here: the list went on showing the words from before.
+    @Test func aCorrectedFirstLineIsTheOneTheListShows() async throws {
+        let library = try DiskLibrary()
+        let english = ("v1", ["First line of a song made up", "goes over the green field", "to the edge of the village"])
+        let spanish = ("v1", ["Primera línea de una canción", "va por el campo verde", "hasta el borde del pueblo"])
+        await library.add(try library.file("Cântec", [], more: versions([("RO", [verse, chorus]), ("EN", [english])])))
+        let before = try #require(try library.songs().first)
+        let corrected = ("v1", ["Primul rând corectat al cântecului"] + verse.1.dropFirst())
+        await library.add(try library.file("Cântec", [], more: versions([("ES", [spanish]), ("RO", [corrected, chorus])]).merging(["author": "Altcineva"]) { $1 }),
+                          policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.sortedVersions.map(\.name) == ["RO", "EN", "ES"])
+        #expect(song.activeVersion?.id == before.activeVersion?.id && song.author.isEmpty)
+        #expect(song.sortedVerses.first?.text.hasPrefix(corrected.1[0]) == true)
+    }
+
+    /// Edited once, the original has themes of its own, and the next edit gives
+    /// the song those.
+    @Test func aSecondBookOutlivesAnEdit() async throws {
+        let library = try DiskLibrary()
+        func book(_ name: String, _ number: String) -> [String: Any] { ["songbook": ["name": name, "number": number], "songbookNumber": number] }
+        await library.add(try library.file("Cântec", [verse, chorus], more: book("Cântări", "7").merging(["themes": ["Laudă"]]) { $1 }))
+        func edit() throws {
+            let context = ModelContext(library.container)
+            let song = try #require(try context.fetch(FetchDescriptor<Song>()).first)
+            SongFacts.fillOriginal(of: song)
+            SongFacts.copyOriginal(to: song, in: context)
+            song.rebuildFlattenedCache(in: context)
+            try context.save()
+        }
+        try edit()
+        await library.add(try library.file("Cântec", [verse, chorus], more: book("Imnuri", "682")))
+        try edit()
+        let song = try #require(try library.songs().first)
+        #expect(song.themes == ["Laudă", "Imnuri 682"])
+        #expect(searchTokens(song.searchText).contains("682"))
+    }
+
+    /// The same book without a number, and a file that has one in its name.
+    @Test func aNumberIsNotLostToAFileThatHasNone() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus], more: ["songbook": ["name": "Imnuri", "number": "5"], "songbookNumber": "5"]))
+        for more in [["songbook": ["name": "Imnuri"]], ["songNumber": "682"]] as [[String: Any]] {
+            await library.add(try library.file("Cântec", [verse, chorus], more: more), policy: .replace)
+            let song = try #require(try library.songs().first)
+            #expect(song.songbook?.name == "Imnuri" && song.songbookNumber == "5")
+            #expect(song.songNumber != "682")
+        }
+    }
+
+    /// Two arrangements, the second one with a line corrected in what both
+    /// have: it was written over the first, and found by its old words.
+    @Test func aCorrectedArrangementIsWrittenInItsPlaceAndFoundByItsWords() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]), try library.file("Cântec", [verse, chorus, second]))
+        let ids = try #require(try library.songs().first).sortedVersions.map(\.id)
+        #expect(ids.count == 2)
+        let corrected = ("v2", ["Al doilea rând răsună iar"] + second.1.dropFirst())
+        await library.add(try library.file("Cântec", [verse, chorus, corrected]), policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.sortedVersions.map(\.id) == ids)
+        #expect(song.sortedVersions.map(\.sections.count) == [2, 3])
+        #expect(song.sortedVersions[1].sortedSections[2].lines[0].text == corrected.1[0])
+        #expect(song.searchText.contains("răsună") && !song.searchText.contains("pornește"))
+        #expect(song.searchText.contains("refrenul se cântă tare"))
+        // As the app itself would make it.
+        let written = song.searchText
+        song.rebuildFlattenedCache(in: try #require(song.modelContext))
+        #expect(Set(searchTokens(song.searchText)) == Set(searchTokens(written)))
+    }
+
+    /// The same words in another book: skipped as a whole, the song was found
+    /// by the number of the first one only.
+    @Test func aSongInTwoBooksIsFoundByBothNumbers() async throws {
+        let library = try DiskLibrary()
+        func file(_ book: String, _ number: String) throws -> URL {
+            try library.file("Cântec", [verse, chorus], more: ["songbook": ["name": book, "number": number], "songbookNumber": number])
+        }
+        await library.add(try library.file("Cântec", [verse, chorus]))
+        for _ in 0..<2 {
+            await library.add(try file("Cartea Roșie", "12"), try file("Imnuri", "682"))
+            let song = try #require(try library.songs().first)
+            #expect(try library.count(Song.self) == 1)
+            #expect(song.songbook?.name == "Cartea Roșie")
+            #expect(song.songbookNumber == "12")
+            #expect(song.themes == ["Imnuri 682"])
+            #expect(searchTokens(song.searchText).contains("682"))
+            #expect(searchTokens(song.searchText).contains("12"))
+        }
+        let again = await library.add(try file("Imnuri", "682"))
+        #expect(again.mergedTitles.isEmpty && again.skipped.count == 1)
+        #expect(await library.add(try file("Altă carte", "7"), policy: .skip).skipped.count == 1)
+        #expect(try library.songs().first?.themes.count == 1)
+        // Written over by the file of one book, it stays in the other.
+        await library.add(try file("Cartea Roșie", "12"), policy: .replace)
+        #expect(try library.songs().first?.themes == ["Imnuri 682"])
+        await library.add(try file("Imnuri", "682"), policy: .replace)
+        let last = try #require(try library.songs().first)
+        #expect(last.songbook?.name == "Imnuri" && last.songbookNumber == "682")
+        #expect(last.themes == ["Cartea Roșie 12"])
+        // A file that names no book does not take it out of the one it is in.
+        await library.add(try library.file("Cântec", [verse, chorus, second]), policy: .replace)
+        let bare = try #require(try library.songs().first)
+        #expect(bare.activeVersion?.sections.count == 3)
+        #expect(bare.songbook?.name == "Imnuri" && bare.songbookNumber == "682" && bare.themes == ["Cartea Roșie 12"])
+    }
+
+    /// Written over by the file of another book, and then met again by its own.
+    @Test(arguments: [1, 2]) func theFirstBookIsKeptWhenTheSecondIsWrittenOver(arrangements: Int) async throws {
+        let library = try DiskLibrary()
+        func file(_ book: String, _ number: String) throws -> URL {
+            try library.file("Cântec", [verse, chorus], more: ["songbook": ["name": book, "number": number], "songbookNumber": number])
+        }
+        await library.add(try file("Imnuri", "5"))
+        if arrangements == 2 { await library.add(try library.file("Cântec", [verse, chorus, second])) }
+        await library.add(try file("Cântări", "7"), try file("Imnuri", "5"), policy: .replace)
+        let song = try #require(try library.songs().first)
+        #expect(song.versions.count == arrangements)
+        #expect(song.songbook?.name == "Cântări" && song.songbookNumber == "7" && song.themes == ["Imnuri 5"])
+        #expect(Set(searchTokens(song.searchText)).isSuperset(of: ["5", "7"]))
+    }
+
+    /// Its chords were taken, or its other words, and its number was not.
+    @Test func aBookIsKeptWithWhatItsFileAdds() async throws {
+        let library = try DiskLibrary()
+        func book(_ name: String, _ number: String) -> [String: Any] { ["songbook": ["name": name, "number": number], "songbookNumber": number] }
+        await library.add(try library.file("Cântec", [verse, chorus], more: book("Imnuri", "5")))
+        let chords = try library.file("Cântec", [("v1", ["[G]" + verse.1[0]] + verse.1.dropFirst()), chorus], more: book("Cântări", "7"))
+        await library.add(chords)
+        var song = try #require(try library.songs().first)
+        #expect(song.versions.count == 1 && song.themes == ["Cântări 7"])
+        #expect(searchTokens(song.searchText).contains("7"))
+        let longer = try library.file("Cântec", [verse, chorus, second], more: book("Laude", "9"))
+        await library.add(longer)
+        song = try #require(try library.songs().first)
+        #expect(song.versions.count == 2 && song.songbook?.name == "Imnuri" && song.themes == ["Cântări 7", "Laude 9"])
+        #expect(searchTokens(song.searchText).contains("9"))
+        for file in [chords, longer] { #expect(await library.add(file).skipped.count == 1) }
+    }
+
+    /// A number somebody gave a song that is in no book.
+    @Test func aNumberWithoutABookStays() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus], more: ["songbookNumber": "5"]))
+        await library.add(try library.file("Cântec", [verse, chorus], more: ["songbook": ["name": "Imnuri", "number": "682"], "songbookNumber": "682"]))
+        let song = try #require(try library.songs().first)
+        #expect(try library.count(Song.self) == 1)
+        #expect(song.songbookNumber == "5" && song.songbook == nil)
+        #expect(song.themes == ["Imnuri 682"])
+    }
+
+    /// "Diverse" is on half the library, and is no word of any song.
+    @Test func aListOfWhatHasTheSame() {
+        func song(_ title: String, book: String = "", themes: [String] = []) -> SongIndexEntry {
+            SongIndexEntry(id: UUID(), title: title, author: "", language: "ro", songNumber: "", songbookName: book, collectionID: nil,
+                           collectionName: "", versionCount: 1, hasMedia: false, verified: false, modifiedDate: .now, firstLine: "",
+                           blob: searchFold(title), songKey: title, sourceFormat: "", webHost: "", foldedTitle: searchFold(title), themes: themes)
+        }
+        let songs = [song("Unu", book: "Carte"), song("Doi", themes: ["Colinde", "Tineret"]), song("Trei", themes: ["Colinde de iarnă"])]
+        func titles(_ trait: SongTrait?, query: String = "") -> [String] {
+            let input = SongSweepInput(songs: songs, tokens: TokenIndex.build(blobs: songs.map(\.blob)), order: [0, 1, 2], presentCounts: [:],
+                                       priority: SongPriorityRules(isEnabled: false), ranks: [], query: query, sortKey: .recent, language: "",
+                                       collection: nil, onlyWithMedia: false, onlyVerified: false, trait: trait, pinned: [], noSongbookLabel: "")
+            return SongSweep.run(input) { false }?.groups.flatMap(\.songs).map(\.title) ?? []
+        }
+        #expect(titles(nil).count == 3)
+        #expect(titles(.songbook("Carte")) == ["Unu"])
+        #expect(titles(.theme("Colinde")) == ["Doi"])
+        #expect(titles(.language("ro")).count == 3)
+        #expect(titles(.theme("Colinde"), query: "unu").isEmpty)
+    }
+
+    @Test func windowsAreToldAroundTheReplacing() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]))
+        let id = try #require(try library.songs().first).id
+        let told = Told()
+        let observers = [Notification.Name.songsWillBeReplaced, .songsWereReplaced].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { note in
+                let ids = note.userInfo?["songs"] as? Set<UUID> ?? []
+                MainActor.assumeIsolated { if ids.contains(id) { told.names.append(name) } }
+            }
+        }
+        defer { observers.forEach(NotificationCenter.default.removeObserver) }
+        await library.add(try library.file("Cântec", [verse, chorus, second]), policy: .replace)
+        #expect(told.names == [.songsWillBeReplaced, .songsWereReplaced])
+    }
+
+    @MainActor private final class Told { var names: [Notification.Name] = [] }
+
+    @Test func filesOfTheSameNameAreToldApart() async throws {
+        let library = try DiskLibrary()
+        var files: [URL] = []
+        for (folder, text) in [("Cor", "Un vers\n\nal doilea"), ("Tineret", "")] {
+            let directory = library.folder.appending(path: folder)
+            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+            files.append(directory.appending(path: "001.txt"))
+            try text.write(to: files[files.count - 1], atomically: true, encoding: .utf8)
+        }
+        let result = await library.add(files[0], files[1])
+        #expect(result.report.files.map(\.name) == ["Cor/001.txt", "Tineret/001.txt"])
+        let deep = ["/a/Cor/Vechi/1.txt", "/a/Tineret/Vechi/1.txt", "/a/2.txt"].map { URL(filePath: $0) }
+        #expect(SongImport.names(of: deep) == ["Cor/Vechi/1.txt", "Tineret/Vechi/1.txt", "2.txt"])
+    }
+
+    @Test func aCollectionIsMovedInTheStore() async throws {
+        let library = try DiskLibrary()
+        let songs = try (0..<3).map { try library.file("Cântec \($0)", [("v1", ["rândul \($0) al cântecului", "și încă unul \($0)"])]) }
+        await library.add(songs[0], songs[1], songs[2], to: "A")
+        await library.add(try library.file("Altul", [second]), to: "B")
+        let collections = try ModelContext(library.container).fetch(FetchDescriptor<SongCollection>())
+        let from = try #require(collections.first { $0.name == "A" }).id, to = try #require(collections.first { $0.name == "B" }).id
+        #expect(try StoredSongLibrary.move(from: from, to: to, in: library.container) == 3)
+        #expect(try library.songs().map { $0.collection?.name } == Array(repeating: "B", count: 4))
+        #expect(try library.count(SongCollection.self) == 2)
+        #expect(try StoredSongLibrary.move(from: from, to: UUID(), in: library.container) == 0)
+    }
+
     @Test func aReplacedSongKeepsItsIdAndLeavesNothingBehind() async throws {
         let library = try DiskLibrary()
         await library.add(try library.file("Cântec", [verse, chorus]))
@@ -137,6 +621,21 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         await library.add(try library.file("Cântec", [verse, chorus]))
         await library.add(try library.file("Cântec", [("v1", ["Alt text cu totul", "despre altceva"])]), policy: .replace)
         #expect(try library.count(Song.self) == 2)
+    }
+
+    /// Of a chorus of two lines, the one that stayed was one line in common,
+    /// and that counted for nothing: the corrected file was a second song. In
+    /// a hymn book it is the title.
+    @Test func aShortSongIsKnownByALineThatIsNotItsTitle() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [("c1", ["Slavă Ție, Domn al păcii", "acum și-n veci de veci"])]))
+        await library.add(try library.file("Cântec", [("c1", ["Slavă Ție, Domn al păcii", "acum și-n veci"])]), policy: .replace)
+        #expect(try library.count(Song.self) == 1 && library.count(SongVersion.self) == 1)
+        #expect(try library.songs().first?.sortedVerses.first?.text.hasSuffix("acum și-n veci") == true)
+
+        await library.add(try library.file("Vino la El", [("v1", ["Vino la El", "cât este azi"])]))
+        await library.add(try library.file("Vino la El", [("v1", ["Vino la El", "nu mai sta în prag"])]), policy: .replace)
+        #expect(try library.count(Song.self) == 3)
     }
 
     @Test func skipLeavesTheLibraryAsItIsAndKeepBothAddsACopy() async throws {
@@ -230,6 +729,13 @@ struct SongHeadingTests {
     @Test(arguments: ["Preamărit să fie Domnul", "Corul îngerilor cântă", "E", "C. S. Lewis", "10.000 de motive", "Versul acesta nu e etichetă",
                       "Refren" + String(repeating: " ", count: 200) + "x", "", "   ", "1945 a fost un an"])
     func isALyric(line: String) { #expect(SongHeading(line) == nil) }
+
+    /// As they stand in charts from the internet.
+    @Test func aHeadingWithSomethingDrawnAroundIt() {
+        #expect(["-CHORUS-", "* Refren *", "» STROFA 2", "» REFREN ↻", "Pod:"].map { SongHeading($0)?.kind } == [.chorus, .chorus, .verse, .chorus, .bridge])
+        #expect(SongHeading("» STROFA 2")?.number == 2)
+        for line in ["- Domnul e-nălțat", "- Refren: și mai cântăm", "• 2", "--", "Pod peste ape"] { #expect(SongHeading(line) == nil, "\(line)") }
+    }
 
     @Test func aNumberAloneNamesAVerseOnlyByItsNumber() throws {
         let heading = try #require(SongHeading("2. Al doilea"))

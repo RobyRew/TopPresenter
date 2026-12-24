@@ -6,8 +6,9 @@
 //  translation's book list: "ioan 3:16", "1 cor 13 4-7", "ps 23", "geneza 1",
 //  plus BARE book names ("apocalipsa" → open the book).
 //  Diacritic/case-insensitive, matches book-name prefixes AND abbreviations,
-//  tolerates ":" or space between chapter and verse, "-" ranges, and clamps
-//  impossible verse numbers against the indexed per-chapter counts.
+//  tolerates ":" or space between chapter and verse, "-" ranges and lists
+//  ("3:16-18,20"), and clamps impossible verse numbers against the indexed
+//  per-chapter counts.
 //
 
 import Foundation
@@ -18,16 +19,18 @@ nonisolated struct BibleReferenceMatch: Sendable, Equatable {
     /// the audience is reading this translation.
     let bookName: String
     let chapter: Int
-    let verseStart: Int?
-    let verseEnd: Int?
+    /// nil for the whole chapter.
+    let verses: VerseNumbers?
     /// The query was JUST a book name ("apocalipsa") — chapter defaults to 1;
     /// the palette renders it as „Deschide cartea".
     var isBookOnly: Bool = false
 
     /// Whether a verse of this chapter is asked for: all are, without a number.
-    func includes(_ verse: VerseIndexEntry) -> Bool {
-        guard let verseStart else { return true }
-        return verse.isIn(verseStart, verseEnd ?? verseStart)
+    func includes(_ verse: VerseIndexEntry) -> Bool { verses?.includes(verse.verse, verse.lastVerse) ?? true }
+
+    /// "Ioan 3:16-18,20", "Ioan 3" or "Ioan", with the book as given.
+    func label(book: String) -> String {
+        isBookOnly ? book : "\(book) \(chapter)" + (verses.map { ":\($0.text)" } ?? "")
     }
 
     /// `bookName` in the app's language — for the palette row the OPERATOR
@@ -48,10 +51,11 @@ nonisolated enum BibleReferenceParser {
         // "2. Korinther 5:17" — which otherwise fell through to the bare-book
         // path and matched nothing.
         // Chapter and verse are separated by ':', ',' or '.' ("Juan 3,16",
-        // "Joh 3.16") or a space; a range may end in another chapter
-        // ("Matei 5:1-7:29", read up to the end of chapter 5). Groups: 1 book,
-        // 2 chapter, 3 verse, 4 end chapter, 5 end verse.
-        let pattern = #"^(\d?\s*\.?\s*[\p{L}][\p{L}\s.]*?)\s+(\d+)(?:(?:\s*[:,.]\s*|\s+)(\d+))?(?:\s*-\s*(?:(\d+)\s*[:,.]\s*)?(\d+))?$"#
+        // "Joh 3.16") or a space. Groups: 1 book, 2 chapter, 3 what separates
+        // it from 4, the verses; or 5, the end of "Ioan 3-4".
+        let verses = #"\d+(?:\s*-\s*\d+(?:\s*:\s*\d+)?)?(?:\s*[,.;]\s*\d+(?:\s*-\s*\d+)?)*"#
+        let pattern = #"^(\d?\s*\.?\s*[\p{L}][\p{L}\s.]*?)\s+(\d+)(?:(\s*[:,.]\s*|\s+)("# + verses
+            + #")|\s*-\s*(?:\d+\s*[:,.]\s*)?(\d+))?$"#
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let match = regex.firstMatch(in: folded, range: NSRange(folded.startIndex..., in: folded)),
               let bookRange = Range(match.range(at: 1), in: folded),
@@ -68,53 +72,66 @@ nonisolated enum BibleReferenceParser {
         let typedChapter = Int(folded[chapterRange]) ?? 0
         guard typedChapter > 0, !bookQuery.isEmpty else { return nil }
 
-        func number(_ group: Int) -> Int? {
-            Range(match.range(at: group), in: folded).flatMap { Int(folded[$0]) }
-        }
-        var chapterNumber = typedChapter
-        var verseStart = number(3)
-        let endChapter = number(4)
-        var verseEnd = number(5) ?? verseStart
+        func group(_ index: Int) -> Substring? { Range(match.range(at: index), in: folded).map { folded[$0] } }
+        var chapter = typedChapter
+        var spans = group(4).map { Self.spans($0, after: typedChapter, sign: group(3)?.first { !$0.isWhitespace }) } ?? []
 
         // Only books that HAVE this chapter compete. The shortest-name
         // tie-break used to run first: „Phil 4:13" became Philemon (one
         // chapter) and then nothing. A one-chapter book also answers to
         // „Iuda 3" (chapter 1, verse 3).
         let fitting = books.filter { book in
-            Self.hasChapter(book, typedChapter) || (verseStart == nil && Self.isOneChapter(book))
+            Self.hasChapter(book, typedChapter) || (spans.isEmpty && Self.isOneChapter(book))
         }
         guard let book = bestBook(for: bookQuery, in: fitting) else { return nil }
-        if !Self.hasChapter(book, chapterNumber) {
+        if !Self.hasChapter(book, chapter) {
             // A one-chapter book answers only when it is the book the name
             // means among ALL books. „Ioan 22" names John, which has no
             // chapter 22 and so was not in `fitting`; the loose word match
             // then found „2 Ioan" there and opened it.
             guard bestBook(for: bookQuery, in: books)?.bookNumber == book.bookNumber else { return nil }
             // „Iuda 3-5" → 1:3-5.
-            verseStart = chapterNumber
-            verseEnd = number(5) ?? chapterNumber
-            chapterNumber = 1
-        } else if verseStart == nil {
-            verseEnd = nil          // „Ioan 3-4": a chapter range opens chapter 3
-        } else if let endChapter, endChapter > chapterNumber {
-            verseEnd = book.verseCounts[chapterNumber] ?? verseEnd
+            spans = [typedChapter...max(typedChapter, group(5).flatMap { Int($0) } ?? typedChapter)]
+            chapter = 1
         }
-        let chapter = chapterNumber
+        // Else „Ioan 3-4": a chapter range opens chapter 3.
 
         // Verse sanity against the indexed counts: "Apocalipsa 22:420" must not
         // offer a verse that doesn't exist — an impossible START drops to a
         // chapter reference; an impossible END clamps to the last verse.
-        if let vs = verseStart, let maxVerse = book.verseCounts[chapter], maxVerse > 0 {
-            if vs > maxVerse {
-                verseStart = nil
-                verseEnd = nil
-            } else if let ve = verseEnd, ve > maxVerse {
-                verseEnd = maxVerse
+        if let last = book.verseCounts[chapter], last > 0 {
+            spans = spans.filter { $0.lowerBound <= last }.map { $0.lowerBound...min($0.upperBound, last) }
+        }
+        return BibleReferenceMatch(bookNumber: book.bookNumber, bookName: book.name, chapter: chapter, verses: VerseNumbers(spans))
+    }
+
+    /// "16-18,20" as 16...18 and 20.
+    ///
+    /// The number after a dash is a CHAPTER when what follows it also stands
+    /// between chapter and verse: "5:1-7:29" and "5,1-7,29" are read up to the
+    /// end of chapter 5, "3:16-18,20" and "3,16-18.20" are lists. The comma
+    /// used to make a chapter of 18 in "3:16-18,20", which is how the app
+    /// itself writes a selection with a gap, and all of 16-36 went on screen.
+    private static func spans(_ list: Substring, after chapter: Int, sign: Character?) -> [ClosedRange<Int>] {
+        let numbers = list.split { !$0.isNumber }.map { Int($0) ?? .max }
+        let signs = list.filter { !$0.isNumber && !$0.isWhitespace }.map(\.self)
+        var spans: [ClosedRange<Int>] = [], at = 0
+        while at < numbers.count {
+            let first = numbers[at]
+            guard signs.indices.contains(at), signs[at] == "-" else { spans.append(first...first); at += 1; continue }
+            let last = numbers[at + 1]
+            if at == 0, signs.count > 1, signs[1] == ":" || signs[1] == sign {
+                // "3:16-3:18" stays in its chapter.
+                spans.append(first...max(first, last > chapter ? .max : numbers[2]))
+                at += 3
+            } else {
+                spans.append(first...max(first, last))
+                at += 2
             }
         }
-
-        return BibleReferenceMatch(bookNumber: book.bookNumber, bookName: book.name,
-                                   chapter: chapter, verseStart: verseStart, verseEnd: verseEnd)
+        // A number too long to be one; at the end of a range it is all the rest.
+        let numbered = spans.filter { $0.lowerBound < .max }
+        return numbered.isEmpty ? spans : numbered
     }
 
     /// Roman and spelled-out ordinals become digits („II Timotei" → „2
@@ -169,7 +186,7 @@ nonisolated enum BibleReferenceParser {
         if book == nil { book = aliasBook(folded, in: books, minLength: 3) }
         guard let book else { return nil }
         return BibleReferenceMatch(bookNumber: book.bookNumber, bookName: book.name,
-                                   chapter: 1, verseStart: nil, verseEnd: nil, isBookOnly: true)
+                                   chapter: 1, verses: nil, isBookOnly: true)
     }
 
     /// The book a query names in SOME language, matched through

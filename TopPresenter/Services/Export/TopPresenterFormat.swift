@@ -104,6 +104,10 @@ nonisolated enum ExportNaming {
         return parts.joined(separator: "_") + "." + format.fileExtension
     }
 
+    static func filename(for module: BibleModule) -> String {
+        filename(module.shortName, qualifier: module.language.uppercased(), format: .bible)
+    }
+
     /// Removes only what a path cannot hold. Spaces are left alone — a
     /// filename is for a person to read, and "Ce mare ești Tu.tpsong" is a
     /// better name than "Ce-mare-ești-Tu.tpsong".

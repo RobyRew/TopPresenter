@@ -125,7 +125,8 @@ enum SessionArchiveService {
             dateISO: ISO8601DateFormatter().string(from: schedule.date),
             itemCount: items.count,
             itemTypes: items.map(\.itemType),
-            itemsDigest: itemsDigest(items.map { ($0.itemType, $0.title, $0.subtitle, $0.content) })
+            itemsDigest: itemsDigest(items.map { ($0.itemType, $0.title, $0.subtitle, $0.content) }),
+            notes: schedule.notes
         )
     }
 
@@ -198,7 +199,8 @@ enum SessionArchiveService {
             dateISO: archive.dateISO,
             itemCount: archive.items.count,
             itemTypes: ordered.map(\.itemType),
-            itemsDigest: itemsDigest(ordered.map { ($0.itemType, $0.title, $0.subtitle, $0.content) })
+            itemsDigest: itemsDigest(ordered.map { ($0.itemType, $0.title, $0.subtitle, $0.content) }),
+            notes: archive.notes
         )
         let verdict = DuplicateResolver.verdict(for: incoming, against: existingIdentities)
         var replacing: ServiceSchedule?

@@ -1,0 +1,118 @@
+//
+//  SongFactsForm.swift
+//  TopPresenter
+//
+//  What is known about a song besides its words.
+//
+
+import SwiftUI
+
+struct SongFactsForm: View {
+    let session: SongEditSession
+    @Bindable var song: Song
+
+    var body: some View {
+        Form {
+            Section {
+                TextField(String(localized: "Titlu", comment: "Field"), text: $song.title)
+                WordsField(String(localized: "Alte titluri", comment: "Field"), words: $song.titles)
+            }
+            if let version = session.version, let facts = session.factsVersion {
+                if song.versions.count > 1 { ArrangementFields(session: session, version: version) }
+                FactFields(facts: facts, title: song.title)
+                    .disabled(!session.hasOwnFacts)
+            }
+        }
+        .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
+    }
+}
+
+/// What an arrangement is called and whether it has facts of its own.
+private struct ArrangementFields: View {
+    let session: SongEditSession
+    @Bindable var version: SongVersion
+
+    var body: some View {
+        Section {
+            TextField(String(localized: "Numele versiunii", comment: "Field"), text: $version.name, prompt: Text(version.shownName))
+            if !session.isOriginal {
+                Toggle(isOn: Binding(get: { version.overridesMetadata }, set: { session.setOwnFacts($0) })) {
+                    Text(String(localized: "Date proprii pentru versiune", comment: "Toggle"))
+                    Text(String(localized: "Fără ele sunt cele ale versiunii originale.", comment: "Hint under the toggle „Date proprii pentru versiune”"))
+                }
+            }
+        }
+    }
+}
+
+private struct FactFields: View {
+    @Bindable var facts: SongVersion
+    let title: String
+
+    var body: some View {
+        Section {
+            TextField(String(localized: "Titlu pe ecran", comment: "Field — title shown on the output"), text: $facts.displayTitle, prompt: Text(title))
+            TextField(String(localized: "Autor", comment: "Field"), text: $facts.author)
+            TextField(String(localized: "Versuri de", comment: "Field"), text: $facts.authorWords)
+            TextField(String(localized: "Muzica de", comment: "Field"), text: $facts.authorMusic)
+            TextField(String(localized: "Traducere de", comment: "Field"), text: $facts.authorTranslation)
+            TextField(String(localized: "Copyright", comment: "Field"), text: $facts.copyright)
+            TextField(String(localized: "CCLI", comment: "Field"), text: $facts.ccliNumber)
+        }
+        Section {
+            LabeledContent(String(localized: "Carte de cântări", comment: "Field")) { SongbookChooser(selection: $facts.songbookName) }
+            TextField(String(localized: "Nr. carte", comment: "Field"), text: $facts.songbookNumber)
+            TextField(String(localized: "Limbă", comment: "Field"), text: $facts.language)
+            TextField(String(localized: "Stil", comment: "Field"), text: $facts.style)
+            WordsField(String(localized: "Teme", comment: "Field"), words: $facts.themes)
+        }
+        Section {
+            TextField(String(localized: "Ton", comment: "Field"), text: $facts.key)
+            Stepper(value: $facts.capo, in: 0...11) {
+                LabeledContent(String(localized: "Capo", comment: "Field — guitar capo")) { Text(facts.capo == 0 ? "—" : "\(facts.capo)").monospacedDigit() }
+            }
+            TextField(String(localized: "Tempo", comment: "Field"), text: $facts.tempo)
+            TextField(String(localized: "Măsură", comment: "Field — time signature"), text: $facts.timeSignature, prompt: Text(verbatim: "4/4"))
+            Picker(String(localized: "Repetare", comment: "Field"), selection: $facts.repeatStyle) {
+                Text(String(localized: "Implicit", comment: "Option")).tag("")
+                Text(String(localized: "Fără", comment: "Option")).tag("none")
+                Text(verbatim: "/: :/").tag("slash")
+                Text(verbatim: "‖: :‖").tag("bar")
+                Text(verbatim: "|: :|").tag("pipe")
+                Text(verbatim: "(×N)").tag("times")
+                Text(verbatim: "bis/ter").tag("bister")
+            }
+            .help(String(localized: "Cum se scrie pe ecran că o strofă se repetă", comment: "Tooltip"))
+        }
+        Section {
+            LabeledContent(String(localized: "Note", comment: "Field")) { MultilineField(text: $facts.notes) }
+        }
+    }
+}
+
+/// Several words or titles in one field, separated by commas. The text is kept
+/// here while it is typed: written through the list at every key, a comma went
+/// away as soon as it was there.
+private struct WordsField: View {
+    let label: String
+    @Binding var words: [String]
+    @State private var text = ""
+
+    init(_ label: String, words: Binding<[String]>) {
+        self.label = label
+        _words = words
+    }
+
+    var body: some View {
+        TextField(label, text: $text, prompt: Text(String(localized: "separate prin virgulă", comment: "Hint")))
+            // Only what was typed: an entry with a comma in it reads as two, and
+            // showing it was enough to take it apart.
+            .onChange(of: text) { if text != words.joined(separator: ", "), parsed != words { words = parsed } }
+            .onChange(of: words, initial: true) { if parsed != words { text = words.joined(separator: ", ") } }
+    }
+
+    private var parsed: [String] {
+        text.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+}

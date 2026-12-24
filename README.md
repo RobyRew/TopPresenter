@@ -119,7 +119,7 @@ Everything TopPresenter writes, it can read back without losing a field — incl
 Importing the same file twice is a no-op. Every kind of content is matched on identity *and* on a fingerprint of its contents, because "you already have this exact file" and "you have something else with the same name" deserve different answers.
 
 - **Identical** → skipped silently, and counted in the summary.
-- **Same name, different content** → it asks, and tells you *how* they differ ("same abbreviation, 31,102 vs 31,086 verses").
+- **Same name, different content** → the import sheet says *how* they differ ("same abbreviation, 31,102 vs 31,086 verses"), and you choose there what happens to such files.
 - **Bibles** can be merged, which fills in only the chapters you are missing.
 - **Songs** can be added as a new version of the song you already have.
 - **Duplicates inside one drop** are caught too: two copies of the same file under different names, and only the first is ticked.
@@ -156,6 +156,7 @@ The output window is transparent and borderless, opens on whichever screen you c
 | `⌘B` | Black screen |
 | `⌘F` | Freeze |
 | `⌘⎋` | Panic — drop the output off the screen immediately |
+| `⌘+` `⌘−` `⌘0` | Larger, smaller, the size of the theme |
 | `⌘K` | Quick search across Bible, songs and slides |
 | `⌘T` | New tab |
 | `⌘1`–`⌘5` | Bible · Songs · Media · Schedule · Custom Slides |
@@ -188,7 +189,7 @@ The output window is transparent and borderless, opens on whichever screen you c
   <img src="docs/screenshots/songs.png" width="880" alt="The song library: an indexed list, the slides a song splits into, and a live preview rendered with the current theme">
 </p>
 
-Sections split into slides automatically, and the preview on the right is your actual theme — what you see is what the projector gets.
+Sections split into slides automatically, a heading without words makes none, and the preview on the right is your actual theme — what you see is what the projector gets.
 
 <details>
 <summary><b>Versions, chords and the editor</b></summary>
@@ -197,7 +198,7 @@ Sections split into slides automatically, and the preview on the right is your a
 
 A song is a group of renditions, not a single text. Each version carries its own title, authors, language, key, capo, tempo, copyright, CCLI number, songbook, style, themes and notes — inheriting the original's values until you decide otherwise.
 
-The editor is two panes: section cards you can reorder, duplicate and mark `×N`, and a live preview rendered with your actual theme that follows whichever section you click. There is a **Verified** flag for songs you have checked, a filter for it, and a change log per song.
+The editor has what is known about the song on the left and its words on the right: a strip of its slides above the section cards, which you can reorder, duplicate and mark `×N`. The order they are sung in is a list of its own. Nothing is stored before Done. There is a **Verified** flag for songs you have checked, a filter for it, and a change log per song.
 
 Slides split at whatever line count you set, with repeat markers (`/: :/`, `‖: :‖`, `(×2)`, *bis*) drawn the way the theme says.
 
@@ -256,7 +257,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1347 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1224 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|

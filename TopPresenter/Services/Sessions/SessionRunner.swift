@@ -38,15 +38,6 @@ final class SessionRunner {
     /// For resolving `{{…}}` tokens in session TEXT items (dynamic slides).
     @ObservationIgnored weak var searchIndex: SearchIndex?
 
-    /// True while a dynamic TEXT slide is fetching remote content — the transport
-    /// shows a spinner so the operator knows why nothing is on screen yet.
-    private(set) var isResolvingSlide = false
-
-    /// Bumped by every present; a token resolution that finishes against an older
-    /// generation is discarded instead of hijacking the live output.
-    @ObservationIgnored private var presentGeneration = 0
-    @ObservationIgnored private var dynamicSlideTask: Task<Void, Never>?
-
     // MARK: Lifecycle
 
     /// Start a session; `index` starts it AT that item (a click on a row of
@@ -70,20 +61,56 @@ final class SessionRunner {
     }
 
     func stop() {
-        presentGeneration &+= 1     // strand any in-flight token resolution
-        dynamicSlideTask?.cancel()
-        dynamicSlideTask = nil
-        isResolvingSlide = false
+        pm?.dropPendingSlide()
         activeScheduleID = nil
         itemIndex = 0
         slideIndex = 0
         isBetweenItems = false
     }
 
+    /// Stop, and take off what the session put there: the slide, the video and
+    /// the sound. The two Stop buttons did different things, and neither
+    /// silenced a track the session had started.
+    func stopAndClear() {
+        stop()
+        pm?.clearOutput()
+        if let startedAudio, audio?.currentFileName == startedAudio { audio?.stop() }
+        startedAudio = nil
+    }
+
+    /// The last sound a session started. By name: once it is over, another one
+    /// started by hand is not the session's to stop.
+    @ObservationIgnored private var startedAudio: String?
+
     // MARK: Navigation
+
+    /// The slide of a song that was shown last, and in which item.
+    @ObservationIgnored private var shownSlide: (item: UUID, song: UUID, slide: SongSlide)?
+
+    /// A file was written over these songs.
+    func songsWereReplaced(_ songs: Set<UUID>) {
+        if let shownSlide, songs.contains(shownSlide.song) { self.shownSlide?.slide.place.forgetPart() }
+    }
+
+    /// The song may have been edited, or cut into other slides, since. By its
+    /// number alone → went back to words that had been sung, or left some out.
+    private func findSlideAgain(in schedule: ServiceSchedule, _ context: ModelContext) {
+        let place = slidePosition(in: schedule, context)
+        if place != slideIndex { slideIndex = place }
+    }
+
+    /// Which slide the session is at, of those the song has now.
+    func slidePosition(in schedule: ServiceSchedule, _ context: ModelContext) -> Int {
+        let items = schedule.sortedItems
+        guard let shownSlide, !isBetweenItems, items.indices.contains(itemIndex), items[itemIndex].id == shownSlide.item,
+              case .song(let song, let version) = SessionService.resolve(items[itemIndex], context: context),
+              let place = SongSlideCache.slides(for: song, version: version ?? song.activeVersion).place(of: shownSlide.slide) else { return slideIndex }
+        return place
+    }
 
     func next(context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }
+        findSlideAgain(in: schedule, context)
         if isBetweenItems {
             itemIndex -= 1
             guard advanceItem(direction: +1, in: schedule, context: context) else {
@@ -100,6 +127,7 @@ final class SessionRunner {
 
     func previous(context: ModelContext) {
         guard let schedule = activeSchedule(context) else { return }
+        findSlideAgain(in: schedule, context)
         if isBetweenItems { slideIndex = 0 }
         if slideIndex > 0 {
             slideIndex -= 1
@@ -120,23 +148,24 @@ final class SessionRunner {
         return !isBetweenItems && items.indices.contains(itemIndex) ? items[itemIndex].id : nil
     }
 
-    /// Put the runner back on `itemID` after the running order changed under
-    /// it. The runner kept only a position, so deleting or moving an item
-    /// silently made a DIFFERENT item current. When the item itself is gone,
-    /// the runner stands in the gap it left (`isBetweenItems`).
-    func reanchor(to itemID: UUID?, context: ModelContext) {
-        guard let schedule = activeSchedule(context) else { return }
-        let items = schedule.sortedItems
-        guard !items.isEmpty else { stop(); return }
-        if let itemID, let idx = items.firstIndex(where: { $0.id == itemID }) {
-            itemIndex = idx
-        } else if !isBetweenItems {
-            itemIndex = min(itemIndex, items.count)
-            slideIndex = 0
-            isBetweenItems = true
-        } else {
-            itemIndex = min(itemIndex, items.count)
+    /// Changes the running order, and stays on the item it was on. The runner
+    /// knows only a position, so deleting or moving an item made another one
+    /// current. When its own item goes, it stands in the gap that one left, and
+    /// the gap is after the item before it wherever that goes.
+    func reorder(_ schedule: ServiceSchedule, moving: Set<UUID> = [], context: ModelContext, _ change: () -> Void) {
+        guard activeScheduleID == schedule.id else { return change() }
+        let current = currentItemID(context: context)
+        let before = schedule.sortedItems.prefix(itemIndex).map(\.id).last { !moving.contains($0) }
+        change()
+        let order = schedule.sortedItems.map(\.id)
+        guard !order.isEmpty else { return stop() }
+        if let current, let place = order.firstIndex(of: current) {
+            itemIndex = place
+            return
         }
+        if !isBetweenItems { slideIndex = 0 }
+        isBetweenItems = true
+        itemIndex = before.flatMap(order.firstIndex).map { $0 + 1 } ?? 0
     }
 
     /// Jump straight to an item (running-order click); presents immediately.
@@ -165,11 +194,20 @@ final class SessionRunner {
         present(item: item, slide: 0, context: context)
     }
 
+    /// The text of an item was corrected: on the output too, if it is there.
+    /// Being the current item was enough, and it was shown over a cleared or
+    /// black output, or in place of a verse.
+    func textChanged(of item: ScheduleItem, context: ModelContext) {
+        guard case .text(let title, let content) = SessionService.resolve(item, context: context) else { return }
+        pm?.refreshLiveSlide(item.id, title: title, subtitle: item.subtitle, content: content,
+                             context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
+    }
+
     /// How many slides an item expands to right now (0 = missing/unpresentable).
     func slideCount(of item: ScheduleItem, context: ModelContext) -> Int {
         switch SessionService.resolve(item, context: context) {
         case .song(let song, let version):
-            return max(songSlides(song: song, version: version).count, 1)
+            return max(SongSlideCache.slides(for: song, version: version ?? song.activeVersion).count, 1)
         case .media(let media):
             // A PDF's pages are its slides: a session showed page 1 and → went
             // to the next item.
@@ -193,7 +231,8 @@ final class SessionRunner {
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
         let count = PDFPageRenderer.pageCount(of: url)
-        pageCounts[media.id] = count
+        // Not a file that could not be read: it may be back in a moment.
+        if count > 0 { pageCounts[media.id] = count }
         return count
     }
 
@@ -228,17 +267,10 @@ final class SessionRunner {
 
     private func present(item: ScheduleItem, slide: Int, context: ModelContext) {
         guard let pm else { return }
-        // Every present supersedes the one before it. A remote token can take up to
-        // RemoteContentService's 6 s timeout to resolve, and nothing is visible on
-        // screen while it does — so the operator very plausibly hits next() first.
-        // Without this, that stale resolution would land seconds later and replace
-        // whatever the congregation is looking at by then.
-        presentGeneration &+= 1
-        let generation = presentGeneration
-        dynamicSlideTask?.cancel()
-        dynamicSlideTask = nil
-        isResolvingSlide = false
-
+        // Also for a blank on a black output, or a sound: a slide whose text was
+        // still being fetched lit the projector up seconds later.
+        pm.dropPendingSlide()
+        shownSlide = nil
         switch SessionService.resolve(item, context: context) {
         case let .bible(passage): pm.show(passage)
         case let .savedPassage(text, reference, translation):
@@ -248,57 +280,34 @@ final class SessionRunner {
                               verseStart: p.verseStart, verseEnd: max(p.verseEnd, p.verseStart))
 
         case let .song(song, version):
-            let slides = songSlides(song: song, version: version)
+            let version = version ?? song.activeVersion
+            let slides = SongSlideCache.slides(for: song, version: version)
             guard !slides.isEmpty else {
                 pm.showSongVerse(text: item.content, title: song.title, verseLabel: item.subtitle)
                 return
             }
-            let s = slides[min(max(slide, 0), slides.count - 1)]
-            pm.showSongVerse(text: s.text, title: song.title, verseLabel: s.label,
-                             slideIndex: s.index, slideCount: s.total,
-                             song: song, version: version, lines: s.lines)
+            let slide = slides[min(max(slide, 0), slides.count - 1)]
+            shownSlide = (item.id, song.id, slide)
+            pm.show(slide, of: song, version: version)
 
         case let .media(mediaItem):
             guard let video, let audio else { return }
-            MediaPresenter.present(mediaItem, pm: pm, video: video, audio: audio, page: slide)
+            if MediaPresenter.present(mediaItem, pm: pm, video: video, audio: audio, page: slide),
+               mediaItem.mediaType == MediaKind.audio.rawValue { startedAudio = audio.currentFileName }
+            // The file may have been written again with more pages.
+            if let live = pm.liveDocument, live.url == mediaItem.resolvedURL { pageCounts[mediaItem.id] = live.count }
 
         case let .text(title, content):
-            // Session text items are dynamic slides too: templates resolve at
-            // PRESENT time through the same token pipeline as Custom Slides.
-            // No tokens → straight to screen (zero extra latency).
-            if let searchIndex,
-               SlideTemplate.containsTokens(title) || SlideTemplate.containsTokens(content) {
-                let ctx = SlideTokenContext(index: searchIndex, modelContext: context)
-                isResolvingSlide = true
-                dynamicSlideTask = Task { [weak self, weak pm] in
-                    let resolved = await SlideTokenResolver.resolveSlide(
-                        title: title, subtitle: "", content: content, context: ctx)
-                    guard let self, generation == presentGeneration else { return }
-                    isResolvingSlide = false
-                    pm?.showCustomText(text: resolved.content, title: resolved.title)
-                }
-            } else {
-                pm.showCustomText(text: content, title: title)
-            }
+            // Live data in it is filled in now, as in a custom slide.
+            pm.presentCustomSlide(title: title, subtitle: item.subtitle, content: content, slideID: item.id,
+                                  context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
 
         case .blank:
-            pm.goBlack()
+            // Black is a slide of the session here, and a frozen output shows none.
+            if !pm.isFrozen { pm.setBlack(true) }
 
         case .missing:
             break   // navigation skips these; a direct jump is a no-op
         }
-    }
-
-    /// Song slides built with the operator's CURRENT song options — a session
-    /// stores intent, so lyric edits and slide-length changes flow through.
-    private func songSlides(song: Song, version: SongVersion?) -> [SongSlide] {
-        let d = UserDefaults.standard
-        let maxLines = (d.object(forKey: "song_maxLinesPerSlide") as? Int) ?? 6
-        let bilingual = (d.object(forKey: "song_bilingual") as? Bool) ?? false
-        let bracket = d.string(forKey: "song_repeatBracket") ?? "none"
-        let countStyle = d.string(forKey: "song_repeatCount") ?? "times"
-        return buildSongSlides(song: song, version: version ?? song.activeVersion,
-                               maxLines: maxLines, bilingual: bilingual, language: nil,
-                               bracket: bracket, countStyle: countStyle)
     }
 }

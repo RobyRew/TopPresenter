@@ -126,7 +126,8 @@ actor SearchIndexBuilder {
             songKey: HistoryStore.songKey(ccli: song.ccliNumber, title: song.title, source: source),
             sourceFormat: source,
             webHost: song.webURL?.host() ?? "",
-            foldedTitle: searchFold(song.title)
+            foldedTitle: searchFold(song.title),
+            themes: song.themes, style: song.style
         )
     }
 
@@ -230,84 +231,77 @@ extension SearchIndexBuilder {
             return try context.fetch(request)
         }
 
-        var output: (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex)?
-        var failure: Error?
-        context.performAndWait {
-            do {
-                let modules = try rows("BibleModule", ["id"], NSPredicate(format: "id == %@", moduleID as NSUUID))
-                guard let moduleOID = modules.first?["oid"] as? NSManagedObjectID else { return }
+        let output = try context.sync { () throws -> (books: [BookIndexEntry], verses: [VerseIndexEntry], tokens: TokenIndex)? in
+            let modules = try rows("BibleModule", ["id"], NSPredicate(format: "id == %@", moduleID as NSUUID))
+            guard let moduleOID = modules.first?["oid"] as? NSManagedObjectID else { return nil }
 
-                struct Book { let number: Int; let name: String; let abbreviation: String }
-                var books: [NSManagedObjectID: Book] = [:]
-                for r in try rows("BibleBook", ["bookNumber", "name", "abbreviation"],
-                                  NSPredicate(format: "module == %@", moduleOID)) {
-                    guard let oid = r["oid"] as? NSManagedObjectID else { continue }
-                    books[oid] = Book(number: r["bookNumber"] as? Int ?? 0,
-                                      name: r["name"] as? String ?? "",
-                                      abbreviation: r["abbreviation"] as? String ?? "")
-                }
-                if isCancelled() { return }
-
-                struct Chapter { let book: NSManagedObjectID; let number: Int }
-                var chapters: [NSManagedObjectID: Chapter] = [:]
-                if !books.isEmpty {
-                    for r in try rows("BibleChapter", ["chapterNumber", "book"],
-                                      NSPredicate(format: "book IN %@", Array(books.keys))) {
-                        guard let oid = r["oid"] as? NSManagedObjectID,
-                              let book = r["book"] as? NSManagedObjectID else { continue }
-                        chapters[oid] = Chapter(book: book, number: r["chapterNumber"] as? Int ?? 0)
-                    }
-                }
-                if isCancelled() { return }
-
-                struct Verse { let number: Int; let text: String; let end: Int? }
-                var versesByChapter: [NSManagedObjectID: [Verse]] = [:]
-                if !chapters.isEmpty {
-                    for r in try rows("BibleVerse", ["verseNumber", "text", "chapter", "extensionsJSON"],
-                                      NSPredicate(format: "chapter IN %@", Array(chapters.keys))) {
-                        guard let chapter = r["chapter"] as? NSManagedObjectID else { continue }
-                        versesByChapter[chapter, default: []].append(
-                            Verse(number: r["verseNumber"] as? Int ?? 0, text: r["text"] as? String ?? "",
-                                  end: VerseSpan.end(in: r["extensionsJSON"] as? String)))
-                    }
-                }
-                if isCancelled() { return }
-
-                // The same shape and order as the walk: books by number,
-                // chapters by number, verses by number — index position IS
-                // canonical Bible order.
-                var chaptersByBook: [NSManagedObjectID: [(oid: NSManagedObjectID, number: Int)]] = [:]
-                for (oid, c) in chapters { chaptersByBook[c.book, default: []].append((oid, c.number)) }
-
-                var bookEntries: [BookIndexEntry] = []
-                var verseEntries: [VerseIndexEntry] = []
-                verseEntries.reserveCapacity(versesByChapter.values.reduce(0) { $0 + $1.count })
-                for (bookOID, book) in books.sorted(by: { $0.value.number < $1.value.number }) {
-                    var verseCounts: [Int: Int] = [:]
-                    let bookChapters = (chaptersByBook[bookOID] ?? []).sorted { $0.number < $1.number }
-                    for chapter in bookChapters {
-                        let sorted = (versesByChapter[chapter.oid] ?? []).sorted { $0.number < $1.number }
-                        verseCounts[chapter.number] = sorted.map { max($0.number, $0.end ?? 0) }.max() ?? 0
-                        for verse in sorted {
-                            verseEntries.append(VerseIndexEntry(
-                                moduleID: moduleID, bookNumber: book.number, bookName: book.name,
-                                chapter: chapter.number, verse: verse.number, text: verse.text,
-                                folded: searchFold(verse.text), verseEnd: verse.end))
-                        }
-                    }
-                    bookEntries.append(BookIndexEntry(
-                        moduleID: moduleID, bookNumber: book.number, name: book.name,
-                        folded: searchFold(book.name),
-                        abbreviationFolded: searchFold(book.abbreviation),
-                        chapterCount: bookChapters.count,
-                        verseCounts: verseCounts))
-                }
-                output = (bookEntries, verseEntries, .empty)
-            } catch {
-                failure = error
+            struct Book { let number: Int; let name: String; let abbreviation: String }
+            var books: [NSManagedObjectID: Book] = [:]
+            for r in try rows("BibleBook", ["bookNumber", "name", "abbreviation"],
+                              NSPredicate(format: "module == %@", moduleOID)) {
+                guard let oid = r["oid"] as? NSManagedObjectID else { continue }
+                books[oid] = Book(number: r["bookNumber"] as? Int ?? 0,
+                                  name: r["name"] as? String ?? "",
+                                  abbreviation: r["abbreviation"] as? String ?? "")
             }
+            if isCancelled() { return nil }
+
+            struct Chapter { let book: NSManagedObjectID; let number: Int }
+            var chapters: [NSManagedObjectID: Chapter] = [:]
+            if !books.isEmpty {
+                for r in try rows("BibleChapter", ["chapterNumber", "book"],
+                                  NSPredicate(format: "book IN %@", Array(books.keys))) {
+                    guard let oid = r["oid"] as? NSManagedObjectID,
+                          let book = r["book"] as? NSManagedObjectID else { continue }
+                    chapters[oid] = Chapter(book: book, number: r["chapterNumber"] as? Int ?? 0)
+                }
+            }
+            if isCancelled() { return nil }
+
+            struct Verse { let number: Int; let text: String; let end: Int? }
+            var versesByChapter: [NSManagedObjectID: [Verse]] = [:]
+            if !chapters.isEmpty {
+                for r in try rows("BibleVerse", ["verseNumber", "text", "chapter", "extensionsJSON"],
+                                  NSPredicate(format: "chapter IN %@", Array(chapters.keys))) {
+                    guard let chapter = r["chapter"] as? NSManagedObjectID else { continue }
+                    versesByChapter[chapter, default: []].append(
+                        Verse(number: r["verseNumber"] as? Int ?? 0, text: r["text"] as? String ?? "",
+                              end: VerseSpan.end(in: r["extensionsJSON"] as? String)))
+                }
+            }
+            if isCancelled() { return nil }
+
+            // The same shape and order as the walk: books by number,
+            // chapters by number, verses by number — index position IS
+            // canonical Bible order.
+            var chaptersByBook: [NSManagedObjectID: [(oid: NSManagedObjectID, number: Int)]] = [:]
+            for (oid, c) in chapters { chaptersByBook[c.book, default: []].append((oid, c.number)) }
+
+            var bookEntries: [BookIndexEntry] = []
+            var verseEntries: [VerseIndexEntry] = []
+            verseEntries.reserveCapacity(versesByChapter.values.reduce(0) { $0 + $1.count })
+            for (bookOID, book) in books.sorted(by: { $0.value.number < $1.value.number }) {
+                var verseCounts: [Int: Int] = [:]
+                let bookChapters = (chaptersByBook[bookOID] ?? []).sorted { $0.number < $1.number }
+                for chapter in bookChapters {
+                    let sorted = (versesByChapter[chapter.oid] ?? []).sorted { $0.number < $1.number }
+                    verseCounts[chapter.number] = sorted.map { max($0.number, $0.end ?? 0) }.max() ?? 0
+                    for verse in sorted {
+                        verseEntries.append(VerseIndexEntry(
+                            moduleID: moduleID, bookNumber: book.number, bookName: book.name,
+                            chapter: chapter.number, verse: verse.number, text: verse.text,
+                            folded: searchFold(verse.text), verseEnd: verse.end))
+                    }
+                }
+                bookEntries.append(BookIndexEntry(
+                    moduleID: moduleID, bookNumber: book.number, name: book.name,
+                    folded: searchFold(book.name),
+                    abbreviationFolded: searchFold(book.abbreviation),
+                    chapterCount: bookChapters.count,
+                    verseCounts: verseCounts))
+            }
+            return (bookEntries, verseEntries, .empty)
         }
-        if let failure { throw failure }
         guard var built = output, !isCancelled() else { return nil }
         built.tokens = TokenIndex.build(blobs: built.verses.map(\.folded))
         return built

@@ -89,9 +89,8 @@ struct InterlinearText: View {
     let wocColor: Color
     let rect: CGRect
     let fontScale: CGFloat
-    var fittedSize: CGFloat? = nil
 
-    private var baseSize: CGFloat { fittedSize ?? CGFloat(style.fontSize) * fontScale }
+    private var baseSize: CGFloat { CGFloat(style.fontSize) * fontScale }
     private var isFull: Bool { options.interlinearModeRaw == "full" }
 
     private var glossColor: Color {
@@ -122,9 +121,7 @@ struct InterlinearText: View {
                 grid(scale: scale)
             }
         }
-        .shadow(color: style.shadowEnabled ? style.shadowColor : .clear,
-                radius: style.shadowEnabled ? style.shadowRadius * fontScale : 0,
-                x: 0, y: style.shadowEnabled ? 2 * fontScale : 0)
+        .boxShadow(style, scale: fontScale)
         .padding(.horizontal, CGFloat(style.padding) * fontScale)
         .frame(width: rect.width, height: rect.height, alignment: style.frameAlignment)
         .clipped()

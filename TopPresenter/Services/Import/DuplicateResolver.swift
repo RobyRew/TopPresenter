@@ -70,6 +70,21 @@ nonisolated enum DuplicateVerdict: Sendable, Equatable {
 
     var existingIndex: Int? { match?.existingIndex }
 
+    /// Of two candidates: the one that is identical, then the one that is the
+    /// same thing, then the one it is known by more surely.
+    func isStronger(than other: DuplicateVerdict) -> Bool {
+        (rank, match?.confidence ?? .weak) > (other.rank, other.match?.confidence ?? .weak)
+    }
+
+    private var rank: Int {
+        switch self {
+        case .identical: 3
+        case .sameIdentityDifferentContent: 2
+        case .probable: 1
+        case .unique: 0
+        }
+    }
+
     /// The same verdict pointing at a different index.
     ///
     /// For a two-phase check: a cheap pass picks the one candidate worth the
@@ -106,8 +121,6 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         }
     }
 
-    /// Each kind offers only the choices that mean something for it — merging is
-    /// a Bible idea, adding an arrangement is a song one.
     /// What a batch import does when the operator picks nothing — and so what
     /// the picker SHOWS. The picker and the coordinator each had their own
     /// fallback, and they disagreed.
@@ -119,6 +132,8 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         }
     }
 
+    /// Each kind offers only the choices that mean something for it — merging is
+    /// a Bible idea, adding an arrangement is a song one.
     static func allowed(for kind: ImportKind) -> [DuplicatePolicy] {
         switch kind {
         // No `.ask` for Bibles or songs: a batch import has no dialog to ask
@@ -135,36 +150,6 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         case .slides: return [.skip, .keepBoth]
         }
     }
-
-    /// What to do when the operator has not said otherwise.
-    ///
-    /// Identical content is always Skip, whatever the kind: re-dropping a file
-    /// you already have is not a conflict, and asking about it would make a
-    /// 200-file import unusable. The interesting defaults are for content that
-    /// genuinely differs.
-    static func suggested(for verdict: DuplicateVerdict, kind: ImportKind) -> DuplicatePolicy {
-        switch verdict {
-        case .unique:
-            return .keepBoth
-        case .identical:
-            return .skip
-        case .sameIdentityDifferentContent:
-            switch kind {
-            case .bible, .session, .theme: return .ask
-            case .song: return .addAsVersion
-            case .media, .slides: return .skip
-            }
-        case .probable:
-            switch kind {
-            // Only a weak match reaches here. A song sharing nothing but its
-            // title is not the same song, and merging two different ones is
-            // worse than keeping both.
-            case .song: return .keepBoth
-            case .media: return .skip
-            case .bible, .session, .theme, .slides: return .ask
-            }
-        }
-    }
 }
 
 // MARK: - The comparison
@@ -178,7 +163,11 @@ nonisolated protocol DuplicateComparable: Sendable {
 
 nonisolated enum DuplicateResolver {
 
+    /// The strongest verdict over EVERY candidate. By the first one with the
+    /// same name, a theme or a session of that name hid the one the file is
+    /// identical to, and each import of it added another.
     static func verdict<T: DuplicateComparable>(for incoming: T, against existing: [T]) -> DuplicateVerdict {
+        var best = DuplicateVerdict.unique
         for (index, candidate) in existing.enumerated() {
             guard let identity = incoming.identityMatch(with: candidate) else { continue }
             let match = DuplicateMatch(
@@ -193,36 +182,8 @@ nonisolated enum DuplicateResolver {
             // counts, are one translation in two editions — a decision to make,
             // not a guess to flag. Only a weak match (a shared title and
             // nothing else) is merely probable.
-            return identity.confidence >= .strong
-                ? .sameIdentityDifferentContent(match)
-                : .probable(match)
-        }
-        return .unique
-    }
-
-    /// The STRONGEST verdict over every candidate: identical, then the same
-    /// thing with different content, then probable.
-    ///
-    /// `verdict(for:against:)` stops at the first candidate with any identity
-    /// match, and a shared title alone is one. With two songs of the same title
-    /// in the library, a weak match on the first hid an identical second — and
-    /// re-importing the file added it again.
-    static func bestVerdict<T: DuplicateComparable>(for incoming: T, against existing: [T]) -> DuplicateVerdict {
-        func rank(_ v: DuplicateVerdict) -> Int {
-            switch v {
-            case .identical: return 3
-            case .sameIdentityDifferentContent: return 2
-            case .probable: return 1
-            case .unique: return 0
-            }
-        }
-        var best: DuplicateVerdict = .unique
-        for (index, candidate) in existing.enumerated() {
-            let v = verdict(for: incoming, against: [candidate]).reindexed(to: index)
-            if rank(v) > rank(best) {
-                best = v
-                if rank(best) == 3 { break }
-            }
+            let verdict: DuplicateVerdict = identity.confidence >= .strong ? .sameIdentityDifferentContent(match) : .probable(match)
+            if verdict.isStronger(than: best) { best = verdict }
         }
         return best
     }
@@ -423,6 +384,7 @@ nonisolated struct SessionIdentity: DuplicateComparable, Equatable {
     /// types alone made a session with one song swapped for another, or an
     /// edited passage, "identical", so re-importing it changed nothing.
     var itemsDigest = ""
+    var notes = ""
 
     func identityMatch(with other: Self) -> (matchedOn: String, confidence: DuplicateConfidence)? {
         if !sessionID.isEmpty, sessionID == other.sessionID {
@@ -444,6 +406,10 @@ nonisolated struct SessionIdentity: DuplicateComparable, Equatable {
                               comment: "Duplicate difference"))
         } else if itemsDigest != other.itemsDigest {
             out.append(String(localized: "the items differ", comment: "Duplicate difference"))
+        }
+        // The same service moved to another hour was "identical", and skipped.
+        if name != other.name || dateISO != other.dateISO || notes != other.notes {
+            out.append(String(localized: "another name, date or note", comment: "Duplicate difference"))
         }
         return out
     }

@@ -250,9 +250,11 @@ final class Song {
     /// Denormalized, lowercased search blob used by the scalable library browser.
     static func makeSearchText(
         title: String, titles: [String] = [], author: String = "", authorWords: String = "",
-        songNumber: String = "", songbookNumber: String = "", lyrics: String = ""
+        songNumber: String = "", songbookNumber: String = "", themes: [String] = [], lyrics: String = ""
     ) -> String {
-        (([title] + titles + [author, authorWords, songNumber, songbookNumber, lyrics]))
+        // Of the themes only the other books it is in, with its number there.
+        let places = themes.filter { SongPlace.isNamed(by: $0) }
+        return (([title] + titles + [author, authorWords, songNumber, songbookNumber] + places + [lyrics]))
             .filter { !$0.isEmpty }
             .joined(separator: " ")
             .lowercased()
@@ -287,9 +289,11 @@ extension Song {
             for sec in version.sortedSections where !sec.plainText.isEmpty { lyrics.append(sec.plainText) }
         }
         if lyrics.isEmpty { lyrics = sortedVerses.map(\.text) }
+        // A translation is found by its author and number too.
+        for version in versions { lyrics += [version.author, version.songbookNumber].filter { !$0.isEmpty && $0 != author } }
         searchText = Song.makeSearchText(
             title: title, titles: titles + versions.map(\.displayTitle).filter { !$0.isEmpty && $0 != title },
-            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber,
+            author: author, authorWords: authorWords, songNumber: songNumber, songbookNumber: songbookNumber, themes: themes,
             lyrics: lyrics.joined(separator: " "))
     }
 }

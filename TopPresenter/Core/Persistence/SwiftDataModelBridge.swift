@@ -312,7 +312,7 @@ nonisolated extension SwiftDataModelBridge {
     static func trimHistory(of container: ModelContainer, before limit: Date) throws {
         let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
         context.persistentStoreCoordinator = try coordinator(for: container)
-        let old = try context.performAndWait {
+        let old = try context.sync {
             let request = NSPersistentHistoryChangeRequest.fetchHistory(after: .distantPast)
             request.resultType = .transactionsOnly
             let all = (try context.execute(request) as? NSPersistentHistoryResult)?.result as? [NSPersistentHistoryTransaction] ?? []
@@ -320,9 +320,21 @@ nonisolated extension SwiftDataModelBridge {
         }
         // "Before" leaves the transaction it names, so the newest stays.
         for index in Array(stride(from: 8, to: old.count, by: 8)) + [old.count - 1] where index > 0 {
-            try context.performAndWait { _ = try context.execute(NSPersistentHistoryChangeRequest.deleteHistory(before: old[index])) }
+            try context.sync { _ = try context.execute(NSPersistentHistoryChangeRequest.deleteHistory(before: old[index])) }
             Thread.sleep(forTimeInterval: 0.02)
         }
     }
 
+}
+
+extension NSManagedObjectContext {
+    /// `performAndWait` for a block that uses variables around it. The SDK
+    /// declares the block `@Sendable`, though it has run and ended before the
+    /// call returns.
+    nonisolated func sync<T>(_ block: () throws -> T) throws -> T {
+        try withoutActuallyEscaping(block) { block in
+            nonisolated(unsafe) let block = block
+            return try performAndWait { try block() }
+        }
+    }
 }

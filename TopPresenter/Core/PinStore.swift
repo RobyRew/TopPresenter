@@ -29,17 +29,4 @@ final class PinStore {
     }
 
     func clearPins() { pinnedSongIDs.removeAll() }
-
-    /// Splits an already-filtered/sorted list into (pinned, rest), preserving the
-    /// input order in both halves. Pure + static so it's unit-testable.
-    /// (MainActor like its callers — Song is a @Model.)
-    static func partition(_ songs: [Song], pinnedIDs: Set<UUID>) -> (pinned: [Song], rest: [Song]) {
-        guard !pinnedIDs.isEmpty else { return ([], songs) }
-        var pinned: [Song] = []
-        var rest: [Song] = []
-        for song in songs {
-            if pinnedIDs.contains(song.id) { pinned.append(song) } else { rest.append(song) }
-        }
-        return (pinned, rest)
-    }
 }

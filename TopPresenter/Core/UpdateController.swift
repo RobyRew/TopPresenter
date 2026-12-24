@@ -55,6 +55,7 @@ final class UpdateController: ObservableObject {
 
     private let controller: SPUStandardUpdaterController
     private let delegate = UpdaterDelegate()
+    private var observers: Set<AnyCancellable> = []
 
     var updater: SPUUpdater { controller.updater }
 
@@ -69,6 +70,15 @@ final class UpdateController: ObservableObject {
         controller.updater.publisher(for: \.canCheckForUpdates)
             .receive(on: RunLoop.main)
             .assign(to: &$canCheckForUpdates)
+        // Whoever changes them, the settings page or Sparkle in a window of its
+        // own: the rows that depend on them stayed as they were.
+        let updater = controller.updater
+        updater.publisher(for: \.automaticallyChecksForUpdates).map { _ in }
+            .merge(with: updater.publisher(for: \.automaticallyDownloadsUpdates).map { _ in },
+                   updater.publisher(for: \.updateCheckInterval).map { _ in })
+            .receive(on: RunLoop.main)
+            .sink { [weak self] in self?.objectWillChange.send() }
+            .store(in: &observers)
     }
 
     /// True once `SUPublicEDKey` holds a real key (see UPDATES.md), not the placeholder.

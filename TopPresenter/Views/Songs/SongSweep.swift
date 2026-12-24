@@ -27,6 +27,7 @@ nonisolated struct SongSweepInput: Sendable {
     let collection: UUID?
     let onlyWithMedia: Bool
     let onlyVerified: Bool
+    var trait: SongTrait?
     let pinned: Set<UUID>
     /// Localized on the main actor, where the caller builds the input.
     let noSongbookLabel: String
@@ -57,6 +58,7 @@ nonisolated enum SongSweep {
             if !input.language.isEmpty, e.language != input.language { return false }
             if input.onlyWithMedia, !e.hasMedia { return false }
             if mustBeVerified, !e.verified { return false }
+            if let trait = input.trait, !trait.belongs(to: e) { return false }
             return true
         }
 

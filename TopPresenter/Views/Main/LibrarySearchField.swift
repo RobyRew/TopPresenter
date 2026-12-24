@@ -37,7 +37,7 @@ struct LibrarySearchField: View {
 
             TextField(placeholder, text: $text)
                 .textFieldStyle(.plain)
-                .font(.system(size: 12))
+                .font(.callout)
                 .focused($isFocused)
                 // Escape clears rather than only unfocusing: with a filter
                 // applied, an empty-looking list is otherwise a puzzle.
@@ -61,7 +61,7 @@ struct LibrarySearchField: View {
             // to tell the field has the keyboard.
             Capsule().strokeBorder(isFocused ? appHighlight.opacity(0.85) : .clear, lineWidth: 1.5)
         }
-        .animation(.easeOut(duration: 0.12), value: isFocused)
+        .motion(Motion.quick, value: isFocused)
         .contentShape(Capsule())
         .onTapGesture { isFocused = true }
         // ⌘L (View ▸ Focus Search). The command was posted and nothing listened.

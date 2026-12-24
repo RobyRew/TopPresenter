@@ -34,23 +34,14 @@ struct BiblePassage {
 
     /// "Ioan 3:16-18,20", in the language of the translation: it is what the
     /// congregation reads.
-    var reference: String { "\(book.presentationName) \(chapter.chapterNumber):\(numbers)" }
+    var reference: String { "\(book.presentationName) \(chapter.chapterNumber):\(numbers.text)" }
 
-    private var numbers: String {
-        var spans: [(first: Int, last: Int)] = []
-        for verse in verses {
-            if let last = spans.last, verse.verseNumber <= last.last + 1 {
-                spans[spans.count - 1].last = max(last.last, verse.lastNumber)
-            } else {
-                spans.append((verse.verseNumber, verse.lastNumber))
-            }
-        }
-        return spans.map { $0.first == $0.last ? "\($0.first)" : "\($0.first)-\($0.last)" }.joined(separator: ",")
-    }
+    /// There is a verse, so there is a number.
+    var numbers: VerseNumbers { VerseNumbers(verses.map(\.numbers))! }
 
     // MARK: What the boxes of a theme show
 
-    struct Layout {
+    struct Layout: Hashable {
         /// "inline" or "newLine".
         var layout = "inline"
         var showNumbers = false
@@ -59,19 +50,30 @@ struct BiblePassage {
         var customText = ""
 
         var separator: String { layout == "newLine" ? "\n" : " " }
-        func text(of verse: BibleVerse) -> String { showNumbers ? "(\(verse.numberLabel)) \(verse.text)" : verse.text }
     }
 
-    func text(_ layout: Layout = Layout()) -> String {
-        let joined = verses.map(layout.text).joined(separator: layout.separator)
-        let template = layout.customText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard layout.customEnabled, verses.count > 1, !template.isEmpty else { return joined }
-        let filled = template
-            .replacingOccurrences(of: "{ref}", with: reference)
-            .replacingOccurrences(of: "{n}", with: "\(verses.count)")
-            .replacingOccurrences(of: "{verses}", with: joined)
-        return template.contains("{verses}") ? filled : filled + layout.separator + joined
+    /// The words alone. What is on the output keeps them, not the verses: those
+    /// are gone when their Bible is deleted, and reading them then ends the app.
+    struct Words: Equatable {
+        struct Verse: Equatable { var number: String, text: String }
+        var verses: [Verse]
+        var reference: String
+
+        func text(_ layout: Layout) -> String {
+            let joined = verses.map { layout.showNumbers ? "(\($0.number)) \($0.text)" : $0.text }.joined(separator: layout.separator)
+            let template = layout.customText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard layout.customEnabled, verses.count > 1, !template.isEmpty else { return joined }
+            let filled = template
+                .replacingOccurrences(of: "{ref}", with: reference)
+                .replacingOccurrences(of: "{n}", with: "\(verses.count)")
+                .replacingOccurrences(of: "{verses}", with: joined)
+            return template.contains("{verses}") ? filled : filled + layout.separator + joined
+        }
     }
+
+    var words: Words { Words(verses: verses.map { .init(number: $0.numberLabel, text: $0.text) }, reference: reference) }
+
+    func text(_ layout: Layout = Layout()) -> String { words.text(layout) }
 
     /// Styles and Strong's numbers belong to one verse; several are plain.
     var runs: [VerseRun] { verses.count == 1 ? verses[0].runs : [] }
@@ -96,6 +98,27 @@ extension BibleVerse {
     /// The last of the verses printed as this one.
     var lastNumber: Int { max(verseNumber, VerseSpan.end(in: extensionsJSON) ?? 0) }
     var numberLabel: String { lastNumber == verseNumber ? "\(verseNumber)" : "\(verseNumber)-\(lastNumber)" }
+    var numbers: ClosedRange<Int> { verseNumber...lastNumber }
+}
+
+nonisolated extension VerseNumbers {
+    func includes(_ verse: BibleVerse) -> Bool { includes(verse.verseNumber, verse.lastNumber) }
+}
+
+extension BibleModule {
+    /// A book of another translation in this one: by its place in the canon,
+    /// by the number in the file when it has none.
+    func book(canon: Int?, number: Int?) -> BibleBook? {
+        let books = books.sorted { $0.bookNumber < $1.bookNumber }
+        if let canon { return books.first { $0.canonicalNumber == canon } }
+        return books.first { $0.bookNumber == number }
+    }
+
+    /// `verses`: nil for the whole chapter.
+    @MainActor func passage(in book: BibleBook?, chapter number: Int, verses: VerseNumbers?) -> BiblePassage? {
+        guard let book, let chapter = book.chapters.first(where: { $0.chapterNumber == number }) else { return nil }
+        return BiblePassage(module: self, book: book, chapter: chapter, verses: chapter.verses.filter { verses?.includes($0) ?? true })
+    }
 }
 
 extension Sequence<BibleVerse> {
@@ -168,20 +191,5 @@ struct BibleTarget {
         if let book, let found = books.first(where: { $0.canonOrder == book }) { return found }
         // A shortened name last: "Fil" is Filipeni before it is Filimon.
         return bookName.isEmpty ? nil : books.first { $0.name.lowercased().hasPrefix(bookName.lowercased()) }
-    }
-}
-
-// MARK: - Onto the output
-
-extension PresentationManager {
-    /// `block`: how many verses → and ← move by, when not as many as are shown.
-    func show(_ passage: BiblePassage, block: Int? = nil) {
-        let translation = passage.module?.abbreviation ?? ""
-        showBibleVerse(
-            text: passage.text(bibleMultiVerse), reference: passage.reference, translationName: translation, runs: passage.runs,
-            footnote: passage.footnotes, crossReference: passage.crossReferences, heading: passage.heading, gloss: passage.gloss,
-            strongs: passage.strongs, bookNumber: passage.book.bookNumber, bookName: passage.book.name,
-            chapter: passage.chapter.chapterNumber, verseStart: passage.firstNumber, verseEnd: passage.lastNumber,
-            translation: translation, moduleID: passage.module?.id, block: block ?? passage.verses.count)
     }
 }

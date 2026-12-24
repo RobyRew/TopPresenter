@@ -13,21 +13,20 @@ nonisolated final class ExportService {
 
     // MARK: - Public API — Bible
 
-    /// Export a Bible module to the specified format at the given URL.
+    /// Writes a Bible as `.tpbible`, the format that keeps all of it.
     nonisolated static func exportBible(
         module: BibleModule,
-        format: SupportedExportFormat,
         to fileURL: URL,
+        isCancelled: @Sendable () -> Bool = { false },
         progressHandler: ((Double, String) -> Void)? = nil
     ) async throws {
         progressHandler?(0.05, String(localized: "Preparing export...", comment: "Export progress"))
 
-        // `format` remains a parameter because the call sites read better for
-        // it, and because a second WRITABLE format is plausible later. What is
-        // gone is the lossy pair.
-        let content = try await exportToTopPresenterJSON(module: module, progressHandler: progressHandler)
+        let content = try await exportToTopPresenterJSON(module: module, isCancelled: isCancelled, progressHandler: progressHandler)
 
         progressHandler?(0.95, String(localized: "Writing file...", comment: "Export progress"))
+        // The file is written at once and last: stopped before, there is none.
+        if isCancelled() { throw CancellationError() }
         try content.write(to: fileURL, atomically: true, encoding: .utf8)
         progressHandler?(1.0, String(localized: "Complete!", comment: "Export progress"))
     }
@@ -36,6 +35,7 @@ nonisolated final class ExportService {
 
     nonisolated private static func exportToTopPresenterJSON(
         module: BibleModule,
+        isCancelled: @Sendable () -> Bool,
         progressHandler: ((Double, String) -> Void)?
     ) async throws -> String {
         let sortedBooks = module.books.sorted { $0.bookNumber < $1.bookNumber }
@@ -44,6 +44,7 @@ nonisolated final class ExportService {
         var booksArray: [[String: Any]] = []
 
         for (index, book) in sortedBooks.enumerated() {
+            if isCancelled() { throw CancellationError() }
             let sortedChapters = book.sortedChapters
 
             var chaptersArray: [[String: Any]] = []
@@ -196,13 +197,14 @@ nonisolated final class ExportService {
     nonisolated static let songExporterVersion = "1.0.0"
 
     /// Serialize a single song to the canonical single-song GOAT document.
-    nonisolated static func exportSongToTopPresenterJSON(_ song: Song) throws -> String {
+    /// Two of these are equal when the songs are only if they carry the same `date`.
+    nonisolated static func exportSongToTopPresenterJSON(_ song: Song, date: Date = .now) throws -> String {
         let result: [String: Any] = [
             "schemaVersion": songExporterVersion,
             "format": "TopPresenter Song",
             "exportInfo": [
                 "source": "TopPresenter",
-                "exportDate": ISO8601DateFormatter().string(from: Date()),
+                "exportDate": ISO8601DateFormatter().string(from: date),
                 "exporterVersion": songExporterVersion
             ],
             "song": songDictV2(song)
@@ -227,11 +229,9 @@ nonisolated final class ExportService {
         if !song.authorWords.isEmpty { dict["authorWords"] = song.authorWords }
         if !song.authorMusic.isEmpty { dict["authorMusic"] = song.authorMusic }
         if !song.authorTranslation.isEmpty { dict["authorTranslation"] = song.authorTranslation }
-        // E4 — these six were the release blocker, and not because of files.
-        // This dictionary is ALSO the song editor's undo snapshot
-        // (SongsView.swift:1519), and Cancel rebuilds the song from it through
-        // `applyResult`, which assigns them unconditionally: anything missing
-        // here was destroyed by opening the editor and pressing Cancel.
+        // E4 — these six were missing. The song editor of that time also used
+        // this dictionary as its undo snapshot, so what was missing here was
+        // gone after opening the editor and pressing Cancel.
         //
         // `songNumber` and `songbookNumber` are the sharpest case. They used to
         // live in an if/else — a songbook meant songNumber was dropped, no

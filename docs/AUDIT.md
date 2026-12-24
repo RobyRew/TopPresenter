@@ -511,6 +511,483 @@ Two reviewers read the diff and a second one re-read each finding: 4 findings, 4
 | Each redraw of the panel walked the library for the grid row to reveal, and a hover redrew through the panel | changed: the row to reveal is looked up only when a reveal is asked for; a row is built inside its own body |
 | The titles-only index had no web host, so a priority band on the website ranked wrongly until the full index arrived | changed: the host is read in both; the first line of a song is still empty for those seconds |
 
+## Pass 8 — 2026-12-23: import, database, parsers, scrapers, interface, output
+
+Asked for as one piece: every fault in importing, the database, the Bibles and the other
+formats at tens of thousands of files; the parsers and the website scrapers gone through
+in depth; an interface without duplicated or conflicting controls, on the current native
+frameworks. Seven readers went through the code, three compared the scrapers with the
+websites, and four reviewed this pass's own changes with a second reader for each finding.
+
+A state below was filled in by tracing the finding's own example through the code as it
+is after the change. That is reading, not running: what was run is said in the text.
+
+What was compared with real files: 73 397 `.tpsong` files and 9 523 PowerPoint decks of
+the local collection were parsed and compared with their source text. Left from that: 6
+songs with a line of text missing, 21 with chords lost, 671 with an arrangement stored
+twice; in the decks, 106 with extra words, 116 with words missing, 294 that hold a
+reference and no lyrics, 1 that cannot be read.
+
+### Database and search index
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Full disk at launch: recovery moves the library away, never puts it back, and the next launch opens an empty library with no message | changed |
+| high | Importing one song reads all 53 714 songs of its collection and rewrites the whole relationship | changed |
+| high | Exporting all songs keeps the entire song library in memory at once | changed |
+| medium | A quarantined library cannot be brought back by the app, and the message says an import can rebuild it | changed |
+| medium | Failed saves are swallowed by `try?`, and several places report success | changed |
+| medium | After a Bible „Merge” import, the added books, chapters and verses stay invisible in the open window until relaunch | changed |
+| medium | Editing a song while an import touches the same song loses one of the two writes | changed |
+| medium | A session song whose title differs by a comma is reported missing in a big library, after an unindexed scan on the main thread | changed |
+| medium | The history table has no index and is read whole on the main thread during a service | changed |
+| low | The store's change-history table is never purged, so the file keeps rows for everything ever imported, deleted or not | changed |
+| low | Replacing a Bible leaves the old edition's verse index file on disk for good | changed |
+| low | Songbooks survive the songs they came from and fill the „Carte” list with dead names | changed |
+
+### Importing
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Re-importing a song that was already merged adds the same arrangement again, every time | changed |
+| high | Different songs with the same title and first line are merged into one; a placeholder CCLI number merges unrelated songs | changed |
+| high | One .usfm file in a dropped folder hides everything else in that folder and its subfolders | changed in part: files that are passed over are not counted anywhere |
+| high | A corrected Bible is called "identical" and skipped even when the operator chose Replace | changed |
+| high | Replace on a long import leaves the open Bible or song pointing at deleted rows until the whole batch ends | changed |
+| high | Importing one song reads the whole target collection, and a large import keeps every song in memory until it ends | changed |
+| medium | A song that differs only in chords, key, author or songbook number is skipped as "already in the library", even with Replace | changed: another book and number of the same words are kept as a theme and searched |
+| medium | The result sheet reports a failed chunk as "1 failed" and marks the wrong file when two files share a name | changed |
+| medium | Duplicates are checked only inside the target collection, so the same library can be imported twice | changed |
+| medium | Importing a folder of media blocks the window for the whole run and cannot be stopped | changed |
+| medium | A Bible whose language the importer corrects is never recognised again, so each import adds another full copy | changed |
+| medium | Two different files of equal size with the same first 64 KB are marked "identical" and left out of the import | changed |
+
+### Song formats
+
+| Severity | Finding | State |
+|---|---|---|
+| high | PowerPoint: the deck's slide list is ignored, so .ppt imports merge all slides, add master text and bring back deleted slides | changed |
+| high | PowerPoint .ppt: valid files are refused or lose slides (record 0x0428, small streams, large files); a bad sector size traps | changed |
+| high | Re-importing a song that was merged as an arrangement appends the same arrangement again, every time | changed |
+| high | A song merged as an arrangement loses its own title, author, songbook number, copyright, CCLI number and themes | changed |
+| high | PowerPoint: a whole stanza is imported as one line (.ppt soft line breaks, .pptx title placeholders) | changed |
+| high | OpenLyrics: an untagged original verse is replaced by its translation; transliterations and comments become lyrics | changed |
+| high | Two sections get the same key, so the play order shows one twice and the other never | changed |
+| medium | ChordPro: a file with several songs ({new_song}) is imported as one song under the last title | changed |
+| medium | OpenSong: a song with its own <style> loses its title and is named after the file | changed |
+| medium | Plain text: a stanza that starts with a label word followed by many spaces freezes the import | changed |
+| medium | ANSI text: Hungarian, Polish, Czech and Serbian songs, and Cyrillic ChordPro, are read with the wrong code page | changed |
+| medium | TopPresenter JSON: a number outside the Int range ends the app during import | changed |
+
+### Bible formats
+
+| Severity | Finding | State |
+|---|---|---|
+| high | MySword: a <RX43.3.16> cross-reference swallows the rest of the verse | changed |
+| high | "Already in the library" is decided from verse counts and three verses, so a corrected or enriched edition can never be imported | changed |
+| high | An abbreviation the importer invents counts as strong identity, so Replace deletes a different translation | changed |
+| high | A folder that contains one .usfm file is taken as a single Bible: the other Bibles are merged into it and everything else is ignored | changed |
+| high | OSIS takes the verse number from the opaque sID, and bridged verses get a wrong number or lose their range | changed |
+| high | USFM is read line by line: text after a note at the start of a line is dropped, and a note that wraps ends up in the verse | changed |
+| high | Replace deletes the Bible that is open while the batch is still running; windows learn of it only when the whole batch ends | changed |
+| medium | OSIS poetry lines and line breaks glue words together | changed |
+| medium | USFM inline content that is not scripture stays in the verse: alternate numbers, figure captions, milestone tails | changed |
+| medium | The language is corrected after the duplicate check, so re-importing such a file adds another copy each time | changed |
+| medium | Wrong module language makes the projector show English or Russian book names over another language's text | changed |
+| medium | Psalm titles are lost (USFM, Zefania) or attached to the wrong verse (OSIS) | changed |
+
+### Main window and panels
+
+| Finding | State |
+|---|---|
+| Songs panel: → loops back at a repeated chorus and never reaches the later verses | changed |
+| Session screen: audio cannot be stopped there, and its two Stop buttons do different things | changed |
+| Session preview shows verses and songs in the Custom Slides layout, not the one that will project | changed |
+| The bilingual line is missing for songs shown from a session or from ⌘K | changed |
+| ⌘↩ in the palette projects less than the other paths, and says nothing about a missing media file | changed |
+| One verse shows with or without its number depending on how it was projected | changed |
+| Changing Linii/slide or the bilingual switch does not redraw the slide strip beside it, and the next → can land on the wrong section | changed |
+| Media panel: with any media live, the newly selected file cannot be projected from the panel | changed |
+| Deleting a collection from the toolbar does not say that all its songs go with it | changed |
+| Import sheet reads the size of every file on the main thread before it can draw the plan | changed |
+
+### Media, sessions, theme editor
+
+| Finding | State |
+|---|---|
+| Two 'Oprește' buttons stop the session differently: one leaves the slide on the projector | changed |
+| With per-presenter themes on, the theme controls act on the global theme, not the one this presenter wears | changed |
+| The Subtitle field of a custom slide never reaches the screen | changed |
+| Settings ▸ Proiecție ▸ 'Încadrare video' changes nothing on screen | changed |
+| 'Elimină' on the canvas only hides a box, and the list's tooltip promises the eye will bring back a deleted one | changed |
+| A theme is deleted without asking, and a failed export from a theme card says nothing | changed |
+| Songs with chords ignore MAJUSCULE and several other text settings | changed |
+| GIFs: still picture when projected from Media, and 'Umple' has no effect on them | changed |
+| Single clicks wait for the double-click interval in the Media grid and list and in the session order | changed |
+| The local preview player stays on 'pause' after a clip ends, and audio cannot be played again | changed |
+
+### Live output, themes, displays
+
+| Finding | State |
+|---|---|
+| Applying a one-presenter theme resets the other presenters, and the Media module then projects nothing | changed |
+| Changing font size or dragging the verse box while a verse is live lifts the black screen and changes what is projected | changed |
+| Hovering a theme card changes the projector between songs, and can be saved as the real look | changed |
+| Freeze does not hold the background (nor static texts, box order or chords) | changed |
+| Losing the projector is not recognised in two common cases, and the output lands on the operator's screen | changed |
+| A crafted .tptheme can delete the song library | changed |
+| Box sources offered in the editor stay empty, or stuck at 0:00, on the projector | changed |
+| Slides with {{…}} tokens: a quick second press is lost, and a slow session slide replaces what went live after it | changed |
+| Undo of a box move also reverts font, colour and background changes made after it | changed |
+| Properties written per drag step or keystroke that redraw unrelated views | changed |
+
+Found on the way and changed with these:
+
+- A one-presenter theme takes nothing from the others any more, on import and export too: an absent presenter used to be filled with the defaults.
+- A freeze ends with a clear; media, documents and slides are refused while frozen, as verses and songs already were.
+- The output window stays transparent until it is on its display. It was seen over the app at start.
+- `BibleContentDigest` hashed JSON whose key order changes between runs, so the same file was sometimes imported twice. It writes the keys sorted.
+- The tests put theme folders into the app's real container (`ThemeMedia`, 289 entries on the development Mac). `makeTestManager()` uses a temporary folder. The folders that are there were left alone.
+
+### cantaricrestine.ro
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Song number moved to the new `numar` field, which the scraper never reads | changed |
+| high | Unmarked chorus is read as a verse, and verse labels are duplicated | changed |
+| high | A chorus written once plays once: the arrangement does not repeat it after each verse | changed in part: where the page prints the chorus after the second verse only, the order stays as it is written |
+| high | Re-run never updates existing songs, and renamed songs become second files | changed |
+| high | Two songs with the same title in one book overwrite each other | changed |
+| high | Two different songbooks are merged under the name 'Laudati pe Domnul' | changed |
+| high | A page that fails to load is skipped without a warning | changed |
+| medium | 'Refren:' alone in its own paragraph gives a blank chorus, and the real chorus becomes a verse | changed |
+| medium | Labels and verse numbers inside a stanza are left in the projected text | changed |
+| medium | Repeat marks stay as text; the format's `repeat` field is never set | changed |
+| medium | Identical stanzas are written again instead of being reused in the arrangement | changed |
+| medium | The local folder holds about 3,020 duplicate songs from the old catalogue | changed in part: songs the website no longer lists are named in the report; none is deleted |
+| medium | Site suffixes and stray dashes remain in titles, and alternative titles are not filled | changed |
+| medium | The scraper downloads all PowerPoints by default, although the site restricts bulk archives | changed |
+| medium | No stop on 403 or 429, and the user agent imitates a browser | changed |
+| low | Titles have no diacritics although the lyrics do | changed |
+| low | Label variants left partly or wholly unread | changed |
+| low | API fields with a use in the app are dropped or stored where nothing reads them | changed |
+| low | The userscript repeats every parser fault and does not pause between pages | changed |
+
+### resursecrestine.ro
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Repeats of part of a stanza become repeats of the whole stanza | changed |
+| high | Repeat counts written x3, x6 or (bis 2) are not read | changed |
+| medium | Repeat marks \|: :\|, [: :] and ': /' with a space are not recognised | changed: a closing mark that nothing opened repeats the stanza from its beginning, and is noted in the report |
+| high | Verse 1 is lost when an I: line sits directly above it | changed |
+| high | The sung order (O:) and information (I:) lines are dropped | changed |
+| medium | I: and O: lines end up inside the lyrics | changed |
+| high | No Bible reference is ever captured | changed |
+| high | Chord songs overwrite or skip each other by title | changed |
+| medium | Chord resume downloads every page again before skipping it | changed |
+| high | Chords the site does not link are stored as lyric lines | changed |
+| high | Text and unlinked chords in a mixed chord line are thrown away, and later columns shift | changed |
+| high | Chords on the first line of numbered stanzas and choruses are shifted right | changed |
+| high | Blank lines never split chord songs into stanzas | changed |
+| medium | Section headings are left as lyrics | changed |
+| high | Chord songs have no theme, album, uploader or date | changed |
+| medium | The stated key and capo are ignored; the key is guessed from the first linked chord | changed |
+| medium | Chord repeats are never turned into the repeat field | changed |
+| medium | Titles that start with a digit are never listed | changed |
+| medium | A failed or short list goes unnoticed | changed |
+| medium | Links between lyrics, chords, sheet music, slides and audio are ignored | changed |
+| low | YouTube link is not kept | changed |
+| medium | Extra data for lyrics songs is written where the importer does not read it | changed |
+| medium | Two sections can get the same id | changed |
+| low | Placeholder albums become songbooks | changed |
+| low | Translator information stays inside the author name | changed |
+| low | Every song is marked Romanian | changed |
+| low | Cor sections are called Refren | changed |
+| low | Old short addresses are kept, and edited songs are never refreshed | changed |
+| low | An empty chord page is written as an empty song | changed |
+| medium | The userscript has the same parsing faults and no chord support | changed |
+
+### ebiblia
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Deuterocanonical books 67-80 are never fetched for six translations | changed |
+| high | The fixed chapter table cuts off chapters that exist on the site | changed |
+| high | Book numbers past 66 do not match the app's own numbering | changed |
+| high | The space before an opening German quotation mark is removed | changed |
+| high | Paragraph tags inside a verse are dropped and glue sentences together | changed |
+| high | Interlinear glosses in <ro> are not read by the user script | changed |
+| high | The .mjs knows 9 codes and has no catalog | changed |
+| medium | The .mjs dropped data and checks the .user.js has | changed |
+| medium | The .mjs guesses the language wrongly for several translations | changed |
+| medium | The about-article parser misreads the table layout | changed |
+| medium | Nine translations are named only by their code; some years are missing or differ | changed in part: EDCR has the year of its title, 2019; the website's menu says 2021 |
+| medium | Notes attached to headings are lost and their marker stays in the heading | changed |
+| medium | Italic words are lost in every verse without red letters or Strong's numbers | changed |
+| medium | Cross references to deuterocanonical books come out as 'Book NN' | changed |
+| medium | The translation's own book names are ignored | changed |
+| medium | Right-to-left translations are marked left-to-right | changed |
+| medium | A failed request for the extras loses headings and notes without a trace | changed |
+| medium | Strong's numbers without G or H in the interlinears | changed |
+| low | Cedilla letters are kept where the site shows comma-below letters | changed |
+| low | Footnote markers and their place in the verse are discarded | changed |
+| low | HTML entities stay in footnotes and headings of the user script | changed |
+| low | runs[] do not join back to the verse text | changed |
+| low | Merged verses are not recorded | changed in part: verses merged at the end of a chapter cannot be told without the count of another edition |
+| low | Leftover USFM in EDCR headings | changed |
+
+The eleven scraper files were replaced by one program with a module per website
+(`scrapers/`, 69 tests). Not done: a full run of any website, the userscripts in Safari or
+Firefox, the ebiblia panel. melodia.ro and worshiptogether.com turn programs away; that is
+not worked around, and their userscripts save the song that is open. 21 of ebiblia's 70
+translations are marked unpublished there and are skipped unless they are asked for.
+
+### The song editor, rewritten
+
+`SongEditSession` has the logic and the sheet only draws. Faults of the old one:
+
+| Finding | State |
+|---|---|
+| Done moved the song's modified date when nothing had been changed | changed |
+| A comma typed in a list field vanished | changed |
+| ★ copied only the songbook of the arrangement | changed |
+| Section labels were numbered over all kinds together | changed |
+| The play order of an imported arrangement could be neither seen nor changed | changed: the "Ordinea" row |
+| Cancel left the discarded words on the screen, and could end the app after an arrangement had been deleted | changed: the sheet edits a copy |
+
+### From the review of this pass's own changes
+
+| Severity | Finding | State |
+|---|---|---|
+| medium | Verses picked with ⌘ that have a gap are saved to a session as one unbroken range, so the session projects verses nobody chose | changed |
+| medium | A reference with a gap ("Ioan 3:16-18,20"), which is the format the app itself writes, is read in ⌘K as verse 16 to the end of the chapter | changed |
+| medium | Switching to a translation that prints the selected verse inside a merged verse drops the selection to verse 1 of the chapter | changed |
+| medium | Return in ⌘K with no result is passed on (.ignored) while the panel's Show button behind the palette still has Return as its shortcut | changed |
+| medium | The remembered translation is restored only when the Bible module appears, so a window that starts in another section has no Bible in ⌘K | changed |
+| medium | The verse list scrolls to a selection only when it changes while the list is on screen, so a verse opened with ⌘K from another module stays out of sight | changed |
+| medium | Every publish of the search index while ⌘K is open sends the highlighted row back to the first and folds the expanded sections, although the query did not change | changed |
+| low | The list takes "has the keyboard" to mean "the selection came from here", so a cross-reference or the panel's strip selects a verse that is not brought into view | changed |
+| low | ⌘↩ and ⌥↩ on a recent passage do nothing, without a word, until the verse index of the translation is ready | changed |
+| low | A recent passage is found again by the raw book number of the translation it came from, which opens or projects another book in a translation numbered differently | changed |
+| low | The search typed in the translation picker is still there the next time it opens, so the other translations look missing | changed |
+| low | The warning that a verse is too long for its box at the current size is gone when not even one verse fits | changed |
+| low | ⇧-click on a verse throws the selection away and selects that one verse instead of extending to it | changed |
+| high | The "Libraries moved aside" section never appears, so a library that was put aside cannot be brought back from the app | changed |
+| medium | An import that holds only sessions, themes or slide decks leaves the sheet on "running" for good | changed |
+| medium | The preview of a file that is no longer selected is written over the preview of the selected one | changed |
+| medium | Stop does nothing while all songs are being deleted | changed |
+| medium | Bringing back a library that still does not open ends with an empty library instead of the one that was in use | changed |
+| medium | "Only what is missing (N)" also lists every file the operator did not tick | changed |
+| low | Exports to a folder replace existing files without asking | changed |
+| low | Stop has no effect on the export of a single Bible, nor on the last Bible of several | changed |
+| low | "Restabilește implicit" can leave the standard category "Scrise aici" matching no song | changed |
+| low | "Restabilește implicit" throws away the whole result-priority list in one click, with no confirmation and no way back | changed |
+| low | "Folosește ca fundal" does nothing and says nothing when the file is gone | changed |
+| low | Switching automatic update checks on or off does not redraw the settings page | changed |
+| low | The note for "Șterge toate Bibliile" stays at "Se șterg N Biblii…" after the job has ended, failed or been stopped, because deleteBibleModules has no completion like deleteAllSongs has | changed |
+| high | In a running session, a click on the row that is already highlighted does not jump | changed |
+| high | The history can no longer be exported: the only button that posts `.exportHistory` is never put in the toolbar | changed |
+| medium | A session text item that is still fetching live data lands on the projector after the operator has cleared the screen or shown something else | changed |
+| medium | The Delete key, new in this version, removes the selected session item at once, with no confirmation and no undo | changed |
+| medium | When two custom slides with remote data are shown shortly after each other, the first one stays on the projector and the second, the one the operator asked for last, is dropped | changed |
+| medium | After the live item is deleted, deleting or moving another item leaves the runner's gap at the wrong position, and → skips an item | changed |
+| medium | With one theme per presenter switched on, the gallery no longer lets the operator choose the presenter | changed |
+| low | Stopping a session silences a track the operator started by hand | changed |
+| low | Edit Mode (dragging and resizing the boxes in the panel's preview) has no visible control any more | changed |
+| high | Deleting the selected song in another window closes this window's open new-song editor and discards what was typed, with no question | changed |
+| medium | Opening the editor on a song whose alternate title or theme contains a comma splits that entry into pieces, without anyone typing in the field | changed |
+| medium | The reorder handle drags the section's UUID as plain text, and most of each card is a text editor that accepts dropped text, so a drop there puts the UUID into the lyrics | changed |
+| medium | The ★ button writes the song without asking `SongEditing.refusesChange`, although the editor in another window now holds its own copy and stores the whole song at Done | changed |
+| medium | `songCollectionFilter` keeps the id of a collection that no longer exists, so the list stays empty while its menu reads "All Collections" | changed |
+| medium | "Versiune nouă" now copies the arrangement that is shown, but leaves out its own facts and its repeat style | changed |
+| medium | Making an arrangement without own facts the original takes old hidden values it still carries, instead of the original's facts shown in the form | changed |
+| low | While any library job runs, the list can no longer be filtered to a collection | changed |
+| low | Only opening the "Ordinea" popover changes a song whose stored arrangement equals its section order | changed |
+| low | A fact cleared on the original comes back when another arrangement is made the original in the same editing session | changed |
+| low | A new arrangement can get the same shown name as an existing one, which HEAD's `addVersion` avoided | changed |
+| low | Chords in one section switch all sections to bracket editing, so literal [text] in a verse without chords becomes a chord at the first keystroke | changed |
+| low | Return no longer starts a new line in the song's notes | changed |
+
+### From the review of the new output
+
+Four readers went through the new output, themes and display code, and a second one
+tried each finding again.
+
+| Severity | Finding | State |
+|---|---|---|
+| high | With "when a display is disconnected: move to another screen", connecting any extra display takes the running output off the projector | changed |
+| high | A GIF from the library is blank on the projector after an app restart: the output re-opens the file after its security scope was closed | changed |
+| medium | What was hidden with ⌘⎋ comes back on the projector when the next slide is shown | changed |
+| medium | An output hidden with ⌘⎋ is shown again by a display change, over the operator's app | changed |
+| medium | A session's blank item does not cancel a slide that is still resolving when the output is already black: the slide lifts the black seconds later | changed |
+| medium | A slide that resolves after its display was lost puts the output over the app and over the question that asks what to do | changed |
+| medium | Correcting the text of the session's current item projects it, even when the output is cleared, black, hidden or shows something else | changed |
+| medium | After the live song is edited or split differently, → in the session jumps back or skips a slide: the runner keeps the old slide number | changed |
+| medium | With the "Media (live)" box hidden or deleted in the stored media layout, photos, videos and PDFs show nothing on the projector | changed |
+| low | A PDF exported again over the same file keeps its old number of pages in a session, so its new last pages are never reached | changed |
+| low | With nothing live, ⌘⎋ takes the theme's background off the projector, but it comes back by itself | changed |
+| low | → after a selection with a gap repeats verses or goes back to ones before the last shown | changed |
+| high | commonLayout(for:) always sets layout.text to nil, also when the layout comes from the common theme and that theme holds text settings of its own for this presenter | changed |
+| high | With one theme for all, putting on a theme that holds only some presenters replaces the common text settings and the common background for the presenters it does not hold | changed |
+| medium | Without a common theme, or with one that lacks the presenter, taking a presenter off its own theme keeps that theme's boxes and background and drops only its text | changed |
+| medium | Media layouts stored by the old version with the live media box removed or hidden projected photos, PDF pages and videos full screen | changed |
+| medium | Saving "Doar X" in per-presenter mode marks the presenter as wearing the new theme but does not give its layout the theme's text and background, so it still follows the common ones | changed |
+| medium | copyProfile copies the own text settings and own background of a presenter that wears its own theme to one without an assignment | changed |
+| low | A theme cannot be deleted because of assignments that are kept while the per-presenter mode is off, although no presenter wears it and that mode has no way to clear the assignment | changed |
+| low | Importing a newer package of a theme overwrites its media file in place, although other themes, the current look and undo steps may point to that same file | changed |
+| low | Undo puts back the ids of themes that were deleted in the meantime, so a presenter is assigned to a theme that does not exist | changed |
+| low | When a package of the old version has no file for a picture it names, the picture is dropped without being listed in lastThemeImportSkippedAssets | changed |
+| low | pm_backgroundImagePath of the old version is read as a fallback but never removed, so an old background can come back at a later start | changed |
+| high | On the preview card and in the theme editor, a photo background with another aspect ratio than the display moves every box away from its place | changed |
+| medium | Black no longer hides the output at once: a box with a delay or duration of its own stays readable on top of the black for that long | changed |
+| medium | If the live media box of the Media layout is hidden or was deleted, a photo, video or PDF that is shown does not appear at all | changed |
+| medium | A GIF from the library is blank on the card and in the Media detail pane after a relaunch: it is opened from its URL without access to the file, never retried, and the picture that is already there is ignored | changed |
+| medium | Black takes the live video view, decorative videos, logos and the background down and builds them again | changed |
+| medium | Until something has been shown for the first time, the background on the projector is that of the presenter being edited, so clicking through the app's modules changes what people see | changed |
+| low | On the operator's card, choosing another verse or slide makes a box with its own delay or duration disappear and return late | changed |
+| low | While a video is selected in Media, its thumbnail is decoded again and the preview card is redrawn about five times a second; the same happens for every step of a zoom or pan | changed |
+| low | A theme saved by an older version with a .wmv, .mpg or similar video as common background shows no background, because the stored media type is now trusted instead of being read from the file | changed |
+| low | With a theme that has no background, lifting the black leaves the display black behind the text for the length of the appear effect, although nothing is appearing | changed |
+| low | With nothing chosen in a module, the preview card no longer shows the fixed texts and clocks of the layout, so Edit Mode there moves empty frames | changed |
+| high | ⌘+ / ⌘− / ⌘0 change the main box of the presenter being EDITED, not of the one on the projector | changed |
+| medium | With the chord chart on the output, ⌘+ / ⌘− / ⌘0 change a box that is not drawn | changed |
+| medium | 'Copiază aspectul de la' from a presenter that wears its own theme also copies its private text settings | changed |
+| medium | A GIF of the library is blank in the Media preview pane and in the Media panel's card before it is shown, for any GIF imported in an earlier run of the app | changed |
+| medium | With the live media box hidden or deleted in the Media layout, Show puts nothing on the projector while the app says LIVE | changed |
+| medium | ⌘0 no longer undoes an enlargement stored by the old ⌘+ or made in the Text tab: it does nothing when the main box has no size of its own | not a fault: ⌘0 goes back to the size of the theme, on purpose |
+| low | The Edit Mode button lights up but shows no handles whenever the card draws a presenter other than the edited one, and never shows any in the large Media preview | changed |
+
+Found while these were changed:
+
+- A view keeps the TYPE of the transition it was inserted with. The effects had types of their own, so a slide that was cleared went as slides change. All of them are one modifier now (`SlideEffect`).
+- 943 sections in 704 of the 73 397 songs have no words: a "Refren" with nothing under it, an intro of chords. Each was a slide with nothing on it. They are left out of the slides unless the chords are drawn, and stay in the editor and in exports.
+- `combineThemes` read the base theme before it was known.
+
+### From the second review
+
+The corrections above were read once more against the code, each finding by a reader who
+had not made the change. It found 15 faults, most of them made by the corrections.
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Replace with a corrected file deleted the arrangements the file does not have | changed: `KnownSong.places(of:)` |
+| high | Two arrangements of a file with the same words were both written into one of the library's | changed: each place is given once |
+| high | An import that replaced the open song put the window back on its first slide, and → projected the second | changed |
+| high | After ⌘⎋, "Move the presentation there", "Black" and the Screens menu showed nothing | changed |
+| medium | A projector connected after the app was started did not take the output from the laptop | changed |
+| medium | A slide whose text arrived on a frozen output counted as on its way for good, and a later correction of it projected it | changed |
+| medium | A session row that had been matched by its title kept the wrong song after the right one was imported | changed |
+| medium | A slide with chords and no words counted as nothing selected, and → went back to the second slide | changed: the selection is a slide or nil |
+| low | A correction was lost when black was pressed while its text was being filled in | changed |
+| low | The output and the session found an edited slide by different rules | changed: `place(of:)` for both |
+| low | With Edit Mode left on, the card in Sessions did not show what was live | changed |
+| low | With a photo on the output, ⌘+ changed a box that nobody saw | changed |
+| low | "Back to the common theme" was offered to presenters that wear it | changed |
+| low | Titles, authors and numbers of the arrangements that stay were lost to the search after Replace | changed |
+| low | An item that could not be saved stayed in the running order | changed |
+
+Found while these were changed:
+
+- The facts under a song (songbook, theme, style, language) were searched for as words, and the words of a song do not have them: a click found nothing. They are filters now.
+- The index on the history was declared and never made in a history that existed already. Tried in a small program; the app makes it.
+- A closing repeat mark without an opening one stood in the lyrics of the websites' songs.
+- A theme or session file was compared with the first one of its name in the library only. With another of that name before it, every import of the same file added one more. The rule against that had been written for songs, in a function that nothing called.
+- A song that stands in two books and was written over by the file of one of them lost the other book again. It is carried over (`SongPlace.keep`).
+
+### From the third review
+
+What the second review had led to was read by one more reader, with nothing but the
+difference and the code. Seven faults:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Verses that begin alike: with that line corrected in the live one, the output went to the first of them | changed: a slide is found by the key of its part (see below) |
+| high | Replace with a corrected file wrote a long arrangement over the short one that is contained in it | changed: the most alike of all pairs is given first |
+| high | With "Confirm before deleting" off, "Delete" on a slide removed its whole section without a question | changed: always asked |
+| medium | A library brought back that did not open: the one in use opened, and the message said that the app had started with an empty one | changed |
+| medium | A line corrected in an arrangement that is not the song itself was found by its old words, and not by the new ones | changed: the search text is made from the rows |
+| medium | The first book and number of a song were lost under Replace with the file of another book, or with a file that names none | changed |
+| medium | The number in a second book was dropped when its file added chords or an arrangement | changed |
+
+Two readers then went over these changes, and two more tried to refute what they found.
+Ten findings, none refuted. Most had one cause each, and that was changed instead of the
+single cases:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Replace with a file that holds the short words twice (in G and in D) wrote the second over the long arrangement | changed |
+| medium | Replace with a file that has the arrangements in another order: a session row for one projected the words of another | changed: there is one way to write over a song now, and it goes by the arrangement, not by its number |
+| medium | Chords for several arrangements were given to the first one, the next import gave them to the second | changed: `SongMatch.known(_, missing:, chords:)` |
+| medium | A second book was gone from the song after the second edit, for the original had themes of its own by then | changed |
+| medium | A number was lost to a file of the same book without one | changed |
+| medium | With two verses changed in order, the output went to the verse that ends alike | changed |
+| medium | With a line added before the second chorus, the first one was taken for it, and → went back a verse | changed |
+| low | The list went on showing the old first line of a song after its correction by import | changed |
+| low | A corrected slide was taken for another one of the same verse | changed |
+| low | With one written-out chorus deleted, the next was taken for the live one | changed |
+
+Labels, numbers and words of a slide all change with an edit or are there twice. The key
+of its part does not, and a chorus is told from its repeat by what is sung before it
+(`SlidePlace`).
+
+Two more readers, on the result of that. Ten findings, none refuted; five were older than
+this pass:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | A file with chords, typed without diacritics, put its own spelling over the words of the library, under "Add as arrangement" too | changed: `SongLineEditing.puttingChords` takes the chords only |
+| medium | The same import dropped the second language of every line | changed, with it |
+| medium | Replace with two corrected files of one song: only the first one replaced its arrangement, the second was added as another | changed: the run remembers the arrangements it wrote, not the song |
+| medium | "Keep both" into a collection, twice: about half of the songs were there twice | changed: the songs of that collection are compared first |
+| low | Chords came without their key, and could not be transposed, or from the wrong key | changed: key, capo, tempo and time signature come with them |
+| high | After Replace with a file that has a verse less, the live slide was taken for the one after it, and → left a verse out | changed: after an import a slide is found by its words (`forgetPart`) |
+| high | "Lines per slide" raised with a slide on the output: → left out the lines between | changed: the output is cut anew with the setting (`LiveSongSplit`) |
+| medium | The verse before the live chorus deleted: the last chorus was taken for it | changed: a chorus is known by how many times it was sung before |
+| medium | The live verse deleted in the filmstrip: the output went on to the next, the panel to the first slide | changed |
+| low | "Lines per slide" down and up again moved the selection a slide back | changed |
+
+And two more on that. Nine findings, none refuted:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | A song from before there were arrangements, its chorus written out under one name: → after the first chorus went to the next item | changed (it came with the round before) |
+| high | Of two arrangements with the same lines in another order, a corrected file replaced the wrong one | changed: the order of the parts decides between them |
+| medium | Replace with a file that has only the licence number in common, mostly a translation, wrote it over the song | changed: it is added |
+| medium | Chords for words that are there: a line of chords alone (a turnaround) was left out | changed; where chords are not drawn such a line is no empty line on the slide any more |
+| medium | The live chorus deleted: the output went a verse too far | changed: what is sung after the part before it |
+| medium | The first verse deleted: the output went to a verse with a line in common | changed, with it |
+| medium | After Replace with a file that has a verse less, the live chorus was taken for another one | changed: the one with the same verse after it |
+| low | A shorter file earlier in the folder took the row of the long arrangement | changed: under Replace the files that go best come first |
+| low | The session panel said "slide 5/3" after the split was changed | changed |
+
+What the first run of all the tests found besides expectations that were out of date:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | The songs of a collection could not be exported to a folder: SwiftData refuses sorted identifiers while pending changes are included, and the reason stood only in the note at the foot of the window (since commit `6405500`, never published) | changed |
+| medium | A song of two or three lines, one of them corrected, was added as a second song | changed: with the same title, a line that is not the title counts |
+| low | "John 3:16,99999999999999999999" put a verse with that number into the reference | changed |
+
+### Removed in pass 8
+
+- Pages and controls that did what another one does: the Account page, the songs' picker in the toolbar, "Hide" beside Clear in two panels, the panel's output section, the "Format" menu of a theme, the import sheet's Simple and Advanced mode and its time estimate, the second Bible export sheet, the buttons that re-read the displays.
+- The layouts of customized toolbars: the identifier went from v2 to v3 because the items are others.
+- Of `PresentationManager`: the copies of every setting for the frozen output (`frozen…`, `output…`), `contentBackgrounds`, `refStyle`, `verseBoxFrame` and its like, `customTextBoxes`/`mediaBoxes`/`contentOptions` over the edited presenter, the stored `transitionDuration`, `fullscreenVideoFillRaw`, `ScreenMetrics`, `Theme.formatLabel`.
+- Texts of the catalogue that no code asks for.
+- `DuplicatePolicy.suggested`, `DuplicateResolver.bestVerdict`, `AppState.showError` with its alert, `PinStore.partition`, `ChordTransposer.shapeChord`, `classifyExpanded`, `songSectionTypes`: nothing in the app called them, some had tests (`partitionPreservesOrderAndExcludesPinnedFromRest`, `everyKindIsOfferedInTheEditorPicker`).
+
+### Tests replaced in pass 8
+
+These tested behaviour that this pass changed or code that it removed; each has a
+successor where there is still something to test.
+
+- Parsers: `pptRecordWalkerDescendsIntoContainers`, three of `SongIdentity`, `usfmExtractsRedLetterRuns`, `usfmExtractsFootnotesAndCrossRefs`, `usfmExtractsStrongsFromWordMarkers`, `cancellingReportsAPartialImport`.
+- Search and history: `RankReuseTests`, `clearSearchHistoryLeavesPresentations`.
+- Themes and import sheet: `identicalContentIsAlwaysSkippedWhateverTheKind` (of a function the app did not use), `themesFilterByFormat`, `advancedModeAppearsOnlyWhenThereIsSomethingToDecide`, `enableStyleCustomizationSeedsCurrentValues`, `importFillsMissingPresentersFromTheirDefaults`, `theMissingPresentersComeBackAsTheirOwnDefaults`, `theSwitchOnlyChangesResolutionNotStoredState`, `themeHoverPreviewAppliesAndRestores`, `aProfileSavedBeforeTheCaseteExistedStillRenders`, `clearingResetsTheType`.
+- Output: `theOutputsHardCodedLayerStandsDownForIt`, `hidingTheCaseteHandsRenderingBackToTheOldPath`, `itDrivesTheClockLikeAnyOtherSpan`, `customBoxResolvesDynamicSources`, the tests of the display index (now `OutputTests.swift`).
+- The song editor's, with the editor.
+
 ## Removed as unused in pass 3
 
 Each had no reference left in the app or the tests (checked by a repo-wide search

@@ -46,10 +46,18 @@ enum SessionService {
     private static var missingVerdicts: [UUID: (payload: String, missing: Bool)] = [:]
     private static let memoReset: NSObjectProtocol = NotificationCenter.default.addObserver(
         forName: .libraryDidChange, object: nil, queue: .main
-    ) { _ in
+    ) { note in
+        let kinds = note.userInfo?[Notification.Name.changedKindsKey] as? [String]
         MainActor.assumeIsolated {
-            songMatches.removeAll()
+            // An edit of a session says so too, and moved nothing in the
+            // library: every missing row was looked for again after each one.
+            if kinds == [ImportKind.session.rawValue] { return }
             missingVerdicts.removeAll()
+            guard kinds?.contains(ImportKind.song.rawValue) ?? true else { return }
+            // Only what the row names by its id is certain. One found by its
+            // number or title is looked for again: a song of the same name was
+            // projected on after the right one had been imported.
+            songMatches = songMatches.filter { _, hit in hit.songID.map { hit.payload.contains($0.uuidString) } ?? false }
         }
     }
 
@@ -96,13 +104,16 @@ enum SessionService {
         return resolver.resolve(payload(for: item), item: item, context: context)
     }
 
-    /// Create a session; empty name gets a dated default („Sesiune – duminică, 6 iul.").
+    /// „Sesiune – duminică, 6 iul."
+    static func defaultName(for date: Date) -> String {
+        String(localized: "Sesiune", comment: "Default session name prefix") + " – " + date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
+    }
+
+    /// Without a name it is called after its date.
     @discardableResult
-    static func createSession(name: String, date: Date = .now, context: ModelContext) -> ServiceSchedule {
+    static func createSession(name: String, date: Date = .now, notes: String = "", context: ModelContext) -> ServiceSchedule {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let fallback = String(localized: "Sesiune", comment: "Default session name prefix")
-            + " – " + date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
-        let schedule = ServiceSchedule(name: trimmed.isEmpty ? fallback : trimmed, date: date)
+        let schedule = ServiceSchedule(name: trimmed.isEmpty ? defaultName(for: date) : trimmed, date: date, notes: notes)
         context.insert(schedule)
         context.saveOrReport()
         Notification.Name.postLibraryChange(.session)
@@ -112,16 +123,19 @@ enum SessionService {
     /// Append a draft to a session: stamps the stable payload + a display snapshot
     /// (title/content/subtitle) so the running order stays readable even if the
     /// referenced content is later deleted.
+    ///
+    /// nil when it could not be saved: the operator has been told, and the
+    /// session does not have it.
     @discardableResult
     static func append(_ draft: SessionItemDraft, to schedule: ServiceSchedule,
-                       context: ModelContext) -> ScheduleItem {
+                       context: ModelContext) -> ScheduleItem? {
         let nextOrder = (schedule.items.map(\.order).max() ?? -1) + 1
         var payload = SessionItemPayload()
         let item: ScheduleItem
 
         switch draft {
         case let .bible(translation, bookNumber, bookName, chapter, verseStart, verseEnd,
-                        displayReference, snapshotText, moduleID):
+                        displayReference, snapshotText, moduleID, verses):
             payload.translation = translation
             payload.moduleID = moduleID?.uuidString ?? ""
             payload.bookNumber = bookNumber
@@ -129,12 +143,12 @@ enum SessionService {
             payload.chapter = chapter
             payload.verseStart = verseStart
             payload.verseEnd = verseEnd
+            if let verses, verses.hasGap { payload.verses = verses.text }
             item = ScheduleItem(title: displayReference, itemType: "bible",
                                 content: snapshotText, subtitle: displayReference, order: nextOrder)
 
         case let .song(song, version):
-            payload.songKey = HistoryStore.songKey(ccli: song.ccliNumber, title: song.title,
-                                                   source: song.collection?.sourceFormat ?? "")
+            payload.songKey = song.chordKey
             payload.songTitle = song.title
             payload.songID = song.id.uuidString
             payload.versionID = version?.id.uuidString ?? ""
@@ -148,11 +162,11 @@ enum SessionService {
             payload.mediaID = media.id.uuidString
             payload.mediaName = media.name
             item = ScheduleItem(title: media.name, itemType: "media",
-                                content: "", subtitle: media.mediaType.capitalized, order: nextOrder)
+                                content: "", subtitle: MediaKind.label(media.mediaType), order: nextOrder)
 
-        case let .text(title, content):
+        case let .text(title, content, subtitle):
             item = ScheduleItem(title: title, itemType: "text",
-                                content: content, subtitle: "", order: nextOrder)
+                                content: content, subtitle: subtitle, order: nextOrder)
 
         case .blank:
             item = ScheduleItem(title: String(localized: "Ecran negru", comment: "Blank session item"),
@@ -162,7 +176,12 @@ enum SessionService {
         item.payloadJSON = payload.encodedJSON()
         item.schedule = schedule
         context.insert(item)
-        context.saveOrReport()
+        guard context.saveOrReport() else {
+            // A deleted object stays in the relationship until a save.
+            schedule.items.removeAll { $0.id == item.id }
+            context.delete(item)
+            return nil
+        }
         return item
     }
 }
@@ -194,10 +213,10 @@ private struct BibleItemResolver: SessionItemResolving {
         guard let found = nav.passage(moduleID: module.id, bookNumber: p.bookNumber, chapter: p.chapter, in: context) else {
             return snapshot(String(localized: "Pasajul \(p.bookName) \(p.chapter) lipsește din \(p.translation)", comment: "Missing session item reason"))
         }
-        let end = max(p.verseEnd, p.verseStart)
-        let verses = found.verses.filter { $0.lastNumber >= p.verseStart && $0.verseNumber <= end }
+        let wanted = p.verseNumbers
+        let verses = found.verses.filter { wanted?.includes($0) ?? false }
         guard let passage = BiblePassage(module: module, book: found.book, chapter: found.chapter, verses: verses) else {
-            return snapshot(String(localized: "Versetele \(p.verseStart)-\(end) lipsesc", comment: "Missing session item reason"))
+            return snapshot(String(localized: "Versetele \(wanted?.text ?? "") lipsesc", comment: "Missing session item reason"))
         }
         return .bible(passage)
     }
@@ -212,10 +231,11 @@ private struct SongItemResolver: SessionItemResolving {
             if !item.content.isEmpty { return .text(title: item.title, content: item.content) }
             return .missing(String(localized: "Cântec fără referință", comment: "Missing session item reason"))
         }
-        let song: Song?
-        if let remembered = SessionService.rememberedSong(for: item) {
-            song = remembered.flatMap { Self.song(id: $0, in: context) }
-        } else {
+        var song: Song?
+        let remembered = SessionService.rememberedSong(for: item)
+        if let id = remembered ?? nil { song = Self.song(id: id, in: context) }
+        // Not looked for yet, or deleted since.
+        if song == nil, remembered != .some(nil) {
             song = Self.find(p, in: context)
             SessionService.rememberSong(song?.id, for: item)
         }
@@ -243,10 +263,7 @@ private struct SongItemResolver: SessionItemResolving {
     /// with the title is accepted.
     private static func find(_ p: SessionItemPayload, in context: ModelContext) -> Song? {
         if let id = UUID(uuidString: p.songID), let byID = song(id: id, in: context) { return byID }
-        func matchesKey(_ s: Song) -> Bool {
-            HistoryStore.songKey(ccli: s.ccliNumber, title: s.title,
-                                 source: s.collection?.sourceFormat ?? "") == p.songKey
-        }
+        func matchesKey(_ song: Song) -> Bool { song.chordKey == p.songKey }
         if p.songKey.hasPrefix("ccli:") {
             let ccli = String(p.songKey.dropFirst(5))
             var d = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli })

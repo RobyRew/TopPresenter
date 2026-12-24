@@ -26,7 +26,8 @@ struct ChordChartText: View {
     private var chordBase: CGFloat { CGFloat(chordStyle.fontSize) * fontScale }
     private let lyricLineFactor: CGFloat = 1.18
     private let chordBandFactor: CGFloat = 1.1
-    private let groupSpacingFactor: CGFloat = 0.22
+    /// Between two lines: a little, and what the theme asks for.
+    private var groupSpacingFactor: CGFloat { 0.22 + CGFloat(lyricStyle.lineSpacing) * 0.1 }
 
     var body: some View {
         let fit = fitScale
@@ -36,7 +37,7 @@ struct ChordChartText: View {
 
         VStack(alignment: .leading, spacing: lyricSize * groupSpacingFactor) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                lineView(line, lyricSize: lyricSize, chordSize: chordSize, lyricFont: lyricFont)
+                lineView(line, lyricSize: lyricSize, chordSize: chordSize, lyricFont: lyricFont, tracking: tracking * fit)
             }
         }
         .padding(.horizontal, CGFloat(lyricStyle.padding) * fontScale)
@@ -45,20 +46,21 @@ struct ChordChartText: View {
     }
 
     @ViewBuilder
-    private func lineView(_ line: SongLine, lyricSize: CGFloat, chordSize: CGFloat, lyricFont: NSFont) -> some View {
-        let lyric = line.text.isEmpty ? " " : line.text
+    private func lineView(_ line: SongLine, lyricSize: CGFloat, chordSize: CGFloat, lyricFont: NSFont, tracking: CGFloat) -> some View {
+        let lyric = line.text.isEmpty ? " " : lyricStyle.display(line.text)
         VStack(alignment: .leading, spacing: 0) {
             if !line.chords.isEmpty {
                 // An invisible copy of the lyric sets the row width; chords float on top,
                 // each offset by the measured width of the lyric up to its position.
                 Text(lyric)
+                    .tracking(tracking)
                     .font(Font(lyricFont))
                     .opacity(0)
                     .frame(height: chordSize * chordBandFactor, alignment: .topLeading)
                     .clipped()
                     .overlay(alignment: .topLeading) {
                         let placed = placedChords(line, lyricFont: lyricFont,
-                                                  chordFont: nsFont(chordStyle, size: chordSize))
+                                                  chordFont: nsFont(chordStyle, size: chordSize), tracking: tracking)
                         ZStack(alignment: .topLeading) {
                             ForEach(Array(placed.enumerated()), id: \.offset) { _, chord in
                                 Text(chord.sym)
@@ -71,16 +73,16 @@ struct ChordChartText: View {
                     }
             }
             Text(lyric)
+                .tracking(tracking)
                 .font(Font(lyricFont))
                 .foregroundColor(lyricStyle.color.opacity(lyricStyle.opacity))
         }
         .fixedSize(horizontal: false, vertical: true)
-        .shadow(
-            color: lyricStyle.shadowEnabled ? lyricStyle.shadowColor : .clear,
-            radius: lyricStyle.shadowEnabled ? lyricStyle.shadowRadius * fontScale : 0,
-            x: 0, y: lyricStyle.shadowEnabled ? 2 * fontScale : 0
-        )
+        .boxShadow(lyricStyle, scale: fontScale)
     }
+
+    /// Letter spacing on this canvas, before the chart is made to fit.
+    private var tracking: CGFloat { CGFloat(lyricStyle.tracking) * fontScale }
 
     // MARK: Auto-fit
 
@@ -92,8 +94,8 @@ struct ChordChartText: View {
         let chordFont = nsFont(chordStyle, size: chordBase)
         var widest: CGFloat = 1
         for line in lines {
-            var w = (line.text as NSString).size(withAttributes: [.font: lyricFont]).width
-            if let last = placedChords(line, lyricFont: lyricFont, chordFont: chordFont).last {
+            var w = width(lyricStyle.display(line.text), font: lyricFont, tracking: tracking)
+            if let last = placedChords(line, lyricFont: lyricFont, chordFont: chordFont, tracking: tracking).last {
                 w = max(w, last.x + last.width)
             }
             widest = max(widest, w)
@@ -114,13 +116,13 @@ struct ChordChartText: View {
     /// („[G] [D] [Em] [C]", lyric of three spaces) and chords past the end of
     /// a short lyric were all drawn at nearly the same x.
     private func placedChords(_ line: SongLine, lyricFont: NSFont,
-                              chordFont: NSFont) -> [(sym: String, x: CGFloat, width: CGFloat)] {
+                              chordFont: NSFont, tracking: CGFloat) -> [(sym: String, x: CGFloat, width: CGFloat)] {
         let gap = chordFont.pointSize * 0.35
         var end: CGFloat = 0
         var first = true
         return line.chords.sorted { $0.pos < $1.pos }.map { chord in
             let width = (chord.sym as NSString).size(withAttributes: [.font: chordFont]).width
-            let wanted = prefixWidth(line.text, chord.pos, font: lyricFont)
+            let wanted = prefixWidth(line.text, chord.pos, font: lyricFont, tracking: tracking)
             let x = first ? wanted : max(wanted, end + gap)
             first = false
             end = x + width
@@ -128,33 +130,23 @@ struct ChordChartText: View {
         }
     }
 
-    /// Width of `text`'s first `pos` characters in `font` — the chord's x offset.
-    private func prefixWidth(_ text: String, _ pos: Int, font: NSFont) -> CGFloat {
+    /// Where a chord goes: the width of the words before it, as they are shown.
+    /// Capitals are longer than small letters, and "ß" becomes two of them, so
+    /// the part before the chord is changed first and measured after.
+    private func prefixWidth(_ text: String, _ pos: Int, font: NSFont, tracking: CGFloat) -> CGFloat {
         let n = min(max(pos, 0), text.count)
-        guard n > 0 else { return 0 }
-        let prefix = String(text.prefix(n))
-        return (prefix as NSString).size(withAttributes: [.font: font]).width
+        return n == 0 ? 0 : width(lyricStyle.display(String(text.prefix(n))), font: font, tracking: tracking)
+    }
+
+    private func width(_ text: String, font: NSFont, tracking: CGFloat) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width
     }
 
     private func nsFont(_ style: PresentationManager.ResolvedBoxStyle, size: CGFloat) -> NSFont {
         if style.fontName.isEmpty || style.fontName == "System" {
-            return NSFont.systemFont(ofSize: size, weight: nsWeight(style.weight))
+            return NSFont.systemFont(ofSize: size, weight: PresentationManager.nsWeight(style.weight))
         }
         return NSFont(name: style.fontName, size: size)
-            ?? NSFont.systemFont(ofSize: size, weight: nsWeight(style.weight))
-    }
-
-    private func nsWeight(_ w: Font.Weight) -> NSFont.Weight {
-        switch w {
-        case .ultraLight: return .ultraLight
-        case .thin: return .thin
-        case .light: return .light
-        case .medium: return .medium
-        case .semibold: return .semibold
-        case .bold: return .bold
-        case .heavy: return .heavy
-        case .black: return .black
-        default: return .regular
-        }
+            ?? NSFont.systemFont(ofSize: size, weight: PresentationManager.nsWeight(style.weight))
     }
 }

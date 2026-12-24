@@ -2,259 +2,112 @@
 //  BibleExportSheet.swift
 //  TopPresenter
 //
-//  Created by Cosmin Calin on 17/03/2026.
+//  Which translations to export, and where to.
 //
 
-import SwiftUI
+import AppKit
 import SwiftData
+import SwiftUI
 import UniformTypeIdentifiers
 
-/// Sheet for exporting a Bible module to various formats.
 struct BibleExportSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.modelContext) private var modelContext
-    @Environment(LibraryManager.self) private var libraryManager
-    @Environment(AppState.self) private var appState
-    @Environment(LibraryTaskRunner.self) private var libraryTasks
-
+    @Environment(LibraryManager.self) private var library
+    @Environment(LibraryTaskRunner.self) private var tasks
     @Query(sort: \BibleModule.name) private var modules: [BibleModule]
 
-    @State private var selectedModuleID: UUID?
-    @State private var selectedFormat: SupportedExportFormat = .topPresenter
-    @State private var isExporting = false
-    @State private var exportProgress: Double = 0
-    @State private var exportStatusText = ""
-    /// Counted off the main thread when the selection changes.
-    @State private var verseCount: Int?
+    @State private var chosen: Set<UUID> = []
+    @State private var filter = ""
 
-    private var selectedModule: BibleModule? {
-        guard let id = selectedModuleID else { return nil }
-        return modules.first { $0.id == id }
+    private var shown: [BibleModule] {
+        let words = searchTokens(filter)
+        guard !words.isEmpty else { return modules }
+        return modules.filter { module in
+            let text = searchFold("\(module.name) \(module.abbreviation) \(BibleLanguageNames.name(for: module.language))")
+            return words.allSatisfy(text.contains)
+        }
     }
 
     var body: some View {
-        VStack(spacing: 20) {
-            // Title
-            HStack {
-                Image(systemName: "square.and.arrow.up")
-                    .font(.title2)
-                    .foregroundStyle(appAccent)
-                Text(String(localized: "Export Bible Module", comment: "Sheet title"))
-                    .font(.title2.bold())
-            }
-
-            // Module selector
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "Select module to export:", comment: "Export label"))
-                    .font(.subheadline.weight(.medium))
-
-                if modules.isEmpty {
-                    HStack(spacing: 8) {
-                        Image(systemName: "exclamationmark.triangle")
-                            .foregroundStyle(.orange)
-                        Text(String(localized: "No Bible modules available. Import a module first.", comment: "Export warning"))
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 8))
-                } else {
-                    Picker(String(localized: "Module:", comment: "Picker label"), selection: $selectedModuleID) {
-                        Text(String(localized: "Choose a module...", comment: "Picker placeholder"))
-                            .tag(nil as UUID?)
-                        ForEach(modules) { module in
-                            HStack {
-                                Text(module.abbreviation.isEmpty ? module.name : "\(module.abbreviation) — \(module.name)")
+        let shown = shown
+        NavigationStack {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    LibrarySearchField(text: $filter, placeholder: String(localized: "Caută o traducere…", comment: "Search field"), answersFocusCommand: false)
+                    Toggle(sources: shown.map(isChosen), isOn: \.self) { Text(String(localized: "Toate", comment: "Checkbox — every one in the list")) }
+                        .toggleStyle(.checkbox).fixedSize().disabled(shown.isEmpty)
+                }
+                .padding(12)
+                Divider()
+                List(shown) { module in
+                    Toggle(isOn: isChosen(module)) {
+                        HStack(spacing: 8) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(module.name).lineLimit(1)
+                                Text("\(BibleLanguageNames.name(for: module.language)) · \(module.shortName)").font(.caption).foregroundStyle(.secondary).lineLimit(1)
                             }
-                            .tag(module.id as UUID?)
+                            Spacer(minLength: 8)
+                            BibleScopeBadge(module: module)
                         }
                     }
-                    .pickerStyle(.menu)
-
-                    // Module info
-                    if let module = selectedModule {
-                        HStack(spacing: 12) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(module.name)
-                                    .font(.caption.bold())
-                                if !module.moduleDescription.isEmpty {
-                                    Text(module.moduleDescription)
-                                        .font(.caption2)
-                                        .foregroundStyle(.secondary)
-                                        .lineLimit(2)
-                                }
-                            }
-                            Spacer()
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(String(localized: "\(module.books.count) books", comment: "Module stats"))
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
-                                if let verseCount {
-                                    Text(String(localized: "\(verseCount) verses", comment: "Module stats"))
-                                        .font(.caption2)
-                                        .foregroundStyle(.tertiary)
-                                }
-                            }
-                        }
-                        .padding(10)
-                        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                    .toggleStyle(.checkbox)
+                }
+                .overlay {
+                    if modules.isEmpty {
+                        ContentUnavailableView(String(localized: "No Bible modules available. Import a module first.", comment: "Export warning"), systemImage: "books.vertical")
+                    } else if shown.isEmpty {
+                        ContentUnavailableView.search(text: filter)
                     }
                 }
             }
-
-            Divider()
-
-            // Format selector
-            VStack(alignment: .leading, spacing: 8) {
-                Text(String(localized: "Export format:", comment: "Export label"))
-                    .font(.subheadline.weight(.medium))
-
-                ForEach(SupportedExportFormat.allCases) { format in
-                    ExportFormatRow(
-                        format: format,
-                        isSelected: selectedFormat == format
-                    )
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        selectedFormat = format
+            .navigationTitle(String(localized: "Export Bibles", comment: "Sheet title"))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(String(localized: "Cancel", comment: "Button")) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(String(localized: "Export (\(chosen.count))", comment: "Button")) {
+                        if BibleExport.ask(modules.filter { chosen.contains($0.id) }, tasks: tasks) { dismiss() }
                     }
+                    .disabled(chosen.isEmpty)
                 }
             }
-
-            // Progress
-            if isExporting {
-                VStack(spacing: 8) {
-                    ProgressView(value: exportProgress) {
-                        Text(exportStatusText)
-                            .font(.caption)
-                    }
-                    .progressViewStyle(.linear)
-                }
-                .transition(.opacity)
-            }
-
-            Spacer(minLength: 4)
-
-            // Actions
-            HStack {
-                Button(String(localized: "Cancel", comment: "Button")) {
-                    dismiss()
-                }
-                .keyboardShortcut(.cancelAction)
-
-                Spacer()
-
-                Button {
-                    performExport()
-                } label: {
-                    Label(
-                        String(localized: "Export", comment: "Button"),
-                        systemImage: "square.and.arrow.up"
-                    )
-                }
-                .buttonStyle(.borderedProminent)
-                .disabled(selectedModule == nil || isExporting)
-                .keyboardShortcut(.defaultAction)
-            }
         }
-        .padding(24)
-        .frame(width: 520)
-        .frame(minHeight: 480)
-        .onAppear {
-            // Pre-select the currently selected module
-            selectedModuleID = libraryManager.selectedBibleModule?.id
-        }
-        .task(id: selectedModuleID) {
-            verseCount = nil
-            guard let id = selectedModuleID else { return }
-            let count = await libraryTasks.verseCount(of: id)
-            if !Task.isCancelled { verseCount = count }
-        }
+        .frame(width: 480, height: 520)
+        .onAppear { if let current = library.selectedBibleModule { chosen = [current.id] } }
     }
 
-    private func performExport() {
-        guard let module = selectedModule else { return }
-
-        let panel = NSSavePanel()
-        panel.allowedContentTypes = [
-            UTType(filenameExtension: selectedFormat.fileExtension) ?? .data
-        ]
-        panel.nameFieldStringValue = ExportNaming.filename(
-            module.abbreviation.isEmpty ? module.name : module.abbreviation,
-            qualifier: module.language.uppercased(),
-            format: .bible)
-        panel.message = String(localized: "Choose where to save the exported Bible module", comment: "Save panel message")
-        panel.prompt = String(localized: "Export", comment: "Save panel button")
-
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-
-        isExporting = true
-        exportProgress = 0
-        exportStatusText = String(localized: "Starting export...", comment: "Export progress")
-
-        let name = module.name
-        let format = selectedFormat
-        libraryTasks.exportBibleModule(module, format: format, to: url) { progress, status in
-            exportProgress = progress
-            exportStatusText = status
-        } onFinish: { failure in
-            isExporting = false
-            if let failure {
-                appState.showError(String(localized: "Export Failed", comment: "Alert title"), message: failure)
-            } else {
-                AppNotices.shared.done(
-                    String(localized: "Export Successful", comment: "Alert title"),
-                    String(localized: "Successfully exported \"\(name)\" as \(format.displayName).", comment: "Alert message")
-                )
-                dismiss()
-            }
-        }
+    private func isChosen(_ module: BibleModule) -> Binding<Bool> {
+        Binding(get: { chosen.contains(module.id) },
+                set: { if $0 { chosen.insert(module.id) } else { chosen.remove(module.id) } })
     }
 }
 
-// MARK: - Export Format Row
-private struct ExportFormatRow: View {
-    let format: SupportedExportFormat
-    let isSelected: Bool
-
-    var body: some View {
-        HStack(spacing: 12) {
-            Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
-                .foregroundStyle(isSelected ? appHighlight : .secondary)
-                .font(.title3)
-
-            VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(format.displayName)
-                        .font(.body.weight(.medium))
-                    Text("(.\(format.fileExtension))")
-                        .font(.caption)
-                        .foregroundStyle(.tertiary)
-                    if format == .topPresenter {
-                        Text(String(localized: "Recommended", comment: "Format badge"))
-                            .font(.caption2.bold())
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 6)
-                            .padding(.vertical, 2)
-                            .background(appAccent, in: Capsule())
-                    }
-                }
-                Text(format.formatDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(2)
-            }
-
-            Spacer()
+enum BibleExport {
+    /// One goes to a file the operator names, several to a folder. The task
+    /// strip shows the work. False when nothing was started.
+    @discardableResult
+    static func ask(_ modules: [BibleModule], tasks: LibraryTaskRunner) -> Bool {
+        guard let first = modules.first else { return false }
+        let isStarted: Bool
+        if modules.count == 1 {
+            guard let (folder, name) = file(for: first) else { return false }
+            isStarted = tasks.exportBibleModules(modules, to: folder, named: name)
+        } else {
+            guard let (folder, taken) = ExportFolder.ask(
+                String(localized: "Choose a folder to save exported modules", comment: "Panel message"),
+                making: { modules.map(ExportNaming.filename) }) else { return false }
+            isStarted = tasks.exportBibleModules(modules, to: folder, taken: taken)
         }
-        .padding(10)
-        .background(
-            isSelected ? appHighlight.opacity(0.1) : Color.clear,
-            in: RoundedRectangle(cornerRadius: 8)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8)
-                .stroke(isSelected ? appHighlight.opacity(0.4) : Color.clear, lineWidth: 1)
-        )
+        if !isStarted { AppNotices.shared.busy() }
+        return isStarted
+    }
+
+    private static func file(for module: BibleModule) -> (folder: URL, name: String)? {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [UTType(filenameExtension: TopPresenterFormat.bible.fileExtension) ?? .json]
+        panel.nameFieldStringValue = ExportNaming.filename(for: module)
+        panel.message = String(localized: "Choose where to save the exported Bible module", comment: "Save panel message")
+        panel.prompt = String(localized: "Export", comment: "Save panel button")
+        guard panel.runModal() == .OK, let url = panel.url else { return nil }
+        return (url.deletingLastPathComponent(), url.lastPathComponent)
     }
 }

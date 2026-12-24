@@ -77,29 +77,11 @@ struct PendingImportFile: Identifiable, Sendable {
     nonisolated var fileName: String { url.lastPathComponent }
 }
 
-enum ImportFileStatus: Equatable, Sendable {
+nonisolated enum ImportFileStatus: Equatable, Sendable {
     case pending
     case importing
     case success(String)
     case failed(String)
-
-    var icon: String {
-        switch self {
-        case .pending: return "circle"
-        case .importing: return "arrow.triangle.2.circlepath"
-        case .success: return "checkmark.circle.fill"
-        case .failed: return "xmark.circle.fill"
-        }
-    }
-
-    var color: Color {
-        switch self {
-        case .pending: return .secondary
-        case .importing: return .blue
-        case .success: return .green
-        case .failed: return .red
-        }
-    }
 }
 
 /// Service that classifies dropped files and performs batch imports.
@@ -159,28 +141,4 @@ final class DragDropImportHandler {
     nonisolated static func classify(_ urls: [URL]) -> [PendingImportFile] {
         urls.map { PendingImportFile(url: $0, category: classify($0)) }
     }
-
-    /// Expand + classify a mixed file/folder selection, keeping only the ones we
-    /// can actually import (drops `.unknown`).
-    ///
-    /// The expansion itself lives in `ImportScanner` now: it sees every kind we
-    /// support rather than Bibles and songs only, probes extensionless files,
-    /// and reports when it stopped early instead of going quiet.
-    /// `keeping` narrows the result to the kinds the CALLER can act on. The
-    /// scan itself always sees everything — that is the fix — but the Bible
-    /// tab's picker still hands back Bibles and songs, not the photos that
-    /// happened to be sitting in the same folder.
-    nonisolated static func classifyExpanded(
-        _ urls: [URL],
-        keeping kinds: Set<ImportKind> = Set(ImportKind.allCases)
-    ) -> [PendingImportFile] {
-        classify(ImportScanner.scan(urls).files).filter {
-            guard let kind = $0.category.kind else { return false }
-            return kinds.contains(kind)
-        }
-    }
-
-    // Batch Bible imports route through BackgroundImportActor (own ModelContext,
-    // off-main) — see Services/Import/BackgroundImportActor.swift.
-
 }

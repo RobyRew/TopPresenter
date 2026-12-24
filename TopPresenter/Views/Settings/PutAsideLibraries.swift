@@ -12,14 +12,16 @@ import SwiftData
 import SwiftUI
 
 struct PutAsideLibraries: View {
-    private struct Aside: Identifiable, Sendable {
+    struct Aside: Identifiable, Sendable {
         let folder: URL
         let date: Date?
         let size: Int
         var id: String { folder.lastPathComponent }
     }
 
-    @State private var libraries: [Aside] = []
+    /// Looked for by the page: a section that is not there yet runs no task,
+    /// so the one that looked for them here never did.
+    let libraries: [Aside]
     @State private var requested = StoreRecovery.requestedReturn(label: "library")
     @State private var chosen: Aside?
 
@@ -36,7 +38,6 @@ struct PutAsideLibraries: View {
                 }
             }
         }
-        .task { libraries = await Self.find() }
         .confirmationDialog(
             String(localized: "Bring this library back?", comment: "Confirmation title"),
             isPresented: Binding(get: { chosen != nil }, set: { if !$0 { chosen = nil } }), presenting: chosen
@@ -72,7 +73,7 @@ struct PutAsideLibraries: View {
         }
     }
 
-    private static func find() async -> [Aside] {
+    static func find() async -> [Aside] {
         let store = TopPresenterApp.container.configurations.first?.url
         return await Task.detached {
             guard let store else { return [] }

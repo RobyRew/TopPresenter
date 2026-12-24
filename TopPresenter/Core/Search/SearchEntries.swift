@@ -37,6 +37,31 @@ nonisolated struct SongIndexEntry: Sendable, Identifiable, Equatable {
     /// `searchFold(title)`, computed once here rather than per hit per
     /// keystroke in the ranker.
     let foldedTitle: String
+    /// What the list can be narrowed to. Not in `blob`: half the library has
+    /// the theme "Diverse", and is not what one looks for with that word.
+    var themes: [String] = []
+    var style = ""
+}
+
+/// Something a song has in common with others: a click on it lists them.
+nonisolated enum SongTrait: Hashable, Sendable {
+    case songbook(String), theme(String), style(String), language(String)
+
+    var label: String {
+        switch self {
+        case .songbook(let name), .theme(let name), .style(let name): name
+        case .language(let code): code.uppercased()
+        }
+    }
+
+    func belongs(to song: SongIndexEntry) -> Bool {
+        switch self {
+        case .songbook(let name): song.songbookName == name
+        case .theme(let name): song.themes.contains(name)
+        case .style(let name): song.style == name
+        case .language(let code): song.language == code
+        }
+    }
 }
 
 nonisolated struct MediaIndexEntry: Sendable, Identifiable {
@@ -79,15 +104,13 @@ nonisolated struct VerseIndexEntry: Sendable, Codable {
     var lastVerse: Int { max(verse, verseEnd ?? 0) }
     /// "16" or "16-17".
     var number: String { lastVerse == verse ? "\(verse)" : "\(verse)-\(lastVerse)" }
-    /// Whether any of its verses is between these two.
-    func isIn(_ first: Int, _ last: Int) -> Bool { verse <= last && lastVerse >= first }
 }
 
 nonisolated extension Collection where Element == VerseIndexEntry {
-    /// "3:16-18", for verses of one chapter in their order.
+    /// "3:16-18,20", for verses of one chapter.
     var place: String? {
-        guard let first, let last = map(\.lastVerse).max() else { return nil }
-        return first.verse == last ? "\(first.chapter):\(first.verse)" : "\(first.chapter):\(first.verse)-\(last)"
+        guard let first, let numbers = VerseNumbers(map { $0.verse...$0.lastVerse }) else { return nil }
+        return "\(first.chapter):\(numbers.text)"
     }
     /// With the number of each verse, when there is more than one.
     var numberedText: String {

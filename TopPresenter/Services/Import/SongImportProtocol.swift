@@ -71,8 +71,8 @@ nonisolated struct SongImportResult {
     /// a song carrying a number but no songbook lost it.
     var songbookNumber: String? = nil
     /// E4 — when the file says the song was last edited. nil for formats that
-    /// cannot say, and deliberately NOT adopted on a real import: see
-    /// `applyResult(preservesTimestamps:)`.
+    /// cannot say, and deliberately NOT adopted on a real import: the song was
+    /// put in this library today.
     var modifiedDate: Date? = nil
 }
 

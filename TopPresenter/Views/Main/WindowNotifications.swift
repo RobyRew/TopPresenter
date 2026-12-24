@@ -115,26 +115,9 @@ final class PresentationCommandRouter {
         on(.toggleFreeze) { pm.toggleFreeze() }
         on(.clearOutput) { pm.clearOutput() }
         on(.hideOutput) { pm.hideOutputNow() }
-        // The size the main text box USES: its own size once customised (the
-        // panel's „Mărime text" slider does that), the global size otherwise.
-        // These stepped only the global size, which a customised box ignores.
-        func step(_ delta: Double?) {
-            var style = pm.verseStyle
-            if style.isCustomized, style.fontSize > 0 {
-                style.fontSize = delta.map {
-                    min(max(style.fontSize + $0, PresentationDefaults.minFontSize), PresentationDefaults.maxFontSize)
-                } ?? 0      // reset: back to following the global size
-                pm.verseStyle = style
-            } else if let delta {
-                pm.fontSize = min(max(pm.fontSize + delta, PresentationDefaults.minFontSize),
-                                  PresentationDefaults.maxFontSize)
-            } else {
-                pm.fontSize = PresentationDefaults.fontSize
-            }
-        }
-        on(.increaseFontSize) { step(2) }
-        on(.decreaseFontSize) { step(-2) }
-        on(.resetFontSize) { step(nil) }
+        on(.increaseFontSize) { pm.stepMainTextSize(by: 2) }
+        on(.decreaseFontSize) { pm.stepMainTextSize(by: -2) }
+        on(.resetFontSize) { pm.stepMainTextSize(by: nil) }
     }
 
     // isolated deinit (SE-0371): main-actor teardown may read the isolated tokens.

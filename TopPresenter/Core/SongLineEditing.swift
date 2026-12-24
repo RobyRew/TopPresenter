@@ -12,6 +12,47 @@
 import Foundation
 
 nonisolated enum SongLineEditing {
+    /// `lines` with the chords of `source`, which has the same words. Only the
+    /// chords are taken: its spelling, its line breaks and its missing
+    /// translations replaced a text written with care by one typed without
+    /// diacritics. A chord goes by the word it stands on, a line of chords
+    /// alone, such as a turnaround, after the word before it.
+    static func puttingChords(of source: [SongLine], on lines: [SongLine]) -> [SongLine] {
+        func words(_ text: String) -> [Range<Int>] {
+            var found: [Range<Int>] = [], start: Int?
+            for (place, character) in text.enumerated() {
+                if character.isLetter || character.isNumber {
+                    if start == nil { start = place }
+                } else if let from = start {
+                    found.append(from..<place)
+                    start = nil
+                }
+            }
+            if let start { found.append(start..<text.count) }
+            return found
+        }
+        let targets = lines.enumerated().flatMap { index, line in words(line.text).map { (line: index, word: $0) } }
+        guard !targets.isEmpty else { return lines }
+        var result = lines, before = 0, alone: [(place: Int, line: SongLine)] = []
+        for index in result.indices { result[index].chords = [] }
+        for line in source {
+            let own = words(line.text)
+            if own.isEmpty, !line.chords.isEmpty {
+                alone.append((before == 0 ? 0 : targets[min(before, targets.count) - 1].line + 1, line))
+                continue
+            }
+            for chord in line.chords {
+                let place = own.lastIndex { $0.lowerBound <= chord.pos } ?? 0
+                let target = targets[min(before + place, targets.count - 1)], offset = chord.pos - own[place].lowerBound
+                let position = offset < own[place].count ? min(offset, target.word.count) : target.word.count + offset - own[place].count
+                result[target.line].chords.append(SongChord(sym: chord.sym, pos: min(max(target.word.lowerBound + position, 0), lines[target.line].text.count)))
+            }
+            before += own.count
+        }
+        for (place, line) in alone.reversed() { result.insert(line, at: place) }
+        return result
+    }
+
     /// `typed` with the translations (and, when `keepChords`, the chords) of the
     /// lines they replace.
     ///

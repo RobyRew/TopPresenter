@@ -50,6 +50,23 @@ private struct MotionModifier<V: Equatable>: ViewModifier {
     func body(content: Content) -> some View { content.animation(reduceMotion ? nil : animation, value: value) }
 }
 
+/// A key of the keyboard.
+struct KeyCap: View {
+    let key: String
+
+    init(_ key: String) { self.key = key }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
+        Text(key)
+            .font(.system(.caption, design: .rounded, weight: .semibold))
+            .padding(.horizontal, 5)
+            .padding(.vertical, 2)
+            .background(.quaternary, in: shape)
+            .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
+    }
+}
+
 /// The small capsule that says what something is or in which state: a kind, a
 /// canon, a count, "active".
 struct Badge: View {

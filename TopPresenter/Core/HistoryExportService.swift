@@ -9,8 +9,7 @@
 
 import Foundation
 
-enum HistoryExportService {
-    private static let iso = ISO8601DateFormatter()
+nonisolated enum HistoryExportService {
 
     // MARK: CSV (flat event log — opens in Excel/Numbers/Sheets)
 
@@ -21,7 +20,7 @@ enum HistoryExportService {
         var rows = [header.joined(separator: ",")]
         for e in events {
             let cols: [String] = [
-                iso.string(from: e.timestamp), e.contentType,
+                e.timestamp.formatted(.iso8601), e.contentType,
                 e.contentType == "bible" ? e.bookName : e.songTitle, e.songKey,
                 e.verseLabel, String(e.slideIndex),
                 e.translation, e.bookName, e.chapter > 0 ? String(e.chapter) : "",
@@ -34,30 +33,28 @@ enum HistoryExportService {
         return rows.joined(separator: "\n")
     }
 
-    // nonisolated: pure string helper — with the project's default MainActor
-    // isolation, `cols.map(csvEscape)` would otherwise be an actor hop (Swift 6 error).
-    private nonisolated static func csvEscape(_ s: String) -> String {
+    private static func csvEscape(_ s: String) -> String {
         guard s.contains(",") || s.contains("\"") || s.contains("\n") else { return s }
         return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 
     // MARK: JSON ("TopPresenter History" — events + computed aggregates)
 
-    static func json(_ store: HistoryStore) throws -> String {
-        let events = store.exportEvents()
-        let songs = store.songSummaries().map { s -> [String: Any] in
+    static func json(_ log: HistoryReader) throws -> String {
+        let events = log.events()
+        let songs = log.songSummaries().map { s -> [String: Any] in
             ["songKey": s.songKey, "title": s.title, "timesPresented": s.timesPresented,
-             "verseShows": s.verseShows, "firstPresented": iso.string(from: s.firstPresented),
-             "lastPresented": iso.string(from: s.lastPresented)]
+             "verseShows": s.verseShows, "firstPresented": s.firstPresented.formatted(.iso8601),
+             "lastPresented": s.lastPresented.formatted(.iso8601)]
         }
-        let bible = store.bibleSummaries().map { b -> [String: Any] in
+        let bible = log.bibleSummaries().map { b -> [String: Any] in
             ["translation": b.translation, "reference": b.reference, "bookNumber": b.bookNumber,
              "bookName": b.bookName, "chapter": b.chapter, "verseStart": b.verseStart, "verseEnd": b.verseEnd,
              "timesPresented": b.timesPresented, "shows": b.shows,
-             "firstPresented": iso.string(from: b.firstPresented), "lastPresented": iso.string(from: b.lastPresented)]
+             "firstPresented": b.firstPresented.formatted(.iso8601), "lastPresented": b.lastPresented.formatted(.iso8601)]
         }
         let eventObjs = events.map { e -> [String: Any] in
-            var d: [String: Any] = ["timestamp": iso.string(from: e.timestamp), "type": e.contentType,
+            var d: [String: Any] = ["timestamp": e.timestamp.formatted(.iso8601), "type": e.contentType,
                                     "sessionID": e.sessionID.uuidString, "dwellSeconds": e.dwellSeconds]
             if e.contentType == "song" {
                 d["title"] = e.songTitle; d["songKey"] = e.songKey
@@ -75,7 +72,7 @@ enum HistoryExportService {
         }
         let root: [String: Any] = [
             "schemaVersion": "1.0.0", "format": "TopPresenter History",
-            "exportInfo": ["source": "TopPresenter", "exportDate": iso.string(from: Date()),
+            "exportInfo": ["source": "TopPresenter", "exportDate": Date().formatted(.iso8601),
                            "totalEvents": events.count],
             "aggregates": ["songs": songs, "bible": bible],
             "events": eventObjs,

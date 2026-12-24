@@ -109,7 +109,7 @@ struct SessionMissingMediaTests {
         let schedule = SessionService.createSession(name: "S", context: ctx)
         let media = MediaItem(name: "gone.jpg", filePath: "/nowhere/gone.jpg", mediaType: "image")
         ctx.insert(media)
-        let item = SessionService.append(.media(media), to: schedule, context: ctx)
+        let item = try #require(SessionService.append(.media(media), to: schedule, context: ctx))
         #expect(SessionService.resolve(item, context: ctx).isMissing,
                 "the runner stepped onto an item it could not show")
     }

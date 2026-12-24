@@ -22,6 +22,10 @@ import SwiftData
 /// re-imported song (new UUID, same CCLI/title) still attributes to the same row.
 @Model
 final class PresentationEvent {
+    /// The song panel asks for one song's rows. Only a new store gets this one:
+    /// see `HistoryStore.addIndex(to:)`.
+    #Index<PresentationEvent>([\.songKey])
+
     @Attribute(.unique) var id: UUID
     var timestamp: Date
     var sessionID: UUID
@@ -102,7 +106,7 @@ final class SearchEvent {
 
 // MARK: - Non-persisted aggregates (for the History viewer + export)
 
-struct SongHistorySummary: Identifiable, Hashable {
+nonisolated struct SongHistorySummary: Identifiable, Hashable {
     var id: String { songKey }
     let songKey: String
     let title: String
@@ -113,14 +117,14 @@ struct SongHistorySummary: Identifiable, Hashable {
 }
 
 /// One verse/slide tally inside a song's drill-down.
-struct VerseTally: Identifiable, Hashable {
+nonisolated struct VerseTally: Identifiable, Hashable {
     var id: String { label }
     let label: String
     let count: Int
     let lastShown: Date
 }
 
-struct BibleHistorySummary: Identifiable, Hashable {
+nonisolated struct BibleHistorySummary: Identifiable, Hashable {
     /// Keyed like the grouping, end verse included: 3:16 and 3:16-18 are two
     /// rows, and with one id between them the table showed one twice.
     var id: String {
@@ -142,7 +146,7 @@ struct BibleHistorySummary: Identifiable, Hashable {
 }
 
 /// One ⌘K query's aggregate (grouped by folded text) — the History ▸ Căutări tab.
-struct SearchHistorySummary: Identifiable, Hashable {
+nonisolated struct SearchHistorySummary: Identifiable, Hashable {
     var id: String { key }
     /// Folded (lowercased, diacritic-insensitive) grouping key.
     let key: String
@@ -175,11 +179,19 @@ final class HistoryStore {
         container = outcome.container
         recovery = outcome.result
         context = ModelContext(container)
+        if !inMemory, recovery == .opened { Self.addIndex(to: config.url) }
+    }
+
+    /// An index is not a change of the schema to SwiftData, and a store of
+    /// before it was declared never got it. By the name SwiftData gives it.
+    nonisolated static func addIndex(to store: URL) {
+        try? SQLiteDatabase(url: store, readOnly: false).execute(
+            "create index if not exists Z_PresentationEvent_SwiftDataIndexOnBinarysongKey on ZPRESENTATIONEVENT (ZSONGKEY collate binary asc)")
     }
 
     // MARK: Recording
 
-    /// Moves with every event, for the views that show a song's numbers.
+    /// Moves with every event, for the views that show what is in the log.
     private(set) var revision = 0
 
     func record(_ event: PresentationEvent) {
@@ -220,21 +232,6 @@ final class HistoryStore {
         return (sessionsBySong ?? [:]).mapValues(\.count)
     }
 
-    /// Song events only, filtered by the store rather than in memory.
-    private func songEvents(key: String? = nil) -> [PresentationEvent] {
-        let descriptor: FetchDescriptor<PresentationEvent>
-        if let key {
-            descriptor = FetchDescriptor(
-                predicate: #Predicate { $0.contentType == "song" && $0.songKey == key },
-                sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
-        } else {
-            descriptor = FetchDescriptor(
-                predicate: #Predicate { $0.contentType == "song" },
-                sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
-        }
-        return (try? context.fetch(descriptor)) ?? []
-    }
-
     // MARK: Stable keys
 
     /// Stable song identity: CCLI if present, else normalized title + source.
@@ -251,82 +248,23 @@ final class HistoryStore {
 
     // MARK: Queries
 
-    private func allEvents() -> [PresentationEvent] {
-        (try? context.fetch(FetchDescriptor<PresentationEvent>(
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]))) ?? []
-    }
+    /// On the main thread: for one song's numbers and for the counts.
+    var reader: HistoryReader { HistoryReader(context: context) }
 
-    /// Songs presented, one summary per stable song key.
-    func songSummaries() -> [SongHistorySummary] {
-        Dictionary(grouping: songEvents(), by: \.songKey).compactMap { Self.summary(of: $1, key: $0) }
-            .sorted { $0.lastPresented > $1.lastPresented }
-    }
-
-    /// All events for one song (its drill-down feed).
-    func events(forSongKey key: String) -> [PresentationEvent] {
-        songEvents(key: key)
+    /// Off it: a year of services is tens of thousands of rows, and the History
+    /// screen groups all of them.
+    func read<T: Sendable>(_ body: @escaping @Sendable (HistoryReader) throws -> T) async throws -> T {
+        let container = container
+        return try await Task.detached(priority: .userInitiated) { try body(HistoryReader(context: ModelContext(container))) }.value
     }
 
     /// One song's summary (nil if never presented) — for the song detail panel.
     func summary(forSongKey key: String) -> SongHistorySummary? {
         _ = revision
         if let known = summaries[key] { return known }
-        let summary = Self.summary(of: events(forSongKey: key), key: key)
+        let summary = reader.songSummary(of: key)
         summaries[key] = .some(summary)
         return summary
-    }
-
-    /// `events`: one song's, newest first.
-    private static func summary(of events: [PresentationEvent], key: String) -> SongHistorySummary? {
-        guard let newest = events.first, let oldest = events.last else { return nil }
-        return SongHistorySummary(
-            songKey: key, title: events.first { !$0.songTitle.isEmpty }?.songTitle ?? key,
-            timesPresented: Set(events.map(\.sessionID)).count, verseShows: events.count,
-            firstPresented: oldest.timestamp, lastPresented: newest.timestamp)
-    }
-
-    /// Per-verse/slide tallies for one song.
-    func verseTallies(forSongKey key: String) -> [VerseTally] {
-        let evs = events(forSongKey: key)
-        let byLabel = Dictionary(grouping: evs) { $0.verseLabel.isEmpty ? "Slide \($0.slideIndex + 1)" : $0.verseLabel }
-        return byLabel.map { label, e in
-            VerseTally(label: label, count: e.count, lastShown: e.map(\.timestamp).max() ?? .now)
-        }.sorted { $0.count > $1.count }
-    }
-
-    /// Distinct presentation sessions for one song, newest first (the timeline).
-    func sessions(forSongKey key: String) -> [(date: Date, verses: Int)] {
-        let evs = events(forSongKey: key)
-        let bySession = Dictionary(grouping: evs, by: \.sessionID)
-        return bySession.values.map { e in (date: e.map(\.timestamp).min() ?? .now, verses: e.count) }
-            .sorted { $0.date > $1.date }
-    }
-
-    /// Bible verses presented (one summary per translation:book:chapter:verse).
-    func bibleSummaries() -> [BibleHistorySummary] {
-        let shown = FetchDescriptor<PresentationEvent>(
-            predicate: #Predicate { $0.contentType == "bible" }, sortBy: [SortDescriptor(\.timestamp, order: .reverse)])
-        let groups = Dictionary(grouping: (try? context.fetch(shown)) ?? []) {
-            "\($0.translation)|\($0.bookNumber)|\($0.chapter)|\($0.verseStart)|\($0.verseEnd)"
-        }
-        return groups.map { _, evs in
-            let f = evs[0]
-            return BibleHistorySummary(
-                translation: f.translation, translationName: f.translationName,
-                bookNumber: f.bookNumber, bookName: f.bookName, chapter: f.chapter,
-                verseStart: f.verseStart, verseEnd: f.verseEnd, reference: f.reference,
-                timesPresented: Set(evs.map(\.sessionID)).count, shows: evs.count,
-                firstPresented: evs.map(\.timestamp).min() ?? .now,
-                lastPresented: evs.map(\.timestamp).max() ?? .now
-            )
-        }.sorted { $0.lastPresented > $1.lastPresented }
-    }
-
-    /// Flat event log (newest first) — for CSV/JSON export.
-    func exportEvents() -> [PresentationEvent] { allEvents() }
-
-    func totalEvents() -> Int {
-        (try? context.fetchCount(FetchDescriptor<PresentationEvent>())) ?? 0
     }
 
     // MARK: ⌘K search history
@@ -337,36 +275,7 @@ final class HistoryStore {
         context.insert(SearchEvent(query: q, resultKind: resultKind,
                                    resultTitle: resultTitle, module: module))
         context.saveOrReport()
-    }
-
-    private func allSearchEvents() -> [SearchEvent] {
-        (try? context.fetch(FetchDescriptor<SearchEvent>(
-            sortBy: [SortDescriptor(\.timestamp, order: .reverse)]))) ?? []
-    }
-
-    /// ⌘K searches grouped by folded query, newest first. The "last result"
-    /// is the most recent COMMITTED event of the group (abandoned-only groups
-    /// show empty kind/title).
-    func searchSummaries() -> [SearchHistorySummary] {
-        let groups = Dictionary(grouping: allSearchEvents()) {
-            $0.query.lowercased().folding(options: .diacriticInsensitive, locale: nil)
-        }
-        return groups.map { key, evs in
-            // Groups keep the fetch's newest-first order.
-            let committed = evs.first { $0.resultKind != "abandoned" }
-            return SearchHistorySummary(
-                key: key,
-                query: evs[0].query,
-                count: evs.count,
-                lastUsed: evs[0].timestamp,
-                lastResultKind: committed?.resultKind ?? "",
-                lastResultTitle: committed?.resultTitle ?? ""
-            )
-        }.sorted { $0.lastUsed > $1.lastUsed }
-    }
-
-    func totalSearches() -> Int {
-        (try? context.fetchCount(FetchDescriptor<SearchEvent>())) ?? 0
+        revision += 1
     }
 
     /// Advanced settings: wipe EVERYTHING — presentations AND searches.
@@ -388,4 +297,103 @@ final class HistoryStore {
             return false
         }
     }
+}
+
+// MARK: - Reading the log
+
+/// What the log says, on whichever thread its context belongs to.
+nonisolated struct HistoryReader {
+    let context: ModelContext
+
+    /// Newest first.
+    func events(_ which: Predicate<PresentationEvent>? = nil) -> [PresentationEvent] {
+        (try? context.fetch(FetchDescriptor(predicate: which, sortBy: [SortDescriptor(\.timestamp, order: .reverse)]))) ?? []
+    }
+
+    private func songEvents(_ key: String) -> [PresentationEvent] {
+        events(#Predicate { $0.contentType == "song" && $0.songKey == key })
+    }
+
+    func totalEvents() -> Int { (try? context.fetchCount(FetchDescriptor<PresentationEvent>())) ?? 0 }
+    func totalSearches() -> Int { (try? context.fetchCount(FetchDescriptor<SearchEvent>())) ?? 0 }
+
+    // MARK: Songs
+
+    /// Songs presented, one summary per stable song key.
+    func songSummaries() -> [SongHistorySummary] {
+        Dictionary(grouping: events(#Predicate { $0.contentType == "song" }), by: \.songKey)
+            .compactMap { Self.summary(of: $1, key: $0) }
+            .sorted { $0.lastPresented > $1.lastPresented }
+    }
+
+    func songSummary(of key: String) -> SongHistorySummary? { Self.summary(of: songEvents(key), key: key) }
+
+    /// `events`: one song's, newest first.
+    private static func summary(of events: [PresentationEvent], key: String) -> SongHistorySummary? {
+        guard let newest = events.first, let oldest = events.last else { return nil }
+        return SongHistorySummary(
+            songKey: key, title: events.first { !$0.songTitle.isEmpty }?.songTitle ?? key,
+            timesPresented: Set(events.map(\.sessionID)).count, verseShows: events.count,
+            firstPresented: oldest.timestamp, lastPresented: newest.timestamp)
+    }
+
+    /// The services one song was shown in, newest first, and which of its
+    /// slides how often.
+    func detail(ofSongKey key: String) -> SongHistoryDetail {
+        let events = songEvents(key)
+        return SongHistoryDetail(
+            services: Dictionary(grouping: events, by: \.sessionID)
+                .map { SongHistoryDetail.Service(id: $0, date: $1.last?.timestamp ?? .now, slides: $1.count) }
+                .sorted { $0.date > $1.date },
+            slides: Dictionary(grouping: events) {
+                $0.verseLabel.isEmpty ? String(localized: "Slide \($0.slideIndex + 1)", comment: "A slide without a name, by its number") : $0.verseLabel
+            }
+            .map { VerseTally(label: $0, count: $1.count, lastShown: $1.first?.timestamp ?? .now) }
+            .sorted { ($1.count, $0.label) < ($0.count, $1.label) })
+    }
+
+    // MARK: Bible
+
+    /// Passages presented, one summary per translation and span of verses.
+    func bibleSummaries() -> [BibleHistorySummary] {
+        Dictionary(grouping: events(#Predicate { $0.contentType == "bible" })) {
+            "\($0.translation)|\($0.bookNumber)|\($0.chapter)|\($0.verseStart)|\($0.verseEnd)"
+        }
+        .values.map { events in
+            let newest = events[0]
+            return BibleHistorySummary(
+                translation: newest.translation, translationName: newest.translationName, bookNumber: newest.bookNumber,
+                bookName: newest.bookName, chapter: newest.chapter, verseStart: newest.verseStart, verseEnd: newest.verseEnd,
+                reference: newest.reference, timesPresented: Set(events.map(\.sessionID)).count, shows: events.count,
+                firstPresented: events[events.count - 1].timestamp, lastPresented: newest.timestamp)
+        }
+        .sorted { $0.lastPresented > $1.lastPresented }
+    }
+
+    // MARK: ⌘K
+
+    /// Searches grouped by folded query, newest first. The "last result" is the
+    /// most recent COMMITTED event of the group (abandoned-only groups show
+    /// empty kind/title).
+    func searchSummaries() -> [SearchHistorySummary] {
+        let events = (try? context.fetch(FetchDescriptor<SearchEvent>(sortBy: [SortDescriptor(\.timestamp, order: .reverse)]))) ?? []
+        return Dictionary(grouping: events) { $0.query.lowercased().folding(options: .diacriticInsensitive, locale: nil) }
+            .map { key, events in
+                let committed = events.first { $0.resultKind != "abandoned" }
+                return SearchHistorySummary(
+                    key: key, query: events[0].query, count: events.count, lastUsed: events[0].timestamp,
+                    lastResultKind: committed?.resultKind ?? "", lastResultTitle: committed?.resultTitle ?? "")
+            }
+            .sorted { $0.lastUsed > $1.lastUsed }
+    }
+}
+
+nonisolated struct SongHistoryDetail: Sendable, Equatable {
+    struct Service: Identifiable, Hashable, Sendable {
+        let id: UUID
+        let date: Date
+        let slides: Int
+    }
+    var services: [Service] = []
+    var slides: [VerseTally] = []
 }

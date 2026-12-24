@@ -19,6 +19,15 @@ final class AppNotices {
         let title: String
         let detail: String
         let isFailure: Bool
+        /// What can be done about it.
+        var action: Action?
+
+        struct Action {
+            let title: String
+            let run: () -> Void
+        }
+
+        static func == (a: Self, b: Self) -> Bool { a.id == b.id }
     }
 
     private(set) var notices: [Notice] = []
@@ -36,11 +45,17 @@ final class AppNotices {
     }
 
     /// Said once: a full disk fails every save, and each slide makes one.
-    func failed(_ title: String, _ detail: String = "") {
+    func failed(_ title: String, _ detail: String = "", action: Notice.Action? = nil) {
         guard !notices.contains(where: { $0.isFailure && $0.title == title && $0.detail == detail }) else { return }
-        notices.append(Notice(title: title, detail: detail, isFailure: true))
+        notices.append(Notice(title: title, detail: detail, isFailure: true, action: action))
         // What does not fit on screen is not read.
         while notices.count > 4 { notices.removeFirst() }
+    }
+
+    /// The library does one long job at a time.
+    func busy() {
+        failed(String(localized: "Another library task is still running", comment: "Notice"),
+               String(localized: "Try again when it finishes.", comment: "Notice"))
     }
 
     func dismiss(_ id: UUID) { notices.removeAll { $0.id == id } }

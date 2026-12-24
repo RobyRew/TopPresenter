@@ -52,6 +52,9 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The kind stored with an item, in words.
+    static func label(_ raw: String) -> String { (MediaKind(rawValue: raw) ?? .image).filterLabel }
+
     var systemImage: String {
         switch self {
         case .image: return "photo"
@@ -60,9 +63,6 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         case .document: return "doc.richtext"
         }
     }
-
-    /// This kind is presented one PAGE at a time rather than as a single frame.
-    var isPaged: Bool { self == .document }
 
     /// Reaches the output as a still bitmap rather than a video stream.
     ///

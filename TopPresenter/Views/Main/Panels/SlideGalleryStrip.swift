@@ -33,7 +33,7 @@ struct SlideGalleryStrip: View {
         if items.count > 1 {
             VStack(alignment: .leading, spacing: 4) {
                 Text(String(localized: "Următoarele", comment: "Slide gallery heading — what comes next"))
-                    .font(.system(size: 10, weight: .semibold))
+                    .font(.caption.weight(.semibold))
                     .textCase(.uppercase)
                     .tracking(0.4)
                     .foregroundStyle(.tertiary)
@@ -46,11 +46,7 @@ struct SlideGalleryStrip: View {
                             ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                                 card(item, isCurrent: index == currentIndex)
                                     .id(item.id)
-                                    // Stacked `.onTapGesture(count:)` makes AppKit
-                                    // wait out the double-click interval before
-                                    // delivering the single tap (AGENTS.md).
-                                    .gesture(TapGesture(count: 2).onEnded { onPresent(index) })
-                                    .simultaneousGesture(TapGesture().onEnded { onSelect(index) })
+                                    .clicks(select: { onSelect(index) }, open: { onPresent(index) })
                             }
                         }
                         .padding(.horizontal, 1)
@@ -59,7 +55,7 @@ struct SlideGalleryStrip: View {
                     // strip stays useful past the first screenful.
                     .onChange(of: currentIndex) { _, index in
                         guard items.indices.contains(index) else { return }
-                        withAnimation(.easeInOut(duration: 0.18)) {
+                        withAnimation(Motion.quick) {
                             proxy.scrollTo(items[index].id, anchor: .center)
                         }
                     }
@@ -71,12 +67,12 @@ struct SlideGalleryStrip: View {
     private func card(_ item: Item, isCurrent: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(item.label)
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(isCurrent ? AnyShapeStyle(.white) : AnyShapeStyle(appAccent))
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(appAccent)
                 .lineLimit(1)
             Text(item.text)
-                .font(.system(size: 9))
-                .foregroundStyle(isCurrent ? AnyShapeStyle(.white.opacity(0.9)) : AnyShapeStyle(.secondary))
+                .font(.caption2)
+                .foregroundStyle(isCurrent ? .primary : .secondary)
                 .lineLimit(3)
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -84,15 +80,7 @@ struct SlideGalleryStrip: View {
         }
         .padding(6)
         .frame(width: 104, height: 62, alignment: .topLeading)
-        .background(
-            isCurrent ? AnyShapeStyle(appHighlight) : AnyShapeStyle(Color.secondary.opacity(0.1)),
-            in: RoundedRectangle(cornerRadius: 7, style: .continuous)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .stroke(isCurrent ? appHighlight : Color.clear, lineWidth: 1.5)
-        )
-        .contentShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .libraryTile(isSelected: isCurrent)
         .help(item.text.isEmpty ? item.label : "\(item.label)\n\(item.text)")
     }
 }

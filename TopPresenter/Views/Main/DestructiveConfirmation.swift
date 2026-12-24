@@ -9,9 +9,8 @@
 //  service, a slide or a media entry. That is a real hazard mid-service, when the
 //  operator is right-clicking to reorder or find something under time pressure.
 //
-//  Bible modules and song collections already prompted, each with its own copy of
-//  the same alert. This is that alert, once: bind the item that is about to be
-//  deleted, and the confirmation names it and runs the deletion only on confirm.
+//  This is the question, once: bind the item that is about to be deleted, and it
+//  names it, or says what goes with it, and deletes only on confirm.
 //
 
 import SwiftUI
@@ -37,12 +36,15 @@ enum DeleteConfirmationSetting {
 struct DestructiveConfirmation<Item>: ViewModifier {
     let title: String
     @Binding var item: Item?
-    let name: (Item) -> String
+    let message: (Item) -> String
+    /// Whatever the switch says: more goes than what was clicked.
+    let isAlwaysAsked: Bool
     let perform: (Item) -> Void
 
     /// Settings ▸ Interfață ▸ „Confirmă înainte de ștergere". The toggle was
     /// saved and read by nothing, so every delete asked whatever it said.
-    @AppStorage("confirmBeforeDelete") private var confirms = true
+    @AppStorage("confirmBeforeDelete") private var isAskedBefore = true
+    private var confirms: Bool { isAskedBefore || isAlwaysAsked }
 
     func body(content: Content) -> some View {
         content
@@ -67,8 +69,7 @@ struct DestructiveConfirmation<Item>: ViewModifier {
                 item = nil
             }
         } message: { target in
-            Text(String(localized: "Are you sure you want to delete \"\(name(target))\"? This cannot be undone.",
-                        comment: "Alert message"))
+            Text(message(target))
         }
     }
 }
@@ -86,6 +87,19 @@ extension View {
         name: @escaping (Item) -> String,
         perform: @escaping (Item) -> Void
     ) -> some View {
-        modifier(DestructiveConfirmation(title: title, item: item, name: name, perform: perform))
+        confirmDestructive(title, item: item, message: {
+            String(localized: "Are you sure you want to delete \"\(name($0))\"? This cannot be undone.", comment: "Alert message")
+        }, perform: perform)
+    }
+
+    /// The same where a sentence of its own says what goes with the item.
+    func confirmDestructive<Item>(
+        _ title: String,
+        item: Binding<Item?>,
+        isAlwaysAsked: Bool = false,
+        message: @escaping (Item) -> String,
+        perform: @escaping (Item) -> Void
+    ) -> some View {
+        modifier(DestructiveConfirmation(title: title, item: item, message: message, isAlwaysAsked: isAlwaysAsked, perform: perform))
     }
 }

@@ -11,13 +11,7 @@ import Observation
 @Observable
 final class AppState {
     init() {
-        // Settings ▸ Interfață ▸ „Secțiunea de start". The choice was saved and
-        // read by nothing, so every window opened on Bible.
-        switch UserDefaults.standard.string(forKey: "startupSection") {
-        case "songs": selectedSidebarItem = .songs
-        case "schedule": selectedSidebarItem = .schedule
-        default: break
-        }
+        if let start = SidebarItem(setting: UserDefaults.standard.string(forKey: SidebarItem.startKey)) { selectedSidebarItem = start }
     }
 
     // MARK: - Navigation
@@ -36,11 +30,9 @@ final class AppState {
     /// One-shot request: SettingsContentView switches to this tab id and
     /// clears it (the 10-click unlock auto-opens „Avansat").
     var settingsTabRequest: String?
-
-    // MARK: - Alert
-    var showAlert: Bool = false
-    var alertTitle: String = ""
-    var alertMessage: String = ""
+    /// An action that waits for the module it belongs to: that module was not
+    /// on screen when it was asked for, and takes it when it appears.
+    var pendingAction: LibraryAction?
 
     // MARK: - Sidebar Items
     enum SidebarItem: String, CaseIterable, Identifiable {
@@ -51,9 +43,17 @@ final class AppState {
         case customSlides = "Custom Slides"
         case history = "History"
         case settings = "Settings"
-        case account = "Account"
 
         var id: String { rawValue }
+
+        /// The setting for the section a window opens with.
+        static let startKey = "startupSection"
+
+        /// Earlier versions kept "songs" and "schedule".
+        init?(setting: String?) {
+            guard let setting, let item = Self.allCases.first(where: { $0.rawValue.lowercased() == setting.lowercased() }) else { return nil }
+            self = item
+        }
 
         /// The layout profile this module edits, or nil when it has none.
         ///
@@ -70,14 +70,17 @@ final class AppState {
             case .songs: return "song"
             case .customSlides: return "text"
             case .media: return "media"
-            case .schedule, .history, .settings, .account: return nil
+            case .schedule, .history, .settings: return nil
             }
         }
 
         /// Content sections (top of the sidebar).
         static let contentItems: [SidebarItem] = [.bible, .songs, .media, .schedule, .customSlides]
         /// Utility destinations pinned to the bottom of the sidebar.
-        static let utilityItems: [SidebarItem] = [.history, .settings, .account]
+        static let utilityItems: [SidebarItem] = [.history, .settings]
+
+        /// Shown beside the preview and its controls.
+        var hasPanel: Bool { Self.contentItems.contains(self) }
 
         var localizedName: String {
             switch self {
@@ -88,7 +91,6 @@ final class AppState {
             case .customSlides: return String(localized: "Custom Slides", comment: "Sidebar item")
             case .history: return String(localized: "History", comment: "Sidebar item")
             case .settings: return String(localized: "Settings", comment: "Sidebar item")
-            case .account: return String(localized: "Account", comment: "Sidebar item")
             }
         }
 
@@ -101,14 +103,7 @@ final class AppState {
             case .customSlides: return "rectangle.stack.fill"
             case .history: return "clock.arrow.circlepath"
             case .settings: return "gearshape"
-            case .account: return "person.crop.circle"
             }
         }
-    }
-
-    func showError(_ title: String, message: String) {
-        alertTitle = title
-        alertMessage = message
-        showAlert = true
     }
 }
