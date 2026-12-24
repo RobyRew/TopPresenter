@@ -141,6 +141,8 @@ extension PresentationManager {
     }
 }
 
+/// Files are read and copied away from the main thread: a video of a theme
+/// took the window, and the slide in front of people, for as long as it is big.
 nonisolated enum ThemePackage {
     private static let description = "theme.json", media = "media"
 
@@ -156,7 +158,7 @@ nonisolated enum ThemePackage {
 
     // MARK: Reading
 
-    static func contents(of package: URL) throws -> Data {
+    @concurrent static func contents(of package: URL) async throws -> Data {
         do {
             return try Data(contentsOf: package.appendingPathComponent(description))
         } catch {
@@ -165,10 +167,14 @@ nonisolated enum ThemePackage {
         }
     }
 
-    /// Copies a file of the package into `folder`; nil when there is no such
-    /// file in it. A copy from an earlier import is replaced once the new one is
-    /// there.
-    static func copyMedia(_ name: String, of package: URL, into folder: URL) -> URL? {
+    /// Copies files of the package into `folder`: a bookmark for each, nil when
+    /// there is no such file in it.
+    @concurrent static func copyMedia(_ names: [String], of package: URL, into folder: URL) async -> [Data?] {
+        names.map { copyMedia($0, of: package, into: folder).flatMap(PresentationManager.makeBookmark) }
+    }
+
+    /// A copy from an earlier import is replaced once the new one is there.
+    private static func copyMedia(_ name: String, of package: URL, into folder: URL) -> URL? {
         let shelf = package.appendingPathComponent(media, isDirectory: true), source = shelf.appendingPathComponent(name)
         guard isPlainName(name), kind(of: shelf) == .typeDirectory, kind(of: source) == .typeRegular else { return nil }
         let files = FileManager.default, copy = folder.appendingPathComponent(".new-" + UUID().uuidString)
@@ -187,22 +193,43 @@ nonisolated enum ThemePackage {
 
     // MARK: Writing
 
-    /// Makes the package beside its place and moves it there when it is whole:
-    /// the one it replaces was deleted first, and gone if anything went wrong.
-    static func write(to package: URL, _ fill: (_ media: URL) throws -> Data) throws {
-        let files = FileManager.default
-        let desk = try (try? files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: package, create: true))
-            ?? files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: files.temporaryDirectory, create: true)
-        defer { try? files.removeItem(at: desk) }
-        let made = desk.appendingPathComponent(package.lastPathComponent, isDirectory: true)
-        let shelf = made.appendingPathComponent(media, isDirectory: true)
-        try files.createDirectory(at: shelf, withIntermediateDirectories: true)
-        try fill(shelf).write(to: made.appendingPathComponent(description))
-        if files.fileExists(atPath: package.path) {
-            _ = try files.replaceItemAt(package, withItemAt: made)
-        } else {
-            try files.moveItem(at: made, to: package)
+    /// A package that is being made, beside its place. It is moved there when it
+    /// is whole: the one it replaces was deleted first, and gone if anything went
+    /// wrong. What is left of it goes with this object.
+    final class Draft: Sendable {
+        private let desk: URL, package: URL
+        private var made: URL { desk.appendingPathComponent(package.lastPathComponent, isDirectory: true) }
+        fileprivate var shelf: URL { made.appendingPathComponent(media, isDirectory: true) }
+
+        fileprivate init(of package: URL) throws {
+            let files = FileManager.default
+            self.package = package
+            desk = try (try? files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: package, create: true))
+                ?? files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: files.temporaryDirectory, create: true)
         }
+        deinit { try? FileManager.default.removeItem(at: desk) }
+
+        @concurrent func finish(with contents: Data) async throws {
+            let files = FileManager.default
+            try contents.write(to: made.appendingPathComponent(description))
+            if files.fileExists(atPath: package.path) {
+                _ = try files.replaceItemAt(package, withItemAt: made)
+            } else {
+                try files.moveItem(at: made, to: package)
+            }
+        }
+    }
+
+    /// Begins a package with these files in it. `names`: what each one is called
+    /// there; nil: it could not be read.
+    @concurrent static func draft(of package: URL, with files: [(name: String, bookmark: Data)]) async throws -> (draft: Draft, names: [String?]) {
+        let draft = try Draft(of: package)
+        try FileManager.default.createDirectory(at: draft.shelf, withIntermediateDirectories: true)
+        var used: Set<String> = []
+        let names = files.map { file in
+            PresentationManager.withScopedBookmark(file.bookmark) { try? add($0, as: file.name, to: draft.shelf, used: &used) } ?? nil
+        }
+        return (draft, names)
     }
 
     /// Puts a file on the shelf of a package under a name no other has there,
@@ -281,34 +308,27 @@ extension PresentationManager {
     /// Writes the package of a theme to `package`. The names of the files that
     /// could not be put in it.
     @discardableResult
-    func exportTheme(id: UUID, to package: URL) throws -> [String] {
+    func exportTheme(id: UUID, to package: URL) async throws -> [String] {
         guard let theme = themes.first(where: { $0.id == id }) else { throw ThemeIOError.themeNotFound }
-        var missing: [String] = []
-        try ThemePackage.write(to: package) { shelf in
-            var archive = ThemeArchive()
-            archive.themeID = theme.id.uuidString
-            archive.name = theme.name
-            archive.format = theme.formatRaw
-            var payload = theme.payload, assets: [ThemeAssetRef] = [], used: Set<String> = []
-            payload.eachFile { slot, type, name, bookmark in
-                guard let stored = bookmark else { return }
-                // It means nothing on another computer, and tells where on this
-                // one the file is.
-                bookmark = nil
-                let file = Self.withScopedBookmark(stored) { url in try? ThemePackage.add(url, as: name, to: shelf, used: &used) }
-                if let file = file ?? nil {
-                    assets.append(ThemeAssetRef(slot: slot, file: file, mediaType: type))
-                } else {
-                    missing.append(name.isEmpty ? type : name)
-                }
-            }
-            archive.payload = payload
-            archive.assets = assets
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            return try encoder.encode(archive)
+        var payload = theme.payload, files: [(slot: String, type: String, name: String, bookmark: Data)] = []
+        payload.eachFile { slot, type, name, bookmark in
+            guard let stored = bookmark else { return }
+            files.append((slot, type, name, stored))
+            // It means nothing on another computer, and tells where on this one
+            // the file is.
+            bookmark = nil
         }
-        return missing
+        let (draft, names) = try await ThemePackage.draft(of: package, with: files.map { ($0.name, $0.bookmark) })
+        var archive = ThemeArchive()
+        archive.themeID = theme.id.uuidString
+        archive.name = theme.name
+        archive.format = theme.formatRaw
+        archive.payload = payload
+        archive.assets = zip(files, names).compactMap { file, name in name.map { ThemeAssetRef(slot: file.slot, file: $0, mediaType: file.type) } }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try await draft.finish(with: encoder.encode(archive))
+        return zip(files, names).filter { $1 == nil }.map { file, _ in file.name.isEmpty ? file.type : file.name }
     }
 
     /// Adds the theme of a package to the gallery, its files copied into the
@@ -323,12 +343,12 @@ extension PresentationManager {
     /// and looks different. What was done is in `lastThemeImportOutcome`, and
     /// what was missing in `lastThemeImportSkippedAssets`.
     @discardableResult
-    func importTheme(from package: URL, run: ImportRun? = nil, policy: DuplicatePolicy = .replace) throws -> Theme {
+    func importTheme(from package: URL, run: ImportRun? = nil, policy: DuplicatePolicy = .replace) async throws -> Theme {
         lastThemeImportSkippedAssets = []
         lastThemeImportOutcome = .imported
         let isOpen = package.startAccessingSecurityScopedResource()
         defer { if isOpen { package.stopAccessingSecurityScopedResource() } }
-        let archive = try JSONDecoder().decode(ThemeArchive.self, from: ThemePackage.contents(of: package))
+        let archive = try JSONDecoder().decode(ThemeArchive.self, from: await ThemePackage.contents(of: package))
 
         let incoming = ThemeIdentity(id: archive.themeID, name: archive.name, payloadDigest: Self.digest(of: archive.payload))
         let known = themes.map { Self.identity(of: $0, run: run) }
@@ -347,31 +367,33 @@ extension PresentationManager {
             lastThemeImportOutcome = .skipped
             return themes[same]
         }
-        let replaced = policy == .keepBoth ? nil : same
+        let isReplaced = same != nil && policy != .keepBoth
         // The id it has wherever it goes, unless this is a second one of it.
-        let id = same != nil && replaced == nil ? UUID() : UUID(uuidString: archive.themeID) ?? UUID()
+        let id = same != nil && !isReplaced ? UUID() : UUID(uuidString: archive.themeID) ?? UUID()
 
-        var payload = archive.payload
+        var payload = archive.payload, skipped: [String] = []
         payload.eachFile { _, type, name, bookmark in
             // The first version left one only where it could not put the file in.
-            if bookmark != nil { lastThemeImportSkippedAssets.append(name.isEmpty ? type : name) }
+            if bookmark != nil { skipped.append(name.isEmpty ? type : name) }
             bookmark = nil
         }
         // Every import has a folder of its own: another theme, or the look that
         // is on, may have the picture the last one brought under the same name.
         let folder = themeMediaFolder(of: id).appendingPathComponent(UUID().uuidString, isDirectory: true)
-        for asset in archive.assets {
-            if let file = ThemePackage.copyMedia(asset.file, of: package, into: folder), let bookmark = Self.makeBookmark(for: file) {
-                payload.take(bookmark, for: asset)
-            } else {
-                lastThemeImportSkippedAssets.append(asset.file)
-            }
+        mediaBeingCopied = folder
+        defer { mediaBeingCopied = nil }
+        let copies = await ThemePackage.copyMedia(archive.assets.map(\.file), of: package, into: folder)
+        for (asset, bookmark) in zip(archive.assets, copies) {
+            if let bookmark { payload.take(bookmark, for: asset) } else { skipped.append(asset.file) }
         }
+        lastThemeImportSkippedAssets = skipped
 
         var theme = Theme(id: id, name: archive.name, formatRaw: archive.format, payload: payload)
-        if let replaced {
+        // Looked for again: the gallery may have changed while the files were
+        // copied.
+        if isReplaced, let place = themes.firstIndex(where: { $0.id == id }) {
             run?.themeDigests[id] = nil
-            themes[replaced] = theme
+            themes[place] = theme
             lastThemeImportOutcome = .replaced
             removeUnusedMedia(ofTheme: id)
         } else {
@@ -416,7 +438,9 @@ extension PresentationManager {
         guard let parts = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
         let looks = themes.map(\.payload) + [currentLook] + (undoSteps + redoSteps).map(\.payload) + [frozenLook, themePreview].compactMap { $0?.payload }
         func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
-        let used = Set(looks.flatMap(\.bookmarks)).compactMap { Self.withScopedBookmark($0, path) }
+        // Deleted while a package of it was copied, the theme came back without
+        // the files copied until then.
+        let used = Set(looks.flatMap(\.bookmarks)).compactMap { Self.withScopedBookmark($0, path) } + [mediaBeingCopied].compactMap { $0 }.map(path)
         let unused = parts.filter { part in
             let part = path(part)
             return !used.contains { $0 == part || $0.hasPrefix(part + "/") }

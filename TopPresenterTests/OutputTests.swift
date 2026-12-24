@@ -771,6 +771,49 @@ struct ThemeWearingTests {
     }
 }
 
+// MARK: - A box with a file of its own
+
+@MainActor
+@Suite("Output — a logo beside the text")
+struct OwnFileBoxTests {
+    /// It has nothing to show until its file is read, and the task that reads it
+    /// did not run on a view with nothing in it: no logo was ever on the output.
+    @Test func itsFileIsReadInFrontOfPeople() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "logo-\(UUID().uuidString).png")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let pixels = try #require(NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 8, pixelsHigh: 8, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                                   isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0))
+        for x in 0..<8 { for y in 0..<8 { pixels.setColor(NSColor(deviceRed: 1, green: 0, blue: 0, alpha: 1), atX: x, y: y) } }
+        try #require(pixels.representation(using: .png, properties: [:])).write(to: file)
+
+        var box = PresentationManager.MediaBox()
+        box.frame = PresentationManager.TextBoxFrame(x: 0, y: 0, width: 1, height: 1)
+        box.fileName = file.lastPathComponent
+        box.bookmarkData = PresentationManager.makeBookmark(for: file)
+        box.contentModeRaw = "fill"
+        let size = CGSize(width: 64, height: 64)
+        let view = NSHostingView(rootView: MediaBoxContent(box: box, slide: nil, canvas: BoxCanvas(size: size, screen: size), surface: .output, framing: .init())
+            .frame(width: size.width, height: size.height))
+        let window = NSWindow(contentRect: NSRect(x: -4000, y: -4000, width: size.width, height: size.height), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderBack(nil)
+        defer { window.close() }
+        func middle() -> NSColor? {
+            guard let picture = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return nil }
+            view.cacheDisplay(in: view.bounds, to: picture)
+            return picture.colorAt(x: picture.pixelsWide / 2, y: picture.pixelsHigh / 2)
+        }
+        var color: NSColor?
+        for _ in 0..<150 {
+            try await Task.sleep(for: .milliseconds(20))
+            color = middle()
+            if (color?.alphaComponent ?? 0) > 0.9 { break }
+        }
+        #expect((color?.alphaComponent ?? 0) > 0.9 && (color?.redComponent ?? 0) > 0.8, "\(String(describing: color))")
+    }
+}
+
 // MARK: - Packages from somebody else
 
 @MainActor
@@ -803,13 +846,13 @@ struct ThemePackageSafetyTests {
     /// The name of the file was put behind the folder as it was, and what lay
     /// there was deleted before the copy.
     @Test(arguments: ["../../default.store", "../default.store", "/etc/hosts", "..", ".", "", "a/b.png"])
-    func aNameThatLeadsElsewhereIsNotFollowed(name: String) throws {
+    func aNameThatLeadsElsewhereIsNotFollowed(name: String) async throws {
         let place = try Place()
         defer { try? FileManager.default.removeItem(at: place.root) }
         // Even with a file at the end of that way.
         try Data("rău".utf8).write(to: place.package.appending(path: "default.store"))
         try place.write(file: name)
-        let pm = place.manager(), theme = try pm.importTheme(from: place.package)
+        let pm = place.manager(), theme = try await pm.importTheme(from: place.package)
         #expect(try String(contentsOf: place.library, encoding: .utf8) == "biblioteca")
         #expect(theme.payload.background.imageBookmark == nil)
         #expect(pm.lastThemeImportSkippedAssets == [name])
@@ -818,28 +861,31 @@ struct ThemePackageSafetyTests {
 
     /// A link in the package would have copied a file of this computer into the
     /// theme, and with the next export out of it.
-    @Test func aLinkIsNotAFile() throws {
+    @Test func aLinkIsNotAFile() async throws {
         let place = try Place()
         defer { try? FileManager.default.removeItem(at: place.root) }
         try FileManager.default.createSymbolicLink(at: place.package.appending(path: "media/fundal.png"), withDestinationURL: place.library)
         try place.write(file: "fundal.png")
         let pm = place.manager()
-        try pm.importTheme(from: place.package)
+        try await pm.importTheme(from: place.package)
         #expect(pm.lastThemeImportSkippedAssets == ["fundal.png"])
         #expect(!FileManager.default.fileExists(atPath: place.media.path))
     }
 
     /// The package that was there is replaced once the new one is whole.
-    @Test func anExportThatFailsLeavesTheOldPackage() throws {
+    @Test func anExportThatFailsLeavesTheOldPackage() async throws {
         let place = try Place()
         defer { try? FileManager.default.removeItem(at: place.root) }
         try place.write(file: "x.png")
-        struct Stop: Error {}
-        #expect(throws: Stop.self) { try ThemePackage.write(to: place.package) { _ in throw Stop() } }
-        #expect(FileManager.default.fileExists(atPath: place.package.appending(path: "theme.json").path))
+        let before = try Data(contentsOf: place.package.appending(path: "theme.json"))
+        // Begun, and not finished.
+        let file = try #require(PresentationManager.makeBookmark(for: place.library))
+        #expect(try await ThemePackage.draft(of: place.package, with: [("a.png", file), ("b.png", Data())]).names == ["a.png", nil])
+        #expect(try Data(contentsOf: place.package.appending(path: "theme.json")) == before)
+        #expect(!FileManager.default.fileExists(atPath: place.package.appending(path: "media/a.png").path))
     }
 
-    @Test func filesOfTheSameNameGoSideBySide() throws {
+    @Test func filesOfTheSameNameGoSideBySide() async throws {
         let place = try Place()
         defer { try? FileManager.default.removeItem(at: place.root) }
         let pm = place.manager()
@@ -850,10 +896,10 @@ struct ThemePackageSafetyTests {
             _ = try #require(pm.addMediaBox(url: file, in: "bible"))
         }
         let theme = pm.saveCurrentAsTheme(named: "Două"), out = place.root.appending(path: "Out.tptheme")
-        #expect(try pm.exportTheme(id: theme.id, to: out).isEmpty)
+        #expect(try await pm.exportTheme(id: theme.id, to: out).isEmpty)
         let target = PresentationManager(defaults: makeTestDefaults(), displays: TestDisplays("laptop").source,
                                          themeMediaRoot: place.root.appending(path: "Alt"), windows: { [] })
-        let boxes = try #require(try target.importTheme(from: out).payload.profiles["bible"]).mediaBoxes
+        let boxes = try #require(try await target.importTheme(from: out).payload.profiles["bible"]).mediaBoxes
         #expect(boxes.map(\.fileName) == ["Logo.png", "logo.png"])
         let contents = boxes.compactMap { box in box.bookmarkData.flatMap { PresentationManager.withScopedBookmark($0) { try? String(contentsOf: $0, encoding: .utf8) } ?? nil } }
         #expect(contents == ["unu", "doi"])

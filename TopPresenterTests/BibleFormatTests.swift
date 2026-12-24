@@ -445,6 +445,28 @@ struct SQLiteBibleTests {
         #expect(result.hasWordsOfChrist)
     }
 
+    /// Written with a journal, a module asks for a file beside it also to be
+    /// read, and none may be made there.
+    @Test func aModuleWithAJournalIsReadWhereNothingCanBeWritten() async throws {
+        let folder = FileManager.default.temporaryDirectory.appending(path: "wal \(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let url = folder.appending(path: "Probă #1.bbl.mybible")
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+            try? FileManager.default.removeItem(at: folder)
+        }
+        try SQLiteDatabase(url: url, readOnly: false).execute("""
+            pragma journal_mode = wal;
+            create table Bible (Book int, Chapter int, Verse int, Scripture text);
+            insert into Bible values (43, 3, 16, 'Fiindcă atât de mult');
+            """)
+        for ending in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: url.path + ending) }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        #expect(throws: SQLiteDatabase.Failure.self) { try SQLiteDatabase(url: url, readOnly: true).execute("select count(*) from Bible") }
+        let result = try await MySwordBibleImporter().parse(fileURL: url)
+        #expect(result.books.first?.chapters.first?.verses.first?.text == "Fiindcă atât de mult")
+    }
+
     @Test func myBibleFileCountsItsBooksInTens() async throws {
         let url = try database("""
             create table info (name text, value text);

@@ -369,6 +369,58 @@ struct SongSlidePartTests {
         let verses = ["v1: a / b", "v2: d / e", "v3: f / g", "v4: h / i"], sung = ["v1", "c", "v2", "c", "v3", "c", "v4", "c"]
         let chorus = try slides(verses[0], verses[1], verses[2], verses[3], "c: r / s", order: sung, in: container)[3]
         #expect(try slides(verses[0], verses[1], verses[2], verses[3], in: container).place(of: chorus) == 2)
+        // The ending, after the last chorus: what came after the first one is
+        // the second verse, which was sung.
+        let ending = try slides("v1: a / b", "c: r / s", "v2: d / e", "e: x / y", order: ["v1", "c", "v2", "c", "e"], in: container)[4]
+        #expect(try slides("v1: a / b", "c: r / s", "v2: d / e", order: ["v1", "c", "v2", "c"], in: container).place(of: ending) == 3)
+        // An earlier play of the chorus taken out in the same edit: what
+        // followed the bridge, and not the last chorus.
+        let four = ["v1: a1 / a2 / a3 / a4", "c: r1 / r2 / r3 / r4", "v2: b1 / b2 / b3 / b4", "b: x1 / x2 / x3 / x4", "v3: d1 / d2 / d3 / d4"]
+        let bridge = try slides(four[0], four[1], four[2], four[3], four[4], order: ["v1", "c", "v2", "c", "b", "v3", "c"], in: container)[4]
+        #expect(try slides(four[0], four[1], four[2], four[4], order: ["v1", "v2", "c", "v3", "c"], in: container).place(of: bridge) == 3)
+        // And with the part before it gone as well.
+        #expect(try slides(four[0], four[2], four[4], order: ["v1", "v2", "v3"], in: container).place(of: bridge) == 2)
+    }
+
+    /// An interlude of chords is not shown, and is what stands before the live
+    /// part: with that one deleted the output went back to a chorus that has a
+    /// line of it.
+    @Test func afterAHiddenPartTheNextOneIsFound() throws {
+        let container = try memoryContainer(), bars = [SongLine(text: "- | -", chords: [SongChord(sym: "G", pos: 0)])]
+        func slides(_ keys: String...) throws -> [SongSlide] {
+            let words = ["v1": "a / b", "c": "Aleluia / r", "b": "Aleluia / x", "v2": "d / e"]
+            let version = try song(keys.map { key in
+                (key: key, type: "verse", lines: words[key].map { $0.components(separatedBy: " / ").map { SongLine(text: $0) } } ?? bars)
+            }, in: container.mainContext)
+            return buildSongSlides(version: version, maxLines: 6, bilingual: false, language: nil)
+        }
+        let live = try slides("v1", "c", "i", "b", "v2")[2]
+        #expect(live.sectionKey == "b")
+        let new = try slides("v1", "c", "i", "v2")
+        #expect(new.place(of: live).map { new[$0].sectionKey } == "v2")
+    }
+
+    /// Words in the second language alone.
+    @Test func aPartWithItsTranslationOnlyIsShown() throws {
+        let container = try memoryContainer()
+        let version = try song([("v1", "verse", [SongLine(text: "Sfânt", translations: ["en": "Holy"])]), ("b", "bridge", [SongLine(text: "", translations: ["en": "Holy, holy"])])],
+                               in: container.mainContext)
+        #expect(buildSongSlides(version: version, maxLines: 6, bilingual: true, language: "en").count == 2)
+        #expect(buildSongSlides(version: version, maxLines: 6, bilingual: false, language: nil).count == 1)
+    }
+
+    /// Another file of the song goes on after its first chorus. That chorus was
+    /// the last thing there was, and so is the last one now.
+    @Test func aSongThatGotLongerStaysWhereItWas() throws {
+        let container = try memoryContainer()
+        var last = try slides("v1: a / b", "c: r / s", in: container)[1]
+        last.place.forgetPart()
+        #expect(try slides("v1: a / b", "c: r / s", "v2: d / e", order: ["v1", "c", "v2", "c"], in: container).place(of: last) == 1)
+        // With a line of it corrected: the one with the same verse after it,
+        // though the other is as near.
+        var first = try slides("v1: a / b", "c: r / s", "v2: d / e", order: ["v1", "c", "v2", "c"], in: container)[1]
+        first.place.forgetPart()
+        #expect(try slides("v0: m / n", "c: r / S!!", "v1: a / b", "v2: d / e", order: ["c", "v0", "v1", "c", "v2"], in: container).place(of: first) == 3)
     }
 
     /// Songs from before there were arrangements have their verses only, and the
@@ -394,6 +446,11 @@ struct SongSlidePartTests {
         }
         #expect(text(false) == ["unu\ndoi\n"])
         #expect(text(true) == ["unu\n\ndoi\n"])
+        // Nor is one with bars and dashes between them.
+        let bars = try song([("i", "intro", [SongLine(text: "| - | -", chords: chord)]), ("v1", "verse", [SongLine(text: "unu"), SongLine(text: " - ", chords: chord)])],
+                            in: container.mainContext)
+        #expect(buildSongSlides(version: bars, maxLines: 6, bilingual: false, language: nil).map(\.text) == ["unu"])
+        #expect(buildSongSlides(version: bars, maxLines: 6, bilingual: false, language: nil, withChords: true).count == 2)
     }
 
     /// Both slides of a verse hold the line that is corrected in the first.

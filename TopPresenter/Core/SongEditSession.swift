@@ -178,6 +178,7 @@ final class SongEditSession {
     /// The song as the library has it from now on; nil when it could not be
     /// stored, and `failure` says why.
     func save(in main: ModelContext) -> Song? {
+        song.useTodaysLetters()
         SongFacts.copyOriginal(to: song, in: context)
         song.rebuildFlattenedCache(in: context)
         let date = song.modifiedDate, log = song.editLog

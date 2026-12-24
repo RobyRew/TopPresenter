@@ -66,6 +66,9 @@ actor LibraryMaintenanceActor {
         var deleted = 0
         var failures: [String] = []
         var wasCancelled = false
+        /// Those that went before a collection was stopped or refused: "0
+        /// deleted" was said with 25 000 songs gone.
+        var songsOfUnfinished = 0
     }
 
     /// Delete Bible modules by id, saving after each one.
@@ -108,10 +111,35 @@ actor LibraryMaintenanceActor {
         return outcome
     }
 
-    /// Delete every song collection (and its songs) the same way.
+    /// The songs of a collection, or all of them. False when Stop came first.
+    /// `deleted` is right also when it throws.
+    private func deleteSongs(
+        of collection: UUID?,
+        deleted: inout Int,
+        onFraction: @escaping @MainActor @Sendable (Double) -> Void,
+        isCancelled: @escaping @MainActor @Sendable () -> Bool
+    ) async throws -> Bool {
+        var done = 0
+        defer { deleted = done }
+        let isDone = try await StoredSongLibrary.delete(songsOf: collection, in: modelContainer) { count, all in
+            done = count
+            await onFraction(Double(count) / Double(max(all, 1)))
+            return await !isCancelled()
+        }
+        if let isDone { return isDone }
+        // A library in memory.
+        let context = makeContext()
+        for song in try context.fetch(FetchDescriptor<Song>()) where collection == nil || song.collection?.id == collection { context.delete(song) }
+        try context.save()
+        return true
+    }
+
+    /// Song collections with their songs: those first, then the empty
+    /// collection. Stopped in between, it stays with the songs it still has.
     func deleteSongCollections(
         ids: [UUID],
         onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
+        onFraction: @escaping @MainActor @Sendable (Double) -> Void = { _ in },
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async -> DeleteOutcome {
         let modelContext = makeContext()
@@ -124,12 +152,19 @@ actor LibraryMaintenanceActor {
             let descriptor = FetchDescriptor<SongCollection>(predicate: #Predicate { $0.id == id })
             guard let name = try? modelContext.fetch(descriptor).first?.name else { continue }
             await onProgress(name, index)
+            var songs = 0
             do {
+                guard try await deleteSongs(of: id, deleted: &songs, onFraction: onFraction, isCancelled: isCancelled) else {
+                    outcome.wasCancelled = true
+                    outcome.songsOfUnfinished += songs
+                    break
+                }
                 try modelContext.delete(model: SongCollection.self, where: #Predicate { $0.id == id })
                 try modelContext.save()
                 outcome.deleted += 1
             } catch {
                 outcome.failures.append("\(name) — \(error.localizedDescription)")
+                outcome.songsOfUnfinished += songs
             }
         }
         modelContext.rollback()
@@ -177,39 +212,33 @@ actor LibraryMaintenanceActor {
         try? SwiftDataModelBridge.trimHistory(of: modelContainer, before: .now.addingTimeInterval(-3600))
     }
 
-    /// Wipe the whole song library — collections, orphan songs, songbooks.
-    ///
-    /// The old version of this did it on the MAIN context: three fetch-all
-    /// loops calling `delete(_:)` object by object, then one save. A library of
-    /// any size makes that the same beach ball the Bibles had, which is exactly
-    /// what "I can't imagine for songs how it would be" was pointing at.
-    ///
-    /// Three batch deletes in dependency order instead. Collections cascade
-    /// their songs; whatever is left is genuinely orphaned and swept after;
-    /// songbooks go last because `Song.songbook` nullifies rather than
-    /// cascades, and nullifying into rows that are already gone is wasted work.
+    /// Wipe the whole song library: the songs, then the collections and the
+    /// songbooks, which are empty by then. It stops at the first of the three
+    /// that is refused: with the collections still there, taking the songbooks
+    /// left every song without the book it is in.
     func deleteAllSongs(
-        onProgress: @escaping @MainActor @Sendable (String, Int) -> Void
+        onProgress: @escaping @MainActor @Sendable (String, Int) -> Void,
+        onFraction: @escaping @MainActor @Sendable (Double) -> Void = { _ in }
     ) async -> DeleteOutcome {
         let modelContext = makeContext()
-        var outcome = DeleteOutcome()
-        let steps: [(String, () throws -> Void)] = [
-            (String(localized: "Collections", comment: "Delete progress"),
-             { try modelContext.delete(model: SongCollection.self) }),
-            (String(localized: "Songs", comment: "Delete progress"),
-             { try modelContext.delete(model: Song.self) }),
-            (String(localized: "Songbooks", comment: "Delete progress"),
-             { try modelContext.delete(model: Songbook.self) }),
-        ]
-        for (index, step) in steps.enumerated() {
-            await onProgress(step.0, index)
-            do {
-                try step.1()
-                try modelContext.save()
-                outcome.deleted += 1
-            } catch {
-                outcome.failures.append("\(step.0) — \(error.localizedDescription)")
-            }
+        var outcome = DeleteOutcome(), step = String(localized: "Songs", comment: "Delete progress")
+        do {
+            await onProgress(step, 0)
+            var songs = 0
+            _ = try await deleteSongs(of: nil, deleted: &songs, onFraction: onFraction, isCancelled: { false })
+            outcome.deleted += 1
+            step = String(localized: "Collections", comment: "Delete progress")
+            await onProgress(step, 1)
+            try modelContext.delete(model: SongCollection.self)
+            try modelContext.save()
+            outcome.deleted += 1
+            step = String(localized: "Songbooks", comment: "Delete progress")
+            await onProgress(step, 2)
+            try modelContext.delete(model: Songbook.self)
+            try modelContext.save()
+            outcome.deleted += 1
+        } catch {
+            outcome.failures.append("\(step) — \(error.localizedDescription)")
         }
         return outcome
     }
@@ -306,9 +335,10 @@ actor LibraryMaintenanceActor {
 
     static var noCollection: String { String(localized: "Fără colecție", comment: "Folder for songs in no collection") }
 
-    /// A collection name as a folder name: no path separators or colons.
+    /// A collection name as a folder name: no path separators or colons, and
+    /// no dot in front, which hides the folder.
     static func safeFileName(_ name: String) -> String {
-        let cleaned = name.map { "/:\\".contains($0) ? "-" : $0 }
+        let cleaned = name.map { "/:\\".contains($0) ? "-" : $0 }.drop { $0 == "." || $0.isWhitespace }
         let result = String(cleaned).trimmingCharacters(in: .whitespacesAndNewlines)
         return result.isEmpty ? "Songs" : result
     }

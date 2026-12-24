@@ -105,6 +105,7 @@ extension ImportService {
         if result.languageName.isEmpty || (!declared.isEmpty && declared != result.language) {
             result.languageName = BibleLanguageNames.name(for: result.language)
         }
+        result.useTodaysLetters()
 
         let library = (try? modelContext.fetch(FetchDescriptor<BibleModule>())) ?? []
         let verdict = compare(result, with: library, in: modelContext.container)

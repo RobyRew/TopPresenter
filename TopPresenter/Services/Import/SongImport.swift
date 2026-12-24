@@ -55,6 +55,8 @@ nonisolated struct SongImport {
     }
 
     let collection: String
+    /// Songs whose file says which collection they are from go into that one.
+    var keepsCollections = false
     let policy: SongDuplicateResolution
     let library: any SongLibrary
 
@@ -66,52 +68,79 @@ nonisolated struct SongImport {
         var failure: String?
     }
 
-    func run(_ sources: [Source], isCancelled: @Sendable () -> Bool,
-             progress: (@Sendable (Double, String) -> Void)?) async -> SongImportReport {
-        var report = SongImportReport(files: Self.names(of: sources.map(\.url)).map { .init(name: $0) })
+    /// What a run has read and not written yet, and what it has written.
+    private struct Desk {
+        var report: SongImportReport
         var written: Written = [:]
         var waiting: [(file: Int, record: SongRecord)] = []
+        /// Under "Replace": what is like a song here and not the same words.
+        /// Written after all the others, and those most alike first. With the
+        /// files taken in turn, a short arrangement took the place of the long
+        /// one, whose own file was further on and was added as another.
+        var later: [(file: Int, record: SongRecord, fit: Double)] = []
+    }
+
+    func run(_ sources: [Source], isCancelled: @Sendable () -> Bool,
+             progress: (@Sendable (Double, String) -> Void)?) async -> SongImportReport {
+        var desk = Desk(report: SongImportReport(files: Self.names(of: sources.map(\.url)).map { .init(name: $0) }))
         let width = max(2, ProcessInfo.processInfo.activeProcessorCount - 2)
         let window = width * 16
         var lastPermille = -1
 
         for start in stride(from: 0, to: sources.count, by: window) {
-            if isCancelled() { report.wasCancelled = true; break }
+            if isCancelled() { desk.report.wasCancelled = true; break }
             let range = start..<min(start + window, sources.count)
             let permille = start * 1000 / sources.count
             if permille != lastPermille {
                 lastPermille = permille
-                let name = report.files[start].name
+                let name = desk.report.files[start].name
                 progress?(Double(start) / Double(sources.count),
                           String(localized: "Se importă \(name)…", comment: "Import progress"))
             }
-            for parsed in await Self.parse(sources, range, width: width) {
-                report.files[parsed.file].reached = true
-                report.files[parsed.file].failure = parsed.failure
-                waiting += parsed.records.map { (parsed.file, $0) }
+            for parsed in await Self.parse(sources, range, width: width, keepsCollections: keepsCollections) {
+                desk.report.files[parsed.file].reached = true
+                desk.report.files[parsed.file].failure = parsed.failure
+                desk.waiting += parsed.records.map { (parsed.file, $0) }
             }
-            while waiting.count >= Self.batchSize || (range.upperBound == sources.count && !waiting.isEmpty) {
-                if isCancelled() { report.wasCancelled = true; break }
-                let batch = Array(waiting.prefix(Self.batchSize))
-                waiting.removeFirst(batch.count)
-                do {
-                    try await write(batch, written: &written, report: &report)
-                } catch {
-                    // Nothing of this batch is in the library. The files after
-                    // it were not reached: what stopped this save (a full disk)
-                    // stops the next one too.
-                    let reason = String(localized: "Could not be saved: \(error.localizedDescription)", comment: "Import error")
-                    for file in Set(batch.map(\.file)) { report.files[file].failure = reason }
-                    for file in Set(waiting.map(\.file)).subtracting(batch.map(\.file)) { report.files[file].reached = false }
-                    return report
-                }
+            while desk.waiting.count >= Self.batchSize || (range.upperBound == sources.count && !desk.waiting.isEmpty) {
+                if isCancelled() { desk.report.wasCancelled = true; break }
+                let batch = Array(desk.waiting.prefix(Self.batchSize))
+                desk.waiting.removeFirst(batch.count)
+                guard await save(batch, isLast: false, &desk) else { return desk.report }
             }
-            if report.wasCancelled { break }
+            if desk.report.wasCancelled { break }
         }
-        // Read but not written when Stop came.
-        for file in Set(waiting.map(\.file)) where report.files[file].songs.isEmpty { report.files[file].reached = false }
+        desk.later = desk.later.enumerated().sorted { ($1.element.fit, $0.offset) < ($0.element.fit, $1.offset) }.map(\.element)
+        while !desk.later.isEmpty, !desk.report.wasCancelled {
+            if isCancelled() { desk.report.wasCancelled = true; break }
+            let batch = desk.later.prefix(Self.batchSize).map { (file: $0.file, record: $0.record) }
+            desk.later.removeFirst(batch.count)
+            guard await save(batch, isLast: true, &desk) else { return desk.report }
+        }
+        // Read, and not all of it written when Stop came: such a file had its
+        // check mark, and nothing said that five of its songs are missing.
+        for file in Set(desk.waiting.map(\.file) + desk.later.map(\.file)) {
+            desk.report.files[file].reached = false
+        }
         progress?(1, String(localized: "Gata!", comment: "Import progress"))
-        return report
+        return desk.report
+    }
+
+    /// False when it could not be saved: nothing of the batch is in the library
+    /// then. The files after it were not reached: what stopped this save (a full
+    /// disk) stops the next one too.
+    private func save(_ batch: [(file: Int, record: SongRecord)], isLast: Bool, _ desk: inout Desk) async -> Bool {
+        do {
+            desk.later += try await write(batch, isLast: isLast, written: &desk.written, report: &desk.report)
+            return true
+        } catch {
+            let reason = String(localized: "Could not be saved: \(error.localizedDescription)", comment: "Import error")
+            for file in Set(batch.map(\.file)) { desk.report.files[file].failure = reason }
+            for file in Set(desk.waiting.map(\.file) + desk.later.map(\.file)).subtracting(batch.map(\.file)) {
+                desk.report.files[file].reached = false
+            }
+            return false
+        }
     }
 
     /// Their names, with as many of the folders before them as tells two files
@@ -129,14 +158,14 @@ nonisolated struct SongImport {
 
     // MARK: Parsing
 
-    private static func parse(_ sources: [Source], _ range: Range<Int>, width: Int) async -> [Parsed] {
+    private static func parse(_ sources: [Source], _ range: Range<Int>, width: Int, keepsCollections: Bool) async -> [Parsed] {
         await withTaskGroup(of: Parsed.self) { group in
             var next = range.lowerBound
             func start() {
                 guard next < range.upperBound else { return }
                 let index = next, source = sources[index]
                 next += 1
-                group.addTask { await parse(source, index: index) }
+                group.addTask { await parse(source, index: index, keepsCollections: keepsCollections) }
             }
             for _ in 0..<width { start() }
             var out: [Parsed] = []
@@ -148,7 +177,7 @@ nonisolated struct SongImport {
         }
     }
 
-    private static func parse(_ source: Source, index: Int) async -> Parsed {
+    private static func parse(_ source: Source, index: Int, keepsCollections: Bool) async -> Parsed {
         guard let format = ImportService.detectSongFormat(fileURL: source.url),
               let importer = ImportService.makeSongImporter(for: format) else {
             return Parsed(file: index, failure: String(
@@ -160,11 +189,14 @@ nonisolated struct SongImport {
             let records = try await importer.parseAll(fileURL: source.url).map { result in
                 var record = SongRecord(result)
                 if record.sourceFile.isEmpty { record.sourceFile = source.url.lastPathComponent }
-                if let folder = source.folder, !folder.isEmpty {
+                // The folder of a song that says its collection is that one's
+                // name: read back in, an export had it as theme and tag.
+                if let folder = source.folder, !folder.isEmpty, record.collection == nil {
                     if !record.themes.contains(folder) { record.themes.append(folder) }
                     let tags = record.tags.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                     if !tags.contains(folder) { record.tags = (tags.filter { !$0.isEmpty } + [folder]).joined(separator: ", ") }
                 }
+                if !keepsCollections || record.collection?.isEmpty == true { record.collection = nil }
                 return record
             }
             return records.isEmpty
@@ -184,8 +216,9 @@ nonisolated struct SongImport {
     /// arrangement, was added beside the one it corrects.
     private typealias Written = [UUID: [Int: KnownSong.Version]]
 
-    private func write(_ batch: [(file: Int, record: SongRecord)], written: inout Written,
-                       report: inout SongImportReport) async throws {
+    /// Gives back what is to be written later (`run`).
+    private func write(_ batch: [(file: Int, record: SongRecord)], isLast: Bool, written: inout Written,
+                       report: inout SongImportReport) async throws -> [(file: Int, record: SongRecord, fit: Double)] {
         var pool = Pool()
         for song in try library.songs(await library.lookalikes(of: batch.map(\.record))) { pool.put(song) }
 
@@ -196,8 +229,11 @@ nonisolated struct SongImport {
             String(localized: "the same song, which is open in the editor", comment: "Duplicate match reason"))
         var changes: [SongChange] = []
         var outcomes: [(file: Int, title: String, outcome: SongImportReport.Outcome)] = []
-        for (file, record) in inOrder(batch, pool) {
-            let match = SongMatch.find(record, among: pool.candidates(for: record, in: collection)), incoming = record.versions.map(KnownSong.Version.init)
+        let (now, later) = policy == .replace && !isLast ? sorted(batch, pool) : (batch, [])
+        for (file, record) in now {
+            let collection = record.collection ?? collection
+            let match = SongMatch.find(record, among: pool.candidates(for: record, in: collection), target: policy == .replace ? collection : nil, written: written)
+            let incoming = record.versions.map(KnownSong.Version.init)
             let outcome: SongImportReport.Outcome
             func mark(_ place: Int, of song: UUID, before: KnownSong.Version) {
                 if policy == .replace, written[song]?[place] == nil { written[song, default: [:]][place] = before }
@@ -335,21 +371,28 @@ nonisolated struct SongImport {
             try result.get()
         }
         for (file, title, outcome) in outcomes { report.files[file].songs.append((title, outcome)) }
+        return later
     }
 
-    /// Under "Replace" the files that go best with what is here come first: a
-    /// short arrangement took the place of the long one, whose own file was
-    /// further on in the folder and was added as another.
-    private func inOrder(_ batch: [(file: Int, record: SongRecord)], _ pool: Pool) -> [(file: Int, record: SongRecord)] {
-        guard policy == .replace else { return batch }
+    /// The files with the words of a song here, the best first, then those of
+    /// new songs. And those that are only like one, for the end.
+    private func sorted(_ batch: [(file: Int, record: SongRecord)], _ pool: Pool)
+        -> (now: [(file: Int, record: SongRecord)], later: [(file: Int, record: SongRecord, fit: Double)]) {
         let fits = batch.map { _, record in
-            let words = record.versions.map(KnownSong.Version.init)
-            return pool.candidates(for: record, in: collection).flatMap { song in
-                let title = song.sharedTitle(with: record.title)
-                return song.versions.flatMap { here in words.map { $0.fit(over: here, title: title) } }
-            }.max() ?? 0
+            let words = record.versions.map(KnownSong.Version.init), target = record.collection ?? collection
+            func fit(_ songs: some Sequence<KnownSong>) -> Double {
+                songs.flatMap { song in
+                    let title = song.sharedTitle(with: record.title)
+                    return song.versions.flatMap { here in words.map { $0.fit(over: here, title: title) } }
+                }.max() ?? 0
+            }
+            // As `find` does: a song of the collection it goes to, if there is one.
+            let candidates = pool.candidates(for: record, in: target), own = fit(candidates.filter { $0.collection == target })
+            return own > 0 ? own : fit(candidates)
         }
-        return batch.indices.sorted { fits[$0] == fits[$1] ? $0 < $1 : fits[$0] > fits[$1] }.map { batch[$0] }
+        let order = batch.indices.sorted { fits[$0] == fits[$1] ? $0 < $1 : fits[$0] > fits[$1] }
+        func isLike(_ index: Int) -> Bool { fits[index] > 0 && fits[index] < 2 }
+        return (order.filter { !isLike($0) }.map { batch[$0] }, order.filter(isLike).map { (batch[$0].file, batch[$0].record, fits[$0]) })
     }
 
     private static func reason(_ song: KnownSong, _ kind: String) -> String {

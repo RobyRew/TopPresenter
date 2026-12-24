@@ -155,7 +155,7 @@ import SwiftData
     }
 
     /// A theme that says nothing about a presenter leaves it as it is.
-    @Test func aPresenterTheThemeDoesNotHaveKeepsItsLook() throws {
+    @Test func aPresenterTheThemeDoesNotHaveKeepsItsLook() async throws {
         let source = makeTestManager()
         var saved = source.saveCurrentAsTheme(named: "Partial")
         saved.payload.profiles["media"] = nil
@@ -165,11 +165,11 @@ import SwiftData
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-partial-\(UUID().uuidString).tptheme")
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
         target.setStaticText("mine", for: .reference, in: "media")
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         #expect(imported.payload.profiles.keys.sorted() == ["bible", "song"], "a theme of two presenters stays one")
         target.applyTheme(id: imported.id)
         #expect(target.staticText(for: .reference, in: "media") == "mine")
@@ -276,7 +276,7 @@ import SwiftData
         #expect(fromB.payload.fontSize == 18)
     }
 
-    @Test func itSurvivesExportAndImportLikeAnyTheme() throws {
+    @Test func itSurvivesExportAndImportLikeAnyTheme() async throws {
         let pm = makeTestManager()
         let (galaxie, standard) = sourceThemes(pm)
         let combined = try #require(pm.combineThemes(picks: ["bible": galaxie, "song": standard]))
@@ -284,10 +284,10 @@ import SwiftData
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-combined-\(UUID().uuidString).tptheme")
         defer { try? FileManager.default.removeItem(at: package) }
-        try pm.exportTheme(id: combined.id, to: package)
+        try await pm.exportTheme(id: combined.id, to: package)
 
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         #expect(imported.payload.profiles["bible"]?.staticTexts[TextBoxSection.reference.rawValue] == "galaxie-bible")
         #expect(imported.payload.profiles["song"]?.staticTexts[TextBoxSection.reference.rawValue] == "default-song")
     }
@@ -495,17 +495,17 @@ import SwiftData
         #expect(!pm.profile("bible").hasLiveMediaBox)
     }
 
-    @Test func theLiveBoxSurvivesAThemeRoundTrip() throws {
+    @Test func theLiveBoxSurvivesAThemeRoundTrip() async throws {
         let source = makeTestManager()
         _ = source.saveCurrentAsTheme(named: "WithLive")
         let saved = try #require(source.themes.first(where: { $0.name == "WithLive" }))
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-live-\(UUID().uuidString).tptheme")
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         let live = imported.payload.profiles["media"]?.mediaBoxes.first { $0.sourceRaw == "live" }
         #expect(live != nil, "the live casetă must survive export/import")
     }
@@ -672,7 +672,7 @@ import SwiftData
     }
 
     /// It is still a theme of that one presenter on the other computer.
-    @Test func theOthersStayOutOfItsPackage() throws {
+    @Test func theOthersStayOutOfItsPackage() async throws {
         let pm = makeTestManager()
         pm.setStaticText("mine", for: .reference, in: "bible")
         let theme = pm.saveCurrentAsTheme(named: "Bible only", onlyProfile: "bible")
@@ -680,11 +680,11 @@ import SwiftData
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-single-\(UUID().uuidString).tptheme")
         defer { try? FileManager.default.removeItem(at: package) }
-        try pm.exportTheme(id: theme.id, to: package)
+        try await pm.exportTheme(id: theme.id, to: package)
 
         let target = makeTestManager()
         target.setStaticText("theirs", for: .reference, in: "song")
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         #expect(Array(imported.payload.profiles.keys) == ["bible"])
         target.applyTheme(id: imported.id)
         #expect(target.staticText(for: .reference, in: "bible") == "mine")

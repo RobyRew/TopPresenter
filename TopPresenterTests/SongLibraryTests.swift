@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import SwiftData
 import Testing
 @testable import TopPresenter
@@ -190,7 +191,10 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
     /// Two arrangements with the same words, in G and in D: each has its own
     /// place, the third one of the library is neither.
     @Test func eachArrangementIsGivenOnce() {
-        func version(_ words: String, chords: Int) -> KnownSong.Version { .init(sections: [words], chords: chords) }
+        // Lines that say something: one word in common is no evidence.
+        func version(_ words: String, chords: Int) -> KnownSong.Version {
+            .init(sections: [words.split(separator: "\n").map { "\($0) rând de cântec" }.joined(separator: "\n")], chords: chords)
+        }
         let words = "unu\ndoi\ntrei", corrected = "unu\ndoi\npatru"
         let song = KnownSong(id: UUID(), title: "", ccli: "", collection: "",
                              versions: [version(words, chords: 0), version(words, chords: 4), version("alt\ntext", chords: 0)])
@@ -345,6 +349,251 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         let turn = SongLine(text: "", chords: [SongChord(sym: "Em", pos: 0)])
         #expect(SongLineEditing.puttingChords(of: [turn] + file + [turn], on: here).map(\.text) == ["", here[0].text, here[1].text, ""])
         #expect(SongLineEditing.puttingChords(of: [SongLine(text: "Si cerul si pamantul"), turn, SongLine(text: "iti canta")], on: here)[1] == turn)
+        // What stands between its chords is no text to project.
+        let bars = SongLine(text: "| - |", chords: [SongChord(sym: "Em", pos: 2)])
+        #expect(SongLineEditing.puttingChords(of: file + [bars], on: here).last == turn)
+        // An intro without words has the chords of the file, or stays.
+        #expect(SongLineEditing.puttingChords(of: [bars], on: [SongLine(text: "")]) == [turn])
+        #expect(SongLineEditing.puttingChords(of: [SongLine(text: "")], on: [SongLine(text: "-")]) == [SongLine(text: "-")])
+    }
+
+    /// One in G and one in D: a file with both, D corrected and first, wrote D
+    /// over G and G over D.
+    @Test func eachIsWrittenOverTheOneInItsKey() async throws {
+        let library = try DiskLibrary()
+        func both(_ arrangements: (name: String, key: String, chord: String)...) throws -> URL {
+            let versions = arrangements.map { one in
+                ["name": one.name, "language": "ro", "key": one.key, "sections": [chorded(one.chord, verse), chorus].enumerated().map { index, section in
+                    ["id": section.0, "type": "verse", "label": section.0, "order": index, "lines": section.1.map(DiskLibrary.line)] as [String: Any]
+                }] as [String: Any]
+            }
+            return try library.file("Cântec", [], more: ["versions": versions])
+        }
+        await library.add(try both(("Original", "G", "G"), ("În Re", "D", "D")))
+        let ids = try #require(try library.songs().first).sortedVersions.map(\.id)
+        await library.add(try both(("În Re", "D", "D7"), ("Original", "G", "G")), policy: .replace)
+        let rows = try #require(try library.songs().first).sortedVersions
+        #expect(rows.map(\.id) == ids && rows.map(\.key) == ["G", "D"])
+        #expect(rows.map { $0.sortedSections[0].lines[0].chords.map(\.sym) } == [["G"], ["D7"]])
+    }
+
+    /// Files are written 400 at a time, and the short one was in an earlier lot
+    /// than the one the song came from.
+    @Test func aFileWaitsForOneThatFitsBetter() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus, second]))
+        let id = try #require(try library.songs().first?.activeVersion?.id)
+        let others = try (0..<420).map { try library.file("Altul \($0)", [("v1", ["Rândul \($0) al unui cântec oarecare", "și încă unul după el, \($0)"])]) }
+        let short = try library.file("Cântec", [verse, chorus]), long = try library.file("Cântec", [verse, chorus, second], more: ["key": "G"])
+        let result = await library.add([short] + others + [long], policy: .replace)
+        #expect(result.failures.isEmpty && result.importedTitles.count == 420)
+        let song = try #require(try library.songs().first { $0.title == "Cântec" })
+        #expect(song.sortedVersions.map(\.sections.count) == [3, 2])
+        #expect(song.sortedVersions.first?.id == id && song.key == "G")
+    }
+
+    /// All of the short one is in it, but it is not the song that was corrected.
+    @Test func theSongItselfComesBeforeAShorterOneElsewhere() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus, second]), to: "A")
+        await library.add(try library.file("Cântec", [chorus]), to: "B", policy: .keepBoth)
+        #expect(try library.count(Song.self) == 2)
+        let corrected = ("v2", ["Al doilea rând, corectat acum", "pe drumul dintre dealuri"])
+        await library.add(try library.file("Cântec", [verse, chorus, corrected]), to: "A", policy: .replace)
+        let songs = try library.songs()
+        #expect(songs.first { $0.collection?.name == "A" }?.activeVersion?.sortedSections.last?.plainText.hasPrefix("Al doilea rând, corectat") == true)
+        #expect(songs.first { $0.collection?.name == "B" }?.activeVersion?.sections.count == 1)
+        #expect(songs.count == 2)
+    }
+
+    /// The words in G and in D, one arrangement each time it is asked.
+    private func inKey(_ keys: [(name: String, key: String)], of library: DiskLibrary, _ sections: [(String, [String])]? = nil) throws -> URL {
+        try library.file("Cântec", [], more: ["key": keys[0].key, "versions": keys.map { name, key in
+            ["name": name, "language": "ro", "key": key, "sections": (sections ?? [verse, chorus]).map { chorded(key, $0) }.enumerated().map { index, section in
+                ["id": section.0, "type": "verse", "label": section.0, "order": index, "lines": section.1.map(DiskLibrary.line)] as [String: Any]
+            }] as [String: Any]
+        }])
+    }
+
+    /// The library has the one in D. Given out in the order of the file, the
+    /// one in G took its place: D was added a second time and G was lost.
+    @Test(arguments: [SongDuplicateResolution.replace, .addAsVersion]) func theOtherKeyIsTheOneThatIsAdded(policy: SongDuplicateResolution) async throws {
+        let library = try DiskLibrary()
+        await library.add(try inKey([("Original", "D")], of: library))
+        let both = try inKey([("Original", "G"), ("În Re", "D")], of: library)
+        for _ in 0..<2 {
+            await library.add(both, policy: policy)
+            let rows = try #require(try library.songs().first).sortedVersions
+            #expect(rows.map { $0.sortedSections[0].lines[0].chords.map(\.sym) } == [["D"], ["G"]])
+        }
+        #expect(try library.count(Song.self) == 1)
+    }
+
+    /// Two songs of one collection with the same words, in G and in D: the file
+    /// of the first was written over whichever came first, the other skipped.
+    @Test func twoSongsWithTheSameWordsEachGetTheirOwnFile() async throws {
+        // Which of the two is asked first is by their ids: four times.
+        for _ in 0..<4 {
+            let library = try DiskLibrary()
+            await library.add(try inKey([("Original", "G")], of: library), to: "A")
+            await library.add(try inKey([("Original", "D")], of: library), to: "B", policy: .keepBoth)
+            let context = ModelContext(library.container)
+            let songs = try context.fetch(FetchDescriptor<Song>())
+            #expect(songs.count == 2)
+            let target = try #require(songs.first { $0.key == "G" }?.collection)
+            for song in songs { song.collection = target }
+            try context.save()
+            await library.add(try inKey([("Original", "G")], of: library), try inKey([("Original", "D")], of: library), to: "A", policy: .replace)
+            let after = try library.songs()
+            #expect(Set(after.map(\.key)) == ["G", "D"] && after.allSatisfy { $0.versions.count == 1 })
+            #expect(after.allSatisfy { $0.activeVersion?.sortedSections[0].lines[0].chords.map(\.sym) == [$0.key] })
+        }
+    }
+
+    /// The copy elsewhere has the words of the file already; the one in the
+    /// collection it names has the mistake.
+    @Test func aCorrectionGoesToTheCollectionItIsFor() async throws {
+        let library = try DiskLibrary(), wrong = ("v2", ["Al doilea rând porneste gresit", "pe drumul dintre dealuri"])
+        await library.add(try library.file("Cântec", [verse, chorus, wrong], more: ["author": "Unu"]), to: "Colinde")
+        await library.add(try library.file("Cântec", [verse, chorus, second], more: ["author": "Doi"]), to: "Tineret", policy: .keepBoth)
+        await library.add(try library.file("Cântec", [verse, chorus, second], more: ["author": "Trei"]), to: "Colinde", policy: .replace)
+        let songs = try library.songs()
+        #expect(songs.count == 2 && songs.allSatisfy { $0.activeVersion?.sortedSections.last?.plainText == second.1.joined(separator: "\n") })
+        #expect(songs.first { $0.collection?.name == "Colinde" }?.author == "Trei" && songs.first { $0.collection?.name == "Tineret" }?.author == "Doi")
+    }
+
+    /// One line in twenty is no reason to go to another collection, and is one
+    /// to go to the other song of the same.
+    @Test func ofTwoLongOnesTheCloserIsReplaced() {
+        func song(_ changed: [Int], in collection: String = "A") -> KnownSong {
+            let lines = (0..<24).map { "rândul \($0) al cântecului" + (changed.contains($0) ? " altfel \(changed.count)" : "") }
+            return KnownSong(id: UUID(), title: "Lung", ccli: "", collection: collection, versions: [.init(sections: [lines.joined(separator: "\n")], chords: 0)])
+        }
+        let record = plain("Lung", (0..<24).map { "rândul \($0) al cântecului" + ($0 == 0 ? " corectat" : "") })
+        func found(_ songs: [KnownSong]) -> UUID? {
+            if case .known(let song, _, _) = SongMatch.find(record, among: songs, target: "A") { song.id } else { nil }
+        }
+        let close = song([]), far = song([5]), elsewhere = song([], in: "B")
+        #expect(found([far, close]) == close.id && found([close, far]) == close.id)
+        #expect(found([far, elsewhere]) == far.id)
+    }
+
+    private func plain(_ title: String, _ lines: [String]) -> SongRecord {
+        var record = SongRecord(PlainTextSongImporter.parse(content: lines.joined(separator: "\n"), fallbackTitle: title))
+        record.title = title
+        return record
+    }
+
+    /// Stop with some songs of a file written and others held back.
+    @Test func aFileThatIsNotAllWrittenIsNotShownAsDone() async throws {
+        let library = try DiskLibrary()
+        func book(_ name: String, corrected: Bool) throws -> URL {
+            let songs = (0..<6).map { n in "{new_song}\n{title: Cântarea \(n)}\n\(n < 4 || !corrected ? "Primul rând al cântării" : "Primul rând corectat al cântării") \(n)\nmerge pe câmpul verde \(n)\npână la marginea satului \(n)\n" }
+            let url = library.folder.appending(path: name)
+            try songs.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        await library.add(try book("vechi.cho", corrected: false))
+        #expect(try library.count(Song.self) == 6)
+        let file = try book("nou.cho", corrected: true), store = try await StoredSongLibrary(container: library.container)
+        // Asked before the files are read, before the lot and before the rest.
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let report = await SongImport(collection: "Test", policy: .replace, library: store)
+            .run([.init(url: file)], isCancelled: { asked.withLock { $0 += 1; return $0 > 2 } }, progress: nil)
+        #expect(report.wasCancelled && report.files[0].songs.count == 4 && !report.files[0].reached)
+    }
+
+    // MARK: Deleting
+
+    /// Taken out of the collection while it is being deleted.
+    @Test func aSongMovedInTheMeantimeIsNotDeleted() async throws {
+        let library = try DiskLibrary()
+        await library.add(try (0..<450).map { try library.file("Unul \($0)", [("v1", ["Rândul \($0) al unui cântec", "și încă unul după el, \($0)"])]) }, to: "A")
+        await library.add(try library.file("Altul", [verse]), to: "B")
+        let container = library.container, moved = OSAllocatedUnfairLock<UUID?>(initialState: nil)
+        let source = try #require(try ModelContext(container).fetch(FetchDescriptor<SongCollection>()).first { $0.name == "A" }?.id)
+        let isDone = try await StoredSongLibrary.delete(songsOf: source, in: container) { deleted, _ in
+            if deleted == 400 {
+                let context = ModelContext(container)
+                let song = try? context.fetch(FetchDescriptor<Song>()).first { $0.collection?.name == "A" }
+                song?.collection = try? context.fetch(FetchDescriptor<SongCollection>()).first { $0.name == "B" }
+                try? context.save()
+                let id = song?.id
+                moved.withLock { $0 = id }
+            }
+            return true
+        }
+        #expect(isDone == true)
+        let left = try library.songs()
+        #expect(left.count == 2 && left.contains { $0.id == moved.withLock { $0 } } && left.allSatisfy { $0.collection?.name == "B" })
+    }
+
+    /// Core Data refuses to delete at one go what is in a songbook.
+    @Test func aCollectionFromAHymnBookIsDeleted() async throws {
+        let library = try DiskLibrary()
+        func files(_ name: String) throws -> [URL] {
+            try (0..<450).map { number in
+                try library.file("\(name) \(number)", [("v1", ["Rândul \(number) din \(name) al unui cântec", "și încă unul după el, \(number)"])],
+                                 more: ["songbook": ["name": "Cartea", "number": "\(number)"]])
+            }
+        }
+        await library.add(try files("Unu"), to: "A")
+        await library.add(Array(try files("Doi").prefix(3)), to: "B")
+        let ids = try ModelContext(library.container).fetch(FetchDescriptor<SongCollection>(sortBy: [SortDescriptor(\.name)])).map(\.id)
+        let actor = LibraryMaintenanceActor(modelContainer: library.container)
+
+        // Stopped after the first lot: what is left is still in its collection.
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let stopped = await actor.deleteSongCollections(ids: [ids[0]], onProgress: { _, _ in }, isCancelled: { asked.withLock { $0 += 1; return $0 > 2 } })
+        #expect(stopped.wasCancelled && stopped.deleted == 0 && stopped.failures.isEmpty && stopped.songsOfUnfinished == 400)
+        #expect(try library.count(SongCollection.self) == 2 && library.count(Song.self) == 53)
+
+        let outcome = await actor.deleteSongCollections(ids: [ids[0]], onProgress: { _, _ in }, isCancelled: { false })
+        #expect(outcome.deleted == 1 && outcome.failures.isEmpty)
+        #expect(try library.songs().map(\.title) == ["Doi 0", "Doi 1", "Doi 2"])
+        #expect(try library.count(SongVersion.self) == 3 && library.count(SongSection.self) == 3 && library.count(SongVerse.self) == 3)
+        #expect(try library.songs().allSatisfy { $0.songbook?.name == "Cartea" })
+
+        let all = await actor.deleteAllSongs(onProgress: { _, _ in })
+        #expect(all.deleted == 3 && all.failures.isEmpty)
+        #expect(try library.count(Song.self) == 0 && library.count(SongCollection.self) == 0 && library.count(Songbook.self) == 0)
+        #expect(try library.count(SongSection.self) == 0 && library.count(SongVerse.self) == 0)
+    }
+
+    // MARK: Out and in again
+
+    /// Collections became one, with their names as themes; a title that begins
+    /// with dots was a hidden file; an arrangement that leaves its author to the
+    /// song came back with none.
+    @Test func anExportComesBackAsItWas() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("...și noi", [verse], more: ["author": "Ana Probă"]), to: "Tineret")
+        await library.add(try library.file("Cântec", [chorus, second]), to: "...și copii")
+        let context = ModelContext(library.container)
+        let first = try #require(try context.fetch(FetchDescriptor<Song>()).first { $0.title == "...și noi" })
+        let more = SongVersion(name: "În Re", order: 1, key: "D")
+        context.insert(more)
+        more.song = first
+        try context.save()
+
+        let folder = library.folder.appending(path: "export"), actor = LibraryMaintenanceActor(modelContainer: library.container)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let ids = try context.fetch(FetchDescriptor<SongCollection>()).map(\.id)
+        let outcome = await actor.exportSongs(collectionIDs: ids, toFolder: folder, onProgress: { _, _ in }, isCancelled: { false })
+        #expect(outcome.exported == 2 && outcome.failures.isEmpty)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted() == ["Tineret", "și copii"])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.appending(path: "Tineret").path) == ["și noi.tpsong"])
+
+        for keeps in [true, false] {
+            let other = try DiskLibrary()
+            _ = await ImportService.importSongItems(urls: [folder], collectionName: "Test", keepsCollections: keeps, modelContext: ModelContext(other.container))
+            let songs = try other.songs()
+            #expect(songs.map(\.title).sorted() == ["...și noi", "Cântec"])
+            #expect(Set(songs.compactMap(\.collection?.name)) == (keeps ? ["Tineret", "...și copii"] : ["Test"]))
+            #expect(songs.allSatisfy { $0.themes.isEmpty && $0.tags.isEmpty })
+            let version = try #require(songs.first { $0.title == "...și noi" }?.sortedVersions.last)
+            #expect(version.key == "D" && !version.overridesMetadata)
+        }
     }
 
     /// The file has the licence number of the song and none of its words. The
@@ -636,6 +885,20 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         await library.add(try library.file("Vino la El", [("v1", ["Vino la El", "cât este azi"])]))
         await library.add(try library.file("Vino la El", [("v1", ["Vino la El", "nu mai sta în prag"])]), policy: .replace)
         #expect(try library.count(Song.self) == 3)
+        // Nor when a second line is one that many have.
+        await library.add(try library.file("Isus e Domnul meu", [("v1", ["Isus e Domnul meu", "Aleluia, aleluia", "Pentru mine a murit", "El e lumina mea"])]))
+        await library.add(try library.file("Isus e Domnul meu", [("v1", ["Isus e Domnul meu", "Aleluia, aleluia", "Numai Lui mă închin", "Doar pe El Îl cânt"])]), policy: .replace)
+        #expect(try library.count(Song.self) == 5)
+
+        // Two songs called the same, and what they share is in many.
+        await library.add(try library.file("Aleluia", [("v1", ["Aleluia, aleluia", "Domnul a înviat azi"])]))
+        await library.add(try library.file("Aleluia", [("v1", ["Aleluia, aleluia", "Pacea Lui e cu noi"])]), policy: .replace)
+        await library.add(try library.file("Sfânt", [("v1", ["Sfânt, sfânt, sfânt", "Sfânt", "Tu ești Domnul oștirii"])]))
+        await library.add(try library.file("Sfânt", [("v1", ["Sfânt, sfânt, sfânt", "Sfânt", "Cerul e plin de slavă"])]), policy: .replace)
+        #expect(try library.count(Song.self) == 9)
+        // Nor is a line that is all of one the whole of the other.
+        await library.add(try library.file("Aleluia", [("v1", ["Aleluia, aleluia"])]), policy: .replace)
+        #expect(try library.count(Song.self) == 10)
     }
 
     @Test func skipLeavesTheLibraryAsItIsAndKeepBothAddsACopy() async throws {

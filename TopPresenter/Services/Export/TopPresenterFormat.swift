@@ -98,7 +98,8 @@ nonisolated enum TopPresenterHeader {
 /// operator ever sees.
 nonisolated enum ExportNaming {
     static func filename(_ name: String, qualifier: String = "", format: TopPresenterFormat) -> String {
-        var parts = [sanitize(name)]
+        let own = sanitize(name)
+        var parts = [own.isEmpty ? String(localized: "Fără titlu", comment: "Placeholder") : own]
         let cleanQualifier = sanitize(qualifier)
         if !cleanQualifier.isEmpty { parts.append(cleanQualifier) }
         return parts.joined(separator: "_") + "." + format.fileExtension
@@ -110,11 +111,12 @@ nonisolated enum ExportNaming {
 
     /// Removes only what a path cannot hold. Spaces are left alone — a
     /// filename is for a person to read, and "Ce mare ești Tu.tpsong" is a
-    /// better name than "Ce-mare-ești-Tu.tpsong".
+    /// better name than "Ce-mare-ești-Tu.tpsong". Dots at the start go: the
+    /// file of "...și noi" was there and Finder did not show it.
     static func sanitize(_ raw: String) -> String {
         let invalid = CharacterSet(charactersIn: "/\\:?%*|\"<>")
         let cleaned = raw.components(separatedBy: invalid).joined(separator: "-")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return String(cleaned.prefix(90))
+            .drop { $0 == "." || $0.isWhitespace }
+        return String(cleaned.prefix(90)).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

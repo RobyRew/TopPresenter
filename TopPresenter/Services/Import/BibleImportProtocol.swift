@@ -69,11 +69,11 @@ nonisolated struct BibleCrossRef: Codable, Equatable {
 
 /// Result of a Bible import operation
 nonisolated struct BibleImportResult {
-    let moduleName: String
+    var moduleName: String
     let abbreviation: String
     var language: String
-    let description: String
-    let books: [BibleImportBook]
+    var description: String
+    var books: [BibleImportBook]
     var versification: String? = nil   // "kjv" | "lxx" | "vulgate" …
     var canon: String? = nil           // "protestant" | "catholic" | "orthodox"
     // Lossless metadata (any source may populate these; empty/nil when absent).
@@ -101,10 +101,10 @@ nonisolated struct BibleImportResult {
 }
 
 nonisolated struct BibleImportBook {
-    let name: String
+    var name: String
     var bookNumber: Int
     let testament: String // "OT" | "NT" | "DC"
-    let chapters: [BibleImportChapter]
+    var chapters: [BibleImportChapter]
     var introduction: String? = nil
     var nameEnglish: String = ""
     var abbreviation: String = ""
@@ -115,14 +115,14 @@ nonisolated struct BibleImportBook {
 
 nonisolated struct BibleImportChapter {
     let chapterNumber: Int
-    let verses: [BibleImportVerse]
+    var verses: [BibleImportVerse]
     var headings: [BibleHeading]? = nil
     var extensionsJSON: String? = nil
 }
 
 nonisolated struct BibleImportVerse {
     let verseNumber: Int
-    let text: String
+    var text: String
     /// Rich segments (red-letter / italic / Strong's). nil = plain verse.
     var runs: [VerseRun]? = nil
     var footnotes: [BibleFootnote]? = nil

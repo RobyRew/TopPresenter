@@ -13,11 +13,15 @@ nonisolated enum HistoryExportService {
 
     // MARK: CSV (flat event log — opens in Excel/Numbers/Sheets)
 
-    static func eventsCSV(_ events: [PresentationEvent]) -> String {
+    /// As the spreadsheets of a region read it: where numbers have a comma, the
+    /// columns are parted by ";", and Excel put a whole row in one cell. The mark
+    /// at the start says UTF-8; without it "ț" was two other letters there.
+    static func eventsCSV(_ events: [PresentationEvent], locale: Locale = .current) -> String {
+        let point = locale.decimalSeparator ?? ".", separator = point == "," ? ";" : ","
         let header = ["timestamp", "type", "title", "songKey", "verse", "slide",
                       "translation", "book", "chapter", "verseStart", "verseEnd",
                       "reference", "sessionID", "dwellSeconds"]
-        var rows = [header.joined(separator: ",")]
+        var rows = [header.joined(separator: separator)]
         for e in events {
             let cols: [String] = [
                 e.timestamp.formatted(.iso8601), e.contentType,
@@ -26,15 +30,15 @@ nonisolated enum HistoryExportService {
                 e.translation, e.bookName, e.chapter > 0 ? String(e.chapter) : "",
                 e.verseStart > 0 ? String(e.verseStart) : "",
                 e.verseEnd > 0 ? String(e.verseEnd) : "",
-                e.reference, e.sessionID.uuidString, String(format: "%.1f", e.dwellSeconds),
+                e.reference, e.sessionID.uuidString, String(format: "%.1f", e.dwellSeconds).replacing(".", with: point),
             ]
-            rows.append(cols.map(csvEscape).joined(separator: ","))
+            rows.append(cols.map { csvEscape($0, separator) }.joined(separator: separator))
         }
-        return rows.joined(separator: "\n")
+        return "\u{FEFF}" + rows.joined(separator: "\n")
     }
 
-    private static func csvEscape(_ s: String) -> String {
-        guard s.contains(",") || s.contains("\"") || s.contains("\n") else { return s }
+    private static func csvEscape(_ s: String, _ separator: String) -> String {
+        guard s.contains(separator) || s.contains("\"") || s.contains(where: \.isNewline) else { return s }
         return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 

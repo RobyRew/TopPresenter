@@ -237,6 +237,11 @@ private struct ImportOptions: View {
                     }
                 }
             }
+            if plan.hasOwnFormat {
+                Toggle(String(localized: "Păstrează colecția scrisă în fișier", comment: "Import option"), isOn: $plan.keepsCollections)
+                    .toggleStyle(.checkbox)
+                    .help(String(localized: "Cântecele exportate din TopPresenter spun din ce colecție sunt. Celelalte merg în colecția aleasă.", comment: "Tooltip"))
+            }
             if plan.rows.count > 8 {
                 LibrarySearchField(text: $plan.filterText, placeholder: String(localized: "Filter files", comment: "Filter prompt"))
             }

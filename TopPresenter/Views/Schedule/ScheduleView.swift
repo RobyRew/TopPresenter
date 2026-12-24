@@ -17,6 +17,8 @@ struct ScheduleView: View {
     @Query(sort: \ServiceSchedule.date, order: .reverse) private var schedules: [ServiceSchedule]
 
     @State private var makesNew = false
+    /// "Add Item" was chosen: the composer opens and takes the keyboard.
+    @State private var asksToAdd = false
     @State private var toDelete: ServiceSchedule?
     @State private var query = ""
     @AppStorage("scheduleViewMode") private var viewMode = LibraryViewMode.list
@@ -41,7 +43,7 @@ struct ScheduleView: View {
             }
         } trailing: {
             if let schedule = libraryManager.selectedSchedule {
-                SessionDetail(schedule: schedule).id(schedule.id)
+                SessionDetail(schedule: schedule, asksToAdd: $asksToAdd).id(schedule.id)
             } else {
                 ContentUnavailableView(String(localized: "Nicio sesiune selectat\u{0103}", comment: "Placeholder"), systemImage: "list.bullet.rectangle",
                                        description: Text(String(localized: "Alege o sesiune din st\u{00E2}nga sau creeaz\u{0103} una nou\u{0103}.", comment: "Placeholder message")))
@@ -52,7 +54,7 @@ struct ScheduleView: View {
         .onLibraryAction(of: .schedule) { action in
             switch action {
             case .newSession: makesNew = true
-            case .addToSession: UserDefaults.standard.set(true, forKey: "scheduleComposerOpen")
+            case .addToSession: asksToAdd = libraryManager.selectedSchedule != nil
             default: break
             }
         }
@@ -126,10 +128,10 @@ struct ScheduleView: View {
         let panel = NSSavePanel()
         panel.allowedContentTypes = [UTType(exportedAs: "com.robyrew.toppresenter.schedule")]
         panel.nameFieldStringValue = ExportNaming.filename(
-            schedule.name, qualifier: schedule.date.formatted(.iso8601.year().month().day().dateSeparator(.dash)), format: .session)
+            schedule.name, qualifier: schedule.date.formatted(Date.ISO8601FormatStyle(timeZone: .current).year().month().day()), format: .session)
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do {
-            try SessionArchiveService.export(schedule).write(to: url)
+            try SessionArchiveService.export(schedule).write(to: url, options: .atomic)
             AppNotices.shared.done(String(localized: "Session exported", comment: "Notice"), url.lastPathComponent)
         } catch {
             AppNotices.shared.failed(String(localized: "Export Failed", comment: "Alert title"), error.localizedDescription)

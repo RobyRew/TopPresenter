@@ -231,7 +231,7 @@ TopPresenter/
 - **A package is somebody else's file.** `ThemePackage.copyMedia` takes a plain file name out of the package's own `media` folder and nothing else: a name with `..` in it deleted a file of the app before the copy. Every import has a folder of its own under `ThemeMedia/<theme>/`, and `removeUnusedMedia(ofTheme:)` leaves what a look still has that is on or can be undone to
 - **Decoding is resilient**: `ThemePayload`/`Theme`/`BackgroundConfig`/`ThemeArchive` use decodeIfPresent with defaults — adding payload fields never breaks stored themes again. Keep this invariant when adding fields
 - **`.tptheme` packages come from strangers** (`ThemePackage.swift`): a folder with theme.json and media/. What theme.json calls a file is only ever the plain name of a regular file in media/ (`isPlainName`, no links); anything else is skipped and listed in `lastThemeImportSkippedAssets`. The names used to be appended to the folder as they were, and the file at that place was deleted before the copy: "../../default.store" was the library. Held by `ThemePackageSafetyTests`
-- Media go into `themeMediaRoot/<theme id>/` and leave with the theme, unless a look that can still come back uses them. Tests get a root of their own through `makeTestManager()`. An export is made beside its place and moved there when it is whole; `exportTheme` returns the names of the files it could not include
+- Media go into `themeMediaRoot/<theme id>/` and leave with the theme, unless a look that can still come back uses them. Tests get a root of their own through `makeTestManager()`. Export and import are `async`: `ThemePackage` reads and copies in `@concurrent` functions, for a video of a gigabyte held the main thread. An export is made beside its place (`Draft`) and moved there when it is whole; `exportTheme` returns the names of the files it could not include
 - An import is matched by the theme's id. One that only has the name of another theme gets a name of its own (`uniqueThemeName`)
 - The editor is called **"Editor de Teme"** everywhere (sheet title, toolbar, menu, footer button)
 - Editor tabs: **Casetă** (the selected box) · **Text** · **Fundal** · **Tranziții** (the presenter) — NO output/hardware settings in the editor; those are in Settings ▸ Proiecție (`ProjectionSettings`). Themes describe the LOOK, Settings describe the DEVICE
@@ -247,7 +247,7 @@ TopPresenter/
   - `ImportScanner` — expands a selection. Budget, NOT a depth cap: `maxDepth 8`, `maxCandidates 5000`, `maxVisitedEntries 200k`, and every truncation is REPORTED (`Result.truncations`). The old depth-3 cap silently returned half a folder. The beach-ball protection is the extension filter — it never opens a file it cannot use — not refusing to look deep. Extensionless files are probed (OpenSong) via mapped prefix reads. Top-level entries that yielded nothing come back in `Result.rejected`; files found by walking INTO a folder do not (listing a Documents tree one file at a time is noise)
   - `DuplicateResolver` — a pure function over value types, matching by INDEX not `PersistentIdentifier`, so the batch and interactive paths cannot drift apart. Identity ladder per kind (first hit wins, each with a confidence), then a content comparison to grade it. Identical content is ALWAYS skipped, whatever the policy: re-dropping a file you already have is not a conflict. `matchedOn` and `differences` are written for the dialog — an operator can only choose well if they can see what was compared
   - `ImportCoordinator` — runs kinds in `kindOrder`: **media, bible, song, theme, slides, session**. Media BEFORE sessions is a correctness rule, not a preference: `importSession` re-links media against the library as it stands, so a session imported first arrives with everything missing. Its `Summary` distinguishes imported/skipped/replaced/merged/failed/unsupported — a bare count cannot tell "12 imported" from "2 imported, 10 already there", which is how a silent double-import goes unnoticed
-- **Native formats own their extensions (v1)**: `.tpbible` `.tpsong` `.tpsongcollection` `.tpslides` `.tpschedule` `.tptheme` — all in `TopPresenterFormat`, all declared in Info.plist with `UTTypeIconFile` + `LSHandlerRank: Owner`. They still ARE JSON (`UTTypeConformsTo: public.json`), so Quick Look, `jq` and git all still work; what the extension buys is the icon, the double-click and an open panel that offers OUR documents. **`.json` is no longer read or written** — a `.json` is refused with an actionable message (rename / re-export), never "unrecognized file". Filenames come from `ExportNaming`: `<Name>[_<Qualifier>]_TopPresenter_<Type>.<ext>`, redundant on purpose because Windows and WhatsApp hide the extension
+- **Native formats own their extensions (v1)**: `.tpbible` `.tpsong` `.tpsongcollection` `.tpslides` `.tpschedule` `.tptheme` — all in `TopPresenterFormat`, all declared in Info.plist with `UTTypeIconFile` + `LSHandlerRank: Owner`. They still ARE JSON (`UTTypeConformsTo: public.json`), so Quick Look, `jq` and git all still work; what the extension buys is the icon, the double-click and an open panel that offers OUR documents. **`.json` is no longer read or written** — a `.json` is refused with an actionable message (rename / re-export), never "unrecognized file". Filenames come from `ExportNaming`: `<Name>[_<Qualifier>].<ext>`, without dots in front (Finder hides such a file) and never without a name
 - **Export is TopPresenter-only (v1)**: plain-text and CSV writers are GONE. They were lossy one-way doors — what they wrote could never be read back. Only TopPresenter reads what TopPresenter writes, and everything it writes it reads back whole
 - **Performance backbone (v10.6)**: the Songs browser and ⌘K read ONLY `SearchIndex` projections (SongIndexEntry etc.) — NEVER iterate/fault Song models per keystroke or per cell (`collections.flatMap { $0.songs }` is banned). Real @Models are fetched ON DEMAND by id (`ModelContext.currentSong(_:)`). The index rebuilds off-main (SearchIndexBuilder, a plain actor — see "Library work and the main thread"), debounced on `.libraryDidChange` — POST that notification from every song/media/session mutation site or the UI goes stale. Verse full-text search covers the ACTIVE translation only (`indexVerses(moduleID:)`, follows module switch in MainControlView). ⌘K = QuickSearchPalette (Spotlight-style; Enter opens, ⌘Enter presents; reference parser + songs + verses + media + sessions). NO fetch-all to find one row — use a #Predicate (Song has `#Index` on id/title/ccliNumber); SongItemResolver has a ccli fast-path.
 - **⌘K palette v2 (v10.7)**: the palette's `body` renders `hits: PaletteHits` STATE only — the search runs ONCE per (30 ms debounced) keystroke in a detached task via `PaletteSearch.run(query, in: index.snapshot())`. NEVER put searching into a computed property the body re-reads (the v1 palette recomputed the full search ~30× per keystroke through its sections). Typo tolerance = `TokenIndex.fuzzyCandidates` (prefix-Levenshtein; `fuzzyDistance`: 0 for ≤3 chars / 1 for 4-6 / 2 for ≥7) — the fuzzy fallback fires per-token only when exact prefix has ZERO hits, and vocabulary scans run OFF-main only. Verses have their own `TokenIndex` (built in `buildVerses`) — no linear `contains` over 31k rows. Recents = `PaletteRecentsStore` (UserDefaults, cap 10, shown on empty query). Matches are highlighted via `paletteHighlight` (`range(of:options:[.caseInsensitive,.diacriticInsensitive])`). RESULT PRIORITY (user-locked, CONTEXT-AWARE since v10.10): section DISPLAY order comes from the pure `paletteSectionOrder(context:)` (SearchIndexService) keyed on `appState.selectedSidebarItem.rawValue` — reference is ALWAYS pinned first (it only exists when the query parses as one); Bible tabs then float verses above songs, Media/Schedule float their own kind, everything else keeps reference → `songsByTitle` → verses → `songsByContent` (lyrics-only matches) → media → sessions. The boosted section (first after ref) gets a collapsed cap of 8. Display-only — ranking INSIDE sections never changes; AppState is per-window so ordering is per-tab. SEARCH LOG: `HistoryStore.recordSearch` fires on COMMIT (open/present with a typed query) and on ABANDONED dismiss (non-empty query, nothing opened, kind "abandoned") — NEVER per keystroke; shown in History ▸ Căutări (`searchSummaries()` groups by folded query). NUMERIC query tokens match EXACTLY (`TokenIndex.candidates(for:)` — "matei 1 2" must never pull songs quoting "Matei 28:19") and never fuzz; single DIGITS are indexed (songbook numbers). Palette rows are identified by RESULT id — never `.id(flatIndex)` (an index-identity override made lazy rows render one result's content under another section's header). VERSE RANKING (v10.8): `buildVerses` sorts chapters/verses (relationship arrays are UNORDERED — index position = canonical Bible order); `PaletteSearch.bookHint` (STRICT name/abbrev prefix, any token position, never the reference parser's fuzzy) scopes „isus fapte" to Faptele Apostolilor — scoped hits rank FIRST, then global phrase-first hits capped 2/book while filling (spread), then relaxed. Songs rank by `presentCounts[songKey]` (HistoryStore.songSummaries, refreshed in rebuildNow) inside each bucket. `PaletteSearch.run` carries 50/category + per-category TOTALS; the palette owns collapsed caps (8/6/6/5/5) + „Arată mai multe" (`expandedSections`, reset per query). AUTOSCROLL: keyboard-only via `scrollTarget` + `anchor: nil` (minimal), hover suppressed ~250 ms after an arrow press — hover/click must NEVER scroll the list. SESSIONS (v10.13): ⌥↩ or row context-menu „Adaugă la sesiune" appends the selected result via `sessionDraft(for:)` → `SessionService.append` (library-linked payloads; target = selectedSchedule → most recent → new). The palette STAYS OPEN on ⌥↩ (stack several items) with a transient footer note; schedules are fetched on demand (FetchDescriptor limit 8), never @Query in the palette.
@@ -592,9 +592,20 @@ the library.
 - **`SongMatch`** says whether a song is there already, by its WORDS, arrangement by
   arrangement: `new`, or `known` with the arrangements the library has not (`missing`) and
   those that bring chords for words that are there (`chords`). Title plus first line is not
-  enough (in hymn books the title IS the first line) and one digest of the whole
+  enough (in hymn books the title IS the first line), nor is a line of fewer than three different words
+  ("Aleluia, aleluia", `Version.telling`), and one digest of the whole
   song is not either (a song that holds two arrangements equalled neither file, and
   each import of the same folder added them again).
+- **Of several songs that match, the one the file is most alike** (`fit`) is taken, those of the target
+  collection first. By the share of the shorter text, a short song that is all in it came before.
+- **Two arrangements with the same words** (G and D) are told apart by `Version.kinship`: the chords,
+  the key, the name.
+- **Under Replace, a file that is only like a song here waits** until all others are written
+  (`SongImport.run`, `later`), and the most alike go first. In turn, or batch by batch, a short
+  arrangement took the place of the long one whose own file was further on.
+- **A `.tpsong` states its collection in the head** (`"collection"`, empty for none), and the import can
+  put the song back there (`keepsCollections`). Only a file that does not state it gets its folder as
+  theme and tag. `overridesMetadata` is written either way; it is guessed only where a file has no such key.
 - **`KnownSong.places(of:written:)`** says which arrangement each one of a file is: the one it is
   most alike, or none; of two with the same lines the one with its parts in the same order. The next best is another text: a second copy of a short arrangement took the
   place of the long one, which has all of its lines. Replace writes over the ones it finds, adds the
@@ -626,6 +637,22 @@ the library.
 context's pending inserts before it can answer, so it slows down with every row the
 loop has added. This was 4m48s for 5 000 songs, invisible at test scale.
 
+### Romanian letters (2026-12)
+
+ș and ț are written with a comma. Older files have ş and ţ, with a cedilla, or ã, ǎ, º and þ from a wrong
+code page. `RomanianLetters(language:sample:)` is the one place with the rules:
+
+- ş, ţ and s or t with a combining mark are changed in every language but the Turkic ones (`isLeft`).
+- ã, ǎ, þ, º and ª only in Romanian text, and not when the sample has "ão" or "õ": many Portuguese songs are
+  marked "ro".
+- One letter for one letter, so the places of chords and the runs of a verse stay as they are.
+
+It is called where a song or a Bible becomes a record (`SongRecord.init`, `BibleImport.importBible`), when the
+editor saves, and by `LetterCorrection` for a library that is there already (`LibraryTaskRunner.correctLetters`).
+That one finds its rows with GLOB in SQL, joins a songbook that exists under both spellings, and sets a changed
+Bible's `importDate`, which is what its verse index goes by. `scrapers/lib/text.mjs` (`romanian`, `letters`)
+has the same rules, and a few more for what only pages hold (ṭ and ṣ, words a page lost letters of). Change both.
+
 ### Reading files (2026-12)
 
 - **`SongOutline`** is the one place that reads a heading (`SongHeading`), names the
@@ -656,8 +683,18 @@ change, `scrapers/test/userscripts.test.mjs` compares too).
   marks, credits among the words); those are only in `song-text.mjs`.
 - A song that is no longer listed is named (`notListed`), never deleted.
 - melodia.ro and worshiptogether.com turn programs away. Their userscripts save the
-  song a person has open; the command stops at the site's refusal. Do not work around
-  it.
+  song a person has open (`userscript/visits*.mjs`): they open no page, send no request, and save only what was
+  read twice alike. A page that shows less than 60 % of the lines in the file does not replace it. The command
+  stops at the site's refusal. Do not work around it.
+- `--cache <folder>` keeps the pages as they came, and `--offline` makes the files again from them. After a
+  change to a reader run it that way; a run over all of resursecrestine.ro is some 32 000 requests.
+- The folders are those of the library that exists: `folder` and `within` of a site. A song is known by the id in
+  its `_extensions`, never by its name.
+- `tidy.mjs <folder>` takes files of an earlier version through today's reading without the site: songs that are
+  no longer listed, and the two sites above. They keep their exporter version, so a page still replaces them.
+- ebiblia.ro: words of the original that have none in the translation are in `_extensions.untranslated`, and the
+  signs an edition puts beside words are left out.
+- How to run them is in `scrapers/README.md`.
 - Tests use invented texts only. Lyrics belong to somebody.
 
 ### Bibles are imported through Core Data, not SwiftData
@@ -784,6 +821,15 @@ main thread; hop with `Task { @MainActor in … }` instead.
 descriptor has `includePendingChanges = false`, also in a context with nothing pending (macOS 15.8.2,
 standalone program). The export of song folders wrote nothing because of it.
 
+**`delete(model:)` is refused for songs that are in a songbook** (`NSBatchDeleteRequest`, "mandatory
+OTO nullify inverse on Song/songbook"), and for a collection that cascades to them. Songs go through
+`StoredSongLibrary.delete(songsOf:in:next:)`, 400 to a context, and only then their collection and the
+songbooks, which are empty by then, with `delete(model:)`. Bibles have no such relationship.
+
+**`.task` and `.onAppear` do not run on a view with nothing in it**, a `Group` or `@ViewBuilder` whose
+branch is empty included. What the task fetches is what the view would show, so it stays empty for
+good: put a `ZStack` around it (`MediaBoxContent`, `BackgroundMediaView`).
+
 **Other SwiftData facts measured the same day (do not re-derive):** a background
 context's re-fetch returns fresh values; the MAIN context does not see another
 context's save on objects it already holds until it re-fetches them; two
@@ -876,7 +922,7 @@ one run and measure in a second.
 
 - **`SongSlideCache.slides(for:version:)` is the only list of slides**: the strip, the panel, ⌘K, sessions and the output take it from there. A view that shows them holds a `SongSlideSettings` and calls `observe()` in its body, or a changed setting does not redraw it.
 - **A part with nothing to show is no slide** (`SlidePart.shown`): a heading without words, and an intro of chords alone unless the chord box is on (`SlideLook.showsChords`). It stays in the editor and in exports.
-- **A slide is found again with `[SongSlide].place(of:)`** after an edit or another cut: by its `SlidePlace`, the key of its part, the key of the part sung before it, how many times the part was sung before (a chorus comes back) and the lines before it. Number, label and words each led to another verse: they change with an edit, or are there twice. After an import the keys are the file's, so whoever keeps a slide calls `place.forgetPart()` on `.songsWereReplaced`, and it is found by its words, a chorus by the words sung after it. When its part was deleted, it is what is sung now after the part before it. Whoever makes a `SongSlide` or a song's `SlideValues` gives it its place. The settings the slides are cut by go to the output at once (`LiveSongSplit`): with 2 lines on it and 4 to a slide from then on, → went to the fifth.
+- **A slide is found again with `[SongSlide].place(of:)`** after an edit or another cut: by its `SlidePlace`, the key of its part, the key of the part sung before it, how many times each of the two was sung before (a chorus comes back) and the lines before it. Number, label and words each led to another verse: they change with an edit, or are there twice. After an import the keys are the file's, so whoever keeps a slide calls `place.forgetPart()` on `.songsWereReplaced`, and it is found by its words, a chorus by the words sung after it. When its part was deleted, it is what is sung now after the part before it. Whoever makes a `SongSlide` or a song's `SlideValues` gives it its place. The settings the slides are cut by go to the output at once (`LiveSongSplit`): with 2 lines on it and 4 to a slide from then on, → went to the fifth.
 
 ### Handing the live output over (2026-12)
 
@@ -907,6 +953,7 @@ Rules that came out of the second audit; each one replaced a way the projector s
 - **`onKeyWindowNotification` does not deliver under a sheet** unless the caller passes `underSheet: true`. A menu command reaching the main window while the song editor or the import sheet was up switched module underneath it (tearing the editor down and undoing its edits) or rebuilt the sheet empty. A popover of the window still counts as the window.
 - **The edited profile is resynced only when focus MOVES between main windows** (`MainControlView.lastProfileWindow`) and when the Theme Editor closes. Regaining key after an alert or a file panel leaves it alone.
 - **One library job at a time, and it says so.** `LibraryTaskRunner` answers a job asked for while another runs with `AppNotices.shared.busy()`, and says what a finished job did through `AppNotices` (done goes by itself, a failure stays until it is closed). `startImport` returns the run's serial, or nil when it did not start; the import sheet adopts only the summary with its own serial. Never add a start method that returns silently while busy.
+- **The app does not quit in the middle of an export.** Work that writes a file the user asked for goes through `RunningExports`; `applicationShouldTerminate` answers `.terminateLater` until it is done.
 - **Duplicate choices are read for every kind**: `importTheme(policy:)` (outcome in `lastThemeImportOutcome`), `importDeck(keepDuplicates:)`, `importSession(policy:)`. `.ask` is offered for no kind: nothing asks.
 - **Lyric edits go through `SongLineEditing.merging`**, so a section's lines keep their translations (and their chords while inline chords are hidden). Never rebuild `section.lines` from bare text.
 - **Settings that exist are read**: `startupSection` in `AppState.init`, `confirmBeforeDelete` in `DestructiveConfirmation` (also the Account toggle). A control nothing reads is removed, not kept.

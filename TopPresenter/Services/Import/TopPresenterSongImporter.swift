@@ -91,7 +91,9 @@ nonisolated final class TopPresenterSongImporter: SongImporter {
 
         // Single-song v2 document
         if let songObj = root["song"] as? [String: Any] {
-            return [parseSong(songObj, fallbackTitle: fallbackTitle)]
+            var song = parseSong(songObj, fallbackTitle: fallbackTitle)
+            song.collection = root["collection"] as? String
+            return [song]
         }
         // Bundle / legacy v1 collection
         if let songs = root["songs"] as? [[String: Any]] {
@@ -245,7 +247,7 @@ nonisolated final class TopPresenterSongImporter: SongImporter {
             ccliNumber: stringValue(obj["ccliNumber"]),
             source: (obj["source"] as? String) ?? "",
             repeatStyle: (obj["repeatStyle"] as? String) ?? "",
-            overridesMetadata: (obj["overridesMetadata"] as? Bool) ?? false,
+            overridesMetadata: obj["overridesMetadata"] as? Bool,
             isOriginal: (obj["original"] as? Bool) ?? false,
             arrangement: (obj["arrangement"] as? [String]) ?? [],
             sections: sections

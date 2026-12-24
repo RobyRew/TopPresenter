@@ -115,6 +115,7 @@ final class ImportCoordinator {
     func run(
         _ files: [PendingImportFile],
         songCollectionName: String,
+        keepsCollections: Bool = false,
         onUpdate report: @escaping @MainActor @Sendable (UUID, ImportFileStatus) -> Void = { _, _ in }
     ) async -> Summary {
         var summary = Summary()
@@ -232,6 +233,7 @@ final class ImportCoordinator {
                         urls: urls,
                         folderTagged: folderTagged,
                         collectionName: songCollectionName,
+                        keepsCollections: keepsCollections,
                         resolution: resolution,
                         onProgress: { [weak progress] fraction, _ in progress?.setItemFraction(fraction) },
                         // The thread-safe mirror, not the main-actor property:
@@ -246,6 +248,7 @@ final class ImportCoordinator {
                         urls: urls,
                         folderTagged: folderTagged,
                         collectionName: songCollectionName,
+                        keepsCollections: keepsCollections,
                         modelContext: modelContext,
                         duplicateResolution: resolution
                     ).report
@@ -282,7 +285,7 @@ final class ImportCoordinator {
                     defer { progress?.finishItem() }
                     onUpdate(file.id, .importing)
                     do {
-                        guard let theme = try presentationManager?.importTheme(
+                        guard let theme = try await presentationManager?.importTheme(
                             from: file.url, run: run,
                             policy: policies[.theme] ?? DuplicatePolicy.batchDefault(for: .theme)) else {
                             let reason = String(localized: "No presentation manager available.", comment: "Import error")

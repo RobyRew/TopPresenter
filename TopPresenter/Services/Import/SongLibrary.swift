@@ -107,7 +107,8 @@ nonisolated protocol SongLibrary {
     func songs(_ ids: [UUID]) throws -> [KnownSong]
     /// Candidates for being the same as `records`.
     func lookalikes(of records: [SongRecord]) async throws -> [UUID]
-    /// Writes a batch into the collection with this name, made when missing.
+    /// Writes a batch into the collection with this name, or into the one a
+    /// record names, made when missing.
     func write(_ changes: [SongChange], collection: String) throws
 }
 
@@ -129,44 +130,101 @@ nonisolated final class StoredSongLibrary: SongLibrary {
         storeURL = url
     }
 
-    /// Gives the songs of one collection to another: how many, or nil for a
-    /// library that has no file. An error in between leaves the batches before
-    /// it moved, and the same command moves the rest.
-    static func move(from source: UUID, to target: UUID, in container: ModelContainer) throws -> Int? {
-        let coordinator: NSPersistentStoreCoordinator
-        do { coordinator = try SwiftDataModelBridge.coordinator(for: container) } catch SwiftDataModelBridge.StoreAccessError.inMemoryStore { return nil }
-        func inContext<T>(_ work: (NSManagedObjectContext) throws -> T) throws -> T {
+    // MARK: Many songs at once
+
+    /// nil for a library that has no file.
+    private static func coordinator(of container: ModelContainer) throws -> NSPersistentStoreCoordinator? {
+        do { return try SwiftDataModelBridge.coordinator(for: container) } catch is SwiftDataModelBridge.StoreAccessError { return nil }
+    }
+
+    /// In a context of its own, or the rows of all batches would stay in one.
+    private static func inContext<T>(of coordinator: NSPersistentStoreCoordinator, _ work: (NSManagedObjectContext) throws -> T) throws -> T {
+        try autoreleasepool {
             let context = NSManagedObjectContext(concurrencyType: .privateQueueConcurrencyType)
             context.persistentStoreCoordinator = coordinator
             context.undoManager = nil
             return try context.sync { try work(context) }
         }
-        var destination: NSManagedObjectID?, songs: [NSManagedObjectID] = []
-        try inContext { context in
-            func collection(_ id: UUID) throws -> NSManagedObject? {
-                let request = NSFetchRequest<NSManagedObject>(entityName: "SongCollection")
-                request.predicate = NSPredicate(format: "id == %@", id as NSUUID)
-                request.fetchLimit = 1
-                return try context.fetch(request).first
-            }
-            guard let from = try collection(source), let to = try collection(target) else { return }
-            let request = NSFetchRequest<NSManagedObjectID>(entityName: "Song")
-            request.resultType = .managedObjectIDResultType
-            request.predicate = NSPredicate(format: "collection == %@", from)
-            destination = to.objectID
-            songs = try context.fetch(request)
+    }
+
+    private static func collection(_ id: UUID, in context: NSManagedObjectContext) throws -> NSManagedObject? {
+        let request = NSFetchRequest<NSManagedObject>(entityName: "SongCollection")
+        request.predicate = NSPredicate(format: "id == %@", id as NSUUID)
+        request.fetchLimit = 1
+        return try context.fetch(request).first
+    }
+
+    /// The songs of a collection; all there are for nil.
+    private static func songs(of collection: NSManagedObject?, in context: NSManagedObjectContext) throws -> [NSManagedObjectID] {
+        let request = NSFetchRequest<NSManagedObjectID>(entityName: "Song")
+        request.resultType = .managedObjectIDResultType
+        request.predicate = collection.map { NSPredicate(format: "collection == %@", $0) }
+        return try context.fetch(request)
+    }
+
+    /// Those that are still in `collection`, when it is one: between two
+    /// batches the operator can take a song out of a collection that is being
+    /// deleted, and it was deleted all the same.
+    private static func rows(_ songs: ArraySlice<NSManagedObjectID>, in collection: NSManagedObjectID?) -> NSFetchRequest<NSManagedObject> {
+        let request = NSFetchRequest<NSManagedObject>(entityName: "Song")
+        request.predicate = collection.map { NSPredicate(format: "SELF IN %@ AND collection == %@", Array(songs), $0) }
+            ?? NSPredicate(format: "SELF IN %@", Array(songs))
+        return request
+    }
+
+    /// Gives the songs of one collection to another: how many, or nil for a
+    /// library that has no file. An error in between leaves the batches before
+    /// it moved, and the same command moves the rest.
+    static func move(from source: UUID, to target: UUID, in container: ModelContainer) throws -> Int? {
+        guard let coordinator = try coordinator(of: container) else { return nil }
+        var origin: NSManagedObjectID?, destination: NSManagedObjectID?, all: [NSManagedObjectID] = [], moved = 0
+        try inContext(of: coordinator) { context in
+            guard let from = try collection(source, in: context), let to = try collection(target, in: context) else { return }
+            (origin, destination) = (from.objectID, to.objectID)
+            all = try songs(of: from, in: context)
         }
         guard let destination else { return 0 }
-        for start in stride(from: 0, to: songs.count, by: 400) {
-            try inContext { context in
-                let request = NSFetchRequest<NSManagedObject>(entityName: "Song")
-                request.predicate = NSPredicate(format: "SELF IN %@", Array(songs[start..<min(start + 400, songs.count)]))
+        for start in stride(from: 0, to: all.count, by: 400) {
+            try inContext(of: coordinator) { context in
                 let to = context.object(with: destination)
-                for song in try context.fetch(request) { song.setValue(to, forKey: "collection") }
+                let songs = try context.fetch(rows(all[start..<min(start + 400, all.count)], in: origin))
+                for song in songs { song.setValue(to, forKey: "collection") }
                 try context.save()
+                moved += songs.count
             }
         }
-        return songs.count
+        return moved
+    }
+
+    /// Deletes the songs of a collection, or all of them, with their
+    /// arrangements and verses. Batch by batch, `next` is told how many are
+    /// deleted, of how many, and says whether to go on. False: it did not; nil:
+    /// a library that has no file.
+    ///
+    /// The batch delete of SwiftData is refused by Core Data as soon as one of
+    /// the songs is in a songbook ("mandatory OTO nullify inverse on
+    /// Song/songbook"). It took the collection with all that is in it, so none
+    /// made from a hymn book could be deleted, nor could the library.
+    static func delete(songsOf id: UUID?, in container: ModelContainer, next: (_ deleted: Int, _ of: Int) async -> Bool) async throws -> Bool? {
+        guard let coordinator = try coordinator(of: container) else { return nil }
+        let (owner, all): (NSManagedObjectID?, [NSManagedObjectID]) = try inContext(of: coordinator) { context in
+            guard let id else { return (nil, try songs(of: nil, in: context)) }
+            return try collection(id, in: context).map { ($0.objectID, try songs(of: $0, in: context)) } ?? (nil, [])
+        }
+        var deleted = 0
+        for start in stride(from: 0, to: all.count, by: 400) {
+            guard await next(deleted, all.count) else { return false }
+            deleted += try inContext(of: coordinator) { context in
+                let request = rows(all[start..<min(start + 400, all.count)], in: owner)
+                request.relationshipKeyPathsForPrefetching = ["versions.sections", "verses"]
+                let songs = try context.fetch(request)
+                songs.forEach(context.delete)
+                try context.save()
+                return songs.count
+            }
+        }
+        _ = await next(deleted, all.count)
+        return true
     }
 
     func lookalikes(of records: [SongRecord]) async throws -> [UUID] {
@@ -185,7 +243,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
         left join ZSONGCOLLECTION c on c.Z_PK = s.ZCOLLECTION left join ZSONGBOOK b on b.Z_PK = s.ZSONGBOOK where s.ZID = ?
         """)
         let sections = try store.prepare("""
-        select v.Z_PK, s.ZPLAINTEXT, (length(s.ZLINESJSON) - length(replace(s.ZLINESJSON, '"sym"', ''))) / 5, v.ZID
+        select v.Z_PK, s.ZPLAINTEXT, (length(s.ZLINESJSON) - length(replace(s.ZLINESJSON, '"sym"', ''))) / 5, v.ZID, v.ZKEY, v.ZNAME, s.ZLINESJSON
         from ZSONGVERSION v left join ZSONGSECTION s on s.ZVERSION = v.Z_PK where v.ZSONG = ?
         order by v.ZORDER, v.Z_PK, s.ZORDER
         """)
@@ -194,24 +252,32 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             try song.bind([.blob(id.sqliteBlob)])
             defer { song.reset() }
             guard try song.step() else { continue }
-            var versions: [(texts: [String], chords: Int)] = []
+            var versions: [(texts: [String], chords: Int, key: String, name: String, lines: [String])] = []
             var current: Int64 = -1, original = 0
             try sections.bind([.int(song.int(0))])
             while try sections.step() {
                 if sections.int(0) != current {
                     current = sections.int(0)
                     if sections.uuid(3)?.uuidString == song.string(7) { original = versions.count }
-                    versions.append(([], 0))
+                    versions.append(([], 0, sections.string(4), sections.string(5), []))
                 }
                 guard !sections.isNull(1) else { continue }
                 versions[versions.count - 1].texts.append(sections.string(1))
                 versions[versions.count - 1].chords += Int(sections.int(2))
+                versions[versions.count - 1].lines.append(sections.string(6))
             }
             sections.reset()
+            // Of a song with one arrangement too: a file with the words in G and
+            // in D is told by it which of the two this one is.
+            func harmony(_ lines: [String], _ chords: Int) -> Int64? {
+                chords > 0 ? KnownSong.Version.harmony(of: lines.map { tpDecodeJSON($0, as: [SongLine].self, fallback: []) }) : nil
+            }
             out.append(KnownSong(id: id, title: song.string(1), ccli: SongText.ccli(song.string(2)), collection: song.string(3),
                                  book: song.string(4), number: song.string(5),
                                  themes: tpDecodeJSON(song.string(6), as: [String].self, fallback: []),
-                                 versions: versions.map { .init(sections: $0.texts, chords: $0.chords) }, original: original))
+                                 versions: versions.map {
+                                     .init(sections: $0.texts, chords: $0.chords, harmony: harmony($0.lines, $0.chords), key: $0.key, name: $0.name)
+                                 }, original: original))
         }
         return out
     }
@@ -241,12 +307,12 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                 books[book.name] = row
                 return row
             }
-            var target: NSManagedObject?
-            func collection() throws -> NSManagedObject {
-                if let target { return target }
+            var targets: [String: NSManagedObject] = [:]
+            func collection(_ name: String) throws -> NSManagedObject {
+                if let target = targets[name] { return target }
                 let row = try one("SongCollection", "name", name) ?? new("SongCollection", [
                     "name": name, "collectionDescription": "", "sourceFormat": "mixed", "importDate": Date.now])
-                target = row
+                targets[name] = row
                 return row
             }
             var made: [UUID: NSManagedObject] = [:]
@@ -371,7 +437,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                 switch change {
                 case .add(let id, let record):
                     let row = new("Song", ["modifiedDate": Date.now, "editLogJSON": "[]", "originalVersionID": ""], id: id)
-                    row.setValue(try collection(), forKey: "collection")
+                    row.setValue(try collection(record.collection ?? name), forKey: "collection")
                     try fill(row, with: record)
                     made[id] = row
                 case .append(let id, let added):
@@ -478,7 +544,7 @@ nonisolated final class ModelSongLibrary: SongLibrary {
                     let row = Song(title: record.title)
                     row.id = id
                     context.insert(row)
-                    row.collection = try collection(name)
+                    row.collection = try collection(record.collection ?? name)
                     row.fill(with: record, in: context)
                 case .append(let id, let added):
                     guard let song = try song(id) else { continue }

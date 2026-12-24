@@ -345,10 +345,10 @@ struct LibraryUpkeepTests {
         try main.save()
         let store = try await StoredSongLibrary(container: container)
         let id = UUID()
-        try store.write([.add(id: id, record("Mare ești", ["unu", "doi"]))], collection: "Cor")
+        try store.write([.add(id: id, record("Mare ești", ["unu și încă unul", "doi și încă doi"]))], collection: "Cor")
 
         let file = folder.appending(path: "Mare ești.txt")
-        try "unu\n\ndoi\n\nun alt vers\n".write(to: file, atomically: true, encoding: .utf8)
+        try "unu și încă unul\n\ndoi și încă doi\n\nun alt vers\n".write(to: file, atomically: true, encoding: .utf8)
         SongEditing.begin(id)
         let run = SongImport(collection: "Cor", policy: .replace, library: store)
         let first = await run.run([.init(url: file)], isCancelled: { false }, progress: nil)
@@ -432,6 +432,34 @@ struct LibraryUpkeepTests {
             return
         }
         #expect(found.id == wanted.id)
+    }
+
+    /// A song and its translation have one licence number.
+    @Test func aSessionTakesTheSongThatIsCalledTheSame() throws {
+        let container = try ModelContainer(for: Schema(versionedSchema: SchemaV2.self),
+                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let context = container.mainContext
+        let titles = ["Ce mare ești Tu": "14181", "How Great Thou Art": "14181", "Fără număr": "0", "Alt cântec": "0"]
+        for (title, number) in titles {
+            let song = Song(title: title)
+            song.ccliNumber = number
+            context.insert(song)
+        }
+        try context.save()
+        let session = SessionService.createSession(name: "S", context: context)
+        func found(_ title: String, _ number: String) throws -> String? {
+            let any = try #require(try context.fetch(FetchDescriptor<Song>()).first)
+            let item = try #require(SessionService.append(.song(any, version: nil), to: session, context: context))
+            var payload = SessionService.payload(for: item)
+            (payload.songID, payload.songTitle, payload.songKey) = ("", title, "ccli:" + number)
+            item.payloadJSON = payload.encodedJSON()
+            guard case .song(let song, _) = SessionService.resolve(item, context: context) else { return nil }
+            return song.title
+        }
+        #expect(try found("How Great Thou Art", "14181") == "How Great Thou Art")
+        #expect(try found("ce mare esti tu!", "14181") == "Ce mare ești Tu")
+        #expect(try found("Alt cântec", "0") == "Alt cântec")
+        #expect(try found("Nu este", "0") == nil)
     }
 
     /// Only a song of the same name was there when the session was opened. The

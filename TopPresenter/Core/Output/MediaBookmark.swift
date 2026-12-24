@@ -12,7 +12,7 @@ import Synchronization
 extension PresentationManager {
     /// Creates a bookmark, preferring security-scoped (user-selected files);
     /// falls back to a plain bookmark (app-container files don't need scope).
-    static func makeBookmark(for url: URL) -> Data? {
+    nonisolated static func makeBookmark(for url: URL) -> Data? {
         if let data = try? url.bookmarkData(
             options: .withSecurityScope,
             includingResourceValuesForKeys: nil,
@@ -88,7 +88,7 @@ extension PresentationManager {
     /// Use this for copies/exports — the long-lived `resolveBookmark` deliberately
     /// keeps its scope open for continuously rendering media, which would otherwise
     /// leak one open scope per exported asset.
-    static func withScopedBookmark<T>(_ data: Data, _ body: (URL) throws -> T) rethrows -> T? {
+    nonisolated static func withScopedBookmark<T>(_ data: Data, _ body: (URL) throws -> T) rethrows -> T? {
         var isStale = false
         guard let url = try? URL(
             resolvingBookmarkData: data,

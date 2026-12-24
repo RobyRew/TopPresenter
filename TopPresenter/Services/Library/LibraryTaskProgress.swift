@@ -37,13 +37,14 @@ final class LibraryTaskProgress {
     nonisolated var isCancelledNow: Bool { cancelFlag.withLock { $0 } }
 
     enum Kind: Sendable {
-        case importing, deleting, exporting
+        case importing, deleting, exporting, correcting
 
         var verb: String {
             switch self {
             case .importing: return String(localized: "Importing", comment: "Progress verb")
             case .deleting: return String(localized: "Deleting", comment: "Progress verb")
             case .exporting: return String(localized: "Exporting", comment: "Progress verb")
+            case .correcting: return String(localized: "Correcting", comment: "Progress verb")
             }
         }
     }

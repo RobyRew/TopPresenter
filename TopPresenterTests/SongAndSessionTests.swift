@@ -189,8 +189,8 @@ import SwiftData
         return ModelContext(container)
     }
 
-    private func writeSong(_ title: String, chorus: String = "Refren aici", to url: URL) throws {
-        let xml = "<song><title>\(title)</title><lyrics>[V1]\nPrima strofa\n[C]\n\(chorus)</lyrics></song>"
+    private func writeSong(_ title: String, verse: String = "Prima strofa", chorus: String = "Refren aici", to url: URL) throws {
+        let xml = "<song><title>\(title)</title><lyrics>[V1]\n\(verse)\n[C]\n\(chorus)</lyrics></song>"
         try Data(xml.utf8).write(to: url)
     }
 
@@ -221,8 +221,8 @@ import SwiftData
         // different chorus: the same song, a second arrangement. Identical
         // lyrics are not a new arrangement — they are skipped, see
         // `SongImportIdentityTests.reimportingTheSameFileAddsNothing`.
-        try writeSong("Același Cântec", to: dir.appendingPathComponent("v1.xml"))
-        try writeSong("Acelasi Cantec", chorus: "Alt refren", to: dir.appendingPathComponent("v2.xml"))
+        try writeSong("Același Cântec", verse: "Prima strofă a cântecului", to: dir.appendingPathComponent("v1.xml"))
+        try writeSong("Acelasi Cantec", verse: "Prima strofa a cantecului", chorus: "Alt refren", to: dir.appendingPathComponent("v2.xml"))
 
         let result = await ImportService.importSongItems(
             urls: [dir], collectionName: "Dup", modelContext: context, duplicateResolution: .addAsVersion
@@ -558,9 +558,12 @@ struct HistoryStoreTests {
         let s = makeStore()
         s.record(PresentationEvent(timestamp: .now, sessionID: UUID(), dwellSeconds: 5, contentType: "song",
             songKey: "ccli:1", songTitle: "Amazing Grace", verseLabel: "v1"))
-        let csv = HistoryExportService.eventsCSV(s.reader.events())
-        #expect(csv.contains("timestamp,type,title"))
-        #expect(csv.contains("Amazing Grace"))
+        let csv = HistoryExportService.eventsCSV(s.reader.events(), locale: Locale(identifier: "en_US"))
+        #expect(csv.hasPrefix("\u{FEFF}timestamp,type,title"))
+        #expect(csv.contains("Amazing Grace") && csv.hasSuffix(",5.0"))
+        // Where the comma is in the numbers, it cannot part the columns.
+        let romanian = HistoryExportService.eventsCSV(s.reader.events(), locale: Locale(identifier: "ro_RO"))
+        #expect(romanian.hasPrefix("\u{FEFF}timestamp;type;title") && romanian.hasSuffix(";5,0"))
         let json = try HistoryExportService.json(s.reader)
         #expect(json.contains("TopPresenter History"))
         #expect(json.contains("aggregates"))
@@ -885,6 +888,37 @@ struct SessionTests {
         try context.save()
         #expect(SessionService.resolve(songItem, context: context).isMissing)
         #expect(SessionService.resolve(mediaItem, context: context).isMissing)
+    }
+
+    /// The number alone leads to the song in another language, and by the key of
+    /// the history all titles in Cyrillic are one.
+    @Test func aSongIsFoundByItsNameBeforeItsNumber() throws {
+        let context = try makeInMemoryContext(), schedule = SessionService.createSession(name: "Test", context: context)
+        func row(_ title: String, ccli: String) throws -> ScheduleItem {
+            let song = Song(title: title, ccliNumber: ccli)
+            context.insert(song)
+            let item = try #require(SessionService.append(.song(song, version: nil), to: schedule, context: context))
+            context.delete(song)
+            return item
+        }
+        func found(_ item: ScheduleItem) -> String? {
+            if case .song(let song, _) = SessionService.resolve(item, context: context) { song.title } else { nil }
+        }
+        let romanian = try row("Mare ești Doamne", ccli: "14181"), russian = try row("Осанна", ccli: "")
+        context.insert(Song(title: "How Great Thou Art", ccliNumber: "14181"))
+        context.insert(Song(title: "Осанна в вышних"))
+        try context.save()
+        #expect(found(romanian) == "How Great Thou Art" && found(russian) == nil)
+        // Of the same title with a number of its own: another song.
+        context.insert(Song(title: "Mare ești Doamne", ccliNumber: "999"))
+        try context.save()
+        Notification.Name.postLibraryChange(.song)
+        #expect(found(romanian) == "How Great Thou Art")
+        context.insert(Song(title: "Mare ești Doamne"))
+        context.insert(Song(title: "Осанна!"))
+        try context.save()
+        Notification.Name.postLibraryChange(.song)
+        #expect(found(romanian) == "Mare ești Doamne" && found(russian) == "Осанна!")
     }
 
     @Test func bibleResolvesVerseRangeFromLibrary() throws {

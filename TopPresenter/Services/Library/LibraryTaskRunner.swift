@@ -94,6 +94,7 @@ final class LibraryTaskRunner {
     func startImport(
         files: [PendingImportFile],
         collectionName: String,
+        keepsCollections: Bool = false,
         policies: [ImportKind: DuplicatePolicy],
         presentationManager: PresentationManager?,
         roots: [URL] = [],
@@ -121,7 +122,7 @@ final class LibraryTaskRunner {
                 progress: progress
             )
             coordinator.policies = policies
-            let summary = await coordinator.run(files, songCollectionName: collectionName, onUpdate: onUpdate)
+            let summary = await coordinator.run(files, songCollectionName: collectionName, keepsCollections: keepsCollections, onUpdate: onUpdate)
             lastSummary = summary
             lastSummarySerial = serial
             say(summary.headline, failed: summary.failed > 0)
@@ -181,6 +182,11 @@ final class LibraryTaskRunner {
             ? String(localized: "\(outcome.deleted) deleted.", comment: "Delete result")
             : String(localized: "\(outcome.deleted) deleted, \(outcome.failures.count) failed.", comment: "Delete result")
                 + "\n" + outcome.failures.prefix(20).joined(separator: "\n")
+        if outcome.songsOfUnfinished > 0 {
+            let songs = String(localized: "\(outcome.songsOfUnfinished) songs deleted, the others are still in their collection.",
+                               comment: "Delete result, when it was stopped or refused in the middle of a collection")
+            note = outcome.deleted == 0 && outcome.failures.isEmpty ? songs : songs + "\n" + note
+        }
         if outcome.wasCancelled { note = String(localized: "Cancelled — \(note)", comment: "Import summary when stopped part-way") }
         return note
     }
@@ -221,6 +227,7 @@ final class LibraryTaskRunner {
             let outcome = await makeMaintenance().deleteSongCollections(
                 ids: ids,
                 onProgress: { [weak self] name, _ in self?.progress.startItem(name) },
+                onFraction: { [weak self] in self?.progress.setItemFraction($0) },
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
             say(Self.note(outcome), failed: !outcome.failures.isEmpty)
@@ -230,17 +237,18 @@ final class LibraryTaskRunner {
         }
     }
 
-    /// Wipe the song library. Same treatment as the Bibles: SQL, off the main
-    /// thread, reported in the strip.
+    /// Wipe the song library, off the main thread, reported in the strip.
     func deleteAllSongs(onFinish: @escaping @MainActor (Bool) -> Void = { _ in }) {
         guard !refuseWhileBusy(), !SongEditing.refusesDeletion() else { return onFinish(false) }
         Notification.Name.postWillDelete(.allSongs)
-        // The first of the three takes the collections with all their songs.
-        progress.begin(.deleting, total: 3, canStop: false)
+        // The songs, then their collections and songbooks, which are nothing
+        // beside them.
+        progress.begin(.deleting, total: 20, canStop: false)
         current = Task { [weak self] in
             guard let self else { return }
             let outcome = await makeMaintenance().deleteAllSongs(
-                onProgress: { [weak self] name, _ in self?.progress.startItem(name) }
+                onProgress: { [weak self] name, step in self?.progress.startItem(name, weight: step == 0 ? 18 : 1) },
+                onFraction: { [weak self] in self?.progress.setItemFraction($0) }
             )
             say(outcome.failures.isEmpty
                 ? String(localized: "All songs deleted.", comment: "Delete result")
@@ -252,7 +260,59 @@ final class LibraryTaskRunner {
         }
     }
 
+    // MARK: - Letters
+
+    /// ş and ţ in what is in the library already (`LetterCorrection`).
+    func correctLetters() {
+        guard !refuseWhileBusy() else { return }
+        progress.begin(.correcting, total: 1)
+        current = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let outcome = try await makeMaintenance().correctLetters(
+                    onPlanned: { [weak self] in self?.progress.setTotal($0) },
+                    onProgress: { [weak self] in self?.progress.startItem($0) },
+                    onFraction: { [weak self] in self?.progress.setItemFraction($0) },
+                    isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
+                )
+                let result = outcome.songs + outcome.bibles == 0 ? String(localized: "No old letters found.", comment: "Result of correcting letters")
+                    : String(localized: "Corrected: \(outcome.songs) songs, \(outcome.bibles) Bibles.", comment: "Result of correcting letters")
+                say(outcome.wasCancelled ? String(localized: "Cancelled — \(result)", comment: "Import summary when stopped part-way") : result)
+            } catch {
+                say(String(localized: "The letters could not be corrected", comment: "Result of correcting letters") + "\n" + error.localizedDescription, failed: true)
+            }
+            progress.end()
+            Notification.Name.postLibraryChange(.song, .bible)
+            await makeMaintenance().tidyUp()
+        }
+    }
+
     // MARK: - Export
+
+    /// A theme with its files, which may be videos of some gigabytes. As a job
+    /// of the strip, and one the app waits for before it quits: nothing said
+    /// that it was running, and after ⌘Q there was no package.
+    func exportTheme(_ theme: PresentationManager.Theme, of manager: PresentationManager, to url: URL) {
+        guard !refuseWhileBusy() else { return }
+        progress.begin(.exporting, total: 1, canStop: false)
+        let finish = RunningExports.begin()
+        current = Task { [weak self] in
+            defer { finish() }
+            self?.progress.startItem(theme.name)
+            do {
+                let missing = try await manager.exportTheme(id: theme.id, to: url)
+                if missing.isEmpty {
+                    self?.say(String(localized: "Tema a fost exportată", comment: "Notice") + "\n" + url.lastPathComponent)
+                } else {
+                    self?.say(String(localized: "Tema a fost exportată fără unele fișiere", comment: "Notice") + "\n"
+                        + String(localized: "Nu se mai găsesc: \(missing.formatted(.list(type: .and)))", comment: "Notice — file names"), failed: true)
+                }
+            } catch {
+                self?.say(String(localized: "Export Failed", comment: "Alert title") + "\n" + error.localizedDescription, failed: true)
+            }
+            self?.progress.end()
+        }
+    }
 
     /// Export Bible modules to a folder. Same deal as import: off the main
     /// thread, reported in the strip, cancellable, and the sheet may close.

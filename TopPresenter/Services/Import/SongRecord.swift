@@ -16,6 +16,8 @@ nonisolated struct SongRecord: Sendable {
     var language = "", style = "", songbookNumber = "", authorWords = "", authorMusic = "", authorTranslation = ""
     var notes = "", mediaJSON = "[]", extensionsJSON = "{}", sourceFile = ""
     var verified = false
+    /// The collection the file says it is from; nil: it does not say.
+    var collection: String?
     var songbook: Songbook?
     var versions: [Version] = []
     /// Which of `versions` is the original, the one the song is shown by.
@@ -68,6 +70,7 @@ nonisolated struct SongRecord: Sendable {
         notes = result.notes
         verified = result.verified
         sourceFile = result.sourceFile
+        collection = result.collection
         extensionsJSON = result.extensionsJSON
         mediaJSON = tpEncodeJSON(result.media.map {
             SongMediaRef(role: $0.role, kind: $0.kind, filename: $0.filename, bookmark: $0.bookmark)
@@ -91,13 +94,14 @@ nonisolated struct SongRecord: Sendable {
                         repeatStyle: v.repeatStyle, authorWords: v.authorWords, authorMusic: v.authorMusic,
                         authorTranslation: v.authorTranslation, style: v.style, songbookNumber: v.songbookNumber,
                         songbookName: v.songbookName, notes: v.notes, titles: v.titles, themes: v.themes,
-                        arrangement: v.arrangement, capo: v.capo, overridesMetadata: v.overridesMetadata,
+                        arrangement: v.arrangement, capo: v.capo, overridesMetadata: v.overridesMetadata ?? false,
                         sections: v.sections.sorted { $0.order < $1.order }.map {
                             Section(key: $0.sectionKey, type: $0.type, label: $0.label, repeatCount: $0.repeatCount, lines: $0.lines)
                         })
             }
         }
         for i in versions.indices { versions[i].makeSectionKeysUnique() }
+        useTodaysLetters()
 
         // The file's own mark wins; else the first that names a songbook.
         original = result.versions.firstIndex(where: \.isOriginal)
@@ -107,8 +111,9 @@ nonisolated struct SongRecord: Sendable {
             songbook = Songbook(name: versions[original].songbookName)
             if songbookNumber.isEmpty { songbookNumber = versions[original].songbookNumber }
         }
-        for i in versions.indices where i != original && versions[i].describesItself(unlike: versions[original]) {
-            versions[i].overridesMetadata = true
+        // Guessed only where the file does not say.
+        for i in result.versions.indices where i != original && result.versions[i].overridesMetadata == nil {
+            versions[i].overridesMetadata = versions[i].describesItself(unlike: versions[original])
         }
     }
 
@@ -197,10 +202,12 @@ nonisolated extension SongRecord.Version {
         }
     }
 
+    /// A field it leaves empty says nothing: counted as another one, an
+    /// arrangement that only had no author was shown without the song's.
     fileprivate func describesItself(unlike other: Self) -> Bool {
-        key != other.key || language != other.language || author != other.author || songbookName != other.songbookName
-            || songbookNumber != other.songbookNumber || copyright != other.copyright || ccliNumber != other.ccliNumber
-            || tempo != other.tempo || style != other.style
+        let fields: [KeyPath<Self, String>] = [\.displayTitle, \.key, \.language, \.author, \.songbookName, \.songbookNumber, \.copyright,
+                                               \.ccliNumber, \.tempo, \.style]
+        return fields.contains { !self[keyPath: $0].isEmpty && self[keyPath: $0] != other[keyPath: $0] }
     }
 }
 

@@ -15,6 +15,7 @@ struct LayoutEditorSheet: View {
     @State private var selection: BoxIdentity? = .section(.verseContent)
     @State private var tab = Tab.box
     @State private var demo = TransitionDemo()
+    @State private var importsThemes = false
 
     private enum Tab: CaseIterable, Identifiable {
         case box, text, background, transitions
@@ -50,6 +51,7 @@ struct LayoutEditorSheet: View {
         // Every presenter has boxes of its own.
         .onChange(of: pm.activeProfileKey) { selection = pm.orderedBoxTokens().last.flatMap(boxIdentity(fromToken:)) }
         .onChange(of: selection) { _, new in if new != nil { tab = .box } }
+        .sheet(isPresented: $importsThemes) { UniversalImportSheet(preselectedKinds: [.theme]) }
     }
 
     // MARK: Header
@@ -66,7 +68,7 @@ struct LayoutEditorSheet: View {
             .labelsHidden()
             .fixedSize()
             .help(String(localized: "Fiecare prezentator are casetele, fundalul și tranzițiile lui", comment: "Tooltip"))
-            ThemeMenuControl()
+            ThemeMenuControl { importsThemes = true }
             Menu(String(localized: "Mai multe", comment: "Menu button"), systemImage: "ellipsis.circle") {
                 Menu(String(localized: "Copiază aspectul de la", comment: "Theme editor menu — followed by a presenter")) {
                     ForEach(PresentationManager.profileKeys.filter { $0 != pm.activeProfileKey }, id: \.self) { source in

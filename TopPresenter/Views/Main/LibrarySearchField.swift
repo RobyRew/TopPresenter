@@ -25,6 +25,8 @@ struct LibrarySearchField: View {
     /// the Schedule composer open two fields answered at once, and which of
     /// them got the keyboard was down to chance.
     var answersFocusCommand = true
+    /// Set to true, it takes the keyboard once and sets it back.
+    var takesKeyboard: Binding<Bool> = .constant(false)
 
     @FocusState private var isFocused: Bool
     @Environment(\.isQuickSearchOpen) private var isQuickSearchOpen
@@ -64,6 +66,12 @@ struct LibrarySearchField: View {
         .motion(Motion.quick, value: isFocused)
         .contentShape(Capsule())
         .onTapGesture { isFocused = true }
+        .onChange(of: takesKeyboard.wrappedValue, initial: true) { _, wanted in
+            guard wanted else { return }
+            takesKeyboard.wrappedValue = false
+            // In the next turn: a field that is only being made does not take it.
+            Task { isFocused = true }
+        }
         // ⌘L (View ▸ Focus Search). The command was posted and nothing listened.
         // Not while ⌘K is open: it took the keyboard into this field, behind
         // the palette, which stayed on screen.

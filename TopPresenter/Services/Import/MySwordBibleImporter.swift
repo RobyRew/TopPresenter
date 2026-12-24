@@ -19,7 +19,7 @@ nonisolated final class MySwordBibleImporter: BibleImporter {
         guard FileManager.default.fileExists(atPath: fileURL.path) else { throw BibleImportError.fileNotFound }
         let database: SQLiteDatabase
         do {
-            database = try SQLiteDatabase(url: fileURL, readOnly: true)
+            database = try Self.open(fileURL)
         } catch {
             throw BibleImportError.parsingFailed("SQLite: \(error)")
         }
@@ -46,6 +46,19 @@ nonisolated final class MySwordBibleImporter: BibleImporter {
         result.hasWordsOfChrist = verses.contains(where: \.hasWordsOfChrist)
         result.hasStrongs = verses.contains { $0.runs?.contains { $0.strong != nil } == true }
         return result
+    }
+
+    /// A module that was last written with a journal (WAL) asks for a file
+    /// beside it, also to be read. The app may not make one: it was given this
+    /// file alone, or the disk is read-only.
+    private static func open(_ file: URL) throws -> SQLiteDatabase {
+        let database = try SQLiteDatabase(url: file, readOnly: true)
+        do {
+            try database.each("SELECT count(*) FROM sqlite_master") { _ in }
+            return database
+        } catch let failure as SQLiteDatabase.Failure where [SQLITE_CANTOPEN, SQLITE_READONLY].contains(failure.code & 0xff) {
+            return try SQLiteDatabase(url: file, readOnly: true, isImmutable: true)
+        }
     }
 
     // MARK: Details

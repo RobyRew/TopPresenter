@@ -11,6 +11,7 @@ import SwiftUI
 
 struct SessionDetail: View {
     let schedule: ServiceSchedule
+    @Binding var asksToAdd: Bool
 
     @Environment(\.modelContext) private var modelContext
     @Environment(SessionRunner.self) private var runner
@@ -37,7 +38,7 @@ struct SessionDetail: View {
                 order(items)
             }
             Divider()
-            ScheduleContentPicker(schedule: schedule) { findMissing() }
+            ScheduleContentPicker(schedule: schedule, asksToAdd: $asksToAdd) { findMissing() }
         }
         .task(id: Set(items.map(\.id))) { findMissing() }
         .sheet(item: $editing) { item in TextItemSheet(item: item) { saveText(of: item) } }

@@ -42,6 +42,8 @@ struct MainCommandHandlers: ViewModifier {
                 }
                 .onKeyWindowNotification(.libraryAction) { note in
                     guard let action = LibraryAction.from(note) else { return }
+                    // It takes the keyboard to a field or a sheet behind it.
+                    if showsQuickSearch { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch = false } }
                     appState.pendingAction = action
                     appState.selectedSidebarItem = action.module
                 }

@@ -696,7 +696,7 @@ struct PresentationManagerTests {
         #expect(payload.profiles["bible"]?.customTextBoxes.isEmpty == true)
     }
 
-    @Test func themeImportExportRoundTrip() throws {
+    @Test func themeImportExportRoundTrip() async throws {
         let pm = makeTestManager()
         let fm = FileManager.default
         let tmp = fm.temporaryDirectory.appendingPathComponent("tptheme-test-\(UUID().uuidString)")
@@ -716,7 +716,7 @@ struct PresentationManagerTests {
         try archiveJSON.data(using: .utf8)!.write(to: pkg.appendingPathComponent("theme.json"))
 
         // Import: media lands in the container, bookmark resolves
-        let imported = try pm.importTheme(from: pkg)
+        let imported = try await pm.importTheme(from: pkg)
         defer {
             pm.deleteTheme(id: imported.id)
             #expect(!fm.fileExists(atPath: pm.themeMediaFolder(of: imported.id).path), "its files go with it")
@@ -730,7 +730,7 @@ struct PresentationManagerTests {
 
         // Export it back out: package contains theme.json + the media file
         let exportPkg = tmp.appendingPathComponent("Exported.tptheme")
-        try pm.exportTheme(id: imported.id, to: exportPkg)
+        try await pm.exportTheme(id: imported.id, to: exportPkg)
         #expect(fm.fileExists(atPath: exportPkg.appendingPathComponent("theme.json").path))
         #expect(fm.fileExists(atPath: exportPkg.appendingPathComponent("media/bg.jpg").path))
 

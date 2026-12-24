@@ -12,6 +12,7 @@ import SwiftUI
 
 struct ScheduleContentPicker: View {
     let schedule: ServiceSchedule
+    @Binding var asksToAdd: Bool
     var onAdded: () -> Void = {}
 
     private enum Kind: String, CaseIterable, Identifiable {
@@ -40,6 +41,7 @@ struct ScheduleContentPicker: View {
 
     @AppStorage("scheduleComposerOpen") private var isOpen = true
     @State private var kind = Kind.song
+    @State private var wantsKeyboard = false
     @State private var query = ""
     @State private var found: [Entry] = []
     @State private var title = ""
@@ -74,6 +76,13 @@ struct ScheduleContentPicker: View {
         .background(.background.secondary)
         .motion(Motion.standard, value: isOpen)
         .onChange(of: kind) { _, _ in query = "" }
+        .onChange(of: asksToAdd, initial: true) { _, asked in
+            guard asked else { return }
+            asksToAdd = false
+            isOpen = true
+            if kind == .text || kind == .blank { kind = .song }     // nothing to search in
+            wantsKeyboard = true
+        }
         .onAppear { if let id = libraryManager.selectedBibleModule?.id { index.indexVerses(moduleID: id) } }
         // Not worked out while drawing: a search through tens of thousands of
         // songs ran again with every redraw.
@@ -123,7 +132,8 @@ struct ScheduleContentPicker: View {
     }
 
     @ViewBuilder private var library: some View {
-        LibrarySearchField(text: $query, placeholder: String(localized: "Caută în bibliotecă…", comment: "Composer search placeholder"), answersFocusCommand: false)
+        LibrarySearchField(text: $query, placeholder: String(localized: "Caută în bibliotecă…", comment: "Composer search placeholder"), answersFocusCommand: false,
+                           takesKeyboard: $wantsKeyboard)
         if found.isEmpty {
             hint(String(localized: "Niciun rezultat.", comment: "Composer empty"))
         } else {
@@ -155,7 +165,7 @@ struct ScheduleContentPicker: View {
             query = ""
         }
         LibrarySearchField(text: $query, placeholder: String(localized: "Referință: Ioan 3:16-18, Psalmi 23…", comment: "Composer bible placeholder"),
-                           icon: "book.fill", answersFocusCommand: false)
+                           icon: "book.fill", answersFocusCommand: false, takesKeyboard: $wantsKeyboard)
             .onSubmit(add)
         if let found {
             VStack(alignment: .leading, spacing: 6) {

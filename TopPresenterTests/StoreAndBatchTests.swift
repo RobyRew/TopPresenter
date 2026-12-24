@@ -704,7 +704,7 @@ final class Counter: @unchecked Sendable {
     /// the release ships `.tptheme.zip`, and a `.zip` renamed to `.tptheme` — or
     /// one that travelled through something that flattened the package — is a
     /// FILE where a folder is expected.
-    @Test func azipUnderAPackageNameSaysToUnarchiveIt() throws {
+    @Test func azipUnderAPackageNameSaysToUnarchiveIt() async throws {
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let fake = dir.appending(path: "Auroră.tptheme")
@@ -713,8 +713,8 @@ final class Counter: @unchecked Sendable {
         #expect(PresentationManager.diagnosePackage(at: fake, underlying: nil) == .notAPackage)
 
         let pm = makeTestManager()
-        #expect(throws: PresentationManager.ThemeIOError.self) {
-            _ = try pm.importTheme(from: fake)
+        await #expect(throws: PresentationManager.ThemeIOError.self) {
+            _ = try await pm.importTheme(from: fake)
         }
     }
 
@@ -754,7 +754,7 @@ final class Counter: @unchecked Sendable {
     /// Diacritics were the reported pattern and are NOT the cause. Kept so the
     /// elimination stays proven rather than remembered — every form of the name
     /// that macOS can produce round-trips.
-    @Test func diacriticsInEveryNameRoundTrip() throws {
+    @Test func diacriticsInEveryNameRoundTrip() async throws {
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
         let names = [
@@ -768,10 +768,10 @@ final class Counter: @unchecked Sendable {
             pm.fontSize = 44
             let theme = pm.saveCurrentAsTheme(named: name, formatRaw: "all")
             let pkg = dir.appending(path: "\(name).tptheme")
-            try pm.exportTheme(id: theme.id, to: pkg)
+            try await pm.exportTheme(id: theme.id, to: pkg)
 
             let fresh = makeTestManager()
-            let imported = try fresh.importTheme(from: pkg)
+            let imported = try await fresh.importTheme(from: pkg)
             #expect(imported.payload.fontSize == 44,
                     "\(name) did not survive the round trip")
         }
@@ -878,20 +878,20 @@ final class Counter: @unchecked Sendable {
         }
     }
 
-    @Test func asecondCopyOfAThemeInOneRunIsRecognised() throws {
+    @Test func asecondCopyOfAThemeInOneRunIsRecognised() async throws {
         let pm = makeTestManager()
         pm.fontSize = 42
         let theme = pm.saveCurrentAsTheme(named: "Galaxie", formatRaw: "all")
         let pkg = FileManager.default.temporaryDirectory.appending(path: "t-\(UUID().uuidString).tptheme")
-        try pm.exportTheme(id: theme.id, to: pkg)
+        try await pm.exportTheme(id: theme.id, to: pkg)
         defer { try? FileManager.default.removeItem(at: pkg) }
 
         let fresh = makeTestManager()
         let run = ImportRun()
         fresh.suspendThemePersistence()
         defer { fresh.flushThemes() }
-        _ = try fresh.importTheme(from: pkg, run: run)
-        _ = try fresh.importTheme(from: pkg, run: run)
+        _ = try await fresh.importTheme(from: pkg, run: run)
+        _ = try await fresh.importTheme(from: pkg, run: run)
 
         #expect(fresh.themes.count == 1,
                 "the cache did not see the first theme — the gallery has \(fresh.themes.count)")
@@ -900,20 +900,20 @@ final class Counter: @unchecked Sendable {
     /// Suspended and never flushed means the gallery lives in memory and is gone
     /// on the next launch. That is the failure this pairing can produce, so it is
     /// asserted through a SECOND manager reading the same settings store.
-    @Test func abatchOfThemesIsActuallyPersisted() throws {
+    @Test func abatchOfThemesIsActuallyPersisted() async throws {
         let defaults = makeTestDefaults()
         let source = makeTestManager()
         source.fontSize = 33
         let theme = source.saveCurrentAsTheme(named: "Persistată", formatRaw: "all")
         let pkg = FileManager.default.temporaryDirectory.appending(path: "tp-\(UUID().uuidString).tptheme")
-        try source.exportTheme(id: theme.id, to: pkg)
+        try await source.exportTheme(id: theme.id, to: pkg)
         defer { try? FileManager.default.removeItem(at: pkg) }
 
         do {
             let importer = makeTestManager(defaults)
             importer.suspendThemePersistence()
             defer { importer.flushThemes() }
-            _ = try importer.importTheme(from: pkg, run: ImportRun())
+            _ = try await importer.importTheme(from: pkg, run: ImportRun())
             #expect(importer.themes.count == 1)
         }
 

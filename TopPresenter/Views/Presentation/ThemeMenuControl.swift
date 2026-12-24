@@ -8,6 +8,7 @@
 import SwiftUI
 
 struct ThemeMenuControl: View {
+    let importThemes: () -> Void
     @Environment(PresentationManager.self) private var pm
     @State private var dialog: ThemeDialog?
 
@@ -23,7 +24,7 @@ struct ThemeMenuControl: View {
             Button(String(localized: "Salvează ca temă nouă…", comment: "Themes menu"), systemImage: "plus") { dialog = .save }
             if let current { Section(current.name) { ThemeActionsMenu(theme: current, dialog: $dialog) } }
             Divider()
-            ThemeLibraryMenu(dialog: $dialog)
+            ThemeLibraryMenu(dialog: $dialog, importThemes: importThemes)
         }
         .fixedSize()
         .themeDialogs($dialog)

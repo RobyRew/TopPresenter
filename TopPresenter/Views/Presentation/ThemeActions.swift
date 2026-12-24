@@ -8,6 +8,7 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What has to be asked before it is done.
 enum ThemeDialog: Equatable {
@@ -18,6 +19,7 @@ enum ThemeDialog: Equatable {
 /// The same choices for a card and for the theme in use.
 struct ThemeActionsMenu: View {
     @Environment(PresentationManager.self) private var pm
+    @Environment(LibraryTaskRunner.self) private var tasks
     let theme: PresentationManager.Theme
     @Binding var dialog: ThemeDialog?
 
@@ -27,7 +29,7 @@ struct ThemeActionsMenu: View {
             AppNotices.shared.done(String(localized: "Tema a fost actualizată", comment: "Notice"), theme.name)
         }
         Button(String(localized: "Redenumește…", comment: "Context menu"), systemImage: "pencil") { dialog = .rename(theme) }
-        Button(String(localized: "Exportă…", comment: "Context menu"), systemImage: "square.and.arrow.up") { pm.askAndExport(theme) }
+        Button(String(localized: "Exportă…", comment: "Context menu"), systemImage: "square.and.arrow.up") { pm.askAndExport(theme, by: tasks) }
         Divider()
         Button(String(localized: "Șterge", comment: "Context menu"), systemImage: "trash", role: .destructive) { dialog = .delete(theme) }
     }
@@ -37,11 +39,12 @@ struct ThemeActionsMenu: View {
 struct ThemeLibraryMenu: View {
     @Environment(PresentationManager.self) private var pm
     @Binding var dialog: ThemeDialog?
+    /// Where the import opens is for the place the menu is in: the main window
+    /// has no room for it while the editor covers it.
+    let importThemes: () -> Void
 
     var body: some View {
-        Button(String(localized: "Importă teme…", comment: "Themes menu"), systemImage: "square.and.arrow.down") {
-            NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [ImportKind.theme.rawValue]])
-        }
+        Button(String(localized: "Importă teme…", comment: "Themes menu"), systemImage: "square.and.arrow.down", action: importThemes)
         Button(String(localized: "Combină teme…", comment: "Themes menu"), systemImage: "rectangle.on.rectangle") { dialog = .combine }
             .disabled(pm.themes.isEmpty)
         Divider()
@@ -64,22 +67,14 @@ extension PresentationManager {
             String(localized: "Nu are niciun aspect pentru \(Self.contentKeyLabel(activeProfileKey)).", comment: "Notice — presenter name"))
     }
 
-    func askAndExport(_ theme: Theme) {
+    func askAndExport(_ theme: Theme, by tasks: LibraryTaskRunner) {
         let panel = NSSavePanel()
+        // Without it the ending could be deleted, and the package was a folder.
+        panel.allowedContentTypes = [UTType(exportedAs: "com.robyrew.toppresenter.theme")]
         panel.nameFieldStringValue = ExportNaming.filename(theme.name, format: .theme)
         panel.message = String(localized: "Exportă tema ca pachet .tptheme (include toate fișierele media)", comment: "Export panel message")
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let missing = try exportTheme(id: theme.id, to: url)
-            if missing.isEmpty {
-                AppNotices.shared.done(String(localized: "Tema a fost exportată", comment: "Notice"), url.lastPathComponent)
-            } else {
-                AppNotices.shared.failed(String(localized: "Tema a fost exportată fără unele fișiere", comment: "Notice"),
-                                         String(localized: "Nu se mai găsesc: \(missing.formatted(.list(type: .and)))", comment: "Notice — file names"))
-            }
-        } catch {
-            AppNotices.shared.failed(String(localized: "Export Failed", comment: "Alert title"), error.localizedDescription)
-        }
+        tasks.exportTheme(theme, of: self, to: url)
     }
 
     /// A theme somebody wears stays: that presenter would lose its look with

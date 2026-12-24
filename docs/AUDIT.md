@@ -969,6 +969,65 @@ What the first run of all the tests found besides expectations that were out of 
 | medium | A song of two or three lines, one of them corrected, was added as a second song | changed: with the same title, a line that is not the title counts |
 | low | "John 3:16,99999999999999999999" put a verse with that number into the reference | changed |
 
+A seventh review, over deletion, the import, the files written, and what SwiftUI does not run. All
+findings were confirmed by a second reader:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | A collection with a song that is in a songbook could not be deleted: Core Data refuses the batch delete, and the reason stood only in the note at the foot of the window. In 1.0.1-beta.4 and before too | changed: the songs go first, batch by batch, with progress and Stop |
+| high | "Delete all songs" was refused the same way and then took the songbook from every song | changed: in the order songs, collections, songbooks, and it stops at the first that is refused |
+| high | Two short songs called "Aleluia" that share the line "Aleluia, aleluia" became one, and under Replace one was written over the other | changed: a line has to have three different words to be evidence |
+| high | A logo or picture box did not appear on the output: the task that reads its file does not run on a view that is still empty | changed |
+| medium | A video background had no picture on the preview card, for the same reason | changed |
+| medium | A session song was looked for by its licence number alone: its translation has the same one, and "0" matched any song without a number | changed: the one that is called the same first |
+| medium | The last part deleted while it was live: the output went back to the second verse | changed |
+| medium | After Replace with a longer file, the live last chorus was taken for the new last one | changed |
+| medium | The order "best fit first" under Replace held within 400 files only | changed: what is only like a song here is written after all the others |
+| medium | Two arrangements with the same words, in G and in D, changed places under Replace | changed: told apart by chords, key and name |
+| medium | A shorter song of another collection was taken for the one the file is a correction of | changed |
+| medium | An arrangement without an author of its own came back from an export with "own facts" and none | changed: the file says it either way |
+| medium | Songs and collections whose name begins with a dot were exported as hidden files; one without a title as ".tpsong" | changed |
+| medium | Exporting or importing a theme with a video copied it on the main thread | changed |
+| medium | "Import themes…" in the theme editor's menu did nothing | changed: the import opens over the editor |
+| low | A MySword or MyBible module that was written with a journal was refused | changed: read without one when none may be made beside it |
+| low | Bars and dashes of a line of chords were projected where the chords are not drawn | changed |
+| low | The chords for an intro without words were dropped | changed |
+| low | An export of several collections came back as one, with their names as themes and tags | changed: the file names its collection, and the import has a switch for it |
+| low | The file of a session was written in place, and its name had the date in Greenwich time | changed |
+| low | The ending of a theme could be deleted in the save panel | changed |
+| low | Excel showed the history of a computer with a decimal comma in one column, with wrong letters | changed: separator by region, and the mark of UTF-8 |
+| low | "Add Item" in the toolbar of the sessions did nothing while the composer was open | changed: its search field takes the keyboard |
+
+The large-library tests (53 714 songs, 70 Bibles) found one more: the first line of six songs was cut
+at another letter by the catalogue than by the walk, which count letters differently. Changed.
+
+An eighth review, over what the seventh changed. All findings were confirmed by a second reader:
+
+| Severity | Finding | State |
+|---|---|---|
+| high | Under Replace an arrangement was left out without a word when the search for the song and the search for its arrangement disagreed | changed: both give out places by chords and kinship first |
+| high | A file with the words in G and in D, over a library that has D: D was added a second time and G was lost | changed, for the same reason |
+| high | Of two songs of one collection the one with the lower id was replaced when they were within 5 % of each other, though the other was word for word the same | changed: the margin is only for another collection |
+| medium | Two songs that share their title line and "Aleluia, aleluia" were taken for one | changed: the title is no evidence |
+| medium | A song of another collection was replaced in the place of the one in the collection the file is for | changed |
+| medium | Two songs with the same words in two keys both became the first file under Replace | changed |
+| medium | A song moved out of a collection while that collection was being deleted was deleted with it | changed: asked for again with every batch |
+| medium | Stop in the middle of a collection said "0 deleted" after thousands of songs were gone | changed: the note names them |
+| medium | Quitting while themes were imported lost every theme change since the import began | changed: written before the app ends |
+| medium | A session took the translation of a song for the song, when the right one was there without a licence number | changed: name and number, then name, then number |
+| low | After Stop, a file with songs that were held back was shown as imported | changed |
+| low | A theme deleted while its package was imported took the files that had just been copied | changed |
+| low | Quitting during a theme export left no file and no message | changed: the export is a job in the strip, and the app ends after it |
+| low | After an edit that removed an earlier play of a part, the live output passed over a verse | changed |
+| low | "Add Item" took the keyboard to the composer behind the open ⌘K palette | changed: the palette closes |
+| low | With two languages on, a part with words only in the translation was no slide | changed |
+| low | Any two titles in Cyrillic were taken for the same one | changed: letters of every script are compared |
+| low | A live part that came after a part of chords only, once deleted, went back to one that shares a line with it | changed |
+
+Romanian letters. 23 254 of the 73 397 song files of a real library held ş or ţ (with a cedilla) where Romanian
+has ș and ț (with a comma), 12 457 of them beside the right ones. Files are now read with `RomanianLetters`, the editor saves with it,
+and Settings ▸ Import / Export has "Correct" for what is in the library already.
+
 ### Removed in pass 8
 
 - Pages and controls that did what another one does: the Account page, the songs' picker in the toolbar, "Hide" beside Clear in two panels, the panel's output section, the "Format" menu of a theme, the import sheet's Simple and Advanced mode and its time estimate, the second Bible export sheet, the buttons that re-read the displays.

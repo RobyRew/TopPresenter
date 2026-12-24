@@ -73,6 +73,10 @@ final class ImportPlanModel {
 
     var policies: [ImportKind: DuplicatePolicy] = [:]
     var songCollectionName = String(localized: "Imported Songs", comment: "Default song collection")
+    /// Songs exported from this app say which collection they were in.
+    var keepsCollections = true
+    /// Whether files that can say so are ticked.
+    private(set) var hasOwnFormat = false
     var filterText = "" { didSet { if filterText != oldValue { arrange() } } }
     /// After the import: only the files that did not get in.
     var showsOnlyMissed = false { didSet { if showsOnlyMissed != oldValue { arrange() } } }
@@ -222,10 +226,13 @@ final class ImportPlanModel {
 
     private func count() {
         var shares: [ImportKind: Share] = [:]
+        hasOwnFormat = false
         for row in rows {
             let kind = row.kind ?? .media
             shares[kind, default: Share(kind: kind)].total += 1
-            if row.isSelected { shares[kind]?.selected += 1 }
+            guard row.isSelected else { continue }
+            shares[kind]?.selected += 1
+            if !hasOwnFormat, kind == .song { hasOwnFormat = row.url.pathExtension.lowercased() == TopPresenterFormat.song.fileExtension }
         }
         self.shares = ImportCoordinator.kindOrder.compactMap { shares[$0] }
     }
@@ -268,6 +275,7 @@ final class ImportPlanModel {
         runSerial = runner.startImport(
             files: selected,
             collectionName: songCollectionName,
+            keepsCollections: keepsCollections,
             policies: policies,
             presentationManager: presentationManager,
             roots: roots

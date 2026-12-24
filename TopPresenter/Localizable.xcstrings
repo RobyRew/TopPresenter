@@ -329,6 +329,47 @@
         }
       }
     },
+    "%lld songs deleted, the others are still in their collection." : {
+      "comment" : "Delete result, when it was stopped or refused in the middle of a collection",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld Lieder gelöscht, die anderen sind noch in ihrer Sammlung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld songs deleted, the others are still in their collection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld canciones eliminadas; las demás siguen en su colección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld chants supprimés ; les autres sont encore dans leur collection."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld cântece șterse, celelalte sunt încă în colecția lor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалено песен: %lld, остальные ещё в своей коллекции."
+          }
+        }
+      }
+    },
     ".%@ is not a format TopPresenter reads." : {
       "comment" : "Unsupported file reason",
       "localizations" : {
@@ -2092,6 +2133,129 @@
         }
       }
     },
+    "Correct" : {
+      "comment" : "Button — replaces old Romanian letters",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korrigieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correct"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corregir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corriger"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corectează"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исправить"
+          }
+        }
+      }
+    },
+    "Corrected: %lld songs, %lld Bibles." : {
+      "comment" : "Result of correcting letters",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korrigiert: %1$lld Lieder, %2$lld Bibeln."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrected: %1$lld songs, %2$lld Bibles."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corregidas: %1$lld canciones, %2$lld Biblias."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrigés : %1$lld chants, %2$lld Bibles."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corectate: %1$lld cântece, %2$lld Biblii."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исправлено: песен — %1$lld, Библий — %2$lld."
+          }
+        }
+      }
+    },
+    "Correcting" : {
+      "comment" : "Progress verb",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Korrigieren"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correcting"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Corrigiendo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Correction"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se corectează"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исправление"
+          }
+        }
+      }
+    },
     "Could not find Bible/verses table in database" : {
       "comment" : "Import error",
       "localizations" : {
@@ -2375,6 +2539,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Когда экран очищается"
+          }
+        }
+      }
+    },
+    "Cântecele exportate din TopPresenter spun din ce colecție sunt. Celelalte merg în colecția aleasă." : {
+      "comment" : "Tooltip",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus TopPresenter exportierte Lieder nennen ihre Sammlung. Die anderen kommen in die gewählte Sammlung."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Songs exported from TopPresenter say which collection they are from. The others go into the chosen collection."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las canciones exportadas desde TopPresenter indican de qué colección son. Las demás van a la colección elegida."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les chants exportés de TopPresenter indiquent leur collection. Les autres vont dans la collection choisie."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cântecele exportate din TopPresenter spun din ce colecție sunt. Celelalte merg în colecția aleasă."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Песни, экспортированные из TopPresenter, содержат название своей коллекции. Остальные попадут в выбранную коллекцию."
           }
         }
       }
@@ -5413,6 +5618,47 @@
         }
       }
     },
+    "No old letters found." : {
+      "comment" : "Result of correcting letters",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine alten Buchstaben gefunden."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No old letters found."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se han encontrado letras antiguas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune ancienne lettre trouvée."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nu s-au găsit litere vechi."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Старых букв не найдено."
+          }
+        }
+      }
+    },
     "No USFM files found in directory" : {
       "comment" : "Import error",
       "localizations" : {
@@ -5942,6 +6188,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сессия хранит порядок служения: песни, стихи, медиа и текст."
+          }
+        }
+      }
+    },
+    "Old Romanian letters in the library" : {
+      "comment" : "Settings row",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alte rumänische Buchstaben in der Bibliothek"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Old Romanian letters in the library"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letras rumanas antiguas en la biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anciennes lettres roumaines dans la bibliothèque"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Litere românești vechi în bibliotecă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Старые румынские буквы в библиотеке"
           }
         }
       }
@@ -6602,6 +6889,47 @@
         }
       }
     },
+    "Păstrează colecția scrisă în fișier" : {
+      "comment" : "Import option",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die in der Datei genannte Sammlung beibehalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep the collection written in the file"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conservar la colección escrita en el archivo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Garder la collection indiquée dans le fichier"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Păstrează colecția scrisă în fișier"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сохранять коллекцию, указанную в файле"
+          }
+        }
+      }
+    },
     "Readu casetele de bază la locurile lor" : {
       "comment" : "Theme editor menu — reset box positions",
       "localizations" : {
@@ -6885,6 +7213,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вернуться к общей настройке"
+          }
+        }
+      }
+    },
+    "Romanian letters" : {
+      "comment" : "Settings section",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rumänische Buchstaben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Romanian letters"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Letras rumanas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lettres roumaines"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Litere românești"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Румынские буквы"
           }
         }
       }
@@ -7910,6 +8279,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Макет редактируется в разделах «Библия», «Песни», «Слайды» и «Медиа»"
+          }
+        }
+      }
+    },
+    "The letters could not be corrected" : {
+      "comment" : "Result of correcting letters",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Buchstaben konnten nicht korrigiert werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The letters could not be corrected"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se han podido corregir las letras"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les lettres n’ont pas pu être corrigées"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Literele nu au putut fi corectate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удалось исправить буквы"
           }
         }
       }
@@ -9099,6 +9509,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "При следующем запуске текущая библиотека будет отложена, а эта займёт её место. Если она и тогда не откроется, ничего не пропадёт."
+          }
+        }
+      }
+    },
+    "Writes ș and ț where older files have ş and ţ, in songs and Bibles. Files are corrected as they are imported." : {
+      "comment" : "Settings info",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Schreibt ș und ț, wo ältere Dateien ş und ţ haben, in Liedern und Bibeln. Dateien werden beim Importieren korrigiert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writes ș and ț where older files have ş and ţ, in songs and Bibles. Files are corrected as they are imported."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe ș y ț donde los archivos antiguos tienen ş y ţ, en canciones y Biblias. Los archivos se corrigen al importarlos."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrit ș et ț là où les anciens fichiers ont ş et ţ, dans les chants et les Bibles. Les fichiers sont corrigés à l’importation."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scrie ș și ț acolo unde fișierele mai vechi au ş și ţ, în cântece și în Biblii. Fișierele se corectează la import."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ставит ș и ț там, где в старых файлах ş и ţ, в песнях и Библиях. Файлы исправляются при импорте."
           }
         }
       }

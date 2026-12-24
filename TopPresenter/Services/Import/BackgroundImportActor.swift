@@ -110,6 +110,7 @@ actor BackgroundImportActor {
         urls: [URL],
         folderTagged: Set<URL> = [],
         collectionName: String,
+        keepsCollections: Bool = false,
         resolution: SongDuplicateResolution,
         onProgress: @escaping @MainActor @Sendable (Double, String) -> Void = { _, _ in },
         isCancelled: @escaping @Sendable () -> Bool = { false }
@@ -120,6 +121,7 @@ actor BackgroundImportActor {
             urls: urls,
             folderTagged: folderTagged,
             collectionName: collectionName,
+            keepsCollections: keepsCollections,
             modelContext: modelContext,
             duplicateResolution: resolution,
             isCancelled: isCancelled,

@@ -95,6 +95,8 @@ final class PresentationManager {
     /// The look with the theme the pointer rests on.
     var themePreview: HeldLook?
     @ObservationIgnored var isImportingThemes = false
+    /// The folder an import is copying into; no theme has its files yet.
+    @ObservationIgnored var mediaBeingCopied: URL?
     @ObservationIgnored var lastThemeImportOutcome = ThemeImportOutcome.imported
     /// Files the package names and does not have, or that are not its own.
     @ObservationIgnored var lastThemeImportSkippedAssets: [String] = []
@@ -166,6 +168,9 @@ final class PresentationManager {
         watch(NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.displaysChanged() }
         watch(NSApplication.willTerminateNotification) { [weak self] in
             self?.storeLookNow()
+            // Held back while themes are imported (`suspendThemePersistence`):
+            // what was changed in the gallery meanwhile was gone.
+            self?.flushThemes()
             self?.history.end()
         }
         watch(NSApplication.didResignActiveNotification) { [weak self] in self?.storeLookNow() }

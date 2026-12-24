@@ -136,6 +136,7 @@ final class ImportService {
         urls: [URL],
         folderTagged: Set<URL> = [],
         collectionName: String,
+        keepsCollections: Bool = false,
         modelContext: ModelContext,
         duplicateResolution: SongDuplicateResolution = .addAsVersion,
         isCancelled: @escaping @Sendable () -> Bool = { false },
@@ -168,7 +169,7 @@ final class ImportService {
         let library: any SongLibrary = (try? await StoredSongLibrary(container: modelContext.container))
             ?? ModelSongLibrary(context: modelContext)
         var report = sources.isEmpty ? SongImportReport(files: [])
-            : await SongImport(collection: name, policy: duplicateResolution, library: library)
+            : await SongImport(collection: name, keepsCollections: keepsCollections, policy: duplicateResolution, library: library)
                 .run(sources, isCancelled: isCancelled, progress: progressHandler)
         report.files += emptyFolders
         if report.files.contains(where: { $0.songs.contains { if case .skipped = $0.outcome { false } else { true } } }) {

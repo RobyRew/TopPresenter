@@ -19,10 +19,14 @@ nonisolated final class SQLiteDatabase {
 
     private let handle: OpaquePointer
 
-    init(url: URL, readOnly: Bool) throws {
+    /// `isImmutable`: nobody writes to the file meanwhile, so SQLite needs no
+    /// other file beside it. What still is in its journal is not seen.
+    init(url: URL, readOnly: Bool, isImmutable: Bool = false) throws {
         var opened: OpaquePointer?
         let flags = readOnly ? SQLITE_OPEN_READONLY : SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE
-        let status = sqlite3_open_v2(url.path, &opened, flags | SQLITE_OPEN_NOMUTEX, nil)
+        let status = isImmutable
+            ? sqlite3_open_v2(url.absoluteString + "?immutable=1", &opened, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI | SQLITE_OPEN_NOMUTEX, nil)
+            : sqlite3_open_v2(url.path, &opened, flags | SQLITE_OPEN_NOMUTEX, nil)
         guard status == SQLITE_OK, let opened else {
             let message = opened.map { String(cString: sqlite3_errmsg($0)) } ?? "cannot open"
             sqlite3_close_v2(opened)

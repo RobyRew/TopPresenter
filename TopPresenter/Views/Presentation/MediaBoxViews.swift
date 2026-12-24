@@ -26,7 +26,9 @@ struct BackgroundMediaView: View {
     @State private var videoThumb: NSImage?
 
     var body: some View {
-        Group {
+        // Not a Group: it is empty until the thumbnail is there, and the task
+        // of an empty view, which makes the thumbnail, never runs.
+        ZStack {
             switch background.mediaType {
             case "gif":
                 if let url = background.mediaURL {
@@ -121,7 +123,9 @@ struct MediaBoxContent: View {
         let cornerRadius = box.cornerRadius * canvas.fontScale, feather = box.edgeFeather * canvas.fontScale
         // The zoom is of the slide. A logo stays as it was placed.
         let framing = box.isLive ? framing : .init()
-        content
+        // In front of people there is nothing here until the file is read, and
+        // it was never read: the task of an empty view does not run.
+        ZStack { content }
             .frame(width: rect.width, height: rect.height)
             .scaleEffect(framing.zoom)
             .offset(x: framing.panX * rect.width, y: framing.panY * rect.height)

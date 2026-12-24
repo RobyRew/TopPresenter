@@ -418,8 +418,9 @@ actor SongCatalog {
             if let at = place[$0.int(0)] { rows[at].versions = Int($0.int(1)) }
         }
         if withLyrics {
-            try store.each("select ZSONG, substr(ZTEXT, 1, 120) from ZSONGVERSE where ZORDER = 0 and ZSONG \(list)") {
-                if let at = place[$0.int(0)] { rows[at].firstLine = $0.string(1) }
+            // Counted in letters, as elsewhere: "ț" can be two for SQLite.
+            try store.each("select ZSONG, substr(ZTEXT, 1, 480) from ZSONGVERSE where ZORDER = 0 and ZSONG \(list)") {
+                if let at = place[$0.int(0)] { rows[at].firstLine = String($0.string(1).prefix(120)) }
             }
             var version: Int64 = -1
             try store.each("""

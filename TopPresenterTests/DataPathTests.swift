@@ -374,8 +374,8 @@ struct SongImportIdentityTests {
     @Test func theSameTitleAndFirstLineWithNewLyricsBecomesAnArrangement() async throws {
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let a = try songFile("Cântă", lines: ["Prima linie", "strofa veche"], in: dir)
-        let b = try songFile("Cântă", lines: ["Prima linie", "strofa nouă, alt text"], in: dir)
+        let a = try songFile("Cântă", lines: ["Prima linie a cântecului", "strofa veche"], in: dir)
+        let b = try songFile("Cântă", lines: ["Prima linie a cântecului", "strofa nouă, alt text"], in: dir)
         let ctx = ModelContext(try memoryContainer())
 
         _ = await ImportService.importSongItems(urls: [a], collectionName: "Test",

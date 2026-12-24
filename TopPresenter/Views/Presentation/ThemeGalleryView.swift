@@ -27,7 +27,11 @@ struct ThemeGalleryView: View {
                 Spacer()
                 Button(String(localized: "Salvează aspectul curent ca temă nouă", comment: "Tooltip"), systemImage: "plus") { dialog = .save }
                     .help(String(localized: "Salvează aspectul curent ca temă nouă", comment: "Tooltip"))
-                Menu(String(localized: "Mai multe", comment: "Menu button"), systemImage: "ellipsis.circle") { ThemeLibraryMenu(dialog: $dialog) }
+                Menu(String(localized: "Mai multe", comment: "Menu button"), systemImage: "ellipsis.circle") {
+                    ThemeLibraryMenu(dialog: $dialog) {
+                        NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [ImportKind.theme.rawValue]])
+                    }
+                }
                     .menuStyle(.button)
                     .menuIndicator(.hidden)
                     .fixedSize()

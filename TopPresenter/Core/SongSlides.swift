@@ -12,8 +12,8 @@ import SwiftUI
 nonisolated struct SlidePlace: Hashable, Sendable {
     /// The key of its part, and of the one sung before it: a chorus comes back.
     var part = "", after = ""
-    /// How many times it was sung before.
-    var turn = 0
+    /// How many times it was sung before, and the one before it.
+    var turn = 0, turnBefore = 0
     /// What the words sung before it and after it are, as a number.
     var before = 0, next = 0
     /// How many lines come before it, of the part and of the whole song.
@@ -21,7 +21,7 @@ nonisolated struct SlidePlace: Hashable, Sendable {
 
     /// A file was written over the song: its parts are called what the file
     /// calls them. With a verse less in it, "v2" is the one that was "v3".
-    mutating func forgetPart() { (part, after, turn) = ("", "", 0) }
+    mutating func forgetPart() { (part, after, turn, turnBefore) = ("", "", 0, 0) }
 }
 
 struct SongSlide: Identifiable, Hashable {
@@ -98,19 +98,22 @@ private func splitToSlides(_ parts: [SlidePart], maxLines: Int) -> [SongSlide] {
 }
 
 private extension SongLine {
-    var isWordless: Bool { text.allSatisfy(\.isWhitespace) }
+    /// Of a line of chords, "- | -" too is nothing to sing.
+    var isWordless: Bool { chords.isEmpty ? text.allSatisfy(\.isWhitespace) : !text.contains { $0.isLetter || $0.isNumber } }
 }
 
 /// Where each part stands among all that are sung, shown or not.
 private func places(of parts: [(key: String, text: String)]) -> [SlidePlace] {
-    var turns: [String: Int] = [:], line = 0
+    var turns: [String: Int] = [:], turnBefore = 0, line = 0
     let words = parts.map { $0.text.hashValue }
     return parts.enumerated().map { index, part in
+        let turn = turns[part.key] ?? 0
         defer {
-            turns[part.key, default: 0] += 1
+            turns[part.key] = turn + 1
+            turnBefore = turn
             line += part.text.components(separatedBy: "\n").count
         }
-        return SlidePlace(part: part.key, after: index > 0 ? parts[index - 1].key : "", turn: turns[part.key] ?? 0,
+        return SlidePlace(part: part.key, after: index > 0 ? parts[index - 1].key : "", turn: turn, turnBefore: turnBefore,
                           before: index > 0 ? words[index - 1] : 0, next: index + 1 < parts.count ? words[index + 1] : 0, line: line)
     }
 }
@@ -140,7 +143,8 @@ func buildSongSlides(version: SongVersion, maxLines: Int, bilingual: Bool, langu
             }
             return line.text
         }
-        let hasWords = rendered.contains { !$0.allSatisfy(\.isWhitespace) }
+        // A line may have words in the translation alone.
+        let hasWords = zip(source, rendered).contains { line, shown in !line.isWordless || shown != line.text }
         rendered = applyRepeatMarker(rendered, count: section.repeatCount, bracket: b, countStyle: c)
         // Rich lines carry the SAME repeat markers (positions shifted so chords stay
         // aligned). Counts match `rendered`, so the two chunk identically in splitToSlides.
@@ -225,22 +229,39 @@ extension [SongSlide] {
         }
 
         // Its part was deleted: what is sung there now, after the one that was
-        // before it. A line it had is no reason to go to another verse.
-        if !old.part.isEmpty, old.after.isEmpty || contains(where: { $0.place.part == old.after }) {
-            let there = indices.filter { self[$0].place.after == old.after }, line = old.line - old.lineInPart
-            return there.first { self[$0].text == slide.text } ?? nearest(there.filter { self[$0].place.lineInPart == 0 }, { abs($0.line - line) })
-                ?? lastIndex { $0.place.line <= line } ?? 0
+        // before it, that time: with the ending gone that came after the last
+        // chorus, the verse after the first one is not the next. A line it had
+        // is no reason to go to another verse. The one before it may be a part
+        // that is not shown, and is then known by the one after it alone.
+        let line = old.line - old.lineInPart
+        /// What was sung after it, where that begins: with an earlier chorus
+        /// taken out in the same edit, the times are others.
+        func following() -> Int? {
+            guard old.next != 0 else { return nil }
+            return nearest(indices.filter { $0 > 0 && self[$0].place.lineInPart == 0 && self[$0 - 1].place.next == old.next }, { abs($0.line - line) })
         }
+        if !old.part.isEmpty, old.after.isEmpty || contains(where: { $0.place.part == old.after || $0.place.after == old.after }) {
+            let there = indices.filter { self[$0].place.after == old.after && self[$0].place.turnBefore == old.turnBefore }
+            return there.first { self[$0].text == slide.text } ?? nearest(there.filter { self[$0].place.lineInPart == 0 }, { abs($0.line - line) })
+                ?? following() ?? lastIndex { $0.place.line <= line } ?? 0
+        }
+        if !old.part.isEmpty, let next = following() { return next }
 
         func distance(_ place: SlidePlace) -> Int { abs(place.line - old.line) }
         /// Of a chorus that comes back: the one with the same verse after it,
-        /// for that is where → goes, then the one with the same before it.
-        func context(_ index: Int) -> Int { (self[index].place.next == old.next ? 2 : 0) + (self[index].place.before == old.before ? 1 : 0) }
-        let same = indices.filter { self[$0].text == slide.text }, best = same.map(context).max()
-        if let one = nearest(same.filter { context($0) == best }, distance) { return one }
+        /// for that is where → goes, then the one with the same before it. That
+        /// nothing came after it says nothing: the file may go on now.
+        func context(_ index: Int) -> Int {
+            (old.next != 0 && self[index].place.next == old.next ? 2 : 0) + (self[index].place.before == old.before ? 1 : 0)
+        }
+        func fitting(_ places: [Int]) -> Int? {
+            let best = places.map(context).max()
+            return nearest(places.filter { context($0) == best }, distance)
+        }
+        if let one = fitting(indices.filter { self[$0].text == slide.text }) { return one }
         func common(_ index: Int) -> Int { Set(self[index].text.split(separator: "\n")).intersection(lines).count }
         let most = indices.map(common).max() ?? 0
-        return most > 0 ? nearest(indices.filter { common($0) == most }, distance) : lastIndex { $0.place.line <= old.line } ?? 0
+        return most > 0 ? fitting(indices.filter { common($0) == most }) : lastIndex { $0.place.line <= old.line } ?? 0
     }
 }
 

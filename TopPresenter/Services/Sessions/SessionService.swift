@@ -255,8 +255,8 @@ private struct SongItemResolver: SessionItemResolving {
         return (try? context.fetch(d))?.first
     }
 
-    /// The song a row names: its id, then its CCLI number, then its title,
-    /// exactly and then normalized. The stored key also carries the collection's
+    /// The song a row names: its id, then its CCLI number with its title, then
+    /// its title, exactly and then normalized, then the number alone. The stored key also carries the collection's
     /// source format, which differs from library to library ("mixed",
     /// "openlyrics", "manual"), so a session imported from another Mac marked
     /// songs this library HAS as missing. A key match is preferred; any song
@@ -264,23 +264,37 @@ private struct SongItemResolver: SessionItemResolving {
     private static func find(_ p: SessionItemPayload, in context: ModelContext) -> Song? {
         if let id = UUID(uuidString: p.songID), let byID = song(id: id, in: context) { return byID }
         func matchesKey(_ song: Song) -> Bool { song.chordKey == p.songKey }
-        if p.songKey.hasPrefix("ccli:") {
-            let ccli = String(p.songKey.dropFirst(5))
-            var d = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli })
-            d.fetchLimit = 8
-            if let byCCLI = ((try? context.fetch(d)) ?? []).first { return byCCLI }
+        // Letters of every script: by the key of the history, two titles in
+        // Cyrillic were always the same one.
+        let title = p.songTitle, wanted = SongText.key(title)
+        func isCalledTheSame(_ song: Song) -> Bool { !wanted.isEmpty && SongText.key(song.title) == wanted }
+        let written = p.songKey.hasPrefix("ccli:") ? String(p.songKey.dropFirst(5)) : "", ccli = SongText.ccli(written)
+        var byNumber: Song?
+        // Not "0", nor another text that is no number.
+        if !ccli.isEmpty {
+            // Its translations have the number too: the one that is called the
+            // same, or the session went on with a song in another language. And
+            // that one may be here without its number.
+            var one = FetchDescriptor<Song>(predicate: #Predicate { ($0.ccliNumber == ccli || $0.ccliNumber == written) && $0.title == title })
+            one.fetchLimit = 1
+            if let song = (try? context.fetch(one))?.first { return song }
+            var all = FetchDescriptor<Song>(predicate: #Predicate { $0.ccliNumber == ccli || $0.ccliNumber == written })
+            all.fetchLimit = 50
+            let songs = (try? context.fetch(all)) ?? []
+            if let song = songs.first(where: isCalledTheSame) { return song }
+            byNumber = songs.first
         }
-        let title = p.songTitle
-        guard !title.isEmpty else { return nil }
+        guard !title.isEmpty else { return byNumber }
         var exact = FetchDescriptor<Song>(predicate: #Predicate { $0.title == title })
         exact.fetchLimit = 16
         let sameTitle = (try? context.fetch(exact)) ?? []
+        // Of the same title with another number: another song.
+        if byNumber != nil { return sameTitle.first { SongText.ccli($0.ccliNumber).isEmpty } ?? byNumber }
         if let hit = sameTitle.first(where: matchesKey) ?? sameTitle.first { return hit }
         // A title that changed since (case, diacritics, punctuation): narrowed
         // in the store by its longest words, compared normalized here. By one
         // word and with a limit of 500 rows, "Domnul meu, Isus" was not found
         // in a library where 600 titles have "Domnul".
-        let normalized = HistoryStore.songKey(ccli: "", title: title, source: "")
         let words = title.components(separatedBy: CharacterSet.alphanumerics.inverted).filter { !$0.isEmpty }
             .sorted { $0.count > $1.count }
         guard let first = words.first else { return nil }
@@ -290,9 +304,7 @@ private struct SongItemResolver: SessionItemResolving {
                 && $0.title.localizedStandardContains(third)
         })
         narrowed.propertiesToFetch = [\.id, \.title]
-        return ((try? context.fetch(narrowed)) ?? []).first {
-            HistoryStore.songKey(ccli: "", title: $0.title, source: "") == normalized
-        }
+        return ((try? context.fetch(narrowed)) ?? []).first(where: isCalledTheSame)
     }
 }
 

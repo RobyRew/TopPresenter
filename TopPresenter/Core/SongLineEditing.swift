@@ -32,13 +32,19 @@ nonisolated enum SongLineEditing {
             return found
         }
         let targets = lines.enumerated().flatMap { index, line in words(line.text).map { (line: index, word: $0) } }
-        guard !targets.isEmpty else { return lines }
+        /// A line of chords without words, whatever stands between them.
+        func bare(_ line: SongLine) -> SongLine { SongLine(text: "", chords: line.chords.map { SongChord(sym: $0.sym, pos: 0) }) }
+        // An intro: there is no word they could stand on, and nothing to lose.
+        guard !targets.isEmpty else {
+            let own = source.filter { !$0.chords.isEmpty }
+            return own.isEmpty ? lines : own.map(bare)
+        }
         var result = lines, before = 0, alone: [(place: Int, line: SongLine)] = []
         for index in result.indices { result[index].chords = [] }
         for line in source {
             let own = words(line.text)
             if own.isEmpty, !line.chords.isEmpty {
-                alone.append((before == 0 ? 0 : targets[min(before, targets.count) - 1].line + 1, line))
+                alone.append((before == 0 ? 0 : targets[min(before, targets.count) - 1].line + 1, bare(line)))
                 continue
             }
             for chord in line.chords {

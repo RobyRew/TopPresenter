@@ -764,7 +764,7 @@ import SwiftData
         }
     }
 
-    @Test func everyProfileSurvivesExportAndImport() throws {
+    @Test func everyProfileSurvivesExportAndImport() async throws {
         let source = makeTestManager()
         decorate(source)
         _ = source.saveCurrentAsTheme(named: "RoundTrip")
@@ -772,11 +772,11 @@ import SwiftData
 
         let package = tempPackage()
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         // A DIFFERENT manager, so nothing can leak through shared state.
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
 
         #expect(imported.name == "RoundTrip")
         for key in PresentationManager.profileKeys {
@@ -828,7 +828,7 @@ import SwiftData
     /// forgotten when the theme is put on passes it every time.
     /// Going manager → capture → export → import → apply → manager closes both
     /// halves at once.
-    @Test func applyingAnImportedThemeRestoresTheManagerItCameFrom() throws {
+    @Test func applyingAnImportedThemeRestoresTheManagerItCameFrom() async throws {
         let source = makeTestManager()
         decorateGlobals(source)
         decorate(source)
@@ -838,10 +838,10 @@ import SwiftData
 
         let package = tempPackage()
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         target.applyTheme(id: imported.id)
 
         #expect(ThemeLookSnapshot(target) == before)
@@ -877,25 +877,25 @@ import SwiftData
     /// payload already carries a stable theme `id`, so same id means Replace —
     /// re-importing a package IS updating it.
     @Test
-    func importingTheSameThemeTwiceIsANoOp() throws {
+    func importingTheSameThemeTwiceIsANoOp() async throws {
         let source = makeTestManager()
         decorate(source)
         _ = source.saveCurrentAsTheme(named: "Galaxie")
         let saved = try #require(source.themes.first(where: { $0.name == "Galaxie" }))
         let package = tempPackage()
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
         let baseline = target.themes.count
-        _ = try target.importTheme(from: package)
-        _ = try target.importTheme(from: package)
+        _ = try await target.importTheme(from: package)
+        _ = try await target.importTheme(from: package)
 
         #expect(target.themes.count == baseline + 1,
                 "the same package imported twice produced \(target.themes.map(\.name).suffix(3))")
     }
 
-    @Test func theWholePayloadIsPreserved() throws {
+    @Test func theWholePayloadIsPreserved() async throws {
         // The blunt instrument, and the one that catches a NEW LayoutProfile field
         // nobody wired into the archive: compare the encoded payloads outright.
         let source = makeTestManager()
@@ -905,10 +905,10 @@ import SwiftData
 
         let package = tempPackage()
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
 
         // Bookmarks legitimately differ: export strips them, import re-creates them
         // against the copied files. Clear them and everything else must match.
@@ -930,16 +930,16 @@ import SwiftData
         #expect(a == b, "payload changed across export/import")
     }
 
-    @Test func importReportsAssetsItCouldNotFind() throws {
+    @Test func importReportsAssetsItCouldNotFind() async throws {
         let source = makeTestManager()
         _ = source.saveCurrentAsTheme(named: "NoAssets")
         let saved = try #require(source.themes.first(where: { $0.name == "NoAssets" }))
         let package = tempPackage()
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
-        _ = try target.importTheme(from: package)
+        _ = try await target.importTheme(from: package)
         // Nothing was referenced, so nothing may be reported missing — the list
         // must not accumulate stale entries from an earlier import either.
         #expect(target.lastThemeImportSkippedAssets.isEmpty)
@@ -1069,7 +1069,7 @@ import SwiftData
             .contains(PresentationManager.sectionToken(.reference)))
     }
 
-    @Test func removalSurvivesAThemeRoundTrip() throws {
+    @Test func removalSurvivesAThemeRoundTrip() async throws {
         let source = makeTestManager()
         source.removeSection(.subtitle, in: "bible")
         _ = source.saveCurrentAsTheme(named: "Removed")
@@ -1078,10 +1078,10 @@ import SwiftData
         let package = FileManager.default.temporaryDirectory
             .appendingPathComponent("tp-removed-\(UUID().uuidString).tptheme")
         defer { try? FileManager.default.removeItem(at: package) }
-        try source.exportTheme(id: saved.id, to: package)
+        try await source.exportTheme(id: saved.id, to: package)
 
         let target = makeTestManager()
-        let imported = try target.importTheme(from: package)
+        let imported = try await target.importTheme(from: package)
         #expect(imported.payload.profiles["bible"]?.removedSections == [TextBoxSection.subtitle.rawValue])
     }
 }

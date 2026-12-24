@@ -58,6 +58,9 @@ nonisolated struct SongImportResult {
     var authorTranslation: String = ""
     var notes: String = ""
     var media: [SongImportMedia] = []
+    /// The collection the song was exported from; empty: from none. nil: the
+    /// file does not say.
+    var collection: String?
     var versions: [SongImportVersion] = []
     /// Source-specific extras preserved verbatim (`song._extensions` in the JSON):
     /// e.g. melodia.ro's Anatomia Evangheliei, composed year, capo charts. "{}" = none.
@@ -109,7 +112,8 @@ nonisolated final class SongImportVersion {
     var ccliNumber: String
     var source: String
     var repeatStyle: String
-    var overridesMetadata: Bool
+    /// nil: the file does not say.
+    var overridesMetadata: Bool?
     /// This version is the song's ORIGINAL (default) — GOAT "original": true.
     var isOriginal: Bool
     var arrangement: [String]
@@ -137,7 +141,7 @@ nonisolated final class SongImportVersion {
         ccliNumber: String = "",
         source: String = "",
         repeatStyle: String = "",
-        overridesMetadata: Bool = false,
+        overridesMetadata: Bool? = nil,
         isOriginal: Bool = false,
         arrangement: [String] = [],
         sections: [SongImportSection] = []

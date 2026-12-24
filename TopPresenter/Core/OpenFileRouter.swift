@@ -37,6 +37,12 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
         Self.deliver(urls)
     }
 
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard !RunningExports.isEmpty else { return .terminateNow }
+        RunningExports.isQuitting = true
+        return .terminateLater
+    }
+
     /// Called once a window is up and listening for `.importFiles`.
     static func windowIsReady() {
         isReady = true

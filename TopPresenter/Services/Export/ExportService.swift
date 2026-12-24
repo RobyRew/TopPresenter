@@ -202,6 +202,7 @@ nonisolated final class ExportService {
         let result: [String: Any] = [
             "schemaVersion": songExporterVersion,
             "format": "TopPresenter Song",
+            "collection": song.collection?.name ?? "",
             "exportInfo": [
                 "source": "TopPresenter",
                 "exportDate": ISO8601DateFormatter().string(from: date),
@@ -297,7 +298,8 @@ nonisolated final class ExportService {
         if !version.themes.isEmpty { dict["themes"] = version.themes }
         if !version.notes.isEmpty { dict["notes"] = version.notes }
         if !version.repeatStyle.isEmpty { dict["repeatStyle"] = version.repeatStyle }
-        if version.overridesMetadata { dict["overridesMetadata"] = true }
+        // Said either way: left out, it is guessed when the file is read.
+        dict["overridesMetadata"] = version.overridesMetadata
         if version.song?.originalVersionID == version.id.uuidString { dict["original"] = true }
         if !version.arrangement.isEmpty { dict["arrangement"] = version.arrangement }
         dict["sections"] = version.sortedSections.map { sectionDictV2($0) }
