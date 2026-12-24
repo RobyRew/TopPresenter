@@ -25,6 +25,43 @@ import { sungUnits } from './sites/melodia.mjs';
 const spelling = whole => (isRomanian(whole) ? text => romanian(text, '') : letters);
 const wordsOf = song => (song.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []).map(l => l.text ?? '').join('\n');
 
+const CODE = /document\.(?:addEventListener|querySelector|getElementById)|window\.\w+\s*[=(]|\bfunction\s*\w*\(|^\s*(?:const|let|var)\s+\w+\s*=/m;
+
+/**
+ * Where a chord was not closed, June's reading ran on through the page: behind
+ * the last words came the buttons of the song map ("S1", "S2", "R") and the
+ * site's script.
+ */
+export function withoutPage(lines) {
+  const out = [];
+  for (const line of lines) {
+    const text = String(line.text ?? '').replace(/\n\s*\n\s*(?:[A-Z]{1,2}\d{0,2}\s+)*[A-Z]{1,2}\d{0,2}\s*(?:\n\s*\/\/[^]*)?$/, '');
+    if (CODE.test(text)) break;
+    out.push(text === line.text ? line : { ...line, text });
+  }
+  return out;
+}
+
+/**
+ * What a chord with half a bracket left in the words: "te-am iubit[B7",
+ * "… de aș fius2]]", and two lines in one where the chord of the first one
+ * was not closed.
+ */
+export function unbroken({ text = '', chords = [], ...rest }) {
+  let at = 0;
+  return text.split('\n').map(part => {
+    const from = at, own = chords.filter(c => c.pos >= from && (c.pos <= from + part.length || !text.includes('\n', from))).map(c => ({ ...c, pos: c.pos - from }));
+    at += part.length + 1;
+    const open = part.match(/\[([A-G][#b]?[^\s[\]]*)?\]{0,2}\s*$/), isHalf = open && !/\[[^\]]*\]\s*$/.test(part);
+    if (isHalf || (open && part.trimEnd().endsWith(']]'))) {
+      part = part.slice(0, open.index);
+      if (open[1]) own.push({ sym: open[1], pos: part.length });
+    } else if (/\]\]\s*$/.test(part)) part = part.replace(/(?<=[\p{L}.,!?…])(?:[A-G][#b]?m?|m?[A-G]|(?:aj|us|sus|s|dd|add|m)?\d)?\]\]\s*$/u, '');
+    else if (!part.includes('[')) part = part.replace(/(?<=[\p{L}.,!?…])\]\s*$/u, '');
+    return { ...rest, text: part, ...(own.length && { chords: own }) };
+  });
+}
+
 /** A line with its letters set right, each chord still at the letter it was at. */
 export function line({ text = '', chords = [], ...rest }, fix = letters) {
   const bare = part => fix(entities(part).replace(/<\/?[a-z][^>]*>/gi, ''));
@@ -42,7 +79,7 @@ export function line({ text = '', chords = [], ...rest }, fix = letters) {
 
 /** The sections in the order they are sung, as a page would have them. */
 function sung(version, fix) {
-  const byId = new Map(version.sections.map(s => [s.id, { ...s, lines: s.lines.map(l => line(l, fix)).filter(l => l.text.trim() || l.chords) }]));
+  const byId = new Map(version.sections.map(s => [s.id, { ...s, lines: withoutPage(s.lines).flatMap(unbroken).map(l => line(l, fix)).filter(l => l.text.trim() || l.chords) }]));
   const order = version.arrangement?.length ? version.arrangement : version.sections.map(s => s.id);
   // A section that is never sung is not lost.
   return [...order, ...[...byId.keys()].filter(id => !order.includes(id))].map(id => byId.get(id)).filter(s => s?.lines.length);
@@ -73,6 +110,8 @@ const SITES = {
       // "Chorus 2X" once in the order it is sung is twice.
       const lines = s.lines.map(l => { const inside = l.chords ? null : chartHeading(l.text); return inside ? { ...l, heading: inside } : l; });
       // "Verse" was also the name for a heading that was not known, which became its first line.
+      // "|2x|" alone under the name "Verse" counts what stands before it.
+      if (/^verse$/i.test(label) && s.lines.length === 1 && /^\|\s*\d{1,2}\s*x\s*\|$/i.test(s.lines[0].text.trim())) return s.lines;
       return [{ text: '' }, ...(/^verse$/i.test(label) && lines[0]?.heading ? [] : [{ text: label, heading: heading.kind ? heading : null }]), ...lines];
     }));
     const title = fix(plain(song.title)), inside = title.match(/\(([^()]*\p{L}\s+\p{L}[^()]*)\)/u)?.[1] ?? '';

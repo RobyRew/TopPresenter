@@ -312,6 +312,8 @@ const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(
  * of the whole stanza they made the congregation sing the rest twice too.
  */
 function repeats(lines) {
+  // "|2x|" and "… | 3x |" of a chart.
+  lines = lines.map(line => (/\|\s*\d{1,2}\s*[x×]\s*\|\s*$/i.test(line.text) ? { ...line, text: line.text.replace(/\|\s*(\d{1,2})\s*[x×]\s*\|\s*$/i, 'x$1') } : line));
   // ". /: Text": what is left of a number.
   lines = lines.map((line, i) => (i === 0 && /^\s*[.,;]\s+(?=\/|\p{L})/u.test(line.text) && !line.chords?.length ? { ...line, text: line.text.replace(/^\s*[.,;]\s+/, '') } : line));
   // ";/" and "/;" are ":/" and "/:" with a slip of the finger.
@@ -1046,7 +1048,7 @@ modules['sites/melodia.mjs'] = (() => {
 
 const { chord, key: readKey } = modules['lib/chords.mjs'];
 const { elements, linkedData, withoutCode } = modules['lib/html.mjs'];
-const { credits, outline, stanzas } = modules['lib/song-text.mjs'];
+const { credits, heading, outline, stanzas } = modules['lib/song-text.mjs'];
 const { entities, isRomanian, language, letters, plain, romanian } = modules['lib/text.mjs'];
 const { songDocument } = modules['lib/tpsong.mjs'];
 
@@ -1081,10 +1083,22 @@ function units(html, fix = letters) {
   return [...byKey].flatMap(([key, read]) => stanzas([{ text: `${key.replace(/-\d+$/, '')}:` }]).map(unit => ({ ...unit, label: '', lines: read })));
 }
 
+/** "[Chorus]", "Strofa 2", "[C4]" typed as a line of a section → the section it names. */
+function byHeadings(unit) {
+  const out = [{ ...unit, lines: [] }];
+  for (const line of unit.lines) {
+    const text = line.text.trim(), head = line.chords?.length || /^\(?\p{L}\.?\)?$/u.test(text) ? null : heading(text);
+    if (head?.kind && !head.rest) out.push({ kind: head.kind, number: head.number, part: head.part, repeat: head.repeat, label: '', lines: [] });
+    else out.at(-1).lines.push(line);
+  }
+  if (out.length > 1 && !out[0].lines.length) { out.shift(); out[0].repeat = Math.max(out[0].repeat, unit.repeat ?? 1); }
+  return out;
+}
+
 /** Links and names of authors typed under the last verse → out of what is sung. */
 function sungUnits(units) {
   const about = [];
-  const kept = units.map(unit => {
+  const kept = units.flatMap(byHeadings).map(unit => {
     const said = credits(unit.lines);
     about.push(...said.about);
     return { ...unit, lines: said.lines };

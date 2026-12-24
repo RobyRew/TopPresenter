@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { VERSION } from '../lib/tpsong.mjs';
 import { chartHeading } from '../lib/song-text.mjs';
-import { line, spelled, tidy } from '../tidy.mjs';
+import { line, spelled, tidy, unbroken, withoutPage } from '../tidy.mjs';
 
 const older = (source, song) => ({ schemaVersion: '1.0.0', format: 'TopPresenter Song', exportInfo: { source, exportDate: '2026-06-22', exporterVersion: '1.0.0' }, song });
 const section = (id, type, label, ...lines) => ({ id, type, label, order: 0, lines: lines.map(l => (typeof l === 'string' ? { text: l } : l)) });
@@ -109,4 +109,29 @@ test('a link or an author under the last verse is no line of the song', () => {
   assert.deepEqual(song.versions[0].sections.map(s => s.lines.map(l => l.text)), [['Îți cânt și azi, Domnul meu', 'Celui veșnic, viața mea']]);
   assert.match(song.notes, /Versuri: Ion Popescu\nhttps:\/\/www\.youtube\.com\/watch\?v=abc/);
   assert.deepEqual(tidy(once), once);
+});
+
+test('headings typed into the words, and halves of chords', () => {
+  const page = older('melodia.ro', {
+    title: 'Tată din cer', language: 'ro', themes: [], author: '', authorMusic: '', authorWords: '', copyright: '',
+    versions: [{ name: '', language: 'ro', key: 'C', capo: 0, tempo: '', timeSignature: '', source: '', arrangement: ['v1', 'v2', 'v3'],
+      sections: [section('v1', 'verse', 'Strofa 1', 'Din adâncul inimii mele'), section('v2', 'verse', 'Strofa 2', '[Refren]', 'Tată din cer, Tu ești sfânt'), section('v3', 'verse', 'Strofa 3', '[Strofa 2]', 'Mi-ai dat destul în viață', '[C]', 'Tată din cer, Tu ești sfânt')] }],
+    _extensions: { melodia: { id: '1', slug: 'tata-din-cer' } },
+  });
+  const [version] = tidy(page).song.versions;
+  assert.deepEqual(version.sections.map(s => [s.type, s.lines.map(l => l.text)]), [
+    ['verse', ['Din adâncul inimii mele']], ['chorus', ['Tată din cer, Tu ești sfânt']], ['verse', ['Mi-ai dat destul în viață']]]);
+  assert.equal(version.arrangement.length, 4);
+  const half = text => unbroken({ text }).map(l => [l.text, ...(l.chords ?? []).map(c => `${c.sym}@${c.pos}`)]);
+  assert.deepEqual(half('te-am iubit[B7'), [['te-am iubit', 'B7@11']]);
+  assert.deepEqual(half('de aș fius2]]'), [['de aș fi']]);
+  assert.deepEqual(half('Tu să rămâi]\nNimeni ca Tine'), [['Tu să rămâi'], ['Nimeni ca Tine']]);
+  assert.deepEqual(half('[Şi Duhul zice'), [['[Şi Duhul zice']]);
+});
+
+test('the page behind the last words is no part of the song', () => {
+  const cut = (...texts) => withoutPage(texts.map(text => ({ text }))).map(l => l.text);
+  assert.deepEqual(cut('Tot de tine', 'eu mă țin\n      \n\n  \n   S1\n   R\n   S2\n  \n\n  // Copy handler for song lyrics', " and\n  document.addEventListener('DOMContentLoaded', function() {", '}'), ['Tot de tine', 'eu mă țin']);
+  assert.deepEqual(cut('Tot de tine\n   \n\n   S1\n   R\n   S2'), ['Tot de tine']);
+  assert.deepEqual(cut('Cu tot ce sunt\nȚie mă închin\n\n   \nÎn brațul Tău'), ['Cu tot ce sunt\nȚie mă închin\n\n   \nÎn brațul Tău']);
 });

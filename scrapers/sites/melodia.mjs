@@ -8,7 +8,7 @@
 
 import { chord, key as readKey } from '../lib/chords.mjs';
 import { elements, linkedData, withoutCode } from '../lib/html.mjs';
-import { credits, outline, stanzas } from '../lib/song-text.mjs';
+import { credits, heading, outline, stanzas } from '../lib/song-text.mjs';
 import { entities, isRomanian, language, letters, plain, romanian } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
 
@@ -43,10 +43,22 @@ export function units(html, fix = letters) {
   return [...byKey].flatMap(([key, read]) => stanzas([{ text: `${key.replace(/-\d+$/, '')}:` }]).map(unit => ({ ...unit, label: '', lines: read })));
 }
 
+/** "[Chorus]", "Strofa 2", "[C4]" typed as a line of a section → the section it names. */
+function byHeadings(unit) {
+  const out = [{ ...unit, lines: [] }];
+  for (const line of unit.lines) {
+    const text = line.text.trim(), head = line.chords?.length || /^\(?\p{L}\.?\)?$/u.test(text) ? null : heading(text);
+    if (head?.kind && !head.rest) out.push({ kind: head.kind, number: head.number, part: head.part, repeat: head.repeat, label: '', lines: [] });
+    else out.at(-1).lines.push(line);
+  }
+  if (out.length > 1 && !out[0].lines.length) { out.shift(); out[0].repeat = Math.max(out[0].repeat, unit.repeat ?? 1); }
+  return out;
+}
+
 /** Links and names of authors typed under the last verse → out of what is sung. */
 export function sungUnits(units) {
   const about = [];
-  const kept = units.map(unit => {
+  const kept = units.flatMap(byHeadings).map(unit => {
     const said = credits(unit.lines);
     about.push(...said.about);
     return { ...unit, lines: said.lines };

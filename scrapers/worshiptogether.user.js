@@ -312,6 +312,8 @@ const COUNT = String.raw`\(?\s*\/?\s*(?:[x×]\s*(\d{1,2})|(\d{1,2})\s*[x×]|bis(
  * of the whole stanza they made the congregation sing the rest twice too.
  */
 function repeats(lines) {
+  // "|2x|" and "… | 3x |" of a chart.
+  lines = lines.map(line => (/\|\s*\d{1,2}\s*[x×]\s*\|\s*$/i.test(line.text) ? { ...line, text: line.text.replace(/\|\s*(\d{1,2})\s*[x×]\s*\|\s*$/i, 'x$1') } : line));
   // ". /: Text": what is left of a number.
   lines = lines.map((line, i) => (i === 0 && /^\s*[.,;]\s+(?=\/|\p{L})/u.test(line.text) && !line.chords?.length ? { ...line, text: line.text.replace(/^\s*[.,;]\s+/, '') } : line));
   // ";/" and "/;" are ":/" and "/:" with a slip of the finger.
