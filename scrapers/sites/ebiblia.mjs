@@ -179,7 +179,7 @@ export function targets(value, short) {
 
 /** The answers for one book (its verses, and its headings and notes) → the book as the app reads it. */
 export function book(site, verses, extras, { language, names, short, references = short }) {
-  const fix = language === 'ro' ? text => romanian(text, '') : letters;
+  const fix = language === 'ro' ? text => romanian(text, '', true) : letters;
   // A note may quote Hebrew in Latin letters, where ṭ and ī are what they are: `spelled` is for headings.
   const clean = (html, spelled = letters) => spelled(entities(String(html).replace(/<br\s*\/?>/gi, ' ').replace(/<[^>]+>/g, ''))).replace(/\s+/g, ' ')
     // Marks of the notation the text comes from, "xt Lc. 21:38xt*".

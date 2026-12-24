@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { VERSION } from '../lib/tpsong.mjs';
 import { chartHeading } from '../lib/song-text.mjs';
-import { line, spelled, tidy, unbroken, withoutPage } from '../tidy.mjs';
+import { line, spelled, tidy, unbroken, withoutPage, withoutTheNext } from '../tidy.mjs';
 
 const older = (source, song) => ({ schemaVersion: '1.0.0', format: 'TopPresenter Song', exportInfo: { source, exportDate: '2026-06-22', exporterVersion: '1.0.0' }, song });
 const section = (id, type, label, ...lines) => ({ id, type, label, order: 0, lines: lines.map(l => (typeof l === 'string' ? { text: l } : l)) });
@@ -134,4 +134,23 @@ test('the page behind the last words is no part of the song', () => {
   assert.deepEqual(cut('Tot de tine', 'eu mă țin\n      \n\n  \n   S1\n   R\n   S2\n  \n\n  // Copy handler for song lyrics', " and\n  document.addEventListener('DOMContentLoaded', function() {", '}'), ['Tot de tine', 'eu mă țin']);
   assert.deepEqual(cut('Tot de tine\n   \n\n   S1\n   R\n   S2'), ['Tot de tine']);
   assert.deepEqual(cut('Cu tot ce sunt\nȚie mă închin\n\n   \nÎn brațul Tău'), ['Cu tot ce sunt\nȚie mă închin\n\n   \nÎn brațul Tău']);
+});
+
+test('a section ends where a line goes on with the first line of another', () => {
+  const run = (...sections) => withoutTheNext(sections.map(lines => ({ lines: lines.map(text => ({ text })) }))).map(s => s.lines.map(l => l.text));
+  assert.deepEqual(run(['Doamne, ia inima mea', 'Tu pe mine mă-nconjori\nNu mă lăsa, ține-mă', 'Nu mă lăsa'], ['Nu mă lăsa, ține-mă', 'Nu mă lăsa']),
+    [['Doamne, ia inima mea', 'Tu pe mine mă-nconjori'], ['Nu mă lăsa, ține-mă', 'Nu mă lăsa']]);
+  assert.deepEqual(run(['Aleluia', 'Slavă Lui\nCântați'], ['Alt vers']), [['Aleluia', 'Slavă Lui', 'Cântați'], ['Alt vers']]);
+  // The one that follows was cut short itself: what it lacks is behind it here.
+  assert.deepEqual(run(['Și peste ani', 'cum altul nu-i!\n\nÎn toate se vede', 'Și dragostea-Ți[G', 'Iar stelele-mi spun'], ['În toate se vede', 'Și dragostea-Ți[G']),
+    [['Și peste ani', 'cum altul nu-i!'], ['În toate se vede', 'Și dragostea-Ți', 'Iar stelele-mi spun']]);
+});
+
+test('a chord stuck to the last word goes over it', () => {
+  const read = text => { const [l] = unbroken({ text }); return [l.text, ...(l.chords ?? []).map(c => `${c.sym}@${c.pos}`)]; };
+  assert.deepEqual(read('Sufletul meu însetează după TineG'), ['Sufletul meu însetează după Tine', 'G@32']);
+  assert.deepEqual(read('Azi este lumină și cerul senin,C#m'), ['Azi este lumină și cerul senin,', 'C#m@31']);
+  assert.deepEqual(read('m-ai scos din întuneric la lumina7'), ['m-ai scos din întuneric la lumina']);
+  assert.deepEqual(read('Așa eu Te doresc./B'), ['Așa eu Te doresc.']);
+  for (const same of ['E sol#m', 'Tu ești A și Z', 'Psalmul 119', 'Isus, Mesia', 'Slavă Lui x2', 'ISUS DOMNUL']) assert.deepEqual(read(same), [same]);
 });

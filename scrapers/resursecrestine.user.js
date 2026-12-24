@@ -96,9 +96,9 @@ const isPortuguese = text => /ão|õe|ães?(?!\p{L})/iu.test(text) || (/\p{L}ãs
 /**
  * A Romanian text in its own letters. `within`: the whole it is from, for a
  * title alone does not tell its language; '' when it is known to be Romanian. Not for the notes of a Bible, where
- * ṭ and ī are Hebrew letters.
+ * ṭ and ī are Hebrew letters. `isBible`: "à" stays, which old editions write for a stressed a ("erà", "aveà").
  */
-function romanian(text, within = text) {
+function romanian(text, within = text, isBible = false) {
   const today = letters(text);
   if (within && !isRomanian(within)) return today;
   return today.replace(/[\u200e\u200f]|¬(?=-)|(?<=-)¬/g, '').replace(/(?<=\p{L})¬(?=\p{L})/gu, '-')
@@ -109,7 +109,7 @@ function romanian(text, within = text) {
     // "ºi", "paºi", and not the 3ª of a rank or the "nº 5" of a number.
     .replace(/(?<![\d\p{P}])[ºª](?=\p{L})|(?<=\p{L})º(?![\s.]*\d)/gu, c => MISTAKEN[c])
     // "milä", "urmeazà", "så", and "sfånt"; "blând‚ și"; "altădať" is an apostrophe that sat too close.
-    .replace(/(?<=\p{L})[äàå](?!\p{L})/gu, 'ă').replace(/(?<=\p{L})å(?=\p{L})/gu, 'â').replace(/(?<=\p{L})‚(?=\s|$)/gu, ',')
+    .replace(isBible ? /(?<=\p{L})[äå](?!\p{L})/gu : /(?<=\p{L})[äàå](?!\p{L})/gu, 'ă').replace(/(?<=\p{L})å(?=\p{L})/gu, 'â').replace(/(?<=\p{L})‚(?=\s|$)/gu, ',')
     .replace(/ť(?!\p{L})/gu, "t'").replace(/ť/g, 'ț').replace(MISTAKES, c => MISTAKEN[c]);
 }
 

@@ -23,6 +23,8 @@ test('letters that stand for Romanian ones', () => {
   assert.equal(romanian('Cãci mã rog, ºi paºi, fraþi, ǎsta, ȋn, ĩnceput, sắ-mi, Pāmântu, `nalte'), 'Căci mă rog, și pași, frați, ăsta, în, început, să-mi, Pământu, \'nalte');
   assert.equal(romanian('milä urmeazà så sfånt blând‚ și altădať pocăinťă'), 'milă urmează să sfânt blând, și altădat\' pocăință');
   assert.equal(romanian('3ª estrofa, 1º'), '3ª estrofa, 1º');
+  // The Bible of 1921 writes the stressed a with it.
+  assert.equal(romanian('Și pământul erà netocmit; însă aveà så vie', '', true), 'Și pământul erà netocmit; însă aveà să vie');
 });
 
 test('the letters of another language stay', () => {

@@ -42,6 +42,39 @@ export function withoutPage(lines) {
   return out;
 }
 
+const sameLine = text => String(text ?? '').normalize('NFC').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+
+/**
+ * The other thing an unclosed chord did: the section ran on into the ones that
+ * follow it. Where a line breaks in its middle and goes on with the first line
+ * of a section, that section begins, and it is in the song in its own place.
+ * When that one was cut short at a chord of its own, the lines it lacks are
+ * taken from here.
+ */
+export function withoutTheNext(sections) {
+  const split = sections.map(s => s.lines.flatMap(l => unbroken(l).map((line, n) => ({ line, isBroken: n > 0 }))).filter(({ line }) => line.text.trim() || line.chords));
+  const same = (text, first) => { const own = sameLine(text); return first !== '' && (own === first || (first.length > 9 && own.startsWith(first))); };
+  const begins = split.map(lines => lines.map(l => sameLine(l.line.text)).find(Boolean) ?? ''), beginsAt = text => begins.findIndex(first => same(text, first));
+  const known = new Set(), more = new Map();
+  const out = split.map(lines => {
+    const at = lines.findIndex(({ line, isBroken }, n) => n > 0 && isBroken && beginsAt(line.text) >= 0);
+    if (at < 0) return lines;
+    const rest = lines.slice(at).filter(l => sameLine(l.line.text));
+    for (let from = 0; from < rest.length; from++) {
+      const next = beginsAt(rest[from].line.text), own = next < 0 ? [] : split[next].filter(l => sameLine(l.line.text));
+      if (next < 0 || !own.every((l, n) => rest[from + n] && same(rest[from + n].line.text, sameLine(l.line.text)))) continue;
+      const end = rest.findIndex((l, n) => n >= from + own.length && (l.isBroken || beginsAt(l.line.text) >= 0));
+      const lacking = rest.slice(from + own.length, end < 0 ? undefined : end);
+      if (lacking.length > (more.get(next)?.length ?? 0)) more.set(next, lacking);
+    }
+    return lines.slice(0, at);
+  });
+  for (const lines of out) for (const l of lines) known.add(sameLine(l.line.text));
+  return sections.map((section, n) => ({ ...section, lines: [...out[n], ...(more.get(n) ?? []).filter(l => !known.has(sameLine(l.line.text)))].map(l => l.line) }));
+}
+
+const STUCK = /(?<=\p{Ll}{2}[.,!?…:;'”"]*)(?:[A-G][#b]?(?:maj|min|sus|add|dim|aug|m|M)?\d{0,2}(?:sus\d?|add\d+)?(?:\/[A-G][#b]?)?|\/[A-G][#b]?|(?:sus|add|maj)\d{1,2}|m?[79]|#m?)\s*$/u;
+
 /**
  * What a chord with half a bracket left in the words: "te-am iubit[B7",
  * "… de aș fius2]]", and two lines in one where the chord of the first one
@@ -58,6 +91,12 @@ export function unbroken({ text = '', chords = [], ...rest }) {
       if (open[1]) own.push({ sym: open[1], pos: part.length });
     } else if (/\]\]\s*$/.test(part)) part = part.replace(/(?<=[\p{L}.,!?…])(?:[A-G][#b]?m?|m?[A-G]|(?:aj|us|sus|s|dd|add|m)?\d)?\]\]\s*$/u, '');
     else if (!part.includes('[')) part = part.replace(/(?<=[\p{L}.,!?…])\]\s*$/u, '');
+    // "după TineG", "și cerul senin,C#m", "scos din întuneric la lumina7": the chord, or the end of one, without its brackets.
+    const stuck = part.match(STUCK);
+    if (stuck && !/\b(?:do|re|mi|fa|sol|la|si)[#b]m?$/i.test(part.trimEnd())) {
+      part = part.slice(0, stuck.index);
+      if (/^[A-G]/.test(stuck[0])) own.push({ sym: stuck[0].trim(), pos: part.length });
+    }
     return { ...rest, text: part, ...(own.length && { chords: own }) };
   });
 }
@@ -79,7 +118,7 @@ export function line({ text = '', chords = [], ...rest }, fix = letters) {
 
 /** The sections in the order they are sung, as a page would have them. */
 function sung(version, fix) {
-  const byId = new Map(version.sections.map(s => [s.id, { ...s, lines: withoutPage(s.lines).flatMap(unbroken).map(l => line(l, fix)).filter(l => l.text.trim() || l.chords) }]));
+  const byId = new Map(withoutTheNext(version.sections.map(s => ({ ...s, lines: withoutPage(s.lines) }))).map(s => [s.id, { ...s, lines: s.lines.map(l => line(l, fix)).filter(l => l.text.trim() || l.chords) }]));
   const order = version.arrangement?.length ? version.arrangement : version.sections.map(s => s.id);
   // A section that is never sung is not lost.
   return [...order, ...[...byId.keys()].filter(id => !order.includes(id))].map(id => byId.get(id)).filter(s => s?.lines.length);
@@ -165,7 +204,7 @@ export function spelled(document) {
     };
   }
   // The notes of a Bible quote Hebrew in Latin letters: only its text and its headings are Romanian.
-  const isRo = document.translation?.language === 'ro', fix = isRo ? text => romanian(text, '') : letters;
+  const isRo = document.translation?.language === 'ro', fix = isRo ? text => romanian(text, '', true) : letters;
   const walk = (value, key, isNote) => {
     if (typeof value === 'string') return (isNote ? letters : fix)(value);
     if (Array.isArray(value)) return value.map(each => walk(each, key, isNote));
