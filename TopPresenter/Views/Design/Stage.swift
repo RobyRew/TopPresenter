@@ -22,6 +22,9 @@ enum Column {
 extension EnvironmentValues {
     /// Left and right of everything on a stage.
     @Entry var stageInset: CGFloat = 24
+    /// The page shows a file that is not in the library: it is looked at and
+    /// shown, not changed, and no service can hold it.
+    @Entry var isOpenedFile = false
 }
 
 /// The middle of a page: a head that stays, and what scrolls under it.

@@ -2,14 +2,14 @@
 //  PagePictures.swift
 //  TopPresenter
 //
-//  What the cards of a PDF, of the files and of the slides with live data show:
+//  What the cards of a PDF or PowerPoint file, of the files and of the slides with live data show:
 //  made when a card asks for it, and kept.
 //
 
 import AppKit
 import Observation
 
-/// The pages of the PDFs, small.
+/// The pages of the documents, small.
 @MainActor
 final class PagePictures {
     static let shared = PagePictures()
@@ -25,7 +25,11 @@ final class PagePictures {
     /// The last one asked for is made first: it is the one being looked at.
     private var waiting: [Key] = []
     private var isWorking = false
-    private static let cap = 240
+    private static let cap = 140
+
+    /// Of a picture behind a slide.
+    func picture(ofFile url: URL) -> NSImage? { picture(of: url, page: Self.whole) }
+    nonisolated private static let whole = -1
 
     func picture(of url: URL, page: Int) -> NSImage? {
         let key = Key(url: url, written: Self.written(url), page: page)
@@ -51,7 +55,8 @@ final class PagePictures {
             let bitmap = await Task.detached(priority: .userInitiated) { () -> CGImage? in
                 let opened = key.url.startAccessingSecurityScopedResource()
                 defer { if opened { key.url.stopAccessingSecurityScopedResource() } }
-                return PDFPageRenderer.render(url: key.url, page: key.page, maxPixels: 900)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                if key.page == Self.whole { return MediaThumbnailFactory.image(at: key.url, maxPixels: 1280) }
+                return DocumentPages.render(url: key.url, page: key.page, maxPixels: 900)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             }.value
             pages[key]?.picture = bitmap.map { NSImage(cgImage: $0, size: .zero) }
             isWorking = false

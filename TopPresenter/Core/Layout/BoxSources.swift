@@ -40,6 +40,10 @@ extension PresentationManager {
 
         /// How the slide after it begins.
         var nextText = ""
+        /// What a presentation says to whoever speaks.
+        var notes = ""
+        /// It is drawn with this and not with the look of the service.
+        var design: SlideDesign?
 
         var slideIndex = 0
         var slideCount = 1
@@ -107,6 +111,7 @@ extension PresentationManager {
                 PresentationManager.formattedSpan(shownAt.map { now.timeIntervalSince($0) } ?? 0, style: ClockOptions(raw: format).style)
             case "slideNumber": slideNumberText
             case "next": nextText
+            case "notes": notes
             case "mediaFile": mediaURL?.lastPathComponent ?? ""
             case "mediaName": mediaURL?.deletingPathExtension().lastPathComponent ?? ""
             case "mediaExtension": mediaURL?.pathExtension.uppercased() ?? ""
@@ -242,6 +247,7 @@ extension PresentationManager {
             ("time", String(localized: "Ora curentă", comment: "Box source")),
             ("slideNumber", String(localized: "Număr slide (2 / 7)", comment: "Box source")),
             ("next", String(localized: "Next slide (live)", comment: "Box source — how the slide after this one begins")),
+            ("notes", String(localized: "Notes of the slide (live)", comment: "Box source — what a PowerPoint file has written for the speaker")),
             ("countdown", String(localized: "Cronometru invers", comment: "Box source")),
             ("elapsed", String(localized: "Timp scurs", comment: "Box source")),
             ("slideTimer", String(localized: "Timp pe slide-ul curent", comment: "Box source")),

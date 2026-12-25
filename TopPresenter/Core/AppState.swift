@@ -41,7 +41,9 @@ final class AppState {
         case history = "History"
         case screens = "Screens"
         case stream = "Stream"
+        case cameras = "Cameras"
         case sound = "Sound"
+        case opened = "Opened"
 
         var id: String { rawValue }
 
@@ -69,7 +71,7 @@ final class AppState {
             case .songs: return "song"
             case .customSlides: return "text"
             case .media: return "media"
-            case .schedule, .history, .screens, .stream, .sound: return nil
+            case .schedule, .history, .screens, .stream, .cameras, .sound, .opened: return nil
             }
         }
 
@@ -87,8 +89,10 @@ final class AppState {
             case .customSlides: return String(localized: "Presentations", comment: "Sidebar item")
             case .history: return String(localized: "History", comment: "Sidebar item")
             case .screens: return String(localized: "Screens", comment: "Sidebar item")
-            case .stream: return String(localized: "Stream", comment: "Sidebar item")
+            case .stream: return String(localized: "Live", comment: "Sidebar item — the control room of the stream")
+            case .cameras: return String(localized: "Cameras", comment: "Sidebar item")
             case .sound: return String(localized: "Sound", comment: "Sidebar item")
+            case .opened: return String(localized: "Opened files", comment: "Sidebar item — files that are not in the library")
             }
         }
 
@@ -102,7 +106,9 @@ final class AppState {
             case .history: return "clock.arrow.circlepath"
             case .screens: return "display.2"
             case .stream: return "dot.radiowaves.left.and.right"
+            case .cameras: return "web.camera"
             case .sound: return "slider.vertical.3"
+            case .opened: return "doc"
             }
         }
     }

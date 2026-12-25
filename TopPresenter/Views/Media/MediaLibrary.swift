@@ -32,13 +32,9 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
                              "ogg", "wma", "opus"]
         case .video: return ["mp4", "mov", "avi", "mkv", "m4v", "wmv", "webm",
                              "mpg", "mpeg"]
-        // PDF only, deliberately. It is the one page-based format macOS can
-        // render natively (PDFKit), and every tool that makes slides — Keynote,
-        // PowerPoint, Google Slides, Word — exports to it. Taking `.pptx` here
-        // would mean promising to draw DrawingML, which is a graphics engine
-        // rather than a feature; `.pptx` stays a SONG import, where only its
-        // text is wanted.
-        case .document: return ["pdf"]
+        // A PowerPoint file is a presentation here and words for a song when it
+        // is imported among the songs: `ImportPlanModel.showsPowerPoint`.
+        case .document: return DocumentPages.presentations.union(["pdf"])
         }
     }
 
@@ -48,7 +44,7 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         case .image: return String(localized: "Foto", comment: "Media kind filter")
         case .video: return String(localized: "Video", comment: "Media kind filter")
         case .audio: return String(localized: "Audio", comment: "Media kind filter")
-        case .document: return String(localized: "PDF", comment: "Media kind filter")
+        case .document: return String(localized: "Presentation", comment: "Media kind filter")
         }
     }
 
@@ -58,7 +54,7 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
         case .image: String(localized: "Pictures", comment: "Media kind, plural")
         case .video: String(localized: "Videos", comment: "Media kind, plural")
         case .audio: String(localized: "Sounds", comment: "Media kind, plural")
-        case .document: String(localized: "PDFs", comment: "Media kind, plural")
+        case .document: String(localized: "Presentations", comment: "Sidebar item")
         }
     }
 
@@ -118,6 +114,12 @@ enum MediaLibrary {
 }
 
 extension MediaItem {
+    /// What it is, by its file: "PDF", "PowerPoint", "Video".
+    var kindName: String {
+        let ending = (filePath as NSString).pathExtension.lowercased()
+        return DocumentPages.presentations.contains(ending) ? "PowerPoint" : ending == "pdf" ? "PDF" : MediaKind.label(mediaType)
+    }
+
     /// "3:07" / "1:02:45" badge text; nil when the duration is unknown.
     var durationBadge: String? {
         guard durationSeconds > 0.5 else { return nil }

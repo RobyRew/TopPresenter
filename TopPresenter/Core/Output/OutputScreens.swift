@@ -115,7 +115,7 @@ final class OutputScreens {
     func add(_ kind: Kind) -> OutputScreen {
         var screen = OutputScreen(name: unusedName(kind.name))
         if kind == .stage {
-            screen.looks = Dictionary(uniqueKeysWithValues: ["song", "bible", "text"].map { ($0, PresentationManager.stageLookID) })
+            screen.looks = Dictionary(uniqueKeysWithValues: PresentationManager.profileKeys.map { ($0, PresentationManager.stageLookID) })
             screen.keepsWords = true
         }
         screen.place = pm?.displays.free.first.map { .display($0.id) } ?? .window
@@ -267,7 +267,7 @@ final class OutputScreens {
         slide.shownAt = .now
         let old = own[id]
         let video = slide.mediaKind == MediaKind.video.rawValue ? slide.mediaURL.map(OwnVideo.init) : nil
-        let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook), first: first ?? cue.source, row: row, video: video)
+        let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook(for: slide)), first: first ?? cue.source, row: row, video: video)
         withAnimation(.easeInOut(duration: SlideLook(pm: pm, key: cue.key, held: new.look).duration(of: old == nil ? .appear : .change))) {
             own[id] = new
             black.remove(id)

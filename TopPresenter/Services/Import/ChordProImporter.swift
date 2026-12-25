@@ -304,22 +304,33 @@ nonisolated enum ChordLine {
         return rest.allSatisfy { $0.isNumber || "#b♯♭+-°øδ△()".contains($0) }
     }
 
+    /// What stands between chords and is none: "-", "///", "\\\\", "||:", "x2".
+    private static func isBetween(_ token: Substring) -> Bool {
+        token.allSatisfy { "/\\-–—.:*%[]()•".contains($0) } || token.wholeMatch(of: /\(?[x×]\d{1,2}\)?/) != nil
+    }
+
     /// The chords of a line that holds nothing else, each at its column. One
     /// chord alone is not taken for one: „A" and "Am" are words.
     static func read(_ line: String) -> [SongChord]? {
         var chords: [SongChord] = []
-        var token = "", start = 0
+        var token = Substring(), start = 0
         for (column, character) in (line + " ").enumerated() {
-            if character == " " || character == "\t" || character == "|" {
-                if !token.isEmpty {
-                    guard isChord(token) else { return nil }
-                    chords.append(SongChord(sym: token, pos: start))
-                    token = ""
-                }
-            } else {
+            guard " \t|,".contains(character) else {
                 if token.isEmpty { start = column }
                 token.append(character)
+                continue
             }
+            defer { token = "" }
+            guard !token.isEmpty, !isBetween(token) else { continue }
+            // "D///": the beats it is held for.
+            while let last = token.last, "/\\".contains(last) { token.removeLast() }
+            // "C /B Am": the bass goes on alone under the chord before it.
+            if token.first == "/" {
+                let isBass = token.count < 4 && !token.hasSuffix("m"), before = chords.last?.sym.prefix { $0 != "/" }
+                token = if isBass, let before { before + token } else { token.dropFirst() }
+            }
+            guard isChord(String(token)) else { return nil }
+            chords.append(SongChord(sym: String(token), pos: start))
         }
         guard chords.count >= 2 || chords.contains(where: { $0.sym.count > 1 && $0.sym != "Am" }) else { return nil }
         return chords

@@ -404,7 +404,14 @@ struct SongImportIdentityTests {
     @Test func cancellingReportsAPartialImport() async throws {
         let dir = try tempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let files = try (0..<900).map { try songFile("Cântec \($0)", lines: ["linia \($0)"], in: dir) }
+        // One library for all of them: a new one for each took most of the test.
+        let written = ModelContext(try memoryContainer())
+        let files = try (0..<900).map { n in
+            let song = SongFactory.create(title: "Cântec \(n)", context: written), url = dir.appending(path: "\(n).tpsong")
+            song.activeVersion?.sortedSections.first?.lines = [SongLine(text: "linia \(n)")]
+            try ExportService.exportSongToTopPresenterJSON(song).write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
         let container = try memoryContainer()
         let ctx = ModelContext(container)
 

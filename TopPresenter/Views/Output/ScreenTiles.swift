@@ -107,7 +107,8 @@ struct ScreenMenu: View {
     var opensPage = true
     @Environment(PresentationManager.self) private var pm
     @Environment(Cues.self) private var cues
-    @Environment(AppState.self) private var appState
+    /// None in the window of the stream, which has no pages.
+    @Environment(AppState.self) private var appState: AppState?
 
     var body: some View {
         let screens = pm.screens, isLinked = screens.isLinked(screen.id)
@@ -131,7 +132,7 @@ struct ScreenMenu: View {
             if screen.stream == nil {
                 Picker(String(localized: "Display", comment: "Screen setup — which display it is"), selection: ScreenPlaces.binding(screen, pm)) { ScreenPlaces(screen: screen) }
             }
-            if opensPage {
+            if opensPage, let appState {
                 Button(String(localized: "Set up screens…", comment: "Menu"), systemImage: "slider.horizontal.3") { appState.selectedSidebarItem = .screens }
             }
         }

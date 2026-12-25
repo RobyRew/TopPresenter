@@ -235,8 +235,10 @@ private struct PageView: View {
         case .customSlides: PresentationsView()
         case .history: HistoryView()
         case .screens: ScreensPage()
-        case .stream: StreamPage()
+        case .stream: LivePage()
+        case .cameras: CamerasPage()
         case .sound: SoundPage()
+        case .opened: OpenedPage()
         }
     }
 }

@@ -29,6 +29,8 @@ struct DestinationEditor: View {
                                 ForEach(StreamShape.allCases, id: \.self) { Text($0.name).tag($0) }
                             }
                             .pickerStyle(.segmented)
+                            // Platforms end a stream whose picture changes its shape.
+                            .disabled(studio.broadcast.state(id).isTrying)
                         }
                     } header: { Text(platform.name).font(.system(size: 17, weight: .bold)).foregroundStyle(.primary) }
                     Section {
@@ -73,13 +75,27 @@ struct DestinationEditor: View {
     }
 
     private func save(_ destination: StreamDestination) {
+        // Some give both in one line. It is taken apart, or the key would stand
+        // in the settings and on the screen, where anybody can read it.
+        if key.isEmpty, !studio.broadcast.hasKey(id), let whole = RTMPAddress(destination.address, key: "") {
+            guard studio.broadcast.setKey(whole.key, for: id) else { return isRefused = true }
+            var apart = destination
+            apart.address = whole.url
+            keep(apart)
+            // To be seen once: what is the address, and what the key.
+            return draft = apart
+        }
         if !key.isEmpty, !studio.broadcast.setKey(key.trimmingCharacters(in: .whitespacesAndNewlines), for: id) { return isRefused = true }
+        keep(destination)
+        dismiss()
+    }
+
+    private func keep(_ destination: StreamDestination) {
         studio.broadcast.change(id) { kept in
             kept = destination
             kept.address = destination.address.trimmingCharacters(in: .whitespacesAndNewlines)
             if kept.name.isEmpty { kept.name = kept.platform.name }
         }
-        dismiss()
     }
 }
 

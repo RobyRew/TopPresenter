@@ -2,20 +2,17 @@
 //  YouTubeChat.swift
 //  TopPresenter
 //
-//  Reads the chat of a public broadcast with a key for Google's API that
-//  belongs to the operator. Asked every few seconds, as often as YouTube says:
-//  the call that stays open costs as much each time, and how its answers are
-//  cut over HTTP is not documented.
+//  Reads the chat of a broadcast. Asked every few seconds, as often as YouTube
+//  says: the call that stays open costs as much each time, and how its answers
+//  are cut over HTTP is not documented.
 //
 
 import Foundation
 
 nonisolated struct YouTubeChat: Sendable {
-    let video: String
-    let key: String
-    var load: @Sendable (URLRequest) async throws -> (Data, Int) = Self.fromTheInternet
-
-    private static let address = "https://youtube.googleapis.com/youtube/v3/"
+    let live: YouTubeLive
+    /// nil: the one of the channel that is signed in.
+    let video: String?
 
     /// Out of a link as the browser has it, or what is in it.
     static func video(in text: String) -> String? {
@@ -32,61 +29,70 @@ nonisolated struct YouTubeChat: Sendable {
     @concurrent
     func read(_ tell: @escaping @Sendable (ChatEvent) async -> Void) async throws {
         let chat = try await liveChat()
-        await tell(.connected)
-        var page: String?
+        var page: String?, isThere = false
         while !Task.isCancelled {
-            var query = ["liveChatId": chat, "part": "id,snippet,authorDetails", "maxResults": "200"]
-            query["pageToken"] = page
+            var query = [("liveChatId", chat), ("part", "id,snippet,authorDetails"), ("maxResults", "200")]
+            if let page { query.append(("pageToken", page)) }
             let answer: Page
-            do { answer = try await ask("liveChat/messages", query) } catch let fault as Refusal where fault.reason == "liveChatEnded" { return await tell(.ended) }
-            for id in answer.removed { await tell(.removed(id)) }
-            if !answer.messages.isEmpty { await tell(.messages(answer.messages)) }
+            do { answer = try await live.ask("liveChat/messages", query) } catch let fault as YouTubeLive.Refusal where fault.reason == "liveChatEnded" { return await tell(.ended) }
+            // Not before: a chat that is refused each time would look as if it
+            // were read, and be asked again without a pause.
+            if !isThere { await tell(.connected) }
+            isThere = true
+            for event in answer.events { await tell(event) }
             if answer.offlineAt != nil { return await tell(.ended) }
             page = answer.nextPageToken ?? page
             // A question costs five of the 10,000 units a key has for a day: every
             // five seconds that is less than three hours, so a quiet chat is asked
             // half as often.
-            try await Task.sleep(for: .milliseconds(max(answer.pollingIntervalMillis ?? 0, answer.messages.isEmpty ? 10_000 : 5000)))
+            let isQuiet = answer.messages.isEmpty && answer.activePollItem == nil
+            try await Task.sleep(for: .milliseconds(max(answer.pollingIntervalMillis ?? 0, isQuiet ? 10_000 : 5000)))
         }
     }
 
-    private func liveChat() async throws -> String {
-        let answer: Videos = try await ask("videos", ["id": video, "part": "liveStreamingDetails"])
+    func liveChat() async throws -> String {
+        let notYet = ChatNotYet(text: String(localized: "This video has no chat now: it is not live yet, or its chat is off.", comment: "Error — chat of a stream"))
+        guard let video else {
+            guard let show = try await live.mine() else { throw ChatNotYet(text: String(localized: "There is no broadcast on this channel yet.", comment: "Error — chat of a stream")) }
+            guard let chat = show.chat else { throw notYet }
+            return chat
+        }
+        struct Videos: Decodable {
+            struct Item: Decodable {
+                struct Details: Decodable { var activeLiveChatId: String? }
+                var liveStreamingDetails: Details?
+            }
+            var items: [Item]
+        }
+        let answer: Videos = try await live.ask("videos", [("id", video), ("part", "liveStreamingDetails")])
         guard let found = answer.items.first else {
             throw ChatFault(text: String(localized: "YouTube does not find this video. A private one cannot be read.", comment: "Error — chat of a stream"))
         }
-        guard let chat = found.liveStreamingDetails?.activeLiveChatId else {
-            throw ChatNotYet(text: String(localized: "This video has no chat now: it is not live yet, or its chat is off.", comment: "Error — chat of a stream"))
-        }
+        guard let chat = found.liveStreamingDetails?.activeLiveChatId else { throw notYet }
         return chat
     }
 
     // MARK: - Answers
 
-    private struct Refusal: LocalizedError {
-        let reason: String
-        let text: String
-        var errorDescription: String? { text }
-    }
-
-    private struct Videos: Decodable {
-        struct Item: Decodable {
-            struct Details: Decodable { var activeLiveChatId: String? }
-            var liveStreamingDetails: Details?
-        }
-        var items: [Item]
-    }
-
     struct Page: Decodable {
         struct Item: Decodable {
             struct Snippet: Decodable {
                 struct Deleted: Decodable { var deletedMessageId: String }
+                struct Banned: Decodable {
+                    struct Who: Decodable { var channelId: String? }
+                    var bannedUserDetails: Who?
+                }
+                struct Paid: Decodable { var amountDisplayString: String?, userComment: String? }
                 var type: String
                 var displayMessage: String?
                 var publishedAt: String?
                 var messageDeletedDetails: Deleted?
+                var userBannedDetails: Banned?
+                var superChatDetails: Paid?
+                var superStickerDetails: Paid?
             }
             struct Author: Decodable {
+                var channelId: String?
                 var displayName: String
                 var isChatOwner: Bool?
                 var isChatModerator: Bool?
@@ -99,46 +105,26 @@ nonisolated struct YouTubeChat: Sendable {
         var nextPageToken: String?
         var pollingIntervalMillis: Int?
         var offlineAt: String?
+        var activePollItem: YouTubeLive.PollItem?
 
         var messages: [ChatMessage] {
             (items ?? []).compactMap { item in
-                guard let text = item.snippet.displayMessage, !text.isEmpty, let author = item.authorDetails else { return nil }
+                let paid = item.snippet.superChatDetails ?? item.snippet.superStickerDetails
+                // With money the sum stands by itself, and not in the sentence.
+                guard let text = item.snippet.superChatDetails?.userComment ?? item.snippet.displayMessage, !text.isEmpty || paid != nil, let author = item.authorDetails else { return nil }
                 let time = item.snippet.publishedAt.flatMap { try? Date($0, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: $0.contains("."))) }
-                return ChatMessage(id: "youtube " + item.id, platform: .youtube, author: author.displayName, text: text,
-                                   role: author.isChatOwner == true ? .owner : author.isChatModerator == true ? .moderator : .viewer, time: time ?? .now)
+                return ChatMessage(id: "youtube " + item.id, platform: .youtube, author: author.displayName, authorID: author.channelId ?? "", text: text,
+                                   role: author.isChatOwner == true ? .owner : author.isChatModerator == true ? .moderator : .viewer, gift: paid?.amountDisplayString, time: time ?? .now)
             }
         }
-        var removed: [String] { (items ?? []).compactMap { $0.snippet.messageDeletedDetails.map { "youtube " + $0.deletedMessageId } } }
-    }
 
-    private struct Fault: Decodable {
-        struct Body: Decodable {
-            struct One: Decodable { var reason: String? }
-            var message: String?
-            var errors: [One]?
+        var events: [ChatEvent] {
+            let items = items ?? []
+            var out: [ChatEvent] = messages.isEmpty ? [] : [.messages(messages)]
+            out += items.compactMap { $0.snippet.messageDeletedDetails.map { .removed("youtube " + $0.deletedMessageId) } }
+            out += items.compactMap { $0.snippet.userBannedDetails?.bannedUserDetails?.channelId.map { .removedAuthor($0) } }
+            if let poll = activePollItem, let id = poll.id, let votes = poll.votes { out.append(.votes(poll: id, votes)) }
+            return out
         }
-        var error: Body
     }
-
-    private func ask<Answer: Decodable>(_ call: String, _ query: [String: String]) async throws -> Answer {
-        var link = URLComponents(string: Self.address + call)!
-        link.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) }
-        var request = URLRequest(url: link.url!, timeoutInterval: 20)
-        // Not in the address, where it would be written into logs on the way.
-        request.setValue(key, forHTTPHeaderField: "X-Goog-Api-Key")
-        let (data, status) = try await load(request)
-        guard status == 200 else {
-            let fault = try? JSONDecoder().decode(Fault.self, from: data)
-            throw Refusal(reason: fault?.error.errors?.first?.reason ?? "", text: fault?.error.message ?? "YouTube: \(status)")
-        }
-        return try JSONDecoder().decode(Answer.self, from: data)
-    }
-
-    @Sendable static func fromTheInternet(_ request: URLRequest) async throws -> (Data, Int) {
-        let (data, answer) = try await URLSession.shared.data(for: request)
-        return (data, (answer as? HTTPURLResponse)?.statusCode ?? 0)
-    }
-
-    /// Trying again does not help: the key, the quota, the rights.
-    static func isFinal(_ error: any Error) -> Bool { error is ChatFault || error is Refusal }
 }

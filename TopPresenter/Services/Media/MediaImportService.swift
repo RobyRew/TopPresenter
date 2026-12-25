@@ -73,12 +73,15 @@ enum MediaImportService {
     /// In groups of 100: read off the main thread, written, saved. Stop is
     /// looked at between groups, and a save that fails costs its own group.
     /// - Parameter onUpdate: a file, by its place in `urls`.
+    /// - Parameter isLibrary: false for the store of a file that is only open:
+    ///   nobody has to read the library again for it.
     @discardableResult
     static func importMedia(
         urls: [URL],
         modelContext: ModelContext,
         policy: DuplicatePolicy = .skip,
         run: ImportRun? = nil,
+        isLibrary: Bool = true,
         isCancelled: () -> Bool = { false },
         onProgress: (Double) -> Void = { _ in },
         onUpdate: (Int, ImportFileStatus) -> Void = { _, _ in }
@@ -107,7 +110,7 @@ enum MediaImportService {
                 let index = start + offset
                 guard let kind = file.kind else {
                     outcome.unsupported.append(file.url)
-                    onUpdate(index, .failed(String(localized: "Not a picture, video, sound or PDF", comment: "Media import status")))
+                    onUpdate(index, .failed(String(localized: "Not a picture, video, sound, PDF or PowerPoint file", comment: "Media import status")))
                     continue
                 }
                 if policy != .keepBoth, !batch.mediaCannotMatch(file.identity),
@@ -139,7 +142,7 @@ enum MediaImportService {
             for (index, _, file) in added { onUpdate(index, .success(file.url.lastPathComponent)) }
             describe(added.map { ($0.item, $0.file) }, in: modelContext)
         }
-        if !outcome.imported.isEmpty { Notification.Name.postLibraryChange(.media) }
+        if isLibrary, !outcome.imported.isEmpty { Notification.Name.postLibraryChange(.media) }
         return outcome
     }
 
@@ -192,6 +195,16 @@ enum MediaImportService {
     }
 
     // MARK: - Identity
+
+    /// The one of the library that is this file: by its place, else by its name
+    /// and size.
+    static func known(_ url: URL, in context: ModelContext) -> MediaItem? {
+        let path = url.path, name = url.lastPathComponent
+        let alike = (try? context.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { $0.filePath == path || $0.name == name }))) ?? []
+        let verdict = DuplicateResolver.verdict(for: identity(of: url), against: alike.map { identity(path: $0.filePath, name: $0.name) })
+        if case .identical(let match) = verdict { return alike[match.existingIndex] }
+        return nil
+    }
 
     nonisolated static func identity(of url: URL) -> MediaIdentity { identity(path: url.path, name: url.lastPathComponent) }
 

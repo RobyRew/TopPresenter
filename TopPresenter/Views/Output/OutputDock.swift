@@ -13,8 +13,6 @@ struct OutputDock: View {
     let page: AppState.SidebarItem
     @Environment(Cues.self) private var cues
     @Environment(PresentationManager.self) private var pm
-    @Environment(StreamStudio.self) private var studio
-    @State private var showsChat = false
 
     /// What it is about: the kind of slides on the page beside it, where a
     /// change is seen at once, and in a service what comes next. By the next
@@ -25,17 +23,10 @@ struct OutputDock: View {
     }
 
     var body: some View {
-        let key = key, hasChat = studio.chat.isUsed
+        let key = key
         VStack(spacing: 0) {
-            if hasChat {
-                Picker(String(localized: "Below the screen", comment: "Accessibility — what the lower part of the right column shows"), selection: $showsChat) {
-                    Text(String(localized: "Look", comment: "Heading — how slides look, for all of them")).tag(false)
-                    Text(studio.chat.unread > 0 ? String(localized: "Chat (\(studio.chat.unread))", comment: "Tab — messages that are not read") : String(localized: "Chat", comment: "Tab, heading — messages of the viewers of a stream")).tag(true)
-                }
-                .pickerStyle(.segmented).labelsHidden()
-                .padding(.horizontal, 16).padding(.top, 10)
-            }
-            if hasChat, showsChat { ChatPanel() } else { looks(key) }
+            LiveStrip(page: page)
+            looks(key)
         }
         // The window of the look opens with it.
         .onChange(of: key, initial: true) { _, key in pm.activeProfileKey = key }
@@ -45,7 +36,6 @@ struct OutputDock: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 Players()
-                SoundDock()
                 LayerSwitches().padding(.bottom, pm.layers.all.isEmpty ? 0 : 12)
                 LookPicker(key: key)
                 SlideOptions(key: key)
@@ -55,6 +45,39 @@ struct OutputDock: View {
             .padding(.bottom, 16)
         }
         .scrollBounceBehavior(.basedOnSize)
+    }
+}
+
+/// One line about the stream, on every page while people watch: everything else
+/// about it is on its own page.
+private struct LiveStrip: View {
+    let page: AppState.SidebarItem
+    @Environment(StreamStudio.self) private var studio
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let broadcast = studio.broadcast
+        if page != .stream, broadcast.isOnAir || broadcast.isRecording {
+            let isBad = broadcast.isOnAir && broadcast.destinations.contains { ![.off, .connecting, .live].contains(broadcast.state($0.id)) }
+            Button { appState.selectedSidebarItem = .stream } label: {
+                HStack(spacing: 10) {
+                    HStack(spacing: 5) {
+                        Circle().fill(Palette.live).frame(width: 7, height: 7)
+                        Text(broadcast.isOnAir ? String(localized: "On air", comment: "State of the stream") : String(localized: "Recording", comment: "State")).fontWeight(.semibold).foregroundStyle(Palette.live)
+                        if let since = broadcast.since { Text(since, style: .timer).monospacedDigit() }
+                    }
+                    if isBad { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Palette.warning).help(String(localized: "A destination is not connected", comment: "Tooltip — of the stream")) }
+                    LevelMeter(of: nil, height: 5)
+                    if let viewers = studio.audience.viewers { Label(viewers.formatted(), systemImage: "eye").monospacedDigit() }
+                    if studio.chat.unread > 0 { Label(studio.chat.unread.formatted(), systemImage: "bubble.left").monospacedDigit() }
+                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                }
+                .labelStyle(TightLabelStyle()).font(.system(size: 12)).lineLimit(1)
+            }
+            .buttonStyle(TileButtonStyle(height: 32))
+            .help(String(localized: "To the page of the stream", comment: "Tooltip"))
+            .padding(.horizontal, 16).padding(.top, 10)
+        }
     }
 }
 
@@ -272,7 +295,6 @@ struct SongSlideOptions: View {
 struct VerseSlideOptions: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(Cues.self) private var cues
-    @Environment(\.modelContext) private var context
     @AppStorage(VerseCut.blockKey) private var block = 1
 
     var body: some View {
@@ -286,7 +308,7 @@ struct VerseSlideOptions: View {
             }
             .inkMenu()
         }
-        if block == 0, pm.holdsOneVerse(cues.next ?? cues.live, in: context) {
+        if block == 0, cues.holdsOneVerse(cues.next ?? cues.live) {
             Text(String(localized: "At this size one verse fits.", comment: "Under the setting how many verses go on a slide")).font(.system(size: 11)).foregroundStyle(Palette.secondary)
         }
         SettingRow(title: String(localized: "Mărime text", comment: "Setting label")) {

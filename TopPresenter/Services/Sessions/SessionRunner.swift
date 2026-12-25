@@ -90,6 +90,9 @@ final class SessionRunner {
     /// The same of a reading: which verses were on it.
     @ObservationIgnored private var shownVerses: (item: UUID, book: Int, chapter: Int, verses: ClosedRange<Int>)?
 
+    /// The same of a presentation made of slides.
+    @ObservationIgnored private var shownOwn: (item: UUID, slide: UUID)?
+
     /// A file was written over these songs.
     func songsWereReplaced(_ songs: Set<UUID>) {
         if let shownSlide, songs.contains(shownSlide.song) { self.shownSlide?.slide.place.forgetPart() }
@@ -123,6 +126,14 @@ final class SessionRunner {
             let slides = pm.slides(of: passage)
             guard let verses, let at = slides.firstIndex(where: { $0.lastNumber >= verses.lowerBound }) else { break }
             return (at, slides.firstIndex { $0.lastNumber > verses.upperBound } ?? slides.count)
+        case .slides(let slides):
+            // One was moved or deleted meanwhile. Where it was itself, the one
+            // that was behind it stands now.
+            var shown = shownOwn?.item == item.id ? shownOwn?.slide : nil
+            if case .text(let id?)? = content?.source { shown = id }
+            guard let shown else { break }
+            guard let at = slides.firstIndex(where: { $0.id == shown }) else { return (slideIndex, slideIndex) }
+            return (at, at + 1)
         default: break
         }
         return (slideIndex, slideIndex + 1)
@@ -253,7 +264,7 @@ final class SessionRunner {
     /// black output, or in place of a verse.
     func textChanged(of item: ScheduleItem, context: ModelContext) {
         guard case .text(let title, let content) = SessionService.resolve(item, context: context) else { return }
-        pm?.refreshLiveSlide(item.id, title: title, subtitle: item.subtitle, content: content,
+        pm?.refreshLiveSlide(item.id, title: title, subtitle: item.subtitle, content: content, brought: SessionService.extras(of: item, context: context),
                              context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
     }
 
@@ -264,6 +275,7 @@ final class SessionRunner {
             return max(SongSlideCache.slides(for: song, version: version ?? song.activeVersion).count, 1)
         case .media(let media): return pageCount(of: media)
         case .bible(let passage): return pm?.slides(of: passage).count ?? 1
+        case .slides(let slides): return slides.count
         case .savedPassage, .text, .blank: return 1
         case .missing:
             return 0
@@ -272,23 +284,24 @@ final class SessionRunner {
 
     // MARK: - Internals
 
-    /// PDF page counts by media id, so counting slides does not open the
+    /// The pages of documents by media id, so counting slides does not open the
     /// file on every render. Of the file as it was then: written again, it may
     /// have more pages.
-    @ObservationIgnored private var pageCounts: [UUID: (written: Date?, count: Int)] = [:]
+    @ObservationIgnored private var contents: [UUID: (written: Date?, contents: DocumentPages.Contents)] = [:]
 
     /// 1 for what has no pages.
-    func pageCount(of media: MediaItem) -> Int {
-        guard media.mediaType == MediaKind.document.rawValue else { return 1 }
-        guard let url = media.resolvedURL else { return 1 }
+    func pageCount(of media: MediaItem) -> Int { max(contents(of: media).pageCount, 1) }
+
+    func contents(of media: MediaItem) -> DocumentPages.Contents {
+        guard media.mediaType == MediaKind.document.rawValue, let url = media.resolvedURL else { return .init() }
         let written = PagePictures.written(url)
-        if let known = pageCounts[media.id], known.written == written { return known.count }
+        if let known = contents[media.id], known.written == written { return known.contents }
         let accessing = url.startAccessingSecurityScopedResource()
         defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        let count = PDFPageRenderer.pageCount(of: url)
+        let found = DocumentPages.contents(of: url)
         // Not a file that could not be read: it may be back in a moment.
-        if count > 0 { pageCounts[media.id] = (written, count) }
-        return max(count, 1)
+        if found.pageCount > 0 { contents[media.id] = (written, found) }
+        return found
     }
 
     private func activeSchedule(_ context: ModelContext) -> ServiceSchedule? {
@@ -305,6 +318,7 @@ final class SessionRunner {
         pm.dropPendingSlide()
         shownSlide = nil
         shownVerses = nil
+        shownOwn = nil
         if pm.cueBeingShown == nil, let activeScheduleID { pm.cueBeingShown = .service(activeScheduleID, .init(item: item.id, slide: slide)) }
         switch SessionService.resolve(item, context: context) {
         case let .bible(passage):
@@ -334,7 +348,13 @@ final class SessionRunner {
 
         case let .text(title, content):
             // Live data in it is filled in now, as in a custom slide.
-            pm.presentCustomSlide(title: title, subtitle: item.subtitle, content: content, slideID: item.id,
+            pm.presentCustomSlide(title: title, subtitle: item.subtitle, content: content, slideID: item.id, brought: SessionService.extras(of: item, context: context),
+                                  context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
+
+        case let .slides(slides):
+            let place = min(max(slide, 0), slides.count - 1), own = slides[place]
+            shownOwn = (item.id, own.id)
+            pm.presentCustomSlide(title: own.title, subtitle: own.subtitle, content: own.content, slideID: own.id, slideIndex: place, slideCount: slides.count, brought: own.extras,
                                   context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
 
         case .blank:
@@ -368,11 +388,16 @@ final class SessionRunner {
                 return Cue(source: source, key: "song", values: .init(mainText: item.content, reference: song.title, subtitle: item.subtitle), title: song.title)
             }
             return slides.indices.contains(slide) ? Cue(source, slides[slide], of: song, version: version) : nil
-        case .media(let media): return Cue(source, media, page: slide, pages: pageCount(of: media))
+        case .media(let media): return Cue(source, media, page: slide, contents: contents(of: media))
         case .text(let title, let content):
             let words = FilledSlides.shared.words(.init(title: title, subtitle: item.subtitle, content: content),
                                                   context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
-            return Cue(source: source, key: "text", values: .init(mainText: words.content, reference: words.title, subtitle: words.subtitle), title: words.title)
+            return Cue(source: source, key: "text", values: .init(words, SessionService.extras(of: item, context: context)), title: words.title)
+        case .slides(let slides):
+            guard slides.indices.contains(slide) else { return nil }
+            let own = slides[slide], words = FilledSlides.shared.words(.init(title: own.title, subtitle: own.subtitle, content: own.content),
+                                                                       context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
+            return Cue(source: source, key: "text", values: .init(words, own.extras), title: words.title.isEmpty ? words.content.firstLine : words.title, position: Cue.position(slide, of: slides.count))
         case .blank: return Cue(source: source, key: "text", values: .init(), title: item.title, kind: .black)
         case .missing: return nil
         }

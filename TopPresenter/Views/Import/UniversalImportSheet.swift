@@ -259,6 +259,17 @@ private struct ImportOptions: View {
                     Toggle(String(localized: "Păstrează colecția scrisă în fișier", comment: "Import option"), isOn: $plan.keepsCollections).toggleStyle(.switch).controlSize(.small).labelsHidden()
                 }
             }
+            if plan.hasPowerPoint {
+                SettingRow(title: String(localized: "PowerPoint files", comment: "Import option"),
+                           help: String(localized: "As songs, their words are taken out and shown in your look. As slides, their texts, pictures and look can be changed here. As they are, the file itself is shown and stays where it is.", comment: "Tooltip — what becomes of PowerPoint files")) {
+                    Picker(String(localized: "PowerPoint files", comment: "Import option"), selection: $plan.powerPointUse) {
+                        Text(ImportKind.song.displayName).tag(ImportPlanModel.PowerPointUse.song)
+                        Text(ImportKind.slides.displayName).tag(ImportPlanModel.PowerPointUse.slides)
+                        Text(String(localized: "As they are", comment: "Import option — PowerPoint files, shown as they were made")).tag(ImportPlanModel.PowerPointUse.itself)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                }
+            }
             if plan.rows.count > 8 { FilterField(text: $plan.filterText, prompt: String(localized: "Filter files", comment: "Filter prompt")) }
         }
     }

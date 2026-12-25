@@ -20,6 +20,7 @@ struct SidebarView: View {
     var chose: () -> Void = {}
     @Environment(AppState.self) private var appState
     @Environment(LibraryManager.self) private var library
+    @Environment(OpenedFiles.self) private var opened
     @Environment(\.openSettings) private var openSettings
     @Environment(\.modelContext) private var context
 
@@ -32,6 +33,11 @@ struct SidebarView: View {
 
     var body: some View {
         List(selection: Binding(get: { place }, set: { if let place = $0 { go(to: place) } })) {
+            if !opened.files.isEmpty {
+                Section { row(.opened, opened.files.count == 1 ? opened.files[0].name : String(localized: "\(opened.files.count) files", comment: "Sidebar item — how many files are open")) } header: {
+                    heading(AppState.SidebarItem.opened.localizedName)
+                }
+            }
             Section {
                 UpcomingServices(from: today)
                 row(.schedule, String(localized: "All services", comment: "Sidebar item"))
@@ -41,8 +47,8 @@ struct SidebarView: View {
                 ForEach(AppState.SidebarItem.library) { row($0, $0.localizedName) }
             } header: { heading(String(localized: "Bibliotecă", comment: "Sidebar section")) }
             Section {
-                ForEach([AppState.SidebarItem.screens, .stream, .sound]) { row($0, $0.localizedName) }
-            } header: { heading(String(localized: "Studio", comment: "Sidebar section — screens, the stream and its sound")) }
+                ForEach([AppState.SidebarItem.screens, .stream, .cameras, .sound]) { row($0, $0.localizedName) }
+            } header: { heading(String(localized: "Studio", comment: "Sidebar section — screens, the stream, cameras and sound")) }
         }
         .listStyle(.sidebar)
         .modifier(SidebarGround())
@@ -94,7 +100,7 @@ struct SidebarView: View {
     private func row(_ page: AppState.SidebarItem, _ name: String) -> some View {
         Label {
             HStack(spacing: 6) {
-                Text(name)
+                Text(name).truncationMode(.middle)
                 if page == .stream { OnAirMark() }
             }
         } icon: { Image(systemName: page.systemImage).foregroundStyle(Palette.secondary) }

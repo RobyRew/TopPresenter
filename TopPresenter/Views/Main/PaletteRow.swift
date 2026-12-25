@@ -64,7 +64,7 @@ extension PaletteResult {
             return r.bookName
         case .song(let e): return [e.songbookName.isEmpty ? String(localized: "Fără carte", comment: "No songbook") : e.songbookName, e.author, e.opening].filter { !$0.isEmpty }.joined(separator: " · ")
         case .verse(let v): return String(v.text.prefix(120))
-        case .media(let m): return MediaKind.label(m.mediaType)
+        case .media(let m): return m.kindName
         case .session(let s): return s.date.formatted(date: .abbreviated, time: .omitted)
         case .recent(let r): return r.subtitle
         }

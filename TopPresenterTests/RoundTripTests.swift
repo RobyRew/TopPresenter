@@ -384,7 +384,7 @@ func assertFieldCoverage<T: PersistentModel>(
             PresentationSlide.self, snapshot: "PresentationSlideSnapshot",
             covered: PresentationSlideSnapshot.coveredFields,
             exempt: PresentationSlideSnapshot.exemptFields,
-            carriedBy: "SlideDeckArchive (.tpslides, Phase 6)")
+            carriedBy: "SlideDeckArchive (.tpslides)")
     }
 
     @Test func serviceScheduleSnapshotAccountsForEveryStoredField() {
@@ -1100,7 +1100,14 @@ struct BibleVerseSnapshot: Equatable {
         ctx.insert(media)
         SessionService.append(.media(media), to: schedule, context: ctx)
 
-        SessionService.append(.text(title: "Anunțuri", content: "Program de vară"), to: schedule, context: ctx)
+        SessionService.append(.text(title: "Anunțuri", content: "Program de vară", slide: UUID()), to: schedule, context: ctx)
+
+        let slide = PresentationSlide(title: "Bun venit", content: "Ne bucurăm că ești aici", slideType: "text", order: 0)
+        let deck = SlideDecks.Deck(id: UUID(), name: "Bun venit", slides: [slide])
+        (slide.deckID, slide.deckName) = (deck.id, deck.name)
+        ctx.insert(slide)
+        SessionService.append(.slides(deck), to: schedule, context: ctx)
+
         SessionService.append(.blank, to: schedule, context: ctx)
         return schedule
     }
@@ -1125,11 +1132,11 @@ struct BibleVerseSnapshot: Equatable {
         let ctx = try makeContext()
         let items = ServiceScheduleSnapshot(fullyPopulatedSession(in: ctx)).items
 
-        #expect(Set(items.map(\.itemType)) == ["bible", "song", "media", "text", "blank"],
+        #expect(Set(items.map(\.itemType)) == ["bible", "song", "media", "text", "slides", "blank"],
                 "a kind with no fixture item is a kind with no coverage")
 
         // No single item can be exhaustive — a Bible reference has no songKey —
-        // so the twelve payload fields are only reachable across the whole set.
+        // so the payload fields are only reachable across the whole set.
         assertCollectivelyPopulated(items.map(\.payload), covering: SessionItemPayload(),
                                     label: "session item payload")
         assertCollectivelyPopulated(items, covering: ScheduleItemSnapshot(),
@@ -1225,24 +1232,27 @@ struct BibleVerseSnapshot: Equatable {
     }
 }
 
-// MARK: - Custom slides — the format that does not exist yet
+// MARK: - Slides
 //
-// Custom Slides can neither import nor export, so there is nothing to
-// round-trip. The snapshot is written now anyway, as the CONTRACT `.tpslides`
-// has to meet in Phase 6: a field added to PresentationSlide between now and
-// then fails the coverage test and gets carried, instead of being discovered
-// missing after the format ships.
+// What a `.tpslides` file carries of each slide.
 
 struct PresentationSlideSnapshot: Equatable {
-    var title = "", content = "", subtitle = "", slideType = ""
+    var title = "", content = "", subtitle = "", slideType = "", notes = ""
     var order = 0
+    var designData: Data?
+    var wearsDesign = true
+    /// Of the presentation it belongs to: `SlideDeckArchive.Deck`.
+    var deckName = "", deckSource = ""
+    var deckID: UUID?
 
     init(_ s: PresentationSlide) {
-        title = s.title; content = s.content; subtitle = s.subtitle
+        title = s.title; content = s.content; subtitle = s.subtitle; notes = s.notes
         slideType = s.slideType; order = s.order
+        designData = s.designData; wearsDesign = s.wearsDesign
+        deckName = s.deckName; deckSource = s.deckSource; deckID = s.deckID
     }
 
-    static let coveredFields: Set<String> = ["title", "content", "subtitle", "slideType", "order"]
+    static let coveredFields: Set<String> = ["title", "content", "subtitle", "slideType", "order", "notes", "designData", "wearsDesign", "deckID", "deckName", "deckSource"]
     static let exemptFields: [String: String] = [
         "id": "regenerated on import; a slide's identity is its content digest (plan §4.2)",
         "createdDate": "means 'when THIS library made it' — a slide arriving from elsewhere is new here",

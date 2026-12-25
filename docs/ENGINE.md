@@ -70,6 +70,9 @@ Basis: pages collected up to 2026-12-24. Where something was built since, a line
 - **Alternative:** Blackmagic's camera REST API with live changes over WebSocket (August 2025). USB cameras through IOKit as uvc-util shows (MIT, 2024-02-28); AVFoundation has no zoom control on the Mac.
 - **Reason:** VISCA over IP is documented by Sony and BirdDog, and needs no library.
 - **Risk:** makers write preset numbers differently, so each maker needs a test. No sign-in is mentioned for Blackmagic's API. USB control from a sandboxed app is UNCLEAR.
+- **Built:** `Core/Cameras/`. VISCA over UDP (1259), TCP (5678) and with Sony's header (52381); ONVIF (ports 80, 8080, 8899, 2020; digest sign-in, the camera's own clock); USB cameras (UVC) through
+  IOKit with the entitlement `com.apple.security.device.usb`; the picture of a network camera over RTSP in H.264 or H.265; search with WS-Discovery. Cameras without a motor are moved and coloured in
+  the app. Tried against stand-ins that answer as the papers say, not against a real camera. PTZOptics' own list writes some direct commands with other bytes than Sony's: to be looked at on a real one.
 
 ### 11. Sound
 - **Choice:** `AVAudioEngine` as mixer, with a stream mix separate from the room mix. Each device is captured on its own and fed into the mixer. Channels of a desk, for example 3 and 4, are picked with a channel map.
@@ -78,7 +81,8 @@ Basis: pages collected up to 2026-12-24. Where something was built since, a line
 - **Delay:** `AVAudioUnitDelay`, 0 to 2 s per input, set by hand with a test picture. If the sound is late instead, the picture must wait. No guidance for automatic matching was found.
 - **Level:** libebur128 (MIT) as loudness meter. No platform publishes a target; about -14 LUFS is an observation by third parties, not for live. Peak at most -1 dBTP is advised (second-hand, 2026-11-05).
 - **Risk:** sending playback twice. ProPresenter's own article describes it: playback goes to the desk and comes back in the house mix. Sound of other apps through Core Audio taps needs its own permission, and no public call can check it.
-- **Built instead:** `SoundMixer`, which adds up samples by the time they were heard, so that a device that starts late or runs fast does not push the others about. `AVAudioEngine` follows the clock of one device. What the app plays is taken with an audio tap from its players; loudness in LUFS is not measured, the meters show peak and mean.
+- **Built instead:** `SoundMixer`, which adds up samples by the time they were heard, so that a device that starts late or runs fast does not push the others about. `AVAudioEngine` follows the clock of one device. What the app plays is taken with an audio tap from its players. Each input has a strip of its own (low cut, gate, four-band equalizer, softener for sharp S sounds, compressor); the
+  sum has a loudness ride (LUFS after ITU-R BS.1770, target -14 to begin with) and a limiter with true peak. No library: the filters are calculated with Accelerate.
 
 ### 12. Virtual camera
 - **Choice:** last step, as an optional part: a camera extension (CMIOExtension, macOS 12.3+) fed through a sink stream.

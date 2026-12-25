@@ -86,6 +86,7 @@ struct KeyboardShortcutsSheet: View {
     private let files: Group = {
         let keys: [Key] = [
             Key("⌘ N", String(localized: "New service…", comment: "Menu")),
+            Key("⇧ ⌘ O", String(localized: "Open a file…", comment: "Menu item — looked at and shown without being imported")),
             Key("⌘ I", String(localized: "Import Bible...", comment: "Menu item")),
             Key("⇧ ⌘ I", String(localized: "Import Songs...", comment: "Menu item")),
             Key("⌘ E", String(localized: "Export Bibles…", comment: "Menu item")),

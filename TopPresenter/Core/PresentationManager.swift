@@ -369,7 +369,7 @@ final class PresentationManager {
         correction = nil
         pausedByBlack = false
         withAnimation(.easeInOut(duration: look(in: lastLiveKey).duration(of: lastChange))) {
-            shownLook = held(currentLook)
+            shownLook = held(currentLook(for: content.slide))
             liveContent = content
             isBlackScreen = false
             screens.dress()
@@ -383,7 +383,7 @@ final class PresentationManager {
         guard liveContent.isLive, let shownLook else { return false }
         _ = lookRevision
         if correction != nil || screens.isOutOfDate { return true }
-        let key = outputProfileKey, look = currentLook, song = liveContent.chordSong
+        let key = outputProfileKey, look = currentLook(for: liveContent.slide), song = liveContent.chordSong
         return look.standalone(key) != shownLook.payload.standalone(key)
             || (key == "bible" && showsInterlinear != shownLook.showsInterlinear && look.standalone(key)?.options.interlinearModeRaw != "off")
             || (!song.isEmpty && chordSetting(for: song) != shownLook.chords[song] ?? ChordSetting())
@@ -401,7 +401,7 @@ final class PresentationManager {
         content.cue = liveContent.cue
         lastChange = .change
         withAnimation(.easeInOut(duration: outputLook.duration(of: .change))) {
-            shownLook = held(currentLook)
+            shownLook = held(currentLook(for: content.slide))
             liveContent = content
             screens.dress()
         }
@@ -738,9 +738,10 @@ extension PresentationManager {
 
     var liveCustomSlideID: UUID? { if case .text(let slide) = nextContent.source { slide } else { nil } }
 
-    func showCustomText(text: String, title: String, subtitle: String = "", slideIndex: Int = 0, slideCount: Int = 1, slideID: UUID? = nil) {
-        put(LiveContent(.text(slide: slideID), SlideValues(mainText: text, reference: title, subtitle: subtitle, slideIndex: slideIndex,
-                                                           slideCount: slideCount)),
+    func showCustomText(text: String, title: String, subtitle: String = "", slideIndex: Int = 0, slideCount: Int = 1, slideID: UUID? = nil,
+                        brought: SlideExtras = .init()) {
+        put(LiveContent(.text(slide: slideID), SlideValues(mainText: text, reference: title, subtitle: subtitle, notes: brought.notes, design: brought.design,
+                                                           slideIndex: slideIndex, slideCount: slideCount)),
             history: .init(contentType: "custom", sessionKey: "custom:" + title, songTitle: title, slideIndex: slideIndex))
     }
 
@@ -748,10 +749,10 @@ extension PresentationManager {
     /// from the internet and take seconds. The task that does it, if any.
     @discardableResult
     func presentCustomSlide(title: String, subtitle: String = "", content: String, slideID: UUID? = nil, slideIndex: Int = 0, slideCount: Int = 1,
-                            context: SlideTokenContext?) -> Task<Void, Never>? {
+                            brought: SlideExtras = .init(), context: SlideTokenContext?) -> Task<Void, Never>? {
         guard !isFrozen else { return nil }
         guard let context, [title, subtitle, content].contains(where: SlideTemplate.containsTokens) else {
-            showCustomText(text: content, title: title, subtitle: subtitle, slideIndex: slideIndex, slideCount: slideCount, slideID: slideID)
+            showCustomText(text: content, title: title, subtitle: subtitle, slideIndex: slideIndex, slideCount: slideCount, slideID: slideID, brought: brought)
             return nil
         }
         let mine = nextRequest(), cue = cueBeingShown
@@ -766,18 +767,19 @@ extension PresentationManager {
             cueBeingShown = cue
             defer { cueBeingShown = nil }
             showCustomText(text: filled.content, title: filled.title, subtitle: filled.subtitle, slideIndex: slideIndex,
-                           slideCount: slideCount, slideID: slideID)
+                           slideCount: slideCount, slideID: slideID, brought: brought)
         }
         filling = task
         return task
     }
 
-    /// The text of a slide was corrected. Where that slide is live, it waits as
-    /// a corrected song does. Taken off the screen, it comes back corrected.
-    func refreshLiveSlide(_ id: UUID, title: String, subtitle: String, content: String, context: SlideTokenContext?) {
+    /// The text of a slide was corrected, or its look. Where that slide is live,
+    /// it waits as a corrected song does. Taken off the screen, it comes back
+    /// corrected.
+    func refreshLiveSlide(_ id: UUID, title: String, subtitle: String, content: String, brought: SlideExtras = .init(), context: SlideTokenContext?) {
         if fillingSlide == id {
             // Still on its way, with the words it had.
-            presentCustomSlide(title: title, subtitle: subtitle, content: content, slideID: id, context: context)
+            presentCustomSlide(title: title, subtitle: subtitle, content: content, slideID: id, brought: brought, context: context)
             return
         }
         func isOne(_ content: LiveContent?) -> Bool { if case .text(id)? = content?.source { true } else { false } }
@@ -797,6 +799,7 @@ extension PresentationManager {
                 content.slide.mainText = words.content
                 content.slide.reference = words.title
                 content.slide.subtitle = words.subtitle
+                (content.slide.design, content.slide.notes) = (brought.design, brought.notes)
                 return content
             }
             if isOne(liveContent) { correct(corrected(liveContent)) }
@@ -818,22 +821,26 @@ extension PresentationManager {
         return true
     }
 
-    /// The PDF on the output and the page of it.
+    /// The PDF or PowerPoint file on the output and the page of it.
     var liveDocument: (url: URL, page: Int, count: Int)? {
         if case .document(let url, let page, let count) = nextContent.source { (url, page, count) } else { nil }
     }
 
-    /// Its pages are the slides of a PDF. False when the file cannot be opened.
+    /// Its pages are its slides, those of PowerPoint once for each click. False
+    /// when the file cannot be opened.
     @discardableResult
     func showDocument(url: URL, page: Int) -> Bool {
         guard !isFrozen else { return true }
         // A page is turned long after whoever opened the file closed it.
         let isOpen = url.startAccessingSecurityScopedResource()
         defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
-        let count = PDFPageRenderer.pageCount(of: url), page = min(max(page, 0), max(count - 1, 0))
-        guard count > 0, let image = PDFPageRenderer.render(url: url, page: page) else { return false }
-        put(LiveContent(.document(url, page: page, count: count),
-                        SlideValues(mediaKind: .document, url: url, image: image, page: page, pages: count)), history: nil)
+        let contents = DocumentPages.contents(of: url), count = contents.pageCount, page = min(max(page, 0), max(count - 1, 0))
+        guard count > 0, let image = DocumentPages.picture(url: url, page: page) else { return false }
+        let sheet = contents.sheet(of: page) ?? page
+        var slide = SlideValues(mediaKind: .document, url: url, image: image, page: sheet, pages: contents.sheets.count)
+        slide.notes = contents.sheets[sheet].notes
+        put(LiveContent(.document(url, page: page, count: count), slide), history: nil)
+        if page + 1 < count { DocumentPages.prepare(url: url, page: page + 1) }
         return true
     }
 

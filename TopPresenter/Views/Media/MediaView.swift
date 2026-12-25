@@ -21,7 +21,7 @@ struct MediaView: View {
     @State private var toDelete: MediaItem?
 
     var body: some View {
-        // PDFs are among the presentations.
+        // PDFs and PowerPoint files are among the presentations.
         let files = items.filter { $0.mediaType != MediaKind.document.rawValue }
         let shown = MediaLibrary.filter(files, kindRaw: kind, query: library.mediaLibraryQuery)
         Group {
@@ -214,7 +214,7 @@ struct MediaMenu: View {
         }
         if let open { Button(String(localized: "Open", comment: "Button"), systemImage: "arrow.up.left.and.arrow.down.right", action: open) }
         AddToServiceMenu { .media(item) }
-        if item.mediaType != MediaKind.audio.rawValue {
+        if item.mediaType != MediaKind.audio.rawValue, !DocumentPages.isPresentation(URL(filePath: item.filePath)) {
             Button(String(localized: "Folosește ca fundal", comment: "Menu"), systemImage: "photo.fill") { MediaPresenter.setAsBackground(item, pm: pm) }
         }
         Divider()

@@ -21,6 +21,8 @@ struct EditorCanvas: View {
     @Query(newestPicture) private var pictures: [MediaItem]
     @Binding var selection: BoxIdentity?
     let demo: TransitionDemo
+    /// The slide whose look is edited; nil: one of the presenter, or an example.
+    var own: PresentationManager.SlideValues?
     @FocusState private var isFocused: Bool
 
     private static var newestPicture: FetchDescriptor<MediaItem> {
@@ -31,7 +33,7 @@ struct EditorCanvas: View {
 
     var body: some View {
         let display = pm.displays.picture, look = pm.look()
-        let slide = EditorSample.slide(for: look.key, pm: pm, next: cues.nextCue, picture: pictures.first)
+        let slide = own ?? EditorSample.slide(for: look.key, pm: pm, next: cues.nextCue, picture: pictures.first)
         Color.black
             .aspectRatio(display.aspectRatio, contentMode: .fit)
             .overlay {

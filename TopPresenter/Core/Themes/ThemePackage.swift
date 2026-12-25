@@ -348,7 +348,9 @@ extension PresentationManager {
         lastThemeImportOutcome = .imported
         let isOpen = package.startAccessingSecurityScopedResource()
         defer { if isOpen { package.stopAccessingSecurityScopedResource() } }
-        let archive = try JSONDecoder().decode(ThemeArchive.self, from: await ThemePackage.contents(of: package))
+        var archive = try JSONDecoder().decode(ThemeArchive.self, from: await ThemePackage.contents(of: package))
+        archive.payload.text = archive.payload.text.limited()
+        archive.payload.profiles = archive.payload.profiles.mapValues { $0.limited() }
 
         let incoming = ThemeIdentity(id: archive.themeID, name: archive.name, payloadDigest: Self.digest(of: archive.payload))
         let known = themes.map { Self.identity(of: $0, run: run) }

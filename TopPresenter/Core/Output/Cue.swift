@@ -17,7 +17,7 @@ enum CueSource: Hashable {
     case verses(BibleLiveAnchor)
     /// Of one's own slides.
     case slide(UUID)
-    /// `page`: of a PDF.
+    /// `page`: of a PDF, or of a PowerPoint file, which has one for each click.
     case media(UUID, page: Int)
 
     var service: (schedule: UUID, place: ServicePlace)? { if case .service(let schedule, let place) = self { (schedule, place) } else { nil } }
@@ -65,9 +65,11 @@ extension Cue {
                   position: Self.position(index, of: count), origin: passage.module?.name ?? "")
     }
 
-    init(_ source: CueSource, _ item: MediaItem, page: Int = 0, pages: Int = 1) {
-        self.init(source: source, key: "media", values: .init(item, picture: item.picture(page: page)), title: pages > 1 ? String(localized: "Page \(page + 1)", comment: "Caption — of a PDF") : item.name,
-                  position: pages > 1 ? Self.position(page, of: pages) : item.durationBadge ?? "", origin: pages > 1 ? item.name : MediaKind.label(item.mediaType),
+    /// `contents`: of a file with pages.
+    init(_ source: CueSource, _ item: MediaItem, page: Int = 0, contents: DocumentPages.Contents = .init()) {
+        let hasPages = contents.pageCount > 1
+        self.init(source: source, key: "media", values: .init(item, picture: item.picture(page: page)), title: hasPages ? contents.title(of: page) : item.name,
+                  position: hasPages ? contents.position(of: page) : item.durationBadge ?? "", origin: hasPages ? item.name : item.kindName,
                   kind: item.mediaType == MediaKind.audio.rawValue ? .sound : .slide)
     }
 }

@@ -6,6 +6,7 @@
 //  verses stand together, which are on the screen and which come next.
 //
 
+import Combine
 import SwiftData
 import SwiftUI
 
@@ -26,6 +27,7 @@ struct ChapterStage: View {
     @Environment(Cues.self) private var cues
     @Environment(\.modelContext) private var context
     @Environment(\.stageInset) private var inset
+    @Environment(\.isOpenedFile) private var isOpenedFile
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(VerseCut.blockKey) private var block = 1
     @AppStorage(BibleApparatus.headings) private var showsHeadings = true
@@ -34,11 +36,15 @@ struct ChapterStage: View {
     /// The translation beside it; empty: none.
     @AppStorage("bibleComparedModule") private var compared = ""
     @State private var other = ComparedChapter()
+    /// Goes up when the library changes: a translation that was deleted stayed
+    /// beside the text.
+    @State private var edition = 0
 
     var body: some View {
         if let book = library.selectedBook, let chapter = library.selectedChapter {
             Stage { header(book, chapter) } content: { width in text(of: chapter, width: width) }
-                .onChange(of: ComparedChapter.Key(chapter: chapter.id, module: compared), initial: true) { _, key in other = ComparedChapter(key, of: chapter, in: context) }
+                .onChange(of: ComparedChapter.Key(chapter: chapter.id, module: compared, edition: edition), initial: true) { _, key in other = ComparedChapter(key, of: chapter, in: context) }
+                .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange).receive(on: DispatchQueue.main)) { _ in if !compared.isEmpty { edition += 1 } }
         } else {
             EmptyStage(title: String(localized: "Choose a book", comment: "Empty state title"),
                        text: String(localized: "Or type a place above the books, such as “john 3 16”.", comment: "Empty state message"), systemImage: "book")
@@ -50,7 +56,7 @@ struct ChapterStage: View {
 
     private func header(_ book: BibleBook, _ chapter: BibleChapter) -> some View {
         StageHeader(title: "\(book.displayName) \(chapter.chapterNumber)") {
-            TranslationButton().padding(.leading, -9)
+            if isOpenedFile { Text(library.selectedBibleModule?.shortName ?? "").padding(.trailing, 6) } else { TranslationButton().padding(.leading, -9) }
             Text(String(localized: "\(library.cachedSortedVerses.count) verses", comment: "Verse count")).padding(.leading, 6)
             if library.selectedVerseIDs.count > 1, let marked = library.selectedPassage {
                 FilterChip(title: BibleBookLocalization.localizedReference(marked.reference), systemImage: "xmark", isOn: true, action: clearMarks)
@@ -58,7 +64,7 @@ struct ChapterStage: View {
                     .padding(.leading, 6)
             }
         } actions: {
-            CompareButton(compared: $compared)
+            if !isOpenedFile { CompareButton(compared: $compared) }
             Button(String(localized: "Previous chapter", comment: "Button"), systemImage: "chevron.left") { library.openChapter(-1) }
                 .labelStyle(.iconOnly).disabled(!library.hasChapterBefore)
                 .help(String(localized: "Previous chapter", comment: "Button") + " (⌥←)")
@@ -290,7 +296,7 @@ private struct RunFrame: ViewModifier {
 /// The same chapter of another translation, by the number of the verse. Words
 /// only: the verses are gone when their Bible is deleted.
 private struct ComparedChapter {
-    struct Key: Equatable { let chapter: UUID, module: String }
+    struct Key: Equatable { let chapter: UUID, module: String, edition: Int }
     private(set) var texts: [Int: String] = [:]
 
     init() {}

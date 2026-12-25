@@ -44,7 +44,7 @@ nonisolated enum MediaThumbnailFactory {
             }
             return nil
         case .document:
-            guard let cg = PDFPageRenderer.thumbnail(url: url)?
+            guard let cg = DocumentPages.thumbnail(url: url)?
                 .cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
             return encoded(cg)
         }

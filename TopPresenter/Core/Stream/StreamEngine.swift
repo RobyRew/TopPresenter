@@ -60,10 +60,12 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     private var pictures: [StreamShape: CVPixelBuffer] = [:]
     private var lateCount = 0
     private var isListening = false
+    let monitor: SoundMonitor
 
     init(sound: SoundFormat = SoundFormat()) throws {
         self.sound = sound
         mixer = SoundMixer(rate: sound.rate)
+        monitor = SoundMonitor(mixer.format)
         voice = try SoundEncoder(sound, from: mixer.format)
     }
 
@@ -181,7 +183,9 @@ nonisolated final class StreamEngine: @unchecked Sendable {
             next += 1
             guard let mixed = mixer.mix(next - 1) else { continue }
             lock.withLock { level = mixed.level }
-            let made = voice.encode(mixed.sound, at: time)
+            if let heard = mixed.heard { monitor.play(heard) }
+            // The limiter looks ahead: what it gives was heard that much earlier.
+            let made = voice.encode(mixed.sound, at: time - mixer.delay)
             guard !made.isEmpty else { continue }
             nonisolated(unsafe) let packets = made
             handing.async { [self] in
@@ -209,7 +213,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
         let (stream, pour) = AsyncStream.makeStream(of: StreamPacket.self, bufferingPolicy: .bufferingNewest(1200))
         handing.async { line.takers[id] = pour }
         pour.onTermination = { [weak self] _ in
-            self?.handing.async {
+            self?.handing.async { [weak self] in
                 line.takers[id] = nil
                 self?.rest(line)
             }
@@ -220,6 +224,12 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     func record(_ shape: StreamShape, into file: URL) throws {
         let line = try encoding(shape), recorder = try StreamRecorder(file, sound: voice.description)
         handing.async { line.recorder = recorder }
+    }
+
+    /// The disk is full, or was pulled out: nothing is written any more.
+    var recordingFault: (any Error)? {
+        let all = lock.withLock { Array(lines.values) }
+        return handing.sync { all.lazy.compactMap { $0.recorder?.fault }.first }
     }
 
     /// nil: the file is whole.
@@ -243,7 +253,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
             guard line.encoder == nil else { return }
             line.encoder = try PictureEncoder(line.composer.format) { [weak self, weak line] sample, packet in
                 nonisolated(unsafe) let sample = sample
-                self?.handing.async {
+                self?.handing.async { [weak self, weak line] in
                     guard let self, let line, case .picture(_, _, _, let isKey) = packet else { return }
                     line.recorder?.addPicture(sample, isKey: isKey)
                     self.hand(packet, line)

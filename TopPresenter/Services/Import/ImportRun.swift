@@ -55,6 +55,10 @@ nonisolated final class ImportRun: @unchecked Sendable {
     /// fetch each time.
     var nextSlideOrder: Int = 0
 
+    /// Presentations this run has written: another file of the same name does
+    /// not take the place of one.
+    var importedDecks: Set<UUID> = []
+
     // MARK: Sessions — owned by SessionArchiveService
 
     /// The library's sessions and their identities, kept in step. Parallel

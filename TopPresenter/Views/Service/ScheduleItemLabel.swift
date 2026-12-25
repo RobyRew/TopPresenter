@@ -21,6 +21,7 @@ extension ScheduleItem {
         case "song": "music.note"
         case "text": "text.alignleft"
         case "media": "photo"
+        case "slides": "rectangle.on.rectangle"
         case "blank": "rectangle"
         default: "doc"
         }
@@ -34,7 +35,7 @@ extension SessionResolution {
         case .bible, .savedPassage: "bible"
         case .song: "song"
         case .media: "media"
-        case .text, .blank, .missing: "text"
+        case .text, .slides, .blank, .missing: "text"
         }
     }
 }

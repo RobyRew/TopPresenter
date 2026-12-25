@@ -143,6 +143,7 @@ final class AudioPlayerManager {
     // MARK: - Private Methods
 
     private func formatTime(_ time: TimeInterval) -> String {
+        guard time.isFinite else { return "0:00" }
         let minutes = Int(time) / 60
         let seconds = Int(time) % 60
         return String(format: "%d:%02d", minutes, seconds)

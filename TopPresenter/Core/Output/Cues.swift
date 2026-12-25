@@ -30,6 +30,8 @@ final class Cues {
     @ObservationIgnored private var chosenVerse: Int?
     /// A page offered it: another page may offer something else.
     @ObservationIgnored private var isOffered = false
+    /// How often something was chosen by hand.
+    @ObservationIgnored private(set) var choices = 0
     /// The pictures or slides the one on the screen was shown among, in the
     /// order of their page: what comes after one of them is the one beside it.
     private var row: [UUID] = []
@@ -37,6 +39,8 @@ final class Cues {
     /// shown: with one list for both, a picture that was made next took the
     /// slides before and after it from the one on the screen.
     private var chosenRow: [UUID] = []
+    /// Of files that are open and not in the library.
+    @ObservationIgnored var guests: () -> [ModelContext] = { [] }
     /// What was shown last, and when.
     @ObservationIgnored private var lastShown: (source: CueSource, at: ContinuousClock.Instant)?
     /// How many verses go on a slide, as set now. Kept here because the store
@@ -153,7 +157,7 @@ final class Cues {
             guard let song = song(id) else { return nil }
             let slides = slides(of: song, version)
             return slides.indices.contains(slide + step) ? .song(id, version: version, slide: slide + step) : nil
-        case .verses(let anchor): return pm.verses(beside: anchor, by: step, in: context).map(CueSource.verses)
+        case .verses(let anchor): return pm.verses(beside: anchor, by: step, in: home(of: anchor)).map(CueSource.verses)
         case .slide(let id): return neighbour(of: id, step, in: row) { customSlide($0) != nil }.map(CueSource.slide)
         case .media(let id, let page):
             if let item = media(id), (0..<runner.pageCount(of: item)).contains(page + step), item.mediaType == MediaKind.document.rawValue {
@@ -222,6 +226,7 @@ final class Cues {
         chosenRow = among
         remember(source, slide: slide)
         isOffered = false
+        choices += 1
     }
 
     private func remember(_ source: CueSource?, slide: SongSlide?) {
@@ -266,6 +271,7 @@ final class Cues {
         guard current == nil, due == nil, chosen == nil || isOffered else { return }
         choose(source, slide: slide, among: row)
         isOffered = true
+        choices -= 1
     }
 
     /// The same place in another translation. What a page only offered is still
@@ -335,13 +341,13 @@ final class Cues {
             }
             pm.show(slides[min(max(slide, 0), slides.count - 1)], of: song, version: arrangement)
         case .verses(let anchor):
-            guard let passage = pm.passage(of: anchor, in: context)?.passage else { return false }
+            guard let passage = pm.passage(of: anchor, in: home(of: anchor))?.passage else { return false }
             pm.show(passage, anchor: anchor)
         case .slide(let id):
             guard let slide = customSlide(id) else { return false }
             let place = row.firstIndex(of: id) ?? 0
             pm.presentCustomSlide(title: slide.title, subtitle: slide.subtitle, content: slide.content, slideID: id, slideIndex: place,
-                                  slideCount: max(row.count, 1), context: tokens)
+                                  slideCount: max(row.count, 1), brought: slide.extras, context: tokens)
         case .media(let id, let page):
             guard let item = media(id) else { return false }
             guard MediaPresenter.present(item, pm: pm, video: video, audio: audio, page: page) else {
@@ -358,7 +364,7 @@ final class Cues {
     }
 
     func wordsChanged(of slide: PresentationSlide) {
-        pm.refreshLiveSlide(slide.id, title: slide.title, subtitle: slide.subtitle, content: slide.content, context: tokens)
+        pm.refreshLiveSlide(slide.id, title: slide.title, subtitle: slide.subtitle, content: slide.content, brought: slide.extras, context: tokens)
     }
 
     /// Where a slide takes its live data from.
@@ -398,6 +404,11 @@ final class Cues {
 
     var nextCue: Cue? { next.flatMap(cue) }
 
+    /// Verses that are drawn smaller than the size that is set.
+    func isTooLong(_ source: CueSource?) -> Bool { if case .verses(let anchor)? = source { pm.isTooLong(source, in: home(of: anchor)) } else { false } }
+    /// "As many as fit" is one, all through the chapter.
+    func holdsOneVerse(_ source: CueSource?) -> Bool { if case .verses(let anchor)? = source { pm.holdsOneVerse(source, in: home(of: anchor)) } else { false } }
+
     /// Two lines of it at most, and no more of a verse than can be read at once.
     private var wordsOfNext: String {
         guard let cue = nextCue, cue.kind == .slide else { return "" }
@@ -416,14 +427,14 @@ final class Cues {
             let slides = slides(of: song, version)
             return slides.indices.contains(slide) ? Cue(source, slides[slide], of: song, version: arrangement(of: song, version)) : nil
         case .verses(let anchor):
-            return pm.passage(of: anchor, in: context).map { Cue(source, $0.passage, layout: pm.bibleMultiVerse) }
+            return pm.passage(of: anchor, in: home(of: anchor)).map { Cue(source, $0.passage, layout: pm.bibleMultiVerse) }
         case .slide(let id):
             guard let slide = customSlide(id) else { return nil }
             let words = words(of: slide)
-            return Cue(source: source, key: "text", values: .init(mainText: words.content, reference: words.title, subtitle: words.subtitle),
+            return Cue(source: source, key: "text", values: .init(words, slide.extras),
                        title: words.title.isEmpty ? words.content.firstLine : words.title, position: row(of: source).firstIndex(of: id).map { Cue.position($0, of: row(of: source).count) } ?? "")
         case .media(let id, let page):
-            return media(id).map { Cue(source, $0, page: page, pages: runner.pageCount(of: $0)) }
+            return media(id).map { Cue(source, $0, page: page, contents: runner.contents(of: $0)) }
         }
     }
 
@@ -475,7 +486,7 @@ final class Cues {
             default: break
             }
             return place.slide < runner.slideCount(of: item, context: context) ? source : nil
-        case .verses(let anchor): return pm.cutAnew(anchor, block: block, in: context).map(CueSource.verses)
+        case .verses(let anchor): return pm.cutAnew(anchor, block: block, in: home(of: anchor)).map(CueSource.verses)
         case .slide(let id): return customSlide(id) == nil ? nil : source
         case .media(let id, _): return media(id) == nil ? nil : source
         }
@@ -506,9 +517,23 @@ final class Cues {
     private func row<T: IdentifiableByUUID>(_ id: UUID) -> T? {
         _ = revision
         if let known = rows[id] as? T, known.modelContext != nil, !known.isDeleted { return known }
-        let found = context.model(T.self, id: id)
+        let found = context.model(T.self, id: id) ?? guests().lazy.compactMap { $0.model(T.self, id: id) }.first
         rows[id] = found
         return found
+    }
+
+    /// The store of its translation.
+    /// Where its translation is: the library, or a file that is open.
+    private func home(of anchor: BibleLiveAnchor) -> ModelContext {
+        let guests = guests()
+        guard !guests.isEmpty, let id = anchor.moduleID, let module: BibleModule = row(id) else { return context }
+        return module.modelContext ?? context
+    }
+
+    /// A file was opened or closed.
+    func guestsChanged() {
+        rows.removeAll()
+        revision &+= 1
     }
 
     @ObservationIgnored private var watching: [any NSObjectProtocol] = []
@@ -543,6 +568,6 @@ extension LiveContent {
     }
 }
 
-private extension String {
+extension String {
     var firstLine: String { split(separator: "\n").first.map(String.init) ?? "" }
 }

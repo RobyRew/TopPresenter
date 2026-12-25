@@ -134,7 +134,7 @@ actor SearchIndexBuilder {
     func buildMediaAndSessions() -> (media: [MediaIndexEntry], sessions: [SessionIndexEntry]) {
         let modelContext = makeContext()
         let media = ((try? modelContext.fetch(FetchDescriptor<MediaItem>())) ?? []).map {
-            MediaIndexEntry(id: $0.id, name: $0.name, mediaType: $0.mediaType,
+            MediaIndexEntry(id: $0.id, name: $0.name, mediaType: $0.mediaType, kindName: $0.kindName,
                             folded: searchFold($0.name))
         }
         let sessions = ((try? modelContext.fetch(FetchDescriptor<ServiceSchedule>())) ?? []).map {

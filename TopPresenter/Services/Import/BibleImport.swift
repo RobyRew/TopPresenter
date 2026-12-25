@@ -206,6 +206,16 @@ extension ImportService {
         return best
     }
 
+    /// What the library has of a Bible that is open from its file, and which one
+    /// that is.
+    @concurrent nonisolated static func look(for module: UUID, of opened: ModelContainer, in container: ModelContainer) async -> (verdict: DuplicateVerdict, module: UUID?) {
+        let guest = ModelContext(opened), here = ModelContext(container)
+        guard let module = try? guest.fetch(FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == module })).first else { return (.unique, nil) }
+        let library = (try? here.fetch(FetchDescriptor<BibleModule>())) ?? []
+        let verdict = compare(BibleImportResult(module), with: library, in: container)
+        return (verdict, verdict.match.map { library[$0.existingIndex].id })
+    }
+
     nonisolated static func verseCount(of result: BibleImportResult) -> Int {
         result.books.reduce(0) { $0 + $1.chapters.reduce(0) { $0 + $1.verses.count } }
     }

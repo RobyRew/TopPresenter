@@ -39,7 +39,7 @@ final class StreamPainter {
     private var files: [Data: PicturePiece.Content] = [:]
     private var live: (player: AVPlayer, item: AVPlayerItem?, picture: VideoPicture)?
     private var gif: (image: NSImage, picture: GIFPicture?)?
-    private var chat: (card: Layer.ChatCard, id: String, image: CIImage)?
+    private var chat: (content: Layer.Content, layer: Layer.ID, id: String, image: CIImage)?
     private var masks: [Mask: CIImage] = [:]
     private struct Mask: Hashable { var size: CGSize; var corner: Double; var feather: Double }
     private var current: PresentationManager.HeldLook?
@@ -132,12 +132,20 @@ final class StreamPainter {
             return [PicturePiece(id: "camera \(layer.id)", content: .moving(pm.devices.feed(box.device)), frame: box.frame.unit, fills: box.fills,
                                  isMirrored: box.isMirrored, opacity: box.opacity, mask: mask(box.frame, size, corner: box.cornerRadius, feather: 0))]
         }
-        if case .message(let card) = layer.content { return message(card, size) }
+        switch layer.content {
+        case .message(let card): return board(layer, size) { MessageCard(card: card, canvas: $0) }
+        case .poll(let card): return board(layer, size) { PollBoard(card: card, canvas: $0) }
+        default: break
+        }
         return pieces(of: layer.look(pm, key: key), [layer.token], slide ?? PresentationManager.SlideValues(), nil, size, now, name: "layer \(layer.id)", &tick)
     }
 
-    private func message(_ card: Layer.ChatCard, _ size: CGSize) -> [PicturePiece] {
-        if card != chat?.card { chat = draw(size) { MessageCard(card: card, canvas: BoxCanvas(size: size, screen: size)) }.map { (card, "message \(UUID())", $0) } }
+    private func board(_ layer: Layer, _ size: CGSize, @ViewBuilder _ view: (BoxCanvas) -> some View) -> [PicturePiece] {
+        if layer.content != chat?.content {
+            // Another number of votes is the same board, and does not fade.
+            let id = chat?.layer == layer.id ? chat?.id ?? "" : "board \(UUID())"
+            chat = draw(size) { view(BoxCanvas(size: size, screen: size)) }.map { (layer.content, layer.id, id, $0) }
+        }
         return chat.map { [PicturePiece(id: $0.id, content: .still($0.image))] } ?? []
     }
 

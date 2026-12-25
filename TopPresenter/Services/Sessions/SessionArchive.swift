@@ -274,6 +274,20 @@ enum SessionArchiveService {
                 }
             }
 
+            // By its id, or by its name: the presentation as it is here.
+            if archived.itemType == "slides" {
+                let name = payload.deckName.isEmpty ? archived.title : payload.deckName
+                if let here = SlideDecks.find(UUID(uuidString: payload.deckID), named: name, in: context).first {
+                    (payload.deckID, payload.deckName) = (here.deckID?.uuidString ?? "", here.deckName)
+                } else {
+                    unresolved.append(name)
+                }
+            }
+
+            // A slide by itself: without it here, only its words are left.
+            if archived.itemType == "text", let slide = UUID(uuidString: payload.slideID),
+               (try? context.fetchCount(FetchDescriptor<PresentationSlide>(predicate: #Predicate { $0.id == slide }))) == 0 { unresolved.append(archived.title) }
+
             item.payloadJSON = payload.encodedJSON()
             guard kept == nil else { continue }
             item.schedule = schedule

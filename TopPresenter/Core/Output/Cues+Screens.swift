@@ -31,7 +31,9 @@ extension Cues {
         case .media(let item): .media(item.id, page: 0)
         case .bible(let translation, let book, _, let chapter, let first, let last, _, _, let module, let verses):
             .verses(BibleLiveAnchor(translation: translation, moduleID: module, bookNumber: book, chapter: chapter, verseStart: first, verseEnd: last, numbers: verses))
-        case .text, .blank: nil
+        case .slides(let deck): deck.slides.first.map { .slide($0.id) }
+        case .text(_, _, _, let slide): slide.map(CueSource.slide)
+        case .blank: nil
         }
     }
 }

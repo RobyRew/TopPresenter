@@ -109,6 +109,7 @@ struct ServicePage: View {
         case "song": count == 0 ? item.subtitle : [String(localized: "Song", comment: "Kind of item"), slides].joined(separator: " · ")
         case "bible": [SessionService.payload(for: item).translation, slides].filter { !$0.isEmpty }.joined(separator: " · ")
         case "media": count > 1 ? [item.subtitle, slides].joined(separator: " · ") : item.subtitle
+        case "slides": count == 0 ? String(localized: "Presentation", comment: "Name of a presentation that has none") : slides
         case "text": item.subtitle.isEmpty ? String(localized: "Text", comment: "Composer kind") : item.subtitle
         default: ""
         }
@@ -161,6 +162,11 @@ struct ServicePage: View {
             Button(String(localized: "Open in Songs", comment: "Menu"), systemImage: "music.note.list") {
                 library.openSong(song)
                 appState.selectedSidebarItem = .songs
+            }
+        } else if case .slides(let slides) = SessionService.resolve(item, context: context) {
+            Button(String(localized: "Open in Presentations", comment: "Menu"), systemImage: "rectangle.on.rectangle") {
+                (library.openDeck, library.openSlide) = (slides[0].deckID, nil)
+                appState.selectedSidebarItem = .customSlides
             }
         }
     }
@@ -261,8 +267,9 @@ struct ServicePage: View {
             [song.author, (version ?? song.activeVersion)?.key ?? "", version?.name ?? "", song.songbook?.name ?? ""]
         case .bible(let passage): [passage.module?.name ?? ""]
         case .savedPassage(_, _, let translation): [translation]
-        case .media(let media): [MediaKind.label(media.mediaType)]
+        case .media(let media): [media.kindName]
         case .text: [item.subtitle]
+        case .slides(let slides): [String(localized: "\(slides.count) slides", comment: "Slide count")]
         case .blank: [String(localized: "The screen stays dark until the next slide.", comment: "Black, in a service")]
         case .missing(let reason): [reason]
         }

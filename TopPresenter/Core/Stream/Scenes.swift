@@ -16,12 +16,29 @@ struct OutputScene: Identifiable, Codable, Equatable {
     /// By presenter; one that is missing is drawn as in the Room.
     var looks: [String: UUID] = [:]
     var hidesWords = false
+    /// Where cameras go with it, by the ids of the cameras.
+    var places: [UUID: UUID] = [:]
+}
+
+extension OutputScene {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        layers = try c.decode(Set<Layer.ID>.self, forKey: .layers)
+        looks = try c.decode([String: UUID].self, forKey: .looks)
+        hidesWords = try c.decode(Bool.self, forKey: .hidesWords)
+        places = (try? c.decode([UUID: UUID].self, forKey: .places)) ?? [:]
+    }
 }
 
 @Observable
 @MainActor
 final class OutputScenes {
     @ObservationIgnored weak var pm: PresentationManager?
+    /// A camera is sent to a place, or taken there while nobody sees it.
+    @ObservationIgnored var send: (_ camera: UUID, _ place: UUID) -> Void = { _, _ in }
+    @ObservationIgnored var isAt: (_ camera: UUID, _ place: UUID) -> Bool = { _, _ in true }
     @ObservationIgnored private let defaults: UserDefaults
     private static let key = "pm_scenes"
     private(set) var all: [OutputScene] {
@@ -59,6 +76,7 @@ final class OutputScenes {
     /// At once, like a layer: a camera does not wait for the next slide.
     func show(_ scene: OutputScene, on screens: [OutputScreen]) {
         guard let pm else { return }
+        for (camera, place) in scene.places { send(camera, place) }
         for screen in screens {
             pm.layers.set(scene.layers.filter { pm.layers[$0] != nil }, on: screen.id)
             pm.screens.change(screen.id) { $0.looks = scene.looks }
@@ -71,7 +89,8 @@ final class OutputScenes {
     /// is another one.
     func isOn(_ scene: OutputScene, _ screen: OutputScreen) -> Bool {
         let now = self.scene(of: screen)
-        return now.looks == scene.looks && now.hidesWords == scene.hidesWords && now.layers == scene.layers.filter { pm?.layers[$0] != nil }
+        // Two scenes can have the same camera and differ in where it looks.
+        return scene.places.allSatisfy { isAt($0.key, $0.value) } && now.looks == scene.looks && now.hidesWords == scene.hidesWords && now.layers == scene.layers.filter { pm?.layers[$0] != nil }
     }
 
     // MARK: - To begin with

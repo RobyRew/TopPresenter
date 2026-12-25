@@ -12,6 +12,7 @@
 //
 
 import Foundation
+import SwiftData
 
 /// What became of each file, in the order the files were given.
 nonisolated struct SongImportReport: Sendable {
@@ -205,6 +206,21 @@ nonisolated struct SongImport {
         } catch {
             return Parsed(file: index, failure: error.localizedDescription)
         }
+    }
+
+    /// What the library has of the songs in a file that is open, one by one.
+    @concurrent static func look(at url: URL, in container: ModelContainer) async throws -> [SongMatch] {
+        let parsed = await parse(Source(url: url), index: 0, keepsCollections: true)
+        if let failure = parsed.failure { throw OpenedFileError.told(failure) }
+        let library: any SongLibrary = (try? await StoredSongLibrary(container: container)) ?? ModelSongLibrary(context: ModelContext(container))
+        var out: [SongMatch] = []
+        for start in stride(from: 0, to: parsed.records.count, by: batchSize) {
+            let batch = parsed.records[start..<min(start + batchSize, parsed.records.count)]
+            var pool = Pool()
+            for song in try library.songs(try await library.lookalikes(of: Array(batch))) { pool.put(song) }
+            out += batch.map { SongMatch.find($0, among: pool.candidates(for: $0, in: $0.collection ?? "")) }
+        }
+        return out
     }
 
     // MARK: One batch

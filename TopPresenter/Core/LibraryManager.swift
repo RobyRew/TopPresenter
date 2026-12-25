@@ -105,15 +105,16 @@ final class LibraryManager {
 
     // MARK: - Presentations and media
 
-    /// The PDF that is open among the presentations; nil: one's own slides.
+    /// The PDF or PowerPoint file that is open among the presentations, or the
+    /// presentation made of slides; nil: one's own slides.
     var openDeck: UUID?
-    /// One of one's own slides that is open to be changed.
+    /// The slide that is open to be changed.
     var openSlide: UUID?
     /// The picture, video or sound that is open; nil: all of them.
     var openMedia: UUID?
     var mediaLibraryQuery = ""
 
-    /// A PDF is a presentation, the rest is media.
+    /// PDFs and PowerPoint files are presentations, the rest is media.
     func open(_ item: MediaItem) {
         if item.mediaType == MediaKind.document.rawValue { openDeck = item.id; openSlide = nil } else { openMedia = item.id }
     }

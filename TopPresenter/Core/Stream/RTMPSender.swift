@@ -85,13 +85,18 @@ actor RTMPSender {
     private(set) var dropped = 0
 
     init(_ address: RTMPAddress, bits: Int) {
-        self.address = address
+        (self.address, self.bits) = (address, bits)
         most = max(bits / 8 * 2, 256_000)
         let tcp = NWProtocolTCP.Options()
         tcp.noDelay = true
         tcp.connectionTimeout = 10
         tcp.enableKeepalive = true
         tcp.keepaliveIdle = 5
+        tcp.keepaliveInterval = 5
+        tcp.keepaliveCount = 3
+        // While pictures are on their way nothing is asked: a cable that was
+        // pulled would be noticed after minutes.
+        tcp.connectionDropTime = 15
         connection = NWConnection(host: .init(address.host), port: .init(rawValue: address.port) ?? 1935,
                                   using: NWParameters(tls: address.isSecure ? .init() : nil, tcp: tcp))
     }
@@ -217,6 +222,24 @@ actor RTMPSender {
         // 32 bits of milliseconds begin anew after 49 days.
         let time = UInt32(truncatingIfNeeded: Int64((max(time, 0) * 1000).rounded()))
         send(RTMPMessage(kind: kind, time: time, stream: stream, lane: kind == RTMPMessage.Kind.sound ? 5 : 6, body: body))
+    }
+
+    // MARK: - How it is doing
+
+    private var report: NWConnection.PendingDataTransferReport?
+    private let bits: Int
+
+    /// Since it was asked last.
+    func measured() async -> (trip: Double?, resent: Double, waiting: Double) {
+        let waiting = Double(waiting * 8) / Double(max(bits, 1))
+        guard fault == nil else { return (nil, 0, waiting) }
+        let last = report
+        report = connection.startDataTransferReport()
+        guard let last else { return (nil, 0, waiting) }
+        let found = await withCheckedContinuation { (done: CheckedContinuation<NWConnection.DataTransferReport, Never>) in last.collect(queue: .global(qos: .utility)) { done.resume(returning: $0) } }
+        guard let path = found.pathReports.first else { return (nil, 0, waiting) }
+        let sent = path.sentTransportByteCount, again = path.retransmittedTransportByteCount
+        return (path.transportSmoothedRTT > 0 ? path.transportSmoothedRTT : nil, sent > 0 ? min(Double(again) / Double(sent), 1) : 0, waiting)
     }
 
     // MARK: - Going off
@@ -355,20 +378,5 @@ actor RTMPSender {
     /// could be made up here.
     private static func reason(_ values: [AMFValue]) -> String {
         values.lazy.compactMap { $0["description"]?.text ?? $0["code"]?.text }.first ?? ""
-    }
-}
-
-/// Several things can end a wait; the first one does.
-private nonisolated final class Once<T, E: Error>: @unchecked Sendable {
-    private let lock = NSLock()
-    private var waiting: CheckedContinuation<T, E>?
-    init(_ waiting: CheckedContinuation<T, E>) { self.waiting = waiting }
-
-    func resume(_ result: sending Result<T, E>) {
-        let waiting = lock.withLock {
-            defer { self.waiting = nil }
-            return self.waiting
-        }
-        waiting?.resume(with: result)
     }
 }

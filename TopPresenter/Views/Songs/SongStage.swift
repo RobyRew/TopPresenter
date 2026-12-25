@@ -16,6 +16,7 @@ struct SongStage: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(Cues.self) private var cues
     @Environment(\.modelContext) private var context
+    @Environment(\.isOpenedFile) private var isOpenedFile
     private let settings = SongSlideSettings()
     @AppStorage(SongsView.modeKey) private var mode = "list"
     @State private var partToDelete: SongSlide?
@@ -66,10 +67,12 @@ struct SongStage: View {
         Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source(index), slide: slide) }
         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source(index)) }
         ShowOnScreen { source(index) }
-        Divider()
-        Button(String(localized: "Edit “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "pencil") { library.editSong(song, version: version, section: slide.sectionKey) }
-        Button(String(localized: "Delete “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "trash", role: .destructive) { partToDelete = slide }
-            .disabled(slide.sectionKey.isEmpty)
+        if !isOpenedFile {
+            Divider()
+            Button(String(localized: "Edit “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "pencil") { library.editSong(song, version: version, section: slide.sectionKey) }
+            Button(String(localized: "Delete “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "trash", role: .destructive) { partToDelete = slide }
+                .disabled(slide.sectionKey.isEmpty)
+        }
     }
 
     // MARK: - The header
@@ -79,17 +82,21 @@ struct SongStage: View {
             facts
         } actions: {
             if slides.contains(where: { $0.lines.contains { !$0.chords.isEmpty } }) { SongChordControl(song: song, version: version) }
-            SongInfoButton(song: song, version: version)
-            Button(String(localized: "Editează", comment: "Edit button")) { library.editSong(song, version: version) }
-                .help(String(localized: "Editează cântecul", comment: "Edit tooltip"))
-            MoreMenu { SongMenu(id: song.id, isVerified: song.verified, collection: song.collection?.id, version: version?.id, isOpen: true) { songToDelete = $0 } }
+            if !isOpenedFile { editing }
         } tile: {
             AddToServiceButton { .song(song, version: version) }
         }
     }
 
+    @ViewBuilder private var editing: some View {
+        SongInfoButton(song: song, version: version)
+        Button(String(localized: "Editează", comment: "Edit button")) { library.editSong(song, version: version) }
+            .help(String(localized: "Editează cântecul", comment: "Edit tooltip"))
+        MoreMenu { SongMenu(id: song.id, isVerified: song.verified, collection: song.collection?.id, version: version?.id, isOpen: true) { songToDelete = $0 } }
+    }
+
     @ViewBuilder private var facts: some View {
-        if mode == "grid" { BackButton(title: String(localized: "All songs", comment: "Menu — no collection chosen")) { library.selectedSong = nil }.padding(.trailing, 6) }
+        if mode == "grid", !isOpenedFile { BackButton(title: String(localized: "All songs", comment: "Menu — no collection chosen")) { library.selectedSong = nil }.padding(.trailing, 6) }
         if song.verified {
             Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.secondary).padding(.trailing, 6)
                 .help(String(localized: "Verificat", comment: "Verified"))
@@ -97,13 +104,17 @@ struct SongStage: View {
         let key = song.facts(of: version)?.key ?? "", book = song.songbook?.name ?? "", versions = song.sortedVersions
         // What it has in common with others lists them.
         FactRow {
-            if !song.author.isEmpty {
+            if isOpenedFile {
+                if !song.author.isEmpty { Text(song.author) }
+                if !book.isEmpty { Text([book, song.songbookNumber].filter { !$0.isEmpty }.joined(separator: " ")) }
+            }
+            if !song.author.isEmpty, !isOpenedFile {
                 FactButton(song.author) {
                     library.songTrait = nil
                     library.songLibraryQuery = song.author
                 }
             }
-            if !book.isEmpty { FactButton([book, song.songbookNumber].filter { !$0.isEmpty }.joined(separator: " ")) { library.listSongs(with: .songbook(book)) } }
+            if !book.isEmpty, !isOpenedFile { FactButton([book, song.songbookNumber].filter { !$0.isEmpty }.joined(separator: " ")) { library.listSongs(with: .songbook(book)) } }
             if !key.isEmpty { Text(key).help(String(localized: "Ton: \(key)", comment: "Key")) }
             if versions.count > 1 { VersionMenu(song: song, shown: version, versions: versions) }
         }
@@ -153,6 +164,7 @@ private struct VersionMenu: View {
     let versions: [SongVersion]
     @Environment(LibraryManager.self) private var library
     @Environment(\.modelContext) private var context
+    @Environment(\.isOpenedFile) private var isOpenedFile
 
     var body: some View {
         Menu {
@@ -164,11 +176,13 @@ private struct VersionMenu: View {
                 }
             }
             .pickerStyle(.inline)
-            Divider()
-            Button(String(localized: "Open the song with this arrangement", comment: "Menu — makes it the original"), systemImage: "star") {
-                if let shown { SongActions.makeOriginal(shown, of: song, context: context) }
+            if !isOpenedFile {
+                Divider()
+                Button(String(localized: "Open the song with this arrangement", comment: "Menu — makes it the original"), systemImage: "star") {
+                    if let shown { SongActions.makeOriginal(shown, of: song, context: context) }
+                }
+                .disabled(shown?.id == song.activeVersion?.id)
             }
-            .disabled(shown?.id == song.activeVersion?.id)
         } label: {
             // In ink: between facts in grey nobody took it for a menu.
             HStack(spacing: 4) {

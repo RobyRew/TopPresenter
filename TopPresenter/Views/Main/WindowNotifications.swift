@@ -161,7 +161,7 @@ final class PresentationCommandRouter {
             pm.answer(.move)
         }
         // With the last main window closed there is none to come forward.
-        for name in [Notification.Name.importFiles, .exportBible, .showKeyboardShortcuts, .openModule, .libraryAction, .quickSearch, .focusSearch] {
+        for name in [Notification.Name.importFiles, .openFiles, .exportBible, .showKeyboardShortcuts, .openModule, .libraryAction, .quickSearch, .focusSearch] {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
                 nonisolated(unsafe) let note = note
                 MainActor.assumeIsolated {

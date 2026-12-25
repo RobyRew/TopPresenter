@@ -33,6 +33,13 @@ struct FileCommands: Commands {
             }
 
             Section {
+                Button(String(localized: "Open a file…", comment: "Menu item — looked at and shown without being imported")) {
+                    NotificationCenter.default.post(name: .openFiles, object: nil)
+                }
+                .keyboardShortcut("o", modifiers: [.command, .shift])
+            }
+
+            Section {
                 Button(String(localized: "Import Bible...", comment: "Menu item")) {
                     Notification.Name.postImport(.bible)
                 }
@@ -244,11 +251,14 @@ nonisolated extension Notification.Name {
     /// empty sheet opens on its drop zone), "kinds" -> [String] raw
     /// `ImportKind` values to preselect when opened from a specific library.
     static let importFiles = Notification.Name("TopPresenter.importFiles")
+    /// Files opened in Finder or with "Open a file…": userInfo "urls" -> [URL];
+    /// without any the panel asks which.
+    static let openFiles = Notification.Name("TopPresenter.openFiles")
 
     /// Open the import sheet with one kind ticked. The other files of a folder
     /// are listed too, but not included on their own.
-    static func postImport(_ kind: ImportKind) {
-        NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [kind.rawValue]])
+    static func postImport(_ kind: ImportKind, of files: [URL] = []) {
+        NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [kind.rawValue], "urls": files])
     }
 
     /// The song/media/session library changed (import, edit, delete) —

@@ -44,6 +44,13 @@ struct SessionItemPayload: Codable, Equatable {
     var mediaID = ""
     var mediaName = ""
 
+    // A presentation made of slides — its id + name fallback.
+    var deckID = ""
+    var deckName = ""
+    /// Of a single slide: the words are the item's own, the look it brings is
+    /// taken from the slide while that is in the library.
+    var slideID = ""
+
     init() {}
 
     init(from decoder: Decoder) throws {
@@ -63,6 +70,9 @@ struct SessionItemPayload: Codable, Equatable {
         versionName = try c.decodeIfPresent(String.self, forKey: .versionName) ?? ""
         mediaID = try c.decodeIfPresent(String.self, forKey: .mediaID) ?? ""
         mediaName = try c.decodeIfPresent(String.self, forKey: .mediaName) ?? ""
+        deckID = try c.decodeIfPresent(String.self, forKey: .deckID) ?? ""
+        deckName = try c.decodeIfPresent(String.self, forKey: .deckName) ?? ""
+        slideID = try c.decodeIfPresent(String.self, forKey: .slideID) ?? ""
     }
 
     /// Sessions saved before `verses` have the first and the last.
@@ -94,7 +104,9 @@ enum SessionItemDraft {
     /// Whole song + optional specific arrangement; slides derive at present time.
     case song(Song, version: SongVersion?)
     case media(MediaItem)
-    case text(title: String, content: String, subtitle: String = "")
+    /// `slide`: the one of one's own these words are from.
+    case text(title: String, content: String, subtitle: String = "", slide: UUID? = nil)
+    case slides(SlideDecks.Deck)
     case blank
 }
 
@@ -107,6 +119,8 @@ enum SessionResolution {
     case song(Song, version: SongVersion?)
     case media(MediaItem)
     case text(title: String, content: String)
+    /// Of one presentation, in their order; never without any.
+    case slides([PresentationSlide])
     case blank
     /// Localized reason the reference no longer resolves (deleted/renamed content).
     case missing(String)

@@ -25,6 +25,19 @@ final class PresentationSlide {
     var slideType: String  // "bible", "song", "text", "media", "blank"
     var order: Int
     var createdDate: Date
+    /// The look it brings with it, as `SlideDesign` reads it: a slide made from
+    /// one of a PowerPoint file.
+    var designData: Data?
+    /// Shown with that; else with the look of the service.
+    var wearsDesign: Bool = true
+    /// The presentation it belongs to; nil: one of the slides written here.
+    var deckID: UUID?
+    var deckName: String = ""
+    /// What the file said when the presentation was made from it, to know it
+    /// again.
+    var deckSource: String = ""
+    /// For whoever speaks.
+    var notes: String = ""
 
     init(
         title: String = "",

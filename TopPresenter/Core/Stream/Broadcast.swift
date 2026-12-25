@@ -28,14 +28,6 @@ final class Broadcast {
         }
     }
 
-    /// How a line is doing now.
-    struct Health: Equatable {
-        /// Bits a second.
-        var speed = 0.0
-        /// Pictures left out in the last ten seconds because it was too slow.
-        var dropped = 0
-    }
-
     /// How large the pictures are. The sizes lie inside what the platforms say
     /// they take, so that one encoding does for all of them.
     enum Quality: String, CaseIterable, Codable {
@@ -64,7 +56,8 @@ final class Broadcast {
     var quality: Quality { didSet { defaults.set(quality.rawValue, forKey: Self.qualityKey) } }
 
     private(set) var states: [UUID: State] = [:]
-    private(set) var health: [UUID: Health] = [:]
+    /// How each line is doing. It stays to be read after the end.
+    private(set) var lines: [UUID: LineStatistics] = [:]
     /// Since when; nil: off the air.
     private(set) var since: Date?
     private(set) var recordingSince: Date?
@@ -72,7 +65,8 @@ final class Broadcast {
     /// The file could not be written, or not to its end.
     private(set) var recordingFault: String?
 
-    private var running: Set<UUID> = []
+    /// With the shape it was begun with: the setting may change meanwhile.
+    private var running: [UUID: StreamShape] = [:]
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
 
     init(defaults: UserDefaults, keys: StreamKeys = .keychain) {
@@ -85,7 +79,7 @@ final class Broadcast {
     var isOnAir: Bool { since != nil }
     var isRecording: Bool { recordingSince != nil }
     /// The shapes somebody is sent.
-    var shapesOnAir: Set<StreamShape> { Set(destinations.filter { running.contains($0.id) }.map(\.shape)) }
+    var shapesOnAir: Set<StreamShape> { Set(running.values) }
     /// Those that have to be drawn.
     var shapesInUse: Set<StreamShape> { isRecording ? shapesOnAir.union(recordings.keys) : shapesOnAir }
     func state(_ id: UUID) -> State { states[id] ?? .off }
@@ -108,7 +102,7 @@ final class Broadcast {
         end(id)
         setKey("", for: id)
         destinations.removeAll { $0.id == id }
-        states[id] = nil
+        (states[id], lines[id]) = (nil, nil)
     }
 
     /// The shapes that are sent with what is switched on.
@@ -149,14 +143,15 @@ final class Broadcast {
 
     /// One more while the others are on the air already.
     func begin(_ destination: StreamDestination, with engine: StreamEngine) {
-        guard !running.contains(destination.id), let address = RTMPAddress(destination.address, key: keys.read(destination.id)) else { return }
+        guard running[destination.id] == nil, let address = RTMPAddress(destination.address, key: keys.read(destination.id)) else { return }
         since = since ?? .now
         let format = quality.format(destination.shape), sound = sound, id = destination.id, shape = destination.shape
         states[id] = .connecting
-        running.insert(id)
+        lines[id] = LineStatistics(goal: Double(format.bits + sound.bits))
+        running[id] = shape
         tasks[id] = Task { [weak self] in
-            await Self.run(address, format, sound, packets: { try engine.packets(shape) }) { [weak self] state, health in
-                await self?.tell(id, state, health)
+            await Self.run(address, format, sound, packets: { try engine.packets(shape) }) { [weak self] state, sample, bytes in
+                await self?.tell(id, state, sample, bytes)
             }
             self?.ended(id)
         }
@@ -171,16 +166,21 @@ final class Broadcast {
         since = nil
     }
 
-    private func tell(_ id: UUID, _ state: State, _ health: Health?) {
-        guard running.contains(id) else { return }
+    private func tell(_ id: UUID, _ state: State, _ sample: LineStatistics.Sample?, _ bytes: Int) {
+        guard running[id] != nil else { return }
+        // It was there and is not any more.
+        if case .retrying = state, states[id] == .live {
+            lines[id]?.breaks += 1
+            lines[id]?.isBroken = true
+        }
         if states[id] != state { states[id] = state }
-        if self.health[id] != health { self.health[id] = health }
+        if let sample { lines[id]?.add(sample) }
+        lines[id]?.bytes += bytes
     }
 
     private func ended(_ id: UUID) {
-        running.remove(id)
+        running[id] = nil
         tasks[id] = nil
-        health[id] = nil
         // What it was refused for stays to be read.
         if case .refused = state(id) {} else { states[id] = .off }
         if running.isEmpty { since = nil }
@@ -190,19 +190,19 @@ final class Broadcast {
     /// Until it is cancelled or the platform says no.
     @concurrent
     private nonisolated static func run(_ address: RTMPAddress, _ format: PictureFormat, _ sound: SoundFormat, packets: @Sendable () throws -> AsyncStream<StreamPacket>,
-                                        tell: @escaping @Sendable (State, Health?) async -> Void) async {
+                                        tell: @escaping @Sendable (State, LineStatistics.Sample?, Int) async -> Void) async {
         var times = 0, wasLive = false
         while !Task.isCancelled {
-            await tell(times == 0 ? .connecting : .retrying(times: times), nil)
+            await tell(times == 0 ? .connecting : .retrying(times: times), nil, 0)
             // A new one each time: a connection that broke cannot be used again.
             let sender = RTMPSender(address, bits: format.bits + sound.bits)
             do {
                 try await sender.open(format, sound)
                 let stream = try packets()
                 (wasLive, times) = (true, 0)
-                await tell(.live, Health())
+                await tell(.live, nil, 0)
                 let sending = Task { for await packet in stream { await sender.send(packet) } }
-                let watching = Task { await watch(sender) { await tell(.live, $0) } }
+                let watching = Task { await watch(sender) { await tell(.live, $0, $1) } }
                 defer {
                     sending.cancel()
                     watching.cancel()
@@ -211,26 +211,26 @@ final class Broadcast {
             } catch RTMPSender.Fault.refused(let reason) where !wasLive {
                 // After a break a platform can still hold the old connection and
                 // refuse the new one for a while: only the first no is a no.
-                return await tell(.refused(reason), nil)
+                return await tell(.refused(reason), nil, 0)
             } catch {}
             await sender.close()
             guard !Task.isCancelled else { return }
             times += 1
-            await tell(.retrying(times: times), nil)
+            await tell(.retrying(times: times), nil, 0)
             try? await Task.sleep(for: .seconds(min(pow(2, Double(times - 1)), 30)))
         }
     }
 
-    private nonisolated static func watch(_ sender: RTMPSender, _ tell: @Sendable (Health) async -> Void) async {
-        var last = await sender.sent, dropped: [Int] = [await sender.dropped]
+    private nonisolated static func watch(_ sender: RTMPSender, _ tell: @Sendable (LineStatistics.Sample, Int) async -> Void) async {
+        var sent = await sender.sent, dropped = await sender.dropped, time = ContinuousClock.now
+        _ = await sender.measured()
         while !Task.isCancelled {
             try? await Task.sleep(for: .seconds(2))
-            let sent = await sender.sent
-            dropped.append(await sender.dropped)
-            if dropped.count > 6 { dropped.removeFirst() }
+            let now = (sent: await sender.sent, dropped: await sender.dropped, time: ContinuousClock.now), line = await sender.measured()
             guard !Task.isCancelled else { return }
-            await tell(Health(speed: Double(sent - last) * 8 / 2, dropped: (dropped.last ?? 0) - (dropped.first ?? 0)))
-            last = sent
+            let length = max((now.time - time) / .seconds(1), 0.1)
+            await tell(.init(speed: Double(now.sent - sent) * 8 / length, dropped: now.dropped - dropped, trip: line.trip, resent: line.resent, waiting: line.waiting), now.sent - sent)
+            (sent, dropped, time) = now
         }
     }
 
@@ -239,7 +239,8 @@ final class Broadcast {
     /// A file for each shape, in the folder.
     func record(_ shapes: Set<StreamShape>, into folder: URL, named name: String, with engine: StreamEngine) {
         guard !isRecording else { return }
-        recordingFault = nil
+        // The upright one of last time is not drawn again.
+        (recordingFault, recordings) = (nil, [:])
         do {
             for shape in shapes {
                 let file = Self.unused(folder, shapes.count > 1 ? "\(name) \(shape == .wide ? "16-9" : "9-16")" : name)

@@ -151,10 +151,10 @@ struct BulkDeleteSpike {
         let (container, dir) = try makeDiskContainer()
         defer { try? FileManager.default.removeItem(at: dir) }
 
-        // ~31 000 verses: the size of an actual Bible.
+        // A third of a Bible, ~10 000 verses each: the longer way takes most of a minute with a whole one.
         let ctx = ModelContext(container)
-        seedModule(ctx, name: "GRAPH", books: 66, chapters: 20, verses: 24)
-        seedModule(ctx, name: "BATCH", books: 66, chapters: 20, verses: 24)
+        seedModule(ctx, name: "GRAPH", books: 22, chapters: 20, verses: 24)
+        seedModule(ctx, name: "BATCH", books: 22, chapters: 20, verses: 24)
         try ctx.save()
 
         let graphStart = Date()
@@ -218,7 +218,7 @@ struct PDFMediaTests {
 
     @Test func countsPages() throws {
         try withPDF { url in
-            #expect(PDFPageRenderer.pageCount(of: url) == 2)
+            #expect(DocumentPages.contents(of: url).pageCount == 2)
         }
     }
 
@@ -227,17 +227,17 @@ struct PDFMediaTests {
             .appendingPathComponent("tp-\(UUID().uuidString).pdf")
         try Data("this is not a pdf".utf8).write(to: url)
         defer { try? FileManager.default.removeItem(at: url) }
-        #expect(PDFPageRenderer.pageCount(of: url) == 0)
-        #expect(PDFPageRenderer.render(url: url, page: 0) == nil)
+        #expect(DocumentPages.contents(of: url).pageCount == 0)
+        #expect(DocumentPages.render(url: url, page: 0) == nil)
     }
 
     @Test func rendersAPageAsAnImageOfTheRightShape() throws {
         try withPDF { url in
-            let page = try #require(PDFPageRenderer.render(url: url, page: 0, maxPixels: 800))
+            let page = try #require(DocumentPages.render(url: url, page: 0, maxPixels: 800))
             // Portrait 200x400 → taller than wide, whatever the scale.
             #expect(page.size.height > page.size.width)
 
-            let landscape = try #require(PDFPageRenderer.render(url: url, page: 1, maxPixels: 800))
+            let landscape = try #require(DocumentPages.render(url: url, page: 1, maxPixels: 800))
             #expect(landscape.size.width > landscape.size.height,
                     "page 2 is 400x200 and came back \(landscape.size) — the render is not following page geometry")
         }
@@ -248,7 +248,7 @@ struct PDFMediaTests {
     /// first gives a transparent bitmap that projects as black.
     @Test func pageContentIsActuallyDrawnAndNotTransparent() throws {
         try withPDF { url in
-            let image = try #require(PDFPageRenderer.render(url: url, page: 0, maxPixels: 200))
+            let image = try #require(DocumentPages.render(url: url, page: 0, maxPixels: 200))
             let cg = try #require(image.cgImage(forProposedRect: nil, context: nil, hints: nil))
             let bitmap = NSBitmapImageRep(cgImage: cg)
             let middle = try #require(bitmap.colorAt(x: bitmap.pixelsWide / 2,
@@ -262,8 +262,8 @@ struct PDFMediaTests {
 
     @Test func outOfRangePagesAreRefused() throws {
         try withPDF { url in
-            #expect(PDFPageRenderer.render(url: url, page: -1) == nil)
-            #expect(PDFPageRenderer.render(url: url, page: 2) == nil)
+            #expect(DocumentPages.render(url: url, page: -1) == nil)
+            #expect(DocumentPages.render(url: url, page: 2) == nil)
         }
     }
 
@@ -272,9 +272,10 @@ struct PDFMediaTests {
     @Test func pdfClassifiesAsDocumentMedia() {
         #expect(MediaKind.classify(extension: "pdf") == .document)
         #expect(MediaKind.classify(extension: "PDF") == .document)
-        // .pptx stays a SONG import — text only. Taking it as media would be a
-        // promise to render DrawingML.
-        #expect(MediaKind.classify(extension: "pptx") == nil)
+        // A PowerPoint file is one too. Imported among other files it is a song,
+        // until the import sheet is told otherwise.
+        #expect(MediaKind.classify(extension: "pptx") == .document)
+        #expect(DragDropImportHandler.classify(URL(filePath: "/tmp/a.pptx")).kind == .song)
         #expect(ImportCatalog.importable.contains { $0.fileExtensions.contains("pdf") })
     }
 }

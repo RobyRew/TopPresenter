@@ -10,6 +10,14 @@
 import SwiftUI
 
 struct LookEditor: View {
+    /// The one slide whose look is edited; nil: the look of the app.
+    struct OneSlide {
+        var title: String
+        /// What the canvas shows.
+        var values: PresentationManager.SlideValues
+    }
+    var slide: OneSlide?
+
     @Environment(PresentationManager.self) private var pm
     @Environment(\.dismiss) private var dismiss
 
@@ -28,14 +36,16 @@ struct LookEditor: View {
             parts.frame(width: 232)
             line
             VStack(spacing: 0) {
-                EditorCanvas(selection: $selection, demo: demo)
+                EditorCanvas(selection: $selection, demo: demo, own: slide?.values)
                     .shadow(color: .black.opacity(0.3), radius: 14, y: 4)
                     .padding(36)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(.rect)
                     .onTapGesture { part = .background; selection = nil }
-                Rectangle().fill(Palette.hairline).frame(height: 1)
-                looks
+                if slide == nil {
+                    Rectangle().fill(Palette.hairline).frame(height: 1)
+                    looks
+                }
             }
             .background(Palette.stage)
             line
@@ -61,7 +71,7 @@ struct LookEditor: View {
 
     private var line: some View { Rectangle().fill(Palette.hairline).frame(width: 1) }
     private var worn: PresentationManager.Theme? { pm.looks.first { $0.id == pm.resolvedThemeID(for: pm.activeProfileKey) } }
-    private var name: String { worn?.name ?? String(localized: "Look", comment: "Heading — how slides look, for all of them") }
+    private var name: String { slide?.title ?? worn?.name ?? String(localized: "Look", comment: "Heading — how slides look, for all of them") }
 
     private var subtitle: String {
         let screen = pm.displays.picture
@@ -80,6 +90,12 @@ struct LookEditor: View {
                 .help(String(localized: "Refă modificarea anulată", comment: "Tooltip"))
         }
         ToolbarItemGroup(placement: .primaryAction) {
+            if slide == nil { more }
+            Button(String(localized: "Gata", comment: "Done button")) { dismiss() }.buttonStyle(.tile)
+        }
+    }
+
+    private var more: some View {
             Menu(String(localized: "Mai multe", comment: "Menu button"), systemImage: "ellipsis") {
                 Button(String(localized: "Salvează ca temă nouă…", comment: "Themes menu"), systemImage: "plus") { dialog = .save }
                 if let worn { Section(worn.name) { ThemeActionsMenu(theme: worn, key: pm.activeProfileKey, dialog: $dialog) } }
@@ -94,8 +110,6 @@ struct LookEditor: View {
                 Section { ThemeLibraryMenu(key: pm.activeProfileKey, dialog: $dialog) { importsThemes = true } }
             }
             .menuIndicator(.hidden).tint(.primary)
-            Button(String(localized: "Gata", comment: "Done button")) { dismiss() }.buttonStyle(.tile)
-        }
     }
 
     // MARK: - What lies on the slide
@@ -103,7 +117,7 @@ struct LookEditor: View {
     private var parts: some View {
         @Bindable var pm = pm
         return VStack(alignment: .leading, spacing: 0) {
-            Menu {
+            if slide == nil { Menu {
                 Picker(String(localized: "Prezentator", comment: "Theme editor — which layout is edited"), selection: $pm.activeProfileKey) {
                     ForEach(PresentationManager.profileKeys, id: \.self) { Text(PresentationManager.contentKeyLabel($0)).tag($0) }
                 }
@@ -118,11 +132,12 @@ struct LookEditor: View {
             .menuStyle(.button).buttonStyle(TileButtonStyle(height: 32)).menuIndicator(.hidden)
             .accessibilityLabel(String(localized: "Prezentator", comment: "Theme editor — which layout is edited"))
             .help(String(localized: "Fiecare prezentator are casetele, fundalul și tranzițiile lui", comment: "Tooltip"))
-            .padding(12)
+            .padding(12) }
             BoxList(selection: $selection, isShown: part == .box) { row(.background) }
             Rectangle().fill(Palette.hairline).frame(height: 1)
             PanelHeading(String(localized: "For the whole look", comment: "Heading — settings of a look that are not of one box")).padding(.top, 6)
-            VStack(spacing: 1) { row(.text); row(.transitions) }.padding(.horizontal, 10).padding(.bottom, 12)
+            // It comes and goes like the slides around it.
+            VStack(spacing: 1) { row(.text); if slide == nil { row(.transitions) } }.padding(.horizontal, 10).padding(.bottom, 12)
         }
         .background(Palette.panel)
     }
@@ -185,7 +200,7 @@ struct LookEditor: View {
                 switch part {
                 case .box: if let selection { BoxInspectorTab(identity: selection, play: play) }
                 case .text: TextInspectorTab()
-                case .background: BackgroundInspectorTab()
+                case .background: BackgroundInspectorTab(isOfOneSlide: slide != nil)
                 case .transitions: TransitionsInspectorTab(play: play)
                 }
             }

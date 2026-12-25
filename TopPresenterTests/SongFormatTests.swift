@@ -16,7 +16,7 @@ private func temp(_ data: Data, ext: String) throws -> URL {
     return url
 }
 
-@Suite("PowerPoint — paragraphs and runs")
+@Suite("PowerPoint — paragraphs and runs") @MainActor
 struct PowerPointParagraphTests {
     @Test func eachParagraphIsALineAndRunsJoinAsStored() throws {
         let xml = """
@@ -29,8 +29,9 @@ struct PowerPointParagraphTests {
         <p:txBody><a:p><a:r><a:t>12</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>
         """
-        let boxes = try #require(OpenXMLPresentation.SlideReader.boxes(in: Data(xml.utf8)))
-        #expect(boxes.map(\.lines) == [["Mare ești Tu, Dumnezeu", "Cântă inima mea"]],
+        let deck = try OpenXMLDeck.read(PPTXImporterTests().makeZip(entries: [("ppt/slides/slide1.xml", Data(xml.utf8), true)]))
+        let slide = try #require(deck.slides.first)
+        #expect(slide.shapes.filter { $0.role != .margin }.compactMap { $0.text?.lines } == [["Mare ești Tu, Dumnezeu", "Cântă inima mea"]],
                 "a text box came in as one line, words split at formatting runs, slide number included")
     }
 }
@@ -114,6 +115,17 @@ struct PlainTextFormatTests {
         try song.write(to: folder.appending(path: "raport.docx"), atomically: true, encoding: .utf8)
         #expect(Set(ImportScanner.scan([folder]).files.map(\.lastPathComponent)) == ["12.Aleluia", "Nr. 3 Slavă"])
         #expect(ImportCatalog.possibleKinds(for: folder.appending(path: "12.Aleluia")).contains(.song))
+    }
+
+    @Test func linesOfChordsAsPlayersWriteThemAreNotSung() {
+        func symbols(_ line: String) -> String? { ChordLine.read(line)?.map(\.sym).joined(separator: " ") }
+        #expect(symbols("F G C /B Am") == "F G C C/B Am", "a bass that goes on under the chord")
+        #expect(symbols("/C E /Am") == "C E Am", "a slash that is no bass")
+        #expect(symbols("| A \\\\\\ | E/A \\\\\\ |") == "A E/A")
+        #expect(symbols("C///C///Bm///G/// x2") == nil, "stuck together")
+        #expect(symbols("D, A, F#m, E") == "D A F#m E")
+        #expect(symbols("||: G - Em7 / C :|| (x2)") == "G Em7 C")
+        #expect(symbols("A") == nil && symbols("Domnul este mare") == nil && symbols("- - -") == nil)
     }
 
     @Test func aLineOfSpacesSeparatesStanzas() {

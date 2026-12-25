@@ -13,6 +13,8 @@ nonisolated enum WindowIdentifiers {
     static let presentation = "presentation-output"
     static let lookEditor = "look-editor"
     static let songEditor = "song-editor"
+    static let slideLook = "slide-look"
+    static let live = "live"
 }
 
 // MARK: - Supported File Types

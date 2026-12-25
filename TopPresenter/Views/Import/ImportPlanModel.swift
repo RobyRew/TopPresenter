@@ -16,7 +16,7 @@ final class ImportPlanModel {
     nonisolated struct Row: Identifiable, Sendable {
         let id: UUID
         let url: URL
-        let category: DroppedFileCategory
+        var category: DroppedFileCategory
         /// The name as the filter field looks for it.
         let folded: String
         /// How large it is.
@@ -29,6 +29,7 @@ final class ImportPlanModel {
         var duplicateOf: String?
 
         var kind: ImportKind? { category.kind }
+        var isPowerPoint: Bool { SupportedSongFormat.powerPoint.fileExtensions.contains(url.pathExtension.lowercased()) }
         var fileName: String { url.lastPathComponent }
     }
 
@@ -79,6 +80,11 @@ final class ImportPlanModel {
     var keepsCollections = true
     /// Whether files that can say so are ticked.
     private(set) var hasOwnFormat = false
+    /// What becomes of a PowerPoint file: a song, whose words are taken out of
+    /// it; slides that can be changed here; or itself, shown as it was made.
+    enum PowerPointUse: CaseIterable { case song, slides, itself }
+    var powerPointUse = PowerPointUse.song { didSet { if powerPointUse != oldValue { sortPowerPoint(); count(); arrange() } } }
+    private(set) var hasPowerPoint = false
     var filterText = "" { didSet { if filterText != oldValue { arrange() } } }
     /// After the import: only the files that did not get in.
     var showsOnlyMissed = false { didSet { if showsOnlyMissed != oldValue { arrange() } } }
@@ -117,6 +123,7 @@ final class ImportPlanModel {
         // More files were added: those that were there stay as they were
         // ticked. All of a folder came on again behind the operator's back.
         let ticks = Dictionary(rows.map { ($0.url.standardizedFileURL, $0.isSelected) }) { first, _ in first }
+        if rows.isEmpty { powerPointUse = preselectedKinds == [.media] ? .itself : preselectedKinds == [.slides] ? .slides : .song }
         stage = .scanning
         found = 0
         roots = urls
@@ -136,6 +143,8 @@ final class ImportPlanModel {
         rows = findings.rows
         unsupported = findings.unsupported
         truncations = findings.truncations
+        hasPowerPoint = rows.contains(where: \.isPowerPoint)
+        sortPowerPoint()
         // Opened from the Songs tab, the Bibles of the same folder are shown
         // and not ticked.
         if !preselectedKinds.isEmpty {
@@ -206,6 +215,15 @@ final class ImportPlanModel {
                       comment: "Unsupported file reason")
     }
 
+    private func sortPowerPoint() {
+        let category: DroppedFileCategory = switch powerPointUse {
+        case .song: .song(.powerPoint)
+        case .slides: .slides
+        case .itself: .media(MediaKind.document.rawValue)
+        }
+        for index in rows.indices where rows[index].isPowerPoint { rows[index].category = category }
+    }
+
     // MARK: The list
 
     private func arrange() {
@@ -250,7 +268,9 @@ final class ImportPlanModel {
             if !hasOwnFormat, kind == .song { hasOwnFormat = row.url.pathExtension.lowercased() == TopPresenterFormat.song.fileExtension }
         }
         self.shares = ImportCoordinator.kindOrder.compactMap { shares[$0] }
-        let seconds = LibraryTaskProgress.estimate(bytes: bytes, songs: shares[.song]?.selected ?? 0)
+        // Drawing the slides of one takes about a third of a second.
+        let drawn = powerPointUse == .slides ? rows.count { $0.isPowerPoint && $0.isSelected } : 0
+        let seconds = LibraryTaskProgress.estimate(bytes: bytes, songs: shares[.song]?.selected ?? 0) + Double(drawn) / 3
         estimate = seconds >= 30 ? seconds : nil
     }
 

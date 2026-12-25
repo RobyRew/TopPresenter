@@ -203,7 +203,7 @@ struct LayerEditor: View {
                     case .text(let box): text(box)
                     case .media(let box): media(box)
                     case .camera(let box): camera(box)
-                    case .message: EmptyView()
+                    case .message, .poll: EmptyView()
                     }
                     place(layer)
                     TextField(String(localized: "Name", comment: "Field"), text: value(\.name, layer))

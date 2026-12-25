@@ -14,6 +14,7 @@ struct PlaceButton<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(AppState.self) private var appState
     @Environment(LibraryManager.self) private var library
+    @Environment(OpenedFiles.self) private var opened: OpenedFiles?
     @Environment(\.modelContext) private var context
 
     var body: some View {
@@ -24,6 +25,7 @@ struct PlaceButton<Content: View>: View {
     }
 
     private func open() {
+        if opened?.show(theFileOf: source) == true { return appState.selectedSidebarItem = .opened }
         switch source {
         case .service(let service, let place):
             library.openService(service, in: context)
@@ -40,8 +42,10 @@ struct PlaceButton<Content: View>: View {
                   let passage = navigator.passage(moduleID: module.id, bookNumber: anchor.bookNumber, chapter: anchor.chapter, in: context) else { return }
             library.openVerses(anchor.numbers ?? VerseNumbers([anchor.verseStart...max(anchor.verseStart, anchor.verseEnd)]), in: passage.chapter)
             appState.selectedSidebarItem = .bible
-        case .slide:
-            (library.openDeck, library.openSlide) = (nil, nil)
+        case .slide(let id):
+            // Not of a file that was closed.
+            guard let slide = context.model(PresentationSlide.self, id: id) else { return }
+            (library.openDeck, library.openSlide) = (slide.deckID, nil)
             appState.selectedSidebarItem = .customSlides
         case .media(let id, _):
             guard let item = context.model(MediaItem.self, id: id) else { return }

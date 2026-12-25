@@ -253,7 +253,7 @@ nonisolated enum ImportCatalog {
         case .image: return String(localized: "Background images and graphics.", comment: "Format description")
         case .video: return String(localized: "Video clips.", comment: "Format description")
         case .audio: return String(localized: "Audio files.", comment: "Format description")
-        case .document: return String(localized: "PDF documents, presented a page at a time. Export slides from Keynote or PowerPoint as PDF to show them here.",
+        case .document: return String(localized: "PDF and PowerPoint files, shown slide by slide as they were made. Keynote and Google Slides export both.",
                                       comment: "Format description")
         }
     }

@@ -141,7 +141,7 @@ struct SlidePicture: View {
     }
 
     var body: some View {
-        let slide = filled, look = look ?? pm.previewLook(in: key), screen = screen ?? pm.displays.picture.frame.size
+        let slide = filled, look = look ?? pm.previewLook(in: key, of: slide), screen = screen ?? pm.displays.picture.frame.size
         GeometryReader { geometry in
             let canvas = BoxCanvas(size: geometry.size, screen: screen)
             ZStack(alignment: .topLeading) {

@@ -42,6 +42,16 @@ extension PresentationManager {
                                       box(2, "next", TextBoxFrame(x: 0.04, y: 0.8, width: 0.92, height: 0.16), style(48, "FFB340"))]
             theme.payload.profiles[key] = layout
         }
+        // Of a presentation, the slide and what its notes say.
+        if var layout = theme.payload.profiles["media"]?.fitted(for: "media") {
+            for index in layout.mediaBoxes.indices where layout.mediaBoxes[index].isLive { layout.mediaBoxes[index].frame = TextBoxFrame(x: 0.04, y: 0.14, width: 0.56, height: 0.82) }
+            var notes = style(38, "FFFFFF")
+            (notes.vAlignRaw, notes.weightRaw) = ("top", "regular")
+            layout.customTextBoxes = [box(1, "time", TextBoxFrame(x: 0.76, y: 0.03, width: 0.2, height: 0.08), style(38, "FFFFFF", right: true)),
+                                      box(2, "notes", TextBoxFrame(x: 0.63, y: 0.14, width: 0.33, height: 0.82), notes),
+                                      box(3, "slideNumber", TextBoxFrame(x: 0.04, y: 0.03, width: 0.5, height: 0.08), style(38, "A8A8B0"))]
+            theme.payload.profiles["media"] = layout
+        }
         return theme
     }()
 

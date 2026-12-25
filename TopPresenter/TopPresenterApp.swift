@@ -28,6 +28,8 @@ struct TopPresenterApp: App {
     @State private var sessionRunner: SessionRunner
     /// What comes next: one output, one next.
     @State private var cues: Cues
+    /// Files that are open and not in the library.
+    @State private var opened: OpenedFiles
     /// Cameras, sound and the stream.
     @State private var studio: StreamStudio
     /// Search/browse backbone: off-main-built projections + token index for the
@@ -74,6 +76,11 @@ struct TopPresenterApp: App {
             return view
         } closed: { [weak pm] id in pm?.screens.change(id) { $0.place = .nowhere } }
         _cues = State(initialValue: cues)
+        OpenedFile.removeOldStores()
+        // Not beside a library that had to be begun anew: the old one can be
+        // asked back, and wants its pictures then.
+        if Self.storeOutcome.result.isClean { SlideDecks.removeUnusedMedia(in: Self.container.mainContext) } else { SlideMedia.forgetWhatToLookAt() }
+        _opened = State(initialValue: OpenedFiles(cues: cues, library: Self.container))
         _studio = State(initialValue: StreamStudio(pm: pm, video: video, audio: audio))
         commandRouter = PresentationCommandRouter(pm: pm, cues: cues)
         // Before anything can change it: the language this process actually
@@ -120,6 +127,7 @@ struct TopPresenterApp: App {
                 .environment(songPriority)
                 .environment(sessionRunner)
                 .environment(cues)
+                .environment(opened)
                 .environment(studio)
                 .environment(searchIndex)
                 .environment(libraryTasks)
@@ -178,6 +186,25 @@ struct TopPresenterApp: App {
         .restorationBehavior(.disabled)
         .commandsRemoved()
 
+        // The look editor for one slide.
+        WindowGroup(id: WindowIdentifiers.slideLook, for: UUID.self) { $slide in
+            if let slide {
+                SlideLookWindow(slide: slide)
+                    .environment(presentationManager)
+                    .environment(audioPlayerManager)
+                    .environment(videoPlayerService)
+                    .environment(searchIndex)
+                    .environment(libraryTasks)
+                    .environment(cues)
+                    .windowGrounds()
+            }
+        }
+        .modelContainer(sharedModelContainer)
+        .handlesExternalEvents(matching: [])
+        .defaultSize(width: 1280, height: 800)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
         // The look editor, one: looks belong to the app, not to a window.
         Window(String(localized: "Look", comment: "Heading — how slides look, for all of them"), id: WindowIdentifiers.lookEditor) {
             LookEditor()
@@ -192,6 +219,25 @@ struct TopPresenterApp: App {
         .modelContainer(sharedModelContainer)
         .handlesExternalEvents(matching: [])
         .defaultSize(width: 1280, height: 800)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+
+        // The control room of the stream, for a second display. One: there is one
+        // stream.
+        Window(AppState.SidebarItem.stream.localizedName, id: WindowIdentifiers.live) {
+            LivePage(isWindow: true)
+                .modifier(OutputKeys(isSearching: false))
+                .environment(presentationManager)
+                .environment(audioPlayerManager)
+                .environment(videoPlayerService)
+                .environment(cues)
+                .environment(studio)
+                .frame(minWidth: 720, minHeight: 520)
+                .windowGrounds()
+        }
+        .modelContainer(sharedModelContainer)
+        .handlesExternalEvents(matching: [])
+        .defaultSize(width: 1440, height: 860)
         .restorationBehavior(.disabled)
         .commandsRemoved()
 

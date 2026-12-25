@@ -13,21 +13,35 @@ import MediaToolbox
 nonisolated final class SoundTap: @unchecked Sendable {
     private let mixer: SoundMixer
     private let line: UUID
+    private let source: Int
     private let timebase: CMTimebase?
+    /// Which channel is which, as the file says it.
+    private let layout: AVAudioChannelLayout?
     private var format: AVAudioFormat?
+    /// Made before it plays, and used again: on the thread of the player nothing
+    /// should be made.
+    private let lock = NSLock()
+    private var free: [AVAudioPCMBuffer] = []
+    /// Of all taps: the mixer takes its time, and the player in the hall does
+    /// not wait for it.
+    private static let queue = DispatchQueue(label: "taps", qos: .userInteractive)
 
-    private init(_ mixer: SoundMixer, _ line: UUID, _ timebase: CMTimebase?) { (self.mixer, self.line, self.timebase) = (mixer, line, timebase) }
+    private init(_ mixer: SoundMixer, _ line: UUID, _ source: Int, _ timebase: CMTimebase?, _ layout: AVAudioChannelLayout?) {
+        (self.mixer, self.line, self.source, self.timebase, self.layout) = (mixer, line, source, timebase, layout)
+    }
 
     /// Before it begins to play: the way of the sound is laid then.
     @MainActor
-    static func attach(to item: AVPlayerItem, _ mixer: SoundMixer, as line: UUID) async {
+    static func attach(to item: AVPlayerItem, _ mixer: SoundMixer, as line: UUID, from source: Int) async {
         guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first else { return }
-        let own = SoundTap(mixer, line, item.timebase)
+        var size = 0
+        let layout = (try? await track.load(.formatDescriptions).first).flatMap { CMAudioFormatDescriptionGetChannelLayout($0, sizeOut: &size) }.map { AVAudioChannelLayout(layout: $0) }
+        let own = SoundTap(mixer, line, source, item.timebase, layout)
         var callbacks = MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: Unmanaged.passRetained(own).toOpaque(),
             init: { _, info, storage in storage.pointee = info },
             finalize: { tap in Unmanaged<SoundTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release() },
-            prepare: { tap, _, format in SoundTap.of(tap).format = AVAudioFormat(streamDescription: format) },
+            prepare: { tap, count, format in SoundTap.of(tap).prepare(Int(count), format) },
             unprepare: { tap in SoundTap.of(tap).format = nil },
             process: { tap, count, _, buffers, countOut, flagsOut in
                 var range = CMTimeRange.invalid
@@ -48,7 +62,7 @@ nonisolated final class SoundTap: @unchecked Sendable {
     private static func of(_ tap: MTAudioProcessingTap) -> SoundTap { Unmanaged<SoundTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue() }
 
     private func hear(_ buffers: UnsafeMutablePointer<AudioBufferList>, _ count: Int, _ range: CMTimeRange) {
-        guard count > 0, let format, let sound = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)) else { return }
+        guard count > 0, let format, let sound = lock.withLock({ free.popLast() }) ?? AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(count)), Int(sound.frameCapacity) >= count else { return }
         sound.frameLength = AVAudioFrameCount(count)
         let from = UnsafeMutableAudioBufferListPointer(buffers), to = UnsafeMutableAudioBufferListPointer(sound.mutableAudioBufferList)
         for index in 0..<min(from.count, to.count) {
@@ -57,6 +71,24 @@ nonisolated final class SoundTap: @unchecked Sendable {
         }
         // The player reads ahead: its own time says when this will be heard.
         let time = timebase.map { $0.convertTime(range.start, to: CMClock.hostTimeClock).seconds } ?? .nan
-        mixer.add(sound, at: time.isFinite ? time : CACurrentMediaTime(), to: line)
+        let rate = timebase.map(CMTimebaseGetRate) ?? 1, speed = (0.1 ... 10).contains(rate) ? rate : 1, heard = time.isFinite ? time : CACurrentMediaTime()
+        nonisolated(unsafe) let made = sound
+        Self.queue.async { [self] in
+            mixer.add(made, at: heard, to: line, from: source, speed: speed)
+            lock.withLock { if made.format == self.format, free.count < 8 { free.append(made) } }
+        }
+    }
+
+    private func prepare(_ most: Int, _ stream: UnsafePointer<AudioStreamBasicDescription>) {
+        let count = stream.pointee.mChannelsPerFrame
+        if count <= 2 { format = AVAudioFormat(streamDescription: stream) } else {
+            // Without a layout no format is made for more than two. Most films
+            // have six, in the order of AAC.
+            let known = layout.flatMap { $0.channelCount == count ? $0 : nil }
+            let own = known ?? AVAudioChannelLayout(layoutTag: count == 6 ? kAudioChannelLayoutTag_AAC_5_1 : kAudioChannelLayoutTag_DiscreteInOrder | count)
+            format = own.flatMap { AVAudioFormat(streamDescription: stream, channelLayout: $0) }
+        }
+        let made = format.map { format in (0 ..< 4).compactMap { _ in AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(most)) } } ?? []
+        lock.withLock { free = made }
     }
 }

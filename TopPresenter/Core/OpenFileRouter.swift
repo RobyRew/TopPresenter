@@ -111,7 +111,7 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
         return alert.runModal() == .alertSecondButtonReturn
     }
 
-    /// Called once a window is up and listening for `.importFiles`.
+    /// Called once a window is up and listening for `.openFiles`.
     static func windowIsReady() {
         isReady = true
         flushSoon()
@@ -119,7 +119,7 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
 
     /// Hand the buffered files over a moment LATER, not now.
     ///
-    /// A window answers `.importFiles` only once it knows which `NSWindow` it
+    /// A window answers `.openFiles` only once it knows which `NSWindow` it
     /// is in, and it learns that a turn of the main queue after it appears
     /// (`WindowReader`). Posting at the instant a new window became key
     /// reached a listener that did not know itself yet: the files left
@@ -148,7 +148,7 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
 
     private static func post(_ urls: [URL]) {
         guard !urls.isEmpty else { return }
-        // Only the key window answers `.importFiles`. With none key (opened
+        // Only the key window answers `.openFiles`. With none key (opened
         // with `open -g`, or the operator clicked elsewhere during launch) the
         // files were lost; they wait for the next window to become key.
         //
@@ -163,10 +163,10 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
             waitForKeyWindow()
             return
         }
-        // Opened files go through the SAME sheet as a drop or a picked
-        // selection — the operator sees what will happen before it happens,
-        // and a file already in the library is recognised rather than doubled.
-        NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["urls": urls])
+        // Songs, Bibles, slides and presentations are opened and stay out of the
+        // library until the operator imports them; the rest goes through the
+        // same sheet as a drop (`OpenedFiles.sort`).
+        NotificationCenter.default.post(name: .openFiles, object: nil, userInfo: ["urls": urls])
     }
 
     private static var keyObserver: NSObjectProtocol?

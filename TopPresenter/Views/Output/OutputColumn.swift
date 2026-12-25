@@ -265,10 +265,9 @@ private struct NextSlide: View {
     let isLow: Bool
     @Environment(Cues.self) private var cues
     @Environment(PresentationManager.self) private var pm
-    @Environment(\.modelContext) private var context
 
     var body: some View {
-        let cue = cues.nextCue, height: CGFloat = isLow ? 70 : 104, isTooLong = pm.isTooLong(cues.next, in: context)
+        let cue = cues.nextCue, height: CGFloat = isLow ? 70 : 104, isTooLong = cues.isTooLong(cues.next)
         let size = CGSize(width: min((height * pm.displays.picture.aspectRatio).rounded(), isLow ? 124 : 184), height: height)
         HStack(alignment: .top, spacing: 12) {
             PlaceButton(source: cue?.source) { NextPicture(cue: cue) }

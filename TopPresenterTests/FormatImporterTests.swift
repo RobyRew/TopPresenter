@@ -682,7 +682,7 @@ import SwiftData
 
 @MainActor struct PPTXImporterTests {
     /// Builds a minimal valid ZIP in memory (stored or deflated entries).
-    private func makeZip(entries: [(name: String, data: Data, deflate: Bool)]) -> Data {
+    func makeZip(entries: [(name: String, data: Data, deflate: Bool)]) -> Data {
         var out = Data()
         var central = Data()
         var offsets: [Int] = []

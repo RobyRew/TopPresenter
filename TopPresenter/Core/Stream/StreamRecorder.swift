@@ -38,6 +38,9 @@ nonisolated final class StreamRecorder: @unchecked Sendable {
         // The first one says what the pictures are like, and has to be a whole
         // one.
         if picture == nil {
+            // After a fault it takes no input any more, and says so with an
+            // exception.
+            guard writer.status == .unknown else { return left += 1 }
             guard isKey, let format = sample.formatDescription else { return }
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: nil, sourceFormatHint: format)
             input.expectsMediaDataInRealTime = true

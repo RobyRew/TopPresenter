@@ -6,6 +6,7 @@
 //  through the song catalogue. A store in memory goes another way.
 //
 
+import AppKit
 import Foundation
 import os
 import SwiftData
@@ -1023,13 +1024,21 @@ struct BinaryPowerPointTests {
         /// Boxes as (distance from the top, text), drawn in this order.
         static func slide(_ boxes: [(Int, String)], footer: String? = nil) -> [UInt8] {
             func shape(_ top: Int, _ words: String, placeholder: Int? = nil) -> [UInt8] {
-                var parts = [record(0xF010, bytes(top, 2) + bytes(0, 2) + bytes(100, 2) + bytes(top + 50, 2))]
+                var parts = [record(0xF00A, instance: 202, bytes(top, 4) + bytes(0xA00, 4)), record(0xF010, bytes(top, 2) + bytes(0, 2) + bytes(100, 2) + bytes(top + 50, 2))]
                 if let placeholder { parts.append(container(0xF011, [record(0x0BC3, bytes(0, 4) + [UInt8(placeholder), 0, 0, 0])])) }
                 parts.append(container(0xF00D, [record(0x0F9F, bytes(4, 4)), text(words)]))
                 return container(0xF004, parts)
             }
             let shapes = boxes.map { shape($0.0, $0.1) } + (footer.map { [shape(900, $0, placeholder: 9)] } ?? [])
             return container(0x03EE, [container(0x040C, [container(0xF002, [container(0xF003, shapes)])])])
+        }
+
+        /// A shape with its properties; `words`: those of WordArt.
+        static func shape(_ kind: Int, id: Int, _ frame: (left: Int, top: Int, right: Int, bottom: Int), _ properties: [(Int, Int)], words: String? = nil) -> [UInt8] {
+            let letters = words.map { ($0 + "\0").utf16.flatMap { bytes(Int($0), 2) } } ?? []
+            let all = properties + (words == nil ? [] : [(0x80C0, letters.count)])
+            return container(0xF004, [record(0xF00A, instance: kind, bytes(id, 4) + bytes(0xA00, 4)), record(0xF00B, instance: all.count, all.flatMap { bytes($0.0, 2) + bytes($0.1, 4) } + letters),
+                                      record(0xF010, bytes(frame.top, 2) + bytes(frame.left, 2) + bytes(frame.right, 2) + bytes(frame.bottom, 2))])
         }
 
         mutating func add(_ id: UInt32, _ record: [UInt8]) { objects.append((id, stream.count)); stream += record }
@@ -1048,6 +1057,48 @@ struct BinaryPowerPointTests {
             container(0x03E8, [container(0x0FF0, instance: 1, [record(0x03F3, bytes(90, 4) + bytes(0, 16))]),
                                container(0x0FF0, slides.map { record(0x03F3, bytes($0, 4) + bytes(0, 16)) })])
         }
+    }
+
+    /// The colours along the middle of a slide, 80 dots wide, from the left.
+    private func painted(_ shapes: [[UInt8]]) throws -> [(red: Double, green: Double, blue: Double)] {
+        var deck = Deck()
+        deck.add(1, Deck.document([10]))
+        deck.add(90, Deck.slide([]))
+        deck.add(10, Deck.container(0x03EE, [Deck.container(0x040C, [Deck.container(0xF002, [Deck.container(0xF003, shapes)])])]))
+        let edit = deck.save(after: 0), read = try BinaryDeck.read(file(deck, edit: edit))
+        let slide = try #require(read.slides.first)
+        let image = try #require(DeckPainter.image(of: slide, size: read.size, pixels: 80))
+        // Read as it is: `colorAt` goes through the profile of the display.
+        var dots = [UInt8](repeating: 0, count: 80 * image.height * 4)
+        try dots.withUnsafeMutableBytes { room in
+            let context = try #require(CGContext(data: room.baseAddress, width: 80, height: image.height, bitsPerComponent: 8, bytesPerRow: 320, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                                 bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue))
+            context.draw(image, in: CGRect(x: 0, y: 0, width: 80, height: image.height))
+        }
+        let row = image.height / 2 * 320
+        return (0..<80).map { x in (Double(dots[row + x * 4]) / 255, Double(dots[row + x * 4 + 1]) / 255, Double(dots[row + x * 4 + 2]) / 255) }
+    }
+
+    /// The slide is 960 by 540 points, 8 units each.
+    private static let whole = (left: 0, top: 0, right: 7680, bottom: 4320)
+
+    /// "The first colour, 46 % as light" is how PowerPoint writes the second one
+    /// of a gradient; it was read as white.
+    @Test func aColourMadeOfAnotherOne() throws {
+        let row = try painted([Deck.shape(1, id: 2, Self.whole, [(0x0180, 7), (0x0181, 0xC11F51), (0x0183, 0x107601F0), (0x018B, -90 << 16), (0x01BF, 0x100010), (0x01FF, 0x80000)])])
+        let lightest = try #require(row.max { $0.blue < $1.blue }), darkest = try #require(row.min { $0.blue < $1.blue })
+        #expect(abs(lightest.blue - 0.757) < 0.03 && abs(lightest.red - 0.318) < 0.03)
+        #expect(abs(darkest.blue - 0.35) < 0.03 && darkest.green < 0.1)
+    }
+
+    /// WordArt without a colour of its own is white, whatever new shapes of the
+    /// file would get, and reaches from edge to edge of its box.
+    @Test func wordArtFillsItsBox() throws {
+        let row = try painted([Deck.shape(1, id: 2, Self.whole, [(0x0181, 0), (0x01BF, 0x100010), (0x01FF, 0x80000)]),
+                               Deck.shape(136, id: 3, (left: 1920, top: 1440, right: 5760, bottom: 2880), [(0x01BF, 0x100010), (0x01FF, 0x80000)], words: "HH")])
+        let light = row.indices.filter { row[$0].red > 0.6 }
+        #expect(abs(try #require(light.first) - 20) <= 1)
+        #expect(abs(try #require(light.last) - 59) <= 1)
     }
 
     /// An OLE file with these streams, each a chain of 512-byte sectors in
@@ -1093,6 +1144,13 @@ struct BinaryPowerPointTests {
                   ("PowerPoint Document", deck.stream)])
     }
 
+    /// The boxes of each slide from the top, line by line.
+    private func words(_ data: Data) throws -> [[[String]]] {
+        try BinaryDeck.read(data).slides.map { slide in
+            slide.shapes.filter { $0.role != .margin }.sorted { $0.frame.minY < $1.frame.minY }.compactMap { $0.text?.lines }
+        }
+    }
+
     @Test func onlyWhatIsShownIsRead() throws {
         var deck = Deck()
         deck.add(1, Deck.document([10, 11]))
@@ -1105,8 +1163,7 @@ struct BinaryPowerPointTests {
         deck.add(1, Deck.document([12, 10]))
         let last = deck.save(after: first)
 
-        let slides = try BinaryPowerPoint.slides(in: file(deck, edit: last))
-        #expect(slides.map { $0.map(\.lines) } == [
+        #expect(try words(file(deck, edit: last)) == [
             [["Boxa de sus", "al doilea rând"], ["Refrenul de jos", "pe două rânduri"]],
             [["1. Versiunea nouă", "și rândul ei"]],
         ])
@@ -1117,20 +1174,20 @@ struct BinaryPowerPointTests {
         deck.add(1, Deck.document([10]))
         deck.add(10, Deck.slide([(10, "Un rând")]))
         _ = deck.save(after: 0)
-        #expect(try BinaryPowerPoint.slides(in: compound([("PowerPoint Document", deck.stream)])).map { $0.map(\.lines) } == [[["Un rând"]]])
+        #expect(try words(compound([("PowerPoint Document", deck.stream)])) == [[["Un rând"]]])
     }
 
     @Test func aPasswordIsSaid() {
         let user = Deck.record(0x0FF6, Deck.bytes(20, 4) + Deck.bytes(0xF3D1_C4DF, 4) + Deck.bytes(0, 16))
         #expect(throws: BinaryPowerPoint.ReadError.encrypted) {
-            try BinaryPowerPoint.slides(in: compound([("Current User", user), ("PowerPoint Document", [1, 2, 3])]))
+            try BinaryDeck.read(compound([("Current User", user), ("PowerPoint Document", [1, 2, 3])]))
         }
     }
 
     @Test func whatIsNotAPresentationIsRefused() {
-        #expect(throws: CompoundFile.ReadError.notACompoundFile) { try BinaryPowerPoint.slides(in: Data("un text".utf8)) }
-        #expect(throws: BinaryPowerPoint.ReadError.noDocumentStream) { try BinaryPowerPoint.slides(in: compound([("WordDocument", [1, 2, 3])])) }
-        #expect(throws: BinaryPowerPoint.ReadError.encrypted) { try BinaryPowerPoint.slides(in: compound([("EncryptedPackage", [1, 2, 3])])) }
+        #expect(throws: CompoundFile.ReadError.notACompoundFile) { try BinaryDeck.read(Data("un text".utf8)) }
+        #expect(throws: BinaryPowerPoint.ReadError.noDocumentStream) { try BinaryDeck.read(compound([("WordDocument", [1, 2, 3])])) }
+        #expect(throws: BinaryPowerPoint.ReadError.encrypted) { try BinaryDeck.read(compound([("EncryptedPackage", [1, 2, 3])])) }
     }
 
     /// The same numbers in every run, so what fails once fails again.
@@ -1156,8 +1213,8 @@ struct BinaryPowerPointTests {
         for _ in 0..<400 {
             var bytes = whole
             for _ in 0..<6 { bytes[Int.random(in: 8..<bytes.count, using: &random)] = UInt8.random(in: 0...255, using: &random) }
-            _ = try? BinaryPowerPoint.slides(in: Data(bytes))
-            _ = try? BinaryPowerPoint.slides(in: Data(whole.prefix(Int.random(in: 0..<whole.count, using: &random))))
+            _ = try? BinaryDeck.read(Data(bytes))
+            _ = try? BinaryDeck.read(Data(whole.prefix(Int.random(in: 0..<whole.count, using: &random))))
         }
     }
 }

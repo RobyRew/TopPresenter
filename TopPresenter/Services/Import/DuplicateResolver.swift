@@ -147,7 +147,7 @@ nonisolated enum DuplicatePolicy: String, Sendable, CaseIterable, Identifiable {
         // never read.
         case .session: return [.replace, .skip, .keepBoth]
         case .theme: return [.replace, .skip, .keepBoth]
-        case .slides: return [.skip, .keepBoth]
+        case .slides: return [.skip, .replace, .keepBoth]
         }
     }
 }

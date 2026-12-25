@@ -18,6 +18,17 @@ nonisolated struct CaptureDevice: Identifiable, Hashable, Sendable {
     /// An iPhone near by: it lies on a table for most of the week, and its
     /// picture stops when somebody rings.
     var isPhone = false
+    /// It comes over the network, and nobody has to be asked for it.
+    var isNetwork = false
+    /// Of a microphone or a desk.
+    var channels = 1
+}
+
+/// Where the picture of a network camera is to be had.
+nonisolated struct NetworkPicture: Equatable, Sendable {
+    var name = ""
+    var url: URL
+    var login = DeviceLogin(name: "", password: "")
 }
 
 @Observable
@@ -25,7 +36,17 @@ nonisolated struct CaptureDevice: Identifiable, Hashable, Sendable {
 final class CaptureDevices {
     enum Access { case unasked, granted, denied }
 
-    private(set) var cameras: [CaptureDevice] = []
+    private var attached: [CaptureDevice] = []
+    /// By their ids. The desk of the cameras knows them.
+    var networks: [String: NetworkPicture] = [:] {
+        didSet {
+            // Its first address, another one, or another password.
+            for (id, network) in networks where oldValue[id] != network { feeds[id]?.feed?.resume(network) }
+        }
+    }
+    var cameras: [CaptureDevice] { attached + networks.sorted { ($0.value.name, $0.key) < ($1.value.name, $1.key) }.map { CaptureDevice(id: $0.key, name: $0.value.name, isNetwork: true) } }
+    /// How the picture of each is changed.
+    @ObservationIgnored private var looks: [String: CameraLook] = [:]
     private(set) var microphones: [CaptureDevice] = []
     private(set) var cameraAccess = access(.video)
     private(set) var microphoneAccess = access(.audio)
@@ -34,7 +55,7 @@ final class CaptureDevices {
     /// the camera goes off, and so does its light.
     @ObservationIgnored private var feeds: [String: Weak] = [:]
     private struct Weak { weak var feed: CameraFeed? }
-    @ObservationIgnored private var microphoneFeeds: [UUID: WeakMicrophone] = [:]
+    @ObservationIgnored private var microphoneFeeds: [String: WeakMicrophone] = [:]
     private struct WeakMicrophone { weak var feed: MicrophoneFeed? }
     @ObservationIgnored private var watching: [any NSObjectProtocol] = []
 
@@ -54,9 +75,11 @@ final class CaptureDevices {
     /// runs.
     func read() {
         (cameraAccess, microphoneAccess) = (Self.access(.video), Self.access(.audio))
-        cameras = Self.found(.video, [.builtInWideAngleCamera, .external, .continuityCamera])
+        // Asking for the cameras wakes the phones near by, also those of a house
+        // that only uses microphones.
+        if cameraAccess == .granted { attached = Self.found(.video, [.builtInWideAngleCamera, .external, .continuityCamera]) }
         microphones = Self.found(.audio, [.microphone, .external])
-        for feed in feeds.values { feed.feed?.resume() }
+        for (id, feed) in feeds where networks[id] == nil { feed.feed?.resume() }
         for feed in microphoneFeeds.values { feed.feed?.resume() }
     }
 
@@ -69,12 +92,14 @@ final class CaptureDevices {
     /// macOS asks the operator, once.
     func ask(_ kind: AVMediaType) async {
         _ = await AVCaptureDevice.requestAccess(for: kind)
-        read()
+        if watching.isEmpty, Self.access(kind) == .granted { watch() } else { read() }
     }
 
-    func microphone(_ device: String, into mixer: SoundMixer, as line: UUID) -> MicrophoneFeed {
-        let feed = MicrophoneFeed(device, into: mixer, as: line)
-        microphoneFeeds[line] = WeakMicrophone(feed: feed)
+    func microphone(_ device: String, into mixer: SoundMixer) -> MicrophoneFeed {
+        // Plugged in again it is another device, and has to be opened anew.
+        if microphoneAccess == .granted { watch() }
+        let feed = MicrophoneFeed(device, into: mixer)
+        microphoneFeeds[device] = WeakMicrophone(feed: feed)
         return feed
     }
 
@@ -82,8 +107,23 @@ final class CaptureDevices {
         if let feed = feeds[id]?.feed { return feed }
         let feed = CameraFeed(id)
         feeds[id] = Weak(feed: feed)
-        feed.resume()
+        if let look = looks[id] { feed.look = look }
+        feed.resume(networks[id])
         return feed
+    }
+
+    /// It can be shown: those that are plugged in only with leave.
+    func mayShow(_ id: String) -> Bool { cameraAccess == .granted || networks[id] != nil }
+
+    func look(_ id: String) -> CameraLook { looks[id] ?? CameraLook() }
+
+    /// At once, or on a way of `length` seconds.
+    func change(_ id: String, to framing: Framing, _ grade: Grade, isUpsideDown: Bool, over length: Double = 0) {
+        var look = look(id)
+        look.isUpsideDown = isUpsideDown
+        look.go(to: framing, grade, over: length, at: CACurrentMediaTime())
+        looks[id] = look
+        feeds[id]?.feed?.look = look
     }
 
     private static func access(_ kind: AVMediaType) -> Access {
@@ -96,18 +136,29 @@ final class CaptureDevices {
 
     private static func found(_ kind: AVMediaType, _ types: [AVCaptureDevice.DeviceType]) -> [CaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: kind, position: .unspecified).devices
-            .map { CaptureDevice(id: $0.uniqueID, name: $0.localizedName, isPhone: $0.deviceType == .continuityCamera) }
+            .map { device in
+                let channels = kind == .audio ? device.formats.compactMap { $0.formatDescription.audioStreamBasicDescription.map { Int($0.mChannelsPerFrame) } }.max() ?? 1 : 1
+                return CaptureDevice(id: device.uniqueID, name: device.localizedName, isPhone: device.deviceType == .continuityCamera, channels: channels)
+            }
     }
 }
 
-/// One camera. Its session can be drawn directly, and the last picture is there
-/// for the stream.
+/// One camera, plugged in or on the network. Everybody who shows it takes the
+/// same pictures, changed in the same way.
 nonisolated final class CameraFeed: NSObject, PictureSource, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let id: String
-    let session = AVCaptureSession()
+    private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "camera", qos: .userInitiated)
     private let lock = NSLock()
     private var last: (picture: CVPixelBuffer, time: Double)?
+    private var made: CameraLook = CameraLook()
+    private var reading: Task<Void, Never>?
+    private var words: String?
+    private var pictures = 0
+    /// For the views: the picture with its changes, drawn once for all of them.
+    private var pool: (size: CGSize, pool: CVPixelBufferPool)?
+    private var shown: CVPixelBuffer?
+    private var lookers = 0
 
     fileprivate init(_ id: String) {
         self.id = id
@@ -115,12 +166,54 @@ nonisolated final class CameraFeed: NSObject, PictureSource, AVCaptureVideoDataO
     }
 
     deinit {
+        reading?.cancel()
         nonisolated(unsafe) let session = session
         // Stopping waits for the camera.
         queue.async { session.stopRunning() }
     }
 
+    var look: CameraLook {
+        get { lock.withLock { made } }
+        set {
+            lock.withLock { made = newValue }
+            // A picture that stands still is changed as well.
+            queue.async { [weak self] in self?.develop() }
+        }
+    }
+
+    /// Why there is no picture.
+    var fault: String? { lock.withLock { words } }
+    /// How large it is, and how many there have been.
+    var size: CGSize? { lock.withLock { last.map { CGSize(width: CVPixelBufferGetWidth($0.picture), height: CVPixelBufferGetHeight($0.picture)) } } }
+    var count: Int { lock.withLock { pictures } }
+
     /// Opens it, or opens it again after it was unplugged.
+    fileprivate func resume(_ network: NetworkPicture?) {
+        guard let network else { return resume() }
+        let task = Task { [weak self] in
+            var pause = 2.0
+            while !Task.isCancelled {
+                do {
+                    try await RtspCamera.read(network.url, network.login) { [weak self] in self?.tell(nil) } take: { [weak self] in self?.take($0) }
+                } catch {
+                    guard !Task.isCancelled, let self else { return }
+                    tell(error.localizedDescription)
+                    // Another password is not found by asking again.
+                    if (error as? CameraFault)?.kind == .password { return }
+                    if count > 0 { pause = 2 }
+                }
+                try? await Task.sleep(for: .seconds(pause))
+                pause = min(pause * 2, 30)
+            }
+        }
+        lock.withLock {
+            reading?.cancel()
+            reading = task
+        }
+    }
+
+    private func tell(_ new: String?) { lock.withLock { words = new } }
+
     fileprivate func resume() {
         queue.async { [weak self] in
             guard let self, AVCaptureDevice.authorizationStatus(for: .video) == .authorized, let device = AVCaptureDevice(uniqueID: id), device.isConnected else { return }
@@ -146,29 +239,96 @@ nonisolated final class CameraFeed: NSObject, PictureSource, AVCaptureVideoDataO
 
     func captureOutput(_ output: AVCaptureOutput, didOutput sample: CMSampleBuffer, from connection: AVCaptureConnection) {
         guard let picture = sample.imageBuffer else { return }
-        lock.withLock { last = (picture, CACurrentMediaTime()) }
+        keep(picture)
+        develop()
     }
+
+    /// From the decoder, on whatever thread it has.
+    private func take(_ picture: CVPixelBuffer) {
+        keep(picture)
+        queue.async { [weak self] in self?.develop() }
+    }
+
+    private func keep(_ picture: CVPixelBuffer) {
+        lock.withLock {
+            last = (picture, CACurrentMediaTime())
+            pictures += 1
+        }
+    }
+
+    // MARK: - For the views
+
+    func look(_ isLooking: Bool) {
+        lock.withLock {
+            lookers += isLooking ? 1 : -1
+            if lookers == 0 { (shown, pool) = (nil, nil) }
+        }
+    }
+
+    /// The picture as it is to be seen now.
+    func developed() -> CVPixelBuffer? {
+        lock.withLock {
+            guard let last, CACurrentMediaTime() - last.time < 2 else { return nil }
+            return made.isPlain(at: CACurrentMediaTime()) ? last.picture : shown
+        }
+    }
+
+    /// Only while a view shows it, and only when there is something to change.
+    private func develop() {
+        let now = CACurrentMediaTime()
+        let (picture, look) = lock.withLock { (lookers > 0 && !made.isPlain(at: now) ? last?.picture : nil, made) }
+        guard let picture else { return }
+        let image = look.applied(to: CIImage(plain: picture), at: now), size = CGSize(width: CVPixelBufferGetWidth(picture), height: CVPixelBufferGetHeight(picture))
+        guard let pool = lock.withLock({ pool(size) }) else { return }
+        var new: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &new) == kCVReturnSuccess, let new else { return }
+        CVBufferPropagateAttachments(picture, new)
+        let target = CIRenderDestination(pixelBuffer: new), scale = CGAffineTransform(scaleX: size.width / image.extent.width, y: size.height / image.extent.height)
+        target.colorSpace = nil
+        target.alphaMode = .none
+        guard (try? PictureComposer.sharedContext.startTask(toRender: image.transformed(by: scale), to: target).waitUntilCompleted()) != nil else { return }
+        lock.withLock { shown = new }
+    }
+
+    private func pool(_ size: CGSize) -> CVPixelBufferPool? {
+        if let pool, pool.size == size { return pool.pool }
+        let kind: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey: Int(size.width), kCVPixelBufferHeightKey: Int(size.height),
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferMetalCompatibilityKey: true,
+        ]
+        var new: CVPixelBufferPool?
+        CVPixelBufferPoolCreate(nil, nil, kind as CFDictionary, &new)
+        pool = new.map { (size, $0) }
+        return new
+    }
+
+    // MARK: - For the stream
 
     /// Unplugged, or a call came in: after two seconds there is nothing, and not
     /// the last face for the rest of the service.
     func picture() -> CIImage? {
-        lock.withLock {
-            guard let last, CACurrentMediaTime() - last.time < 2 else { return nil }
-            return CIImage(plain: last.picture)
-        }
+        let now = CACurrentMediaTime()
+        let (picture, look) = lock.withLock { (last.flatMap { now - $0.time < 2 ? $0.picture : nil }, made) }
+        return picture.map { look.applied(to: CIImage(plain: $0), at: now) }
     }
 }
 
 /// One microphone or desk, fed into the mixer.
 nonisolated final class MicrophoneFeed: NSObject, AVCaptureAudioDataOutputSampleBufferDelegate, @unchecked Sendable {
     let device: String
-    private let line: UUID
     private let mixer: SoundMixer
+    private let lock = NSLock()
+    private var into: Set<UUID> = []
+    /// Where it is heard: each takes its own channels out of it.
+    var lines: Set<UUID> {
+        get { lock.withLock { into } }
+        set { lock.withLock { into = newValue } }
+    }
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "microphone", qos: .userInitiated)
 
-    init(_ device: String, into mixer: SoundMixer, as line: UUID) {
-        (self.device, self.mixer, self.line) = (device, mixer, line)
+    init(_ device: String, into mixer: SoundMixer) {
+        (self.device, self.mixer) = (device, mixer)
         super.init()
         resume()
     }
@@ -215,6 +375,6 @@ nonisolated final class MicrophoneFeed: NSObject, AVCaptureAudioDataOutputSample
         guard CMSampleBufferCopyPCMDataIntoAudioBufferList(sample, at: 0, frameCount: Int32(count), into: sound.mutableAudioBufferList) == noErr else { return }
         // The device has a clock of its own.
         let time = session.synchronizationClock.map { $0.convertTime(sample.presentationTimeStamp, to: CMClock.hostTimeClock) } ?? sample.presentationTimeStamp
-        mixer.add(sound, at: time.seconds, to: line)
+        for line in lines { mixer.add(sound, at: time.seconds, to: line) }
     }
 }

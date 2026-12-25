@@ -79,7 +79,7 @@ extension PaletteResult {
             PaletteRecent(kind: kindName, uuid: nil, bookNumber: match.bookNumber, chapter: match.chapter, verseStart: match.verses?.first ?? 0,
                           verseEnd: match.verses?.last ?? 0, title: reference(match), subtitle: subtitle, verses: match.verses?.text)
         case .media(let media):
-            PaletteRecent(kind: kindName, uuid: media.id, title: media.name, subtitle: MediaKind.label(media.mediaType))
+            PaletteRecent(kind: kindName, uuid: media.id, title: media.name, subtitle: media.kindName)
         case .session(let session):
             PaletteRecent(kind: kindName, uuid: session.id, title: session.name, subtitle: session.date.formatted(date: .abbreviated, time: .omitted))
         case .recent(let recent):

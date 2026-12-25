@@ -528,6 +528,13 @@ songs with a line of text missing, 21 with chords lost, 671 with an arrangement 
 twice; in the decks, 106 with extra words, 116 with words missing, 294 that hold a
 reference and no lyrics, 1 that cannot be read.
 
+The PowerPoint decks were read once more on 2026-12-25, with the reader that the slides
+are drawn from: 9 554 of 9 557 files give a song; one has no slides, one is no .ppt and
+one no zip. Beside the website's text of the 6 836 songs that have one deck: 4 843 the
+same parts and kinds, 1 385 the same words with another kind for some part, 158 the same
+words cut elsewhere, 274 other words in as many parts, 78 with a part the website lacks,
+59 with words the deck lacks, 27 with more or fewer parts, 12 are another song.
+
 ### Database and search index
 
 | Severity | Finding | State |
@@ -1214,6 +1221,72 @@ A reader who saw only pictures of the running app, 30 points:
 - **The pages of the settings began under their toolbar.** A tab that is opened later is
   laid out before it knows of the bar, 80 points too high. Its place is set when it opens;
   `defaultScrollAnchor` does not change it.
+
+### From the review of opened files and native slides
+
+Three readers and a second one for each list; 26 findings, each with its path through the
+code. None of this had been released.
+
+- **The space between lines of a PowerPoint slide was taken over in points**, and a box
+  counts it in tenths of its letters: lines stood several times too far apart, and the
+  letters were made small so that they fit.
+- **Pictures were deleted that something could still show.** Closing an opened file,
+  deleting a slide or closing the look editor went through the folder at once, and counted
+  only the slides of the library: not those of the other open files, not the slide that was
+  hidden, not a screen that shows a file by itself, not the editor's own steps back. Now
+  the folder is noted and gone through at the next start.
+- **What was chosen while a file was read was replaced** by its first slide.
+- **Replacing a presentation gave the ids of its slides by number.** With one slide put in
+  at the front, every item of a service had the picture of the slide beside its own.
+- **A deleted slide took the one behind it out of the running service.** Songs and readings
+  remembered what was shown last, slides did not.
+- **The file of a slide did not have its id**, so a slide in a service lost its look on
+  another Mac, and nothing said so.
+- **The look editor, opened and closed, gave a slide a fixed copy** of the app's look when
+  that has a background picture, and a step back there took away what had been typed on the
+  page of the slide.
+- **Numbers that are no sizes** in a `.tpslides` or `.tptheme` file ended the app when the
+  text was measured. They are limited where the file is read.
+- **"Into the collection" was ignored** for a song whose file names one.
+- **A new slide was left out by Next** while the presentation was on the screen: the wall
+  that keeps the order was gone before it knew of the slide.
+- **A correction of the slide on the screen was not offered** when something else had saved
+  it in the moment before.
+- **An opened PowerPoint file was read a second time on the main thread** for the picture of
+  what comes next.
+- Two PowerPoint files of one name in one import: the second was written over the first.
+  Pictures of a type the editor takes and the import did not know were left out silently.
+  Replace did nothing when only the name or the switch for the look was other.
+- "Add to…" named a later service than the next one with more than ten planned. A compared
+  translation stayed beside the text after it was deleted. The look window stayed open on a
+  deleted slide. "Export the slides…" could be pressed with nothing to export. A click on
+  the live verse of an opened Bible, or on a slide of a file that was closed, led nowhere or
+  to the wrong page. "Too long, drawn smaller" was never said of an opened Bible.
+
+#### What presentations that are no songs showed
+
+The reader had been written against 9 557 song files, which have hardly a table and few
+shapes. 13 presentations full of both were drawn beside what Quick Look makes of them.
+
+- **A text with an empty line was drawn twice**, the second time over the first: a line of
+  no characters set the whole rest of the text. Song slides with an empty line had it too.
+- **Rows of a table lay on top of each other**: the file gives them no height. Tables had
+  no fills, borders or letter colours of their style.
+- **Backgrounds that take the colour of the theme were white** or grey, with white letters
+  on them.
+- **227 "Windows drawings" are pasted screenshots**: one bitmap in an EMF. They are read.
+- **The colour a shape's style gives its letters** counted less than the usual one of the
+  file, so white words on a dark shape were black.
+- **Shapes that were not known were drawn as a box**: brackets, arcs, curved and bent
+  arrows, cut corners, flow charts, stars, clouds. 102 were added.
+- **Arrows and ticks of Wingdings came out as an empty box** (U+F0E0 and its like, which
+  belong to the font a run names beside its own). They are drawn with that font, and in
+  words that are sung or edited stands the closest sign of Unicode.
+- **A damaged `.pptx` could end the app.** Copies of real files were damaged on purpose:
+  97 of about 270 ended the reader at a number that no whole number holds. Every number
+  now passes `DeckNode.number`, which limits it; no `.ppt` did (about 330 were tried).
+- All pictures of a file were held in memory from the moment it was opened; they are read
+  when a slide with them is drawn.
 
 ### Removed in pass 8
 

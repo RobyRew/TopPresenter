@@ -26,7 +26,7 @@ enum SessionService {
     static let resolvers: [String: any SessionItemResolving] = {
         let all: [any SessionItemResolving] = [
             BibleItemResolver(), SongItemResolver(), MediaItemResolver(),
-            TextItemResolver(), BlankItemResolver(),
+            TextItemResolver(), SlidesItemResolver(), BlankItemResolver(),
         ]
         return Dictionary(uniqueKeysWithValues: all.map { ($0.itemType, $0) })
     }()
@@ -104,6 +104,15 @@ enum SessionService {
         return resolver.resolve(payload(for: item), item: item, context: context)
     }
 
+    /// What the slide a text was added from brings besides its words, while it is
+    /// in the library.
+    static func extras(of item: ScheduleItem, context: ModelContext) -> SlideExtras {
+        guard item.itemType == "text", item.payloadJSON.contains("slideID"), let id = UUID(uuidString: payload(for: item).slideID) else { return .init() }
+        var one = FetchDescriptor<PresentationSlide>(predicate: #Predicate { $0.id == id })
+        one.fetchLimit = 1
+        return (try? context.fetch(one))?.first?.extras ?? .init()
+    }
+
     /// „Sesiune – duminică, 6 iul."
     static func defaultName(for date: Date) -> String {
         String(localized: "Sesiune", comment: "Default session name prefix") + " – " + date.formatted(.dateTime.weekday(.wide).day().month(.abbreviated))
@@ -171,11 +180,19 @@ enum SessionService {
             payload.mediaID = media.id.uuidString
             payload.mediaName = media.name
             item = ScheduleItem(title: media.name, itemType: "media",
-                                content: "", subtitle: MediaKind.label(media.mediaType), order: nextOrder)
+                                content: "", subtitle: media.kindName, order: nextOrder)
 
-        case let .text(title, content, subtitle):
+        case let .text(title, content, subtitle, slide):
+            payload.slideID = slide?.uuidString ?? ""
             item = ScheduleItem(title: title, itemType: "text",
                                 content: content, subtitle: subtitle, order: nextOrder)
+
+        case let .slides(deck):
+            payload.deckID = deck.id.uuidString
+            payload.deckName = deck.name
+            // The words of its first slide, for a version that knows no
+            // presentations.
+            item = ScheduleItem(title: deck.name, itemType: "slides", content: deck.slides.first?.content ?? "", subtitle: "", order: nextOrder)
 
         case .blank:
             item = ScheduleItem(title: String(localized: "Ecran negru", comment: "Blank session item"),
@@ -345,6 +362,15 @@ private struct TextItemResolver: SessionItemResolving {
     let itemType = "text"
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
         .text(title: item.title, content: item.content)
+    }
+}
+
+private struct SlidesItemResolver: SessionItemResolving {
+    let itemType = "slides"
+    func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
+        let name = p.deckName.isEmpty ? item.title : p.deckName
+        let slides = SlideDecks.find(UUID(uuidString: p.deckID), named: name, in: context)
+        return slides.isEmpty ? .missing(String(localized: "“\(name)” is not in the library any more", comment: "Missing session item reason")) : .slides(slides)
     }
 }
 

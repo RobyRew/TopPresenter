@@ -21,12 +21,15 @@ struct TextInspectorTab: View {
 // MARK: - Background
 
 struct BackgroundInspectorTab: View {
+    /// It has only its own background.
+    var isOfOneSlide = false
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
         @Bindable var pm = pm
         let key = pm.activeProfileKey
         let common = PresentationManager.commonBackground, own = look(key)
+        if isOfOneSlide { Section { rows(key) } } else {
         Section(PresentationManager.contentKeyLabel(key)) {
             Toggle(String(localized: "Fundal personalizat", comment: "Setting label"), isOn: own.enabled)
                 .help(String(localized: "Înlocuiește fundalul comun doar pentru acest prezentator", comment: "Tooltip"))
@@ -42,6 +45,7 @@ struct BackgroundInspectorTab: View {
         Section {
             Toggle(String(localized: "Rămâne după golirea ecranului", comment: "Setting label — background"), isOn: $pm.backgroundStaysOnHide)
                 .help(String(localized: "Golirea ia de pe ecran conținutul, nu și fundalul.", comment: "Tooltip"))
+        }
         }
     }
 

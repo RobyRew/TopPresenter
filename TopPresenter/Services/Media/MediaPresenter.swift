@@ -13,7 +13,7 @@ import AVFoundation
 
 enum MediaPresenter {
     /// Present a media item on the live output (image/video) or play it (audio).
-    /// `page`: for a PDF, the zero-based page to show (a session steps them).
+    /// `page`: for a document, the zero-based page to show (a session steps them).
     /// Returns false when the file cannot be opened (moved, deleted, not
     /// playable). It used to return nothing, and a missing file did nothing
     /// at all: no message, and the old item stayed on the output.

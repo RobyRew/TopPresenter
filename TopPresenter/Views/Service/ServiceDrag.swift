@@ -40,7 +40,16 @@ struct DraggedContent: Codable, Transferable {
 
 extension View {
     /// Can be dragged onto a service, wherever one is listed.
-    func draggedOntoServices(_ drafts: @escaping () -> [SessionItemDraft]) -> some View { draggable(DraggedContent.holding(drafts())) }
+    func draggedOntoServices(_ drafts: @escaping () -> [SessionItemDraft]) -> some View { modifier(DraggedOntoServices(drafts: drafts)) }
+}
+
+private struct DraggedOntoServices: ViewModifier {
+    let drafts: () -> [SessionItemDraft]
+    @Environment(\.isOpenedFile) private var isOpenedFile
+
+    func body(content: Content) -> some View {
+        if isOpenedFile { content } else { content.draggable(DraggedContent.holding(drafts())) }
+    }
 }
 
 /// A row of a service takes what is let go over it.
@@ -75,25 +84,28 @@ struct AddToServiceButton: View {
     let what: String?
     /// Made when it is asked for; nil: there is nothing to add.
     let draft: () -> SessionItemDraft?
-    @Query private var services: [ServiceSchedule]
+    @Query private var next: [ServiceSchedule]
+    @Query private var last: [ServiceSchedule]
     @Environment(LibraryManager.self) private var library
     @Environment(\.modelContext) private var context
+    @Environment(\.isOpenedFile) private var isOpenedFile
     @State private var isAdded = false
 
     init(_ what: String? = nil, draft: @escaping () -> SessionItemDraft?) {
         self.what = what
         self.draft = draft
-        var newest = FetchDescriptor<ServiceSchedule>(sortBy: [SortDescriptor(\.date, order: .reverse)])
-        newest.fetchLimit = 10
-        _services = Query(newest)
+        _next = Query(.services(planned: true, most: 1))
+        _last = Query(.services(planned: false, most: 1))
     }
 
     /// The open one, else the next one, else the last one.
     private var service: ServiceSchedule? {
-        library.selectedSchedule ?? services.last { $0.date >= Calendar.current.startOfDay(for: .now) } ?? services.first
+        library.selectedSchedule ?? next.first ?? last.first
     }
 
-    var body: some View {
+    var body: some View { if !isOpenedFile { button } }
+
+    @ViewBuilder private var button: some View {
         let shape = RoundedRectangle(cornerRadius: Corner.control, style: .continuous)
         let place = service.map { String(localized: "Add to \($0.name)", comment: "Button — the name of a service") } ?? String(localized: "Add to a new service", comment: "Button")
         HStack(spacing: 0) {
@@ -135,11 +147,26 @@ struct AddToServiceButton: View {
 /// The same as a menu, on a row.
 struct AddToServiceMenu: View {
     let draft: () -> SessionItemDraft?
+    @Environment(\.isOpenedFile) private var isOpenedFile
 
     var body: some View {
-        Menu { ServiceMenuItems(draft: draft) } label: {
-            Label(String(localized: "Add to a service", comment: "Menu"), systemImage: "text.badge.plus")
+        if !isOpenedFile {
+            Menu { ServiceMenuItems(draft: draft) } label: {
+                Label(String(localized: "Add to a service", comment: "Menu"), systemImage: "text.badge.plus")
+            }
         }
+    }
+}
+
+private extension FetchDescriptor<ServiceSchedule> {
+    /// From today on, the nearest first; else those before, the last first. With
+    /// more than ten of them planned, this Sunday was not among the ten newest.
+    static func services(planned: Bool, most: Int) -> Self {
+        let today = Calendar.current.startOfDay(for: .now)
+        var some = planned ? Self(predicate: #Predicate { $0.date >= today }, sortBy: [SortDescriptor(\.date)])
+            : Self(predicate: #Predicate { $0.date < today }, sortBy: [SortDescriptor(\.date, order: .reverse)])
+        some.fetchLimit = most
+        return some
     }
 }
 
@@ -147,18 +174,19 @@ private struct ServiceMenuItems: View {
     let draft: () -> SessionItemDraft?
     /// Says so in its own way; without it a notice does.
     var added: ((ServiceSchedule) -> Void)?
-    @Query private var services: [ServiceSchedule]
+    @Query private var planned: [ServiceSchedule]
+    @Query private var past: [ServiceSchedule]
     @Environment(\.modelContext) private var context
 
     init(draft: @escaping () -> SessionItemDraft?, added: ((ServiceSchedule) -> Void)? = nil) {
         self.draft = draft
         self.added = added
-        var newest = FetchDescriptor<ServiceSchedule>(sortBy: [SortDescriptor(\.date, order: .reverse)])
-        newest.fetchLimit = 10
-        _services = Query(newest)
+        _planned = Query(.services(planned: true, most: 10))
+        _past = Query(.services(planned: false, most: 10))
     }
 
     var body: some View {
+        let services = planned + past.prefix(max(10 - planned.count, 3))
         ForEach(services) { service in
             Button { if let draft = draft() { append(draft, to: service) } } label: {
                 Text(verbatim: "\(service.name) – \(service.date.formatted(date: .abbreviated, time: .omitted))")

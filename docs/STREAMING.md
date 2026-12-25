@@ -30,6 +30,21 @@ Bitrates are for H.264 video unless noted. Wide = 16:9, tall = 9:16.
 - **B**: the user pastes the key; chat is only read, or absent.
 - **C**: not possible today.
 
+## What was built (2026-12-24)
+
+| | Picture | Viewers, title | Chat | Questions to the viewers | What the operator enters |
+|---|---|---|---|---|---|
+| **YouTube** | address and key | yes, also YouTube's opinion of the stream | read, write, delete, silence, shut out; with a key only read | its own polls | id and secret of an OAuth client, or an API key |
+| **Twitch** | address and key | yes | read, write, delete, silence, shut out | its own polls for affiliates and partners, otherwise counted in the chat | id of a public app |
+| **Kick** | address and key | yes | no: only sent to a server on the internet | no | id and secret of an app |
+| **Facebook, Instagram, TikTok, X, Telegram, own server** | address and key | no | no | no | nothing more |
+
+- Chat is asked with `liveChatMessages.list` and not with `streamList`: the open call costs the same each time, and how its answers are cut over HTTP is not described. Every 5 s, 10 s while quiet
+- Units of YouTube: reading the chat 5, viewers and state 1 each, writing or deleting 20, shutting out 200, of 10,000 a day for the operator's own project
+- While Google lists a project as "Testing", its sign-in ends after seven days
+- A question has up to 60 letters and two to four answers of 25: the smaller limits of both platforms. YouTube's poll has no end of its own, the app closes it. Twitch's lasts 15 s to 30 min
+- Accounts are the operator's own: the app brings no id, because this repository is public
+
 ## What this means for TopPresenter
 
 ### YouTube: level A for the wide picture, level B for an own tall picture

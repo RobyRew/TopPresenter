@@ -14,6 +14,7 @@ struct MainCommandHandlers: ViewModifier {
 
     @Environment(AppState.self) private var appState
     @Environment(PresentationManager.self) private var pm
+    @Environment(OpenedFiles.self) private var opened
     @Environment(\.openWindow) private var openWindow
 
     func body(content: Content) -> some View {
@@ -21,6 +22,9 @@ struct MainCommandHandlers: ViewModifier {
             .onKeyWindowNotification(.importFiles) { note in
                 sheet = .importing(urls: note.userInfo?["urls"] as? [URL] ?? [],
                                    kinds: Set((note.userInfo?["kinds"] as? [String] ?? []).compactMap(ImportKind.init)))
+            }
+            .onKeyWindowNotification(.openFiles) { note in
+                if let files = note.userInfo?["urls"] as? [URL] { open(files) } else if let files = OpenPanel.files() { open(files) }
             }
             .onKeyWindowNotification(.exportBible) { _ in sheet = .exportBible }
             .onKeyWindowNotification(.showKeyboardShortcuts) { _ in sheet = .shortcuts }
@@ -30,6 +34,18 @@ struct MainCommandHandlers: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .startPresentation)) { _ in
                 if !pm.window.exists { openWindow(id: WindowIdentifiers.presentation, value: "main") }
             }
+    }
+
+    /// What cannot be shown from its file is offered for import.
+    private func open(_ files: [URL]) {
+        Task {
+            let (open, rest) = await OpenedFiles.sort(files)
+            if !open.isEmpty {
+                appState.selectedSidebarItem = .opened
+                Task { await opened.open(open) }
+            }
+            if !rest.isEmpty { sheet = .importing(urls: rest, kinds: []) }
+        }
     }
 
     private struct Navigation: ViewModifier {

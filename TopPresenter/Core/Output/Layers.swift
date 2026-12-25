@@ -17,6 +17,23 @@ struct Layer: Identifiable, Codable, Equatable {
         case camera(CameraBox)
         /// Out of the chat. Never kept: it goes when it is taken away.
         case message(ChatCard)
+        /// How the viewers have answered. Not kept either.
+        case poll(PollCard)
+    }
+
+    struct PollCard: Codable, Equatable {
+        struct Option: Codable, Equatable {
+            var text: String
+            var votes: Int
+        }
+        var question: String
+        var options: [Option]
+        /// It can still be answered, and how: by number, in the chat.
+        var isOpen: Bool
+        var isByNumber: Bool
+
+        var total: Int { options.reduce(0) { $0 + $1.votes } }
+        func share(_ option: Option) -> Double { total > 0 ? Double(option.votes) / Double(total) : 0 }
     }
 
     struct ChatCard: Codable, Equatable {
@@ -51,7 +68,7 @@ struct Layer: Identifiable, Codable, Equatable {
             case .text(let box): box.frame
             case .media(let box): box.frame
             case .camera(let box): box.frame
-            case .message: .init(x: 0, y: 0, width: 1, height: 1)
+            case .message, .poll: .init(x: 0, y: 0, width: 1, height: 1)
             }
         }
         set {
@@ -59,7 +76,7 @@ struct Layer: Identifiable, Codable, Equatable {
             case .text(var box): box.frame = newValue.clamped(); content = .text(box)
             case .media(var box): box.frame = newValue.clamped(); content = .media(box)
             case .camera(var box): box.frame = newValue.clamped(); content = .camera(box)
-            case .message: break
+            case .message, .poll: break
             }
         }
     }
@@ -68,7 +85,7 @@ struct Layer: Identifiable, Codable, Equatable {
         switch content {
         case .text(let box): PresentationManager.customToken(box.id)
         case .media(let box): PresentationManager.mediaToken(box.id)
-        case .camera, .message: ""
+        case .camera, .message, .poll: ""
         }
     }
 
@@ -85,7 +102,7 @@ struct Layer: Identifiable, Codable, Equatable {
         case .media(var box):
             (box.isVisible, box.displayOnRaw, box.showOnRaw) = (true, "all", "always")
             layout.mediaBoxes = [box]
-        case .camera, .message: break
+        case .camera, .message, .poll: break
         }
         var payload = PresentationManager.ThemePayload()
         payload.text = letters
@@ -150,7 +167,7 @@ final class Layers {
         return message.map { $0.screens.contains(screen) ? own + [$0.layer] : own } ?? own
     }
 
-    /// A message out of the chat, on these screens.
+    /// A message out of the chat, or how a question stands, on these screens.
     struct Message: Equatable {
         let id: String
         var layer: Layer

@@ -76,6 +76,8 @@ nonisolated struct MediaIndexEntry: Sendable, Identifiable {
     let id: UUID
     let name: String
     let mediaType: String
+    /// "PDF", "PowerPoint", "Video": what it is called in a list.
+    var kindName = ""
     let folded: String
 }
 

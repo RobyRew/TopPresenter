@@ -361,10 +361,25 @@ final class ImportCoordinator {
                     defer { progress?.finishItem() }
                     onUpdate(file.id, .importing)
                     do {
-                        let data = try Data(contentsOf: file.url)
-                        let result = try SlideDeckArchiveService.importDeck(
-                            data, context: modelContext, run: run,
-                            keepDuplicates: policies[.slides] == .keepBoth)
+                        let policy = policies[.slides] ?? DuplicatePolicy.batchDefault(for: .slides)
+                        let isPowerPoint = DocumentPages.isPresentation(file.url)
+                        let result: SlideDeckArchiveService.ImportResult
+                        if isPowerPoint {
+                            let made = try await SlideDecks.importPowerPoint(file.url, context: modelContext, run: run, policy: policy)
+                            result = .init(imported: made.outcome == .skipped ? [] : made.slides, deck: made)
+                        } else {
+                            result = try SlideDeckArchiveService.importDeck(try Data(contentsOf: file.url), context: modelContext, run: run, policy: policy)
+                        }
+                        if let deck = result.deck {
+                            let told: Result = switch deck.outcome {
+                            case .imported: .imported(deck.name)
+                            case .replaced: .replaced(deck.name)
+                            case .skipped: .skippedDuplicate(name: deck.name, matchedOn: String(localized: "the same presentation", comment: "Duplicate match reason"))
+                            }
+                            summary.results.append(told)
+                            onUpdate(file.id, .success(String(localized: "\(result.imported.count) slides", comment: "Slide import status")))
+                            continue
+                        }
                         summary.results += result.imported.map { .imported($0.title) }
                         // A deck is a loose collection someone adds to over
                         // months, so identity is per SLIDE: re-importing a deck

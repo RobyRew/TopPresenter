@@ -147,6 +147,24 @@ its source. This is where each group of them is found. What was given up is at t
 | Quick Search: find, recents, open, show, add to a service, pin, search log | ⌘K or the search capsule: Return makes it next, ⌘⏎ shows, ⌥⏎ adds, ⌘O opens; right-click for pin and a chosen service; searches are in History |
 | Opening files from Finder, dropping files, import formats, macOS Spotlight | Double-click in Finder, drop on the window or ⌘I lead to one import sheet with all released Bible and song importers; Spotlight results open the song or the service |
 
+## New since then
+
+| What | Where |
+|---|---|
+| Several screens, linked to the service or with content of their own, each with its own look | Sidebar ▸ Screens; strip in the output column from the second screen on |
+| Layers that lie over every slide: logo, text, clock, countdown, picture, camera | Sidebar ▸ Screens ▸ a screen; "Layers" in the dock |
+| Stream to several platforms at once, wide and upright, and a recording of it | Sidebar ▸ Live: Go live, Record, a card for each platform with its connection, speed, viewers and title |
+| Scenes: layers, looks, words and places of cameras with one click | Sidebar ▸ Live, cards under the picture |
+| Chat of YouTube and Twitch in one list, answers, deleting, silencing, a message on the picture | Sidebar ▸ Live, at the right; one choice for all platforms or one of them |
+| Questions to the viewers, asked on several platforms and counted together, results on the picture | Sidebar ▸ Live ▸ Ask the viewers |
+| The control room in a window of its own | Button at the top of Live |
+| Cameras on USB, on a capture card or in the network: turning, zoom, focus, light, colours, places with a picture | Sidebar ▸ Cameras; also with a game controller |
+| Sound of the stream: a strip for each input with equalizer, compressor, gate and ready-made settings, lowering while somebody speaks, loudness, limiter, headphones | Sidebar ▸ Sound |
+| PowerPoint files (.pptx, .ppt) shown as they were made: letters, pictures, colours, places, clicks, notes. Without PowerPoint on the Mac. Not shown: movement, films, sounds, charts, drawings of Windows (EMF, WMF) made of lines; a letter that is not on this Mac is replaced by a similar one, and the page says so | Presentations ▸ the file |
+| PowerPoint files made into slides of the app, whose texts, pictures, places and backgrounds can be changed; a box has one style, and all clicks are shown at once | Import sheet ▸ PowerPoint files ▸ slides; Presentations ▸ the presentation; "Edit look…" of a slide |
+| PowerPoint files read as songs: verses, chorus, order, repeats | Import sheet ▸ PowerPoint files ▸ songs |
+| Files opened without importing them: a song, a Bible, slides, a PDF, a PowerPoint file. The first slide comes next, the page says what the library has of it, and Import, Replace, another arrangement or Keep mine is one click | Finder; File ▸ Open a file… ⇧⌘O; Sidebar ▸ Opened files |
+
 ## Given up
 
 | | Why |

@@ -30,6 +30,7 @@ TopPresenter/
 │   ├── PresentationManager  @Observable — the look, what is live, black/freeze/clear; its parts are
 │   │                        in Layout/, Themes/ and Output/
 │   ├── LibraryManager       @Observable, one per window — what is selected in each module
+│   ├── OpenedFiles          @Observable, one — files that are shown without being in the library
 │   ├── HistoryStore         what was shown, in a store of its own; HistoryExportService
 │   ├── Song*                SongFacts, SongVersionEditing, SongEditSession (the editor's logic),
 │   │                        SongSections (kinds + labels), SongSlides (a song cut into slides),
@@ -39,9 +40,15 @@ TopPresenter/
 │   │                        PresentationManager+Layout (changing it, undo), LayoutObservation
 │   ├── Themes/              Theme + ThemePayload, wearing and combining, ThemePackage (.tptheme)
 │   ├── Stream/              StreamStudio (joins the rest), StreamEngine, StreamPainter, PictureComposer, PictureEncoder,
-│   │                        RTMPSender, Broadcast, StreamDestination, StreamRecorder, SoundMixer, SoundDesk, SoundTap,
-│   │                        Cameras, Scenes, MovingPictures
-│   ├── Chat/                ChatMessage, YouTubeChat, TwitchChat (reading), ChatDesk (one list of all)
+│   │                        RTMPSender, Broadcast, StreamDestination, StreamRecorder, Cameras, Scenes, MovingPictures;
+│   │                        sound: SoundDesk (what the operator sets), SoundMixer, ChannelStrip, MasterChain,
+│   │                        Spectrum, SoundMonitor (headphones), SoundTap (the app's own players)
+│   ├── Live/                accounts and what they tell: LiveAccounts, LivePass (sign-in, renewal), YouTubeLive,
+│   │                        TwitchLive, KickLive, Audience (viewers), Polls, LineStatistics (how good a line is)
+│   ├── Chat/                ChatMessage, YouTubeChat, TwitchChat (reading), ChatDesk (one list, answers)
+│   ├── Cameras/             CameraDesk (which there are, places, connection), CameraControl (what every camera
+│   │                        can be asked), ViscaCamera, OnvifCamera, UsbCamera, RtspCamera (picture over the
+│   │                        network), CameraLook (framing and colours made here), CameraSearch, CameraPad
 │   ├── Output/              Cue + Cues (what is next, and the buttons that show it), LiveContent, LiveBible,
 │   │                        VerseSlides (a chapter cut into slides), OutputDisplays, OutputWindow,
 │   │                        SlideTransitions, VerseFitter, BackgroundMedia, MediaBookmark,
@@ -62,7 +69,10 @@ TopPresenter/
 │   ├── Library/             LibraryTaskRunner (one long job at a time), LibraryMaintenanceActor, SongFactory
 │   ├── Media/ Audio/ Video/ MediaPresenter is THE one way a MediaItem goes live
 │   ├── Sessions/            SessionService (resolver registry), SessionRunner, SessionArchive
-│   └── Slides/              SlideDeckArchive
+│   ├── Presentations/       PowerPoint and PDF files as they were made: OpenXMLDeck, BinaryDeck (reading),
+│   │                        Deck (what was read), DeckOutlines, DeckLettering, DeckPainter (drawing),
+│   │                        DocumentPages (one door for both), DeckSlides (into slides of the app)
+│   └── Slides/              SlideDecks (presentations made of slides), SlideDeckArchive (.tpslides)
 └── Views/
     ├── Design/              Palette (colours), Buttons (.tile .primary .show .quiet .iconTile …), ListParts
     │                        (ListAndStage, ListColumn, ListRow, GridTile, FilterField, PaneDivider, EmptyStage),
@@ -73,7 +83,9 @@ TopPresenter/
     ├── Output/              OutputColumn (on the screen, next, Back/Show, Black/Hide text/Freeze), OutputDock
     │                        (look, lines, players), OutputKeys (the keys), ScreenSetup (the menu "Room"),
     │                        ScreenView, ScreenTiles (the other screens, small), LayerStack
-    ├── Studio/              ScreensPage, LayerControls, StreamPage, DestinationEditor, SoundPage
+    ├── Studio/              ScreensPage, LayerControls; LivePage (the control room) with SceneCards, StreamCards,
+    │                        LiveGraph, LiveChat, PollViews, LiveSettings, DestinationEditor; CamerasPage,
+    │                        CameraSettings; SoundPage (strips), SoundDetail (one input), SoundParts
     ├── Service/ Songs/ Songs/Editor/ Bible/ Media/ CustomSlides/ History/ Import/ Settings/ Updates/
     └── Presentation/        PresentationOutputView (the projector), SlideBoxes, MediaBoxViews, ThemeActions,
         │                    BoxActionsMenu, TextBoxEditOverlay
@@ -135,6 +147,15 @@ TopPresenter/
 - `cues.exchange(_:)` is `choose` for the same place in another translation: what was only offered stays that
 - What it reads from the store is kept (`rows`) and let go of on `.libraryDidChange`: the next slide is asked for many times while a window is drawn
 
+### Files that are only open (`Core/OpenedFiles.swift`, `Views/Main/OpenedPage.swift`)
+- A song, a Bible, slides, a PDF or a PowerPoint file from Finder or "Open a file…" (`.openFiles`) is read into **a store of its own** (`OpenedFile.container`, a folder in the temporary directory) with the same importers. The library is not written to until the operator presses a button of the page; then the file goes through `LibraryTaskRunner.startImport` like any other
+- Its first slide is `choose`n, never shown. Closing takes it away from "next"; one that is on the screen stays, and its store lives on in `leaving` until its last slide is gone
+- `Cues` finds rows in the library first and then in `guests()`. Whatever reads a store for a cue has to take the row's own context (`home(of:)` for verses) and not the one of the library
+- The pages of the library are used for them, with `library` and `modelContext` of the file in the environment and `\.isOpenedFile`: what edits, deletes, adds to a service or lists other rows of the library is left out there. A new button of that kind has to ask for it too
+- `standing` says what the library has of the file, by the same comparison an import makes (`SongMatch`, `BibleContentDigest`, `contentDigest` of slides). It is asked again on `.libraryDidChange`; reading an opened file must not post that notification
+- The pictures of slides lie in `SlideMedia`, for opened files too, under an id that is not the one in the file (`isNew`). `isNew` gives the slides ids of their own too
+- Looks, services, pictures, folders and more than `OpenedFiles.most` files go to the import sheet
+
 ### The output's window and its display
 - `OutputWindow` has the window (`WindowIdentifiers.presentation`): level, frame, showing with `orderFront`, hiding with `orderOut`, never `dismissWindow`, never opaque. macOS may open that of the last time again beside the one opened at launch: `closeDuplicates()`
 - The window stays transparent (alpha 0) until `outputWindowOpened(_:)` has placed it on its display, so that it is not seen anywhere else first
@@ -167,11 +188,35 @@ TopPresenter/
 - **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain
 - `StreamStudio` joins them: it starts drawing when something is sent or recorded and ends it afterwards, keeps the Mac awake, says when nothing was heard for 20 s, and is asked before the app
   quits. The size of a shape that is on the air does not change: platforms end a stream when it does
-- `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones, each with gain, mute and delay. **Microphones go only into the stream**, never to the loudspeakers:
-  in the hall they whistle. `AudioPlayerManager` plays with `AVPlayer`, because `AVAudioPlayer` cannot be tapped
+- `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones. **Microphones go only into the stream**, never to the loudspeakers: in the hall they whistle.
+  They are heard on this Mac only while "Listen" is on (`SoundMonitor`, meant for headphones). `AudioPlayerManager` plays with `AVPlayer`, because `AVAudioPlayer` cannot be tapped
+- The way of a sound: channels and trim → low cut → gate → equalizer → softener → compressor (`ChannelStrip`, one for each input) → pan, fader, lowering while somebody speaks (`SoundMixer`)
+  → loudness (LUFS, up to 12 dB slowly), limiter (`MasterChain`). The limiter looks ahead: what comes out is `mixer.delay` older than what went in, and the engine writes that time on it
+- The curve on the page of an input is calculated from the same `Biquad.Shape` that filters the sound. `SoundTests` compare both, and the loudness with the tone of EBU Tech 3341
+- Two parts of ONE stored tuple cannot be handed to nested `withUnsafeMutableBufferPointer`: it compiles and ends the program (exclusive access). Left and right are properties of their own
 - Cameras are `Layer`s (`.camera`), behind the words or over them. `CaptureDevices` reads the list only in `watch()`, and macOS is asked for access only when the operator chooses "Allow cameras…"
-- An `OutputScene` is a set of layers, looks and "without words", put on wide and upright with one click. It belongs to no screen
+- An `OutputScene` is a set of layers, looks, "without words" and places of cameras, put on wide and upright with one click. It belongs to no screen
+- **The page "Live" (`LivePage`) is the only place for the state of a stream.** One choice, all platforms or one of them, goes through cards, chat and questions. The output column shows only
+  `LiveStrip`: a line with state, viewers and level that opens the page. No second chat or mixer belongs there
 - `StreamTests` record a film with the engine. Sending is tried with `scripts/stream/server.py`, a small RTMP server that writes what it is sent into a file
+
+### Platforms: viewers, chat, questions (`Core/Live/`, `Core/Chat/`)
+- `LiveAccounts.rights(_:)` says what a platform allows with what it was given (a key of YouTube only reads). A button for something it does not allow is not drawn; the reason stands there in words.
+  Kick gives viewers and title to a program on a Mac, but no chat; Facebook, Instagram, TikTok and Telegram give nothing without an approval of the app
+- The operator registers the app at Google, Twitch and Kick and enters its id: this repository is public, and a secret in it would be everybody's. Passes and secrets are only in the keychain
+- Sign-in is the device flow: a code, typed on the platform's own page. `PassKeeper` renews a pass once for all that wait: Twitch's renewal can be used a single time
+- YouTube has 10,000 units a day. Chat is asked every 5 s, 10 s while it is quiet, viewers every 30 s, and only while the stream runs or somebody looks (`Audience.watch`)
+- **No message or question of another platform on a picture that goes to Twitch or TikTok** (`StreamStudio.refusals`): their terms do not allow a joined chat in the picture
+- A `Poll` is asked where a platform has polls (`.own`); elsewhere votes are numbers in the chat (`.counted`), one for each author, the last one counts. YouTube's has no end: the app closes it
+
+### Cameras that are moved (`Core/Cameras/`)
+- `CameraControl` is what every camera can be asked; `CameraPowers` says what this one can do, and the page draws nothing else. VISCA over UDP, TCP or with Sony's header, ONVIF, and UVC over USB
+- A camera without a motor is moved in its picture (`Framing`, `Grade`): the same stick, the same places
+- `CameraDesk.pull(_:)` takes what the stick wants at the moment. Commands are sent one after the other, newest first, and letting go is always sent: a lost stop is a camera that keeps turning
+- A place (`CameraPreset`) is kept in the app, with a picture, a name and, if wanted, light and colours. It holds a position where the camera tells one, otherwise a number
+  in its memory: the lowest one no other place uses, whatever the order of the cards is
+- The arrow keys belong to Show and Back everywhere, also on this page
+- No camera was attached to the Mac this was written on. `CameraTests` answer as the papers of VISCA, ONVIF and UVC say; a real camera may differ
 
 ### Auto-fit font cache: keyed, QUANTISED, and evicted oldest-first
 - `VerseFitter.size(…)` binary-searches text layout, so a miss costs a fistful of `boundingRect` calls (each also building an `NSFont` and a paragraph style). It is keyed per request, not a single slot — as one slot, two auto-fit boxes on screen made every call miss and overwrite the other's entry
@@ -298,7 +343,7 @@ TopPresenter/
 - **Background stays on Hide (v10.5)**: `pm.backgroundStaysOnHide` (theme-persisted, default ON, toggle in Fundal) keeps the theme background rendered when `liveContent.isLive == false`
 - **Personalizează OFF = full reset**: the customize toggle writes a fresh `BoxTextStyle()` (sentinels), never just the flag — stale per-box values must not survive
 - **Song versions (v10.5)**: `Song.originalVersionID` picks the ORIGINAL (default) version; `activeVersion` resolves it (else first by order); import auto-sets `overridesMetadata` on versions whose metadata differs from the first and defaults the original to the first WITH a songbook; GOAT round-trips `"original": true`; star button in the detail panel's version picker calls `ImportService.applyOriginalVersionChange` (re-flattens SongVerse cache + re-links songbook)
-- **IMPORT IS ONE PATH (v1)**. Every entry point — the menu items, each library's Import button, a window drop, a Finder double-click — posts `.importFiles` and lands in `UniversalImportSheet`, hosted ONCE in MainControlView. There were five interfaces with different capabilities; do not add a sixth. The pieces, in order:
+- **IMPORT IS ONE PATH (v1)**. Every entry point — the menu items, each library's Import button, a window drop — posts `.importFiles` and lands in `UniversalImportSheet`, hosted ONCE in MainControlView. There were five interfaces with different capabilities; do not add a sixth. The pieces, in order:
   - `ImportCatalog` — the ONE answer to "what can we import?", DERIVED from `SupportedBibleFormat`/`SupportedSongFormat`/`MediaKind`. Adding a format here reaches the open panel, the folder walk, the classifier and the in-app format list at once. Never hand-roll an extension list again (there were four, and they disagreed: `.flv` was a video to one and an image to another)
   - `ImportScanner` — expands a selection. Budget, NOT a depth cap: `maxDepth 8`, `maxCandidates 5000`, `maxVisitedEntries 200k`, and every truncation is REPORTED (`Result.truncations`). The old depth-3 cap silently returned half a folder. The beach-ball protection is the extension filter — it never opens a file it cannot use — not refusing to look deep. Extensionless files are probed (OpenSong) via mapped prefix reads. Top-level entries that yielded nothing come back in `Result.rejected`; files found by walking INTO a folder do not (listing a Documents tree one file at a time is noise)
   - `DuplicateResolver` — a pure function over value types, matching by INDEX not `PersistentIdentifier`, so the batch and interactive paths cannot drift apart. Identity ladder per kind (first hit wins, each with a confidence), then a content comparison to grade it. Identical content is ALWAYS skipped, whatever the policy: re-dropping a file you already have is not a conflict. `matchedOn` and `differences` are written for the dialog — an operator can only choose well if they can see what was compared
@@ -415,7 +460,7 @@ TopPresenter/
 - Media files: `MediaItem.bookmarkData` / `resolvedURL`
 
 ### Import Pipeline Rules
-- **NEVER spawn child processes (ditto, unzip, …) to read user-selected files** — children of a sandboxed app do NOT inherit the user's file-access grant, so extraction fails. PPTX is read in-process via `ZipArchiveReader` (Services/Import) — central directory + stored/deflate entries through the Compression framework (`COMPRESSION_ZLIB` == raw DEFLATE)
+- **NEVER spawn child processes (ditto, unzip, …) to read user-selected files** — children of a sandboxed app do NOT inherit the user's file-access grant, so extraction fails. PowerPoint files are read in-process, `.pptx` via `ZipArchiveReader` (Services/Import) — central directory + stored/deflate entries through the Compression framework (`COMPRESSION_ZLIB` == raw DEFLATE)
 - Import file pickers (Bible + Songs) are intentionally UNRESTRICTED (no allowedContentTypes) — the selected format decides parsing; restricting types made .pptx unselectable. Keep them unrestricted
 
 ### Bible format = the GOAT superset (schemaVersion 1.0.0)
@@ -549,6 +594,7 @@ signatures (e.g. a dev-team app with ad-hoc Sparkle, or vice versa) crash at lau
 | `⌘+` `⌘-` `⌘0` | Larger or smaller slides on the page; the letters of the chapter in the Bible |
 | `⌥⌘+` `⌥⌘-` `⌥⌘0` | Larger or smaller letters on the output |
 | `⌘N` `⌘T` | New service, new tab |
+| `⇧⌘O` | Open a file without importing it |
 | `⌘I` `⇧⌘I` / `⌘E` `⇧⌘E` | Import a Bible, songs / export Bibles, all songs |
 | `⇧⌘K` | The list of all of these |
 
@@ -731,9 +777,57 @@ has the same rules, and a few more for what only pages hold (ṭ and ṣ, words 
 - **A bridged verse ("3-5") is one row with `verseEnd`** in `_extensions`; read it
   through `VerseSpan`, and passages through `BiblePassage`.
 - **PowerPoint**: `.ppt` is read by `CompoundFile` + `BinaryPowerPoint` and `.pptx` by
-  the zip reader; `SlideDeckSong` turns the slides of either into a song. Its rules
-  are at the top of the file, with what they were written against.
+  the zip reader, both into a `Deck` (`BinaryDeck`, `OpenXMLDeck`): places, letters,
+  colours, pictures, notes and clicks. There is ONE reader for each format, and three
+  uses of what it reads: `DeckPainter` draws it, `DeckSlides` makes slides of the app
+  of it, `SlideDeckSong` a song. Its rules are at the top of the file, with what they
+  were written against. `DeckSlides` takes no text that lies behind an opaque shape:
+  many decks have the old title of their template there.
 - **`.json` is not a TopPresenter format**: the extensions are `.tpsong` and `.tpbible`.
+
+### PowerPoint files (2026-12)
+
+- **As it was made** (`DeckPainter`): Core Graphics and Core Text, nothing of another
+  program. Not drawn, and said on the page: charts, films, sounds, drawings of Windows
+  (EMF, WMF) made of lines, movement between slides. A slide's clicks are `DeckBuild`s,
+  one step each. PowerPoint's own shapes are in `DeckOutlines` and `DeckShapes`.
+- **An `.emf` or `.wmf` that holds nothing but one bitmap** is a screenshot somebody
+  pasted: `MetafilePicture` takes the bitmap out. As soon as another record draws, it
+  gives nil, and the page says that a drawing is missing.
+- **Pictures stay in the file until they are drawn** (`DeckBytes`), and what the file does
+  to their colours (`DeckPicture.Change`: grey, two colours of the theme, one colour
+  transparent, lighter) is done then. Theme backgrounds are often a grey picture that gets
+  its colour this way.
+- **Tables** take fills, borders and letters from `ppt/tableStyles.xml`, the more special
+  region over the more general one. A row may say it has no height: it is as high as its
+  text.
+- **What a file leaves out has the default of the FORMAT.** In `.ppt` the defaults in the
+  document's drawing group are for NEW shapes; a shape without a fill is white, without
+  a line black and 0.75 pt. A colour with 0x10 in its last byte is made from another
+  colour of the same shape.
+- **WordArt stretches the ink of its letters to the box**, not their line height.
+- **Lines that fitted in PowerPoint may be up to 1.024 of the box here** (`slack`):
+  letters are measured a little differently, and one word on a line of its own changes
+  a whole slide.
+- **Signs of Wingdings, Webdings and Symbol** keep their font (`DeckSigns`): a run is cut
+  where one stands. `DeckRun.text` is for drawing, `DeckRun.words` for everything that is
+  read, searched, sung or edited.
+- **Never ask Core Text for a line of no characters**: `CTTypesetterCreateLine` with a
+  length of 0 sets ALL the rest of the text. An empty line is an empty `CTLine`.
+- **As slides of the app** (`DeckSlides`, `SlideDecks`): one row of `PresentationSlide`
+  for each, with `deckID`, `deckName` and `deckSource` (the digest of the file). Its look
+  is `designData`, a `LayoutProfile` that goes over the one of the presenter while
+  `wearsDesign` is on. A box has one style; what needs more (turned letters, WordArt,
+  drawings) is painted into the background, and all clicks are shown at once.
+- **Pictures of slides** are files in `SlideMedia`, a folder for each presentation, named
+  after what is in them. Only plain names are read from a file, never a path. Nothing
+  deletes them while the app runs: a slide may still be on a screen, hidden, in the steps
+  back of the look editor or open from a file. Whatever takes a picture off a slide calls
+  `SlideMedia.lookLater(at:)`, and `SlideDecks.removeUnusedMedia` goes through those
+  folders at the next start.
+- **A new version of a presentation** keeps the ids of the slides that are in both
+  (`SlideDecks.kept`): by id, by title and words, by title, and only then by number.
+  Services and the screen name a slide by its id, and a `.tpslides` file carries it.
 
 ### Scrapers (`scrapers/`)
 
@@ -1031,7 +1125,7 @@ Rules that came out of the second audit; each one replaced a way the projector s
 - **`MediaPresenter.present` returns whether it presented.** A file that cannot be opened (moved, deleted, bookmark gone) returns false and the caller calls `MediaPresenter.reportUnavailable`. `MediaItemResolver` resolves a media row whose file cannot be opened to `.missing`, so a session shows it as missing before the service, not at the click.
 - **Task progress is weighted**: `LibraryTaskProgress.startItem(_:weight:)` — a group of N files is one item of weight N, and starting an item closes the open one. Pass the group's file count; an unweighted group made the bar jump.
 - **Media thumbnails are built off the main thread** by `MediaThumbnailFactory` (ImageIO downsample to 640 px, JPEG or PNG) through the item's bookmark, with one save after all land. Never decode a full image on main to make a thumbnail.
-- **`PDFPageRenderer` keeps the live document open** between page turns (one cached `PDFDocument` behind a lock) instead of reopening the file per page.
+- **`DocumentPages` keeps the live document open** between page turns instead of reopening the file per page, for PDFs and for PowerPoint files.
 - **Chord rows are laid out by `ChordChartText.placedChords`**: a chord sits at its syllable or just after the previous chord, whichever is further right. `fitScale` measures the same placement.
 
 ### What the pre-release review changed (2026-12-05, pass 5)
@@ -1050,13 +1144,13 @@ A review of everything changed since `v1.0.1-beta.1` found that passes 2 to 4 ha
 - **Media rows are never remembered as missing** (`SessionService.isMissing`): the answer depends on a file, which no library change announces.
 - **`pushSpotlight` cancels the push in flight only when it replaces both domains.** A partial push queues behind a full one.
 - **`SongPriorityRules.ranksLike`** decides whether the rank table is rebuilt; a band's name is not part of it. Popularity counts are re-read on every index apply.
-- **`OpenFileRouter` posts `.importFiles` only when a main window is key with no sheet over it**; otherwise the files wait for the next `didBecomeKey`.
+- **`OpenFileRouter` posts `.openFiles` only when a main window is key with no sheet over it**; otherwise the files wait for the next `didBecomeKey`.
 - **⌘L has one target per module**: `LibrarySearchField(answersFocusCommand:)` (false for the Schedule composer), nothing while ⌘K is open (`\.isQuickSearchOpen`), and in Bible it opens ⌘K.
 - **A setting that starts being read needs its old stored values dealt with.** `confirmBeforeDelete` was written and ignored through 1.0.1-beta.1; `DeleteConfirmationSetting.dropValuesFromBuildsThatIgnoredIt` removes those values once so an update does not silently turn delete confirmations off.
 - **A `String(localized:)` key is one line with single spaces.** A multi-line literal keeps the indentation of its joined lines in the key, which then matches no catalog entry (the store-recovery alerts showed raw Romanian in every language).
 - **The Keyboard Shortcuts sheet uses the menu item's own key** for every row that is also a menu item.
 - **`UpdateController.install(versionString:channel:)`** allows the item's own channel for that one check and treats the running build's own item as an update (reinstall). Sparkle's installer refuses a LOWER build number after downloading it, so `VersionsView` opens the release page for older versions. Not tried against the live feed.
-- **`PDFPageRenderer`** holds its lock through drawing, keeps two documents (live and preview) keyed by path and modification date, and renders thumbnails on a document of their own.
+- **`DocumentPages`** keeps documents by path and modification date, and draws thumbnails on a document of their own.
 - **`PresentationManager.holdScope(of:)`** opens a bookmark's security scope once per file.
 
 ### Lists, pickers and anything sized by the library (2026-12-05, pass 6)

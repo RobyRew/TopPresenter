@@ -54,6 +54,7 @@ extension Layer {
         switch content {
         case .camera: "video"
         case .message: "text.bubble"
+        case .poll: "chart.bar"
         case .text(let box):
             switch box.sourceRaw {
             case "time", "date": "clock"

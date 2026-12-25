@@ -180,7 +180,9 @@ extension PresentationManager {
         var media: [String: BackgroundMedia] = [:]
         for slot in [Self.commonBackground] + Self.profileKeys {
             let config = slot == Self.commonBackground ? look.background : (look.profiles[slot]?.background ?? BackgroundConfig())
-            media[slot] = backgroundMedia.values.first { $0.bookmark == config.imageBookmark } ?? BackgroundMedia.open(config)?.media
+            // Of the slide before, too: slides of a presentation share theirs,
+            // and read anew it faded into itself.
+            media[slot] = (Array(backgroundMedia.values) + Array(shownLook?.media.values ?? [:].values)).first { $0.bookmark == config.imageBookmark } ?? BackgroundMedia.open(config)?.media
         }
         return HeldLook(payload: look, media: media, chords: chordSettings, showsInterlinear: showsInterlinear)
     }

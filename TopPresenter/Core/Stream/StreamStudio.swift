@@ -18,7 +18,16 @@ final class StreamStudio {
 
     let broadcast: Broadcast
     let sound: SoundDesk
+    let accounts: LiveAccounts
     let chat: ChatDesk
+    let audience: Audience
+    let polls: PollDesk
+    let cameras: CameraDesk
+    let pad: CameraPad
+    /// The camera that is chosen on its page: sticks and keys move it.
+    var chosenCamera: UUID?
+    /// Titles that are being written, and not sent yet.
+    var titles: [StreamPlatform: String] = [:]
     @ObservationIgnored private let pm: PresentationManager
     @ObservationIgnored private let video: VideoPlayerService
     @ObservationIgnored private let audio: AudioPlayerManager
@@ -38,18 +47,44 @@ final class StreamStudio {
     /// Since when nothing is heard while the stream runs.
     private(set) var silentSince: Date?
     @ObservationIgnored private var listening: Task<Void, Never>?
+    @ObservationIgnored private var late: [Int] = []
+    private(set) var lateLately = 0
 
-    init(pm: PresentationManager, video: VideoPlayerService, audio: AudioPlayerManager, defaults: UserDefaults = .standard, keys: StreamKeys = .keychain) {
+    init(pm: PresentationManager, video: VideoPlayerService, audio: AudioPlayerManager, defaults: UserDefaults = .standard, keys: StreamKeys = .keychain, load: @escaping LiveLoad = LiveNet.load,
+         folder: URL = .applicationSupportDirectory.appending(path: "CameraPlaces", directoryHint: .isDirectory)) {
         (self.pm, self.video, self.audio, self.defaults) = (pm, video, audio, defaults)
         broadcast = Broadcast(defaults: defaults, keys: keys)
         sound = SoundDesk(defaults: defaults)
-        chat = ChatDesk(defaults: defaults, keys: keys)
+        accounts = LiveAccounts(defaults: defaults, keys: keys, load: load)
+        chat = ChatDesk(accounts)
+        audience = Audience(accounts)
+        polls = PollDesk(accounts, chat, defaults: defaults)
+        cameras = CameraDesk(pm.devices, defaults: defaults, keys: keys, folder: folder)
+        pad = CameraPad(cameras)
         messageScreens = (defaults.stringArray(forKey: "chat_screens") ?? []).reduce(into: []) { $0.formUnion(UUID(uuidString: $1).map { [$0] } ?? []) }
         recordsTall = defaults.bool(forKey: "stream_recordsTall")
         broadcast.changed = { [weak self] in self?.settle() }
-        video.loaded = { [weak self] in self?.hear($0) }
-        audio.loaded = { [weak self] in self?.hear($0) }
-        chat.takenAway = { [weak self] in if self?.pm.layers.message?.id == $0 { self?.put(nil) } }
+        video.loaded = { [weak self] in self?.hear($0, from: 1) }
+        audio.loaded = { [weak self] in self?.hear($0, from: 2) }
+        chat.takenAway = { [weak self] in if self?.onPicture?.id == $0 { self?.put(nil) } }
+        accounts.changed = { [weak self] platform in
+            guard let self else { return }
+            if let platform = ChatPlatform(platform) {
+                chat.refresh(platform)
+                // Signed in while the stream runs: nobody presses “Go live” again.
+                if broadcast.isOnAir, chat.isSetUp(platform), !chat.state(platform).isTrying {
+                    chat.start(platform)
+                    withStream.insert(platform)
+                }
+            }
+            audience.forget(platform)
+            Task { await self.audience.ask() }
+        }
+        chat.turned = { [weak self] in _ = self?.withStream.remove($0) }
+        polls.changed = { [weak self] in self?.showPoll() }
+        pm.scenes.send = { [weak self] in self?.cameras.go($0, to: $1) }
+        pm.scenes.isAt = { [weak self] in self?.cameras.places[$0] == $1 }
+        pad.camera = { [weak self] in self?.chosenCamera }
         Self.current = self
     }
 
@@ -60,8 +95,29 @@ final class StreamStudio {
 
     func goLive() {
         guard let engine = draw(broadcast.shapes) else { return }
+        farewell?.cancel()
+        // Those of the last stream still read its chat.
+        withStream.forEach(chat.stop)
+        audience.begin()
         broadcast.begin(with: engine)
-        chat.startAll()
+        withStream = chat.startAll()
+    }
+
+    /// The chats that were switched on by the stream, and are switched off after
+    /// it: each question costs a part of the day's allowance.
+    @ObservationIgnored private var withStream: Set<ChatPlatform> = []
+    @ObservationIgnored private var farewell: Task<Void, Never>?
+    @ObservationIgnored private var wasOnAir = false
+
+    /// Viewers still write for a while after the last word.
+    private func sayFarewell() {
+        farewell?.cancel()
+        farewell = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(300))
+            guard !Task.isCancelled, let self, !broadcast.isOnAir else { return }
+            withStream.forEach(chat.stop)
+            withStream = []
+        }
     }
 
     /// One more, while the others are on the air.
@@ -73,13 +129,15 @@ final class StreamStudio {
     // MARK: - A message on the picture
 
     /// Besides the pictures of the stream.
-    var messageScreens: Set<UUID> { didSet { defaults.set(messageScreens.map(\.uuidString), forKey: "chat_screens"); if let onPicture { put(onPicture) } } }
+    var messageScreens: Set<UUID> { didSet { defaults.set(messageScreens.map(\.uuidString), forKey: "chat_screens"); if let onPicture { put(onPicture) } else { showPoll() } } }
     private(set) var onPicture: ChatMessage?
 
     /// The shapes of the stream that a message must stay off, and for whom.
-    func refusals(of message: ChatMessage) -> [StreamShape: String] {
+    func refusals(of message: ChatMessage) -> [StreamShape: String] { refusals(of: [message.platform]) }
+
+    private func refusals(of platforms: Set<ChatPlatform>) -> [StreamShape: String] {
         var out: [StreamShape: String] = [:]
-        for destination in broadcast.destinations where destination.platform.refusesOtherChats && destination.platform != message.platform.stream {
+        for destination in broadcast.destinations where destination.platform.refusesOtherChats && platforms.contains(where: { $0.stream != destination.platform }) {
             if broadcast.isOnAir ? broadcast.state(destination.id).isTrying : destination.isOn { out[destination.shape] = destination.platform.name }
         }
         return out
@@ -87,12 +145,33 @@ final class StreamStudio {
 
     /// It stays until it is taken away, or another takes its place.
     func put(_ message: ChatMessage?) {
-        onPicture = message
+        (onPicture, pollIsOnPicture) = (message, false)
         guard let message else { return pm.layers.show(nil) }
         let refused = refusals(of: message)
         let screens = messageScreens.union(StreamShape.allCases.filter { refused[$0] == nil }.compactMap { pm.screens.stream($0)?.id })
         let card = Layer.ChatCard(author: message.author, source: message.platform.name, text: message.text)
         pm.layers.show(.init(id: message.id, layer: Layer(id: pm.layers.message?.id == message.id ? pm.layers.message!.layer.id : UUID(), content: .message(card)), screens: screens))
+    }
+
+    /// How a question stands, in place of a message.
+    private(set) var pollIsOnPicture = false
+    @ObservationIgnored private let board = UUID()
+    /// Where it is not shown, and for whom.
+    var pollRefusals: [StreamShape: String] { polls.running.map { refusals(of: Set($0.ways.keys)) } ?? [:] }
+
+    func putPoll(_ isOn: Bool) {
+        (pollIsOnPicture, onPicture) = (isOn, nil)
+        if isOn { showPoll() } else { pm.layers.show(nil) }
+    }
+
+    private func showPoll() {
+        guard pollIsOnPicture else { return }
+        guard let running = polls.running else { return putPoll(false) }
+        let votes = running.votes(), refused = pollRefusals
+        let isByNumber = running.ways.values.contains { if case .counted = $0 { true } else { false } }
+        let card = Layer.PollCard(question: running.poll.question, options: zip(running.poll.answers, votes).map { .init(text: $0, votes: $1) }, isOpen: running.isOpen, isByNumber: isByNumber)
+        let screens = messageScreens.union(StreamShape.allCases.filter { refused[$0] == nil }.compactMap { pm.screens.stream($0)?.id })
+        pm.layers.show(.init(id: "poll", layer: Layer(id: board, content: .poll(card)), screens: screens))
     }
 
     // MARK: - Recording
@@ -126,6 +205,10 @@ final class StreamStudio {
         let name = "TopPresenter \(Date.now.formatted(.iso8601.year().month().day().timeZoneSeparator(.omitted))) \(Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)).replacing(":", with: "."))"
         opened = folder.startAccessingSecurityScopedResource() ? folder : nil
         broadcast.record(recordsTall ? [.wide, .tall] : [.wide], into: folder, named: name, with: engine)
+        guard !broadcast.isRecording else { return }
+        AppNotices.shared.failed(String(localized: "The recording cannot begin", comment: "Notice"), broadcast.recordingFault ?? "")
+        opened?.stopAccessingSecurityScopedResource()
+        opened = nil
     }
     @ObservationIgnored private var opened: URL?
 
@@ -160,6 +243,8 @@ final class StreamStudio {
         do {
             let new = try StreamEngine()
             engine = new
+            new.monitor.stopped = { [weak self] in Task { @MainActor in self?.sound.monitorStopped() } }
+            sound.monitor = new.monitor
             return new
         } catch {
             fault = error.localizedDescription
@@ -188,8 +273,11 @@ final class StreamStudio {
     /// Something began or ended: what nobody takes any more is not drawn.
     private func settle() {
         pm.onAir = broadcast.shapesOnAir
+        if wasOnAir, !broadcast.isOnAir { sayFarewell() }
+        wasOnAir = broadcast.isOnAir
         // One that allows no other chat may have joined.
-        if let onPicture { put(onPicture) }
+        if let onPicture { put(onPicture) } else { showPoll() }
+        audience.watch(broadcast.isOnAir, because: "stream")
         guard let engine else { return }
         run(formats.filter { broadcast.shapesInUse.contains($0.key) }, engine)
         let isBusy = !broadcast.shapesInUse.isEmpty
@@ -216,23 +304,25 @@ final class StreamStudio {
         engine.listen(lookers > 0)
         if lookers > 0 || !formats.isEmpty {
             sound.open(into: engine.mixer, pm.devices)
-            [video.player?.currentItem, audio.item].compactMap { $0 }.forEach(hear)
+            if let item = video.player?.currentItem { hear(item, from: 1) }
+            if let item = audio.item { hear(item, from: 2) }
         } else {
             sound.close()
         }
     }
 
-    /// What the app plays goes into the mix as well.
-    private func hear(_ item: AVPlayerItem) {
+    /// What the app plays goes into the mix as well: a video and a song each from
+    /// a source of its own, over the same fader.
+    private func hear(_ item: AVPlayerItem, from source: Int) {
         guard let engine, lookers > 0 || !formats.isEmpty, item.audioMix == nil else { return }
-        Task { await SoundTap.attach(to: item, engine.mixer, as: SoundDesk.app) }
+        Task { await SoundTap.attach(to: item, engine.mixer, as: SoundDesk.app, from: source) }
     }
 
     /// Nobody in the hall hears that the stream is silent.
     private func watchForSilence(_ isBusy: Bool) {
         guard isBusy else {
             listening?.cancel()
-            (listening, silentSince) = (nil, nil)
+            (listening, silentSince, late, lateLately) = (nil, nil, [], 0)
             return
         }
         guard listening == nil else { return }
@@ -244,6 +334,13 @@ final class StreamStudio {
                 if SoundMixer.Level.decibels(engine.levels().mix.peak) > -50 { heard = .now }
                 let since = heard.timeIntervalSinceNow < -20 ? heard : nil
                 if silentSince != since { silentSince = since }
+                // It is told now, and not after two hours.
+                if broadcast.isRecording, engine.recordingFault != nil { await endRecording() }
+                // How many pictures this Mac did not manage in the last ten
+                // seconds.
+                late = Array((late + [engine.late]).suffix(20))
+                let new = (late.last ?? 0) - (late.first ?? 0)
+                if lateLately != new { lateLately = new }
             }
         }
     }

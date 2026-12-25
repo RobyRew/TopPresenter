@@ -95,6 +95,7 @@ struct StreamTests {
 
     @Test func twoInputsAreAddedAndAMutedOneIsNotHeard() throws {
         let mixer = SoundMixer(rate: 44_100), one = UUID(), two = UUID(), first = mixer.block(at: 100)
+        mixer.masterSetting.keepsLoudness = false
         mixer.set(.init(), for: one)
         mixer.set(.init(gain: 0.5), for: two)
         for id in [one, two] { mixer.add(tone(mixer, 0.2, blocks: 8), at: mixer.time(of: first), to: id) }
@@ -255,14 +256,18 @@ struct StreamTests {
     /// everything.
     @Test func thePagesOfTheStudioAreDrawn() throws {
         let context = try memoryContainer().mainContext, cues = makeCues(context), pm = cues.pm, drawer = Drawer()
-        let studio = StreamStudio(pm: pm, video: cues.video, audio: cues.audio, defaults: makeTestDefaults(), keys: drawer.all)
+        let studio = StreamStudio(pm: pm, video: cues.video, audio: cues.audio, defaults: makeTestDefaults(), keys: drawer.all, folder: try libraryFolder("places"))
+        // Each width has its own order of the parts.
         func draw(_ page: some View) {
-            let view = NSHostingView(rootView: page.environment(pm).environment(cues).environment(studio).environment(AppState()).frame(width: 1000, height: 800))
-            view.frame = CGRect(x: 0, y: 0, width: 1000, height: 800)
-            view.layoutSubtreeIfNeeded()
-            view.display()
+            for width in [620.0, 1000, 1500] {
+                let view = NSHostingView(rootView: page.environment(pm).environment(cues).environment(studio).environment(AppState()).frame(width: width, height: 800))
+                view.frame = CGRect(x: 0, y: 0, width: width, height: 800)
+                view.layoutSubtreeIfNeeded()
+                view.display()
+            }
         }
-        draw(StreamPage())
+        draw(LivePage())
+        draw(CamerasPage())
         let youtube = studio.broadcast.add(.youtube)
         _ = studio.broadcast.add(.instagram)
         studio.broadcast.setKey("k", for: youtube.id)
@@ -270,10 +275,17 @@ struct StreamTests {
         _ = pm.scenes.add(.slides, nil)
         studio.sound.add(CaptureDevice(id: "desk", name: "Mixing desk"))
         pm.presentCustomSlide(title: "", content: "Slavă", context: nil)
-        draw(StreamPage())
+        #expect(studio.accounts.set(LivePass(client: "c", access: "a", login: "biserica", user: "1"), for: .twitch))
+        studio.chat.take(.messages([ChatMessage(id: "twitch 1", platform: .twitch, author: "Ana", text: "Amin")]), from: .twitch)
+        #expect(studio.cameras.add(StudioCamera(name: "Laptop")))
+        studio.chosenCamera = studio.cameras.cameras[0].id
+        draw(LivePage())
+        draw(LivePage(isWindow: true))
+        draw(LiveSettings())
         draw(DestinationEditor(id: youtube.id))
         draw(SoundPage())
-        draw(SoundDock())
+        draw(CamerasPage())
+        draw(CameraEditor(camera: studio.cameras.cameras[0]))
     }
 
     /// A second of a slide into a file, with the engine as it runs in the app.
@@ -299,138 +311,5 @@ struct StreamTests {
         #expect(length < ran + 1)
         #expect(try await film.loadTracks(withMediaType: .video).first?.load(.naturalSize) == CGSize(width: 320, height: 180))
         #expect(try await film.loadTracks(withMediaType: .audio).count == 1)
-    }
-}
-
-// MARK: - The chat
-
-@MainActor
-@Suite("The chat of the stream")
-struct ChatTests {
-    /// What a platform would answer, one after the other; what it was asked is
-    /// kept.
-    private final class Platform: @unchecked Sendable {
-        private let lock = NSLock()
-        private var answers: [(String, Int)]
-        private var requests: [URLRequest] = []
-        var asked: [URLRequest] { lock.withLock { requests } }
-
-        init(_ answers: [(String, Int)]) { self.answers = answers }
-
-        @Sendable func load(_ request: URLRequest) async throws -> (Data, Int) {
-            try lock.withLock {
-                requests.append(request)
-                guard !answers.isEmpty else { throw URLError(.notConnectedToInternet) }
-                let next = answers.removeFirst()
-                return (Data(next.0.utf8), next.1)
-            }
-        }
-    }
-
-    private final class Heard: @unchecked Sendable {
-        private let lock = NSLock()
-        private var all: [ChatEvent] = []
-        var events: [ChatEvent] { lock.withLock { all } }
-        @Sendable func take(_ event: ChatEvent) async { lock.withLock { all.append(event) } }
-    }
-
-    private static func message(_ id: String, _ platform: ChatPlatform = .youtube, at seconds: Double = 0, by author: String = "Ana") -> ChatMessage {
-        ChatMessage(id: "\(platform) \(id)", platform: platform, author: author, text: "Amin", time: Date(timeIntervalSinceReferenceDate: seconds))
-    }
-
-    private static func studio(_ pm: PresentationManager) -> StreamStudio {
-        StreamStudio(pm: pm, video: VideoPlayerService(), audio: AudioPlayerManager(), defaults: makeTestDefaults(),
-                     keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }))
-    }
-
-    @Test(arguments: ["dQw4w9WgXcQ", "https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=3", "youtu.be/dQw4w9WgXcQ?si=x", "https://youtube.com/live/dQw4w9WgXcQ?feature=share",
-                      "https://studio.youtube.com/video/dQw4w9WgXcQ/livestreaming"])
-    func theVideoIsFoundInALink(_ text: String) { #expect(YouTubeChat.video(in: text) == "dQw4w9WgXcQ") }
-
-    @Test(arguments: ["", "https://example.com/watch?v=dQw4w9WgXcQ", "https://youtube.com.example.org/live/dQw4w9WgXcQ", "https://www.youtube.com/@channel"])
-    func anotherLinkIsNotAVideo(_ text: String) { #expect(YouTubeChat.video(in: text) == nil) }
-
-    @Test func youTubeIsReadToTheEndOfTheBroadcast() async throws {
-        let platform = Platform([
-            (#"{"items":[{"liveStreamingDetails":{"activeLiveChatId":"chat"}}]}"#, 200),
-            (#"""
-            {"offlineAt":"2026-12-24T10:00:00Z","nextPageToken":"n","items":[
-            {"id":"1","snippet":{"type":"textMessageEvent","displayMessage":"Amin","publishedAt":"2026-12-24T09:59:00.5Z"},"authorDetails":{"displayName":"Ana","isChatOwner":false,"isChatModerator":true}},
-            {"id":"2","snippet":{"type":"messageDeletedEvent","messageDeletedDetails":{"deletedMessageId":"0"}}}]}
-            """#, 200),
-        ]), heard = Heard()
-        try await YouTubeChat(video: "v", key: "geheim", load: platform.load).read(heard.take)
-        let events = heard.events
-        #expect(events.count == 4 && events.first == .connected && events.last == .ended && events.contains(.removed("youtube 0")))
-        let messages = events.flatMap { if case .messages(let all) = $0 { all } else { [ChatMessage]() } }
-        #expect(messages.map(\.author) == ["Ana"] && messages.first?.role == .moderator && messages.first?.time.timeIntervalSince1970 == 1_798_106_340.5)
-        // The key is in no address: addresses are written into logs.
-        #expect(platform.asked.allSatisfy { $0.url?.absoluteString.contains("geheim") == false && $0.value(forHTTPHeaderField: "X-Goog-Api-Key") == "geheim" })
-    }
-
-    @Test func aBroadcastThatHasNotBegunIsWaitedForAndARefusalIsNot() async {
-        let early = Platform([(#"{"items":[{"liveStreamingDetails":{}}]}"#, 200)])
-        await #expect(throws: ChatNotYet.self) { try await YouTubeChat(video: "v", key: "k", load: early.load).read { _ in } }
-        let refused = Platform([(#"{"error":{"message":"API key not valid.","errors":[{"reason":"badRequest"}]}}"#, 400)])
-        do {
-            try await YouTubeChat(video: "v", key: "k", load: refused.load).read { _ in }
-            Issue.record("a refusal is an error")
-        } catch { #expect(YouTubeChat.isFinal(error) && error.localizedDescription == "API key not valid.") }
-        #expect(!YouTubeChat.isFinal(URLError(.timedOut)))
-    }
-
-    @Test func aMessageOfTwitchIsReadOutOfItsEnvelope() throws {
-        func envelope(_ kind: String, _ event: String) throws -> ChatEvent? {
-            let text = #"{"metadata":{"message_id":"m","message_type":"notification","message_timestamp":"t","subscription_type":"\#(kind)"},"payload":{"subscription":{"status":"enabled"},"event":\#(event)}}"#
-            return try JSONDecoder().decode(TwitchChat.Envelope.self, from: Data(text.utf8)).chat
-        }
-        let event = try envelope("channel.chat.message", #"{"message_id":"7","chatter_user_name":"Ion","message":{"text":"\u0001ACTION face cu mâna\u0001"},"badges":[{"set_id":"broadcaster","id":"1","info":""}]}"#)
-        guard case .messages(let all) = event else { Issue.record("no message"); return }
-        #expect(all.map(\.id) == ["twitch 7"] && all[0].text == "face cu mâna" && all[0].role == .owner)
-        #expect(try envelope("channel.chat.message_delete", #"{"message_id":"7"}"#) == .removed("twitch 7"))
-    }
-
-    @Test func theSignInWaitsForTheOperatorAndKeepsWhatItIsGiven() async throws {
-        let platform = Platform([(#"{"status":400,"message":"authorization_pending"}"#, 400), (#"{"access_token":"a","refresh_token":"r","scope":["user:read:chat"]}"#, 200),
-                                 (#"{"login":"biserica","user_id":"12"}"#, 200)])
-        let code = TwitchSignIn.Code(device_code: "d", user_code: "ABCD", verification_uri: "https://www.twitch.tv/activate", interval: 1, expires_in: 60)
-        let pass = try await TwitchSignIn(client: "c", load: platform.load).wait(for: code)
-        #expect(pass == TwitchPass(client: "c", access: "a", refresh: "r", login: "biserica", user: "12"))
-        #expect(platform.asked.count == 3)
-    }
-
-    @Test func theListIsInOrderHasNothingTwiceAndEnds() {
-        let desk = ChatDesk(defaults: makeTestDefaults(), keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }))
-        desk.take(.connected, from: .youtube)
-        desk.take(.messages([Self.message("2", at: 2), Self.message("1", at: 1)]), from: .youtube)
-        desk.take(.messages([Self.message("2", at: 2), Self.message("1", .twitch, at: 1.5)]), from: .twitch)
-        #expect(desk.messages.map(\.id) == ["youtube 1", "twitch 1", "youtube 2"] && desk.unread == 3 && desk.state(.youtube) == .reading)
-        desk.isSeen = true
-        desk.take(.removed("twitch 1"), from: .twitch)
-        desk.take(.messages((10 ..< 700).map { Self.message("\($0)", at: Double($0)) }), from: .youtube)
-        #expect(desk.unread == 0 && desk.messages.count == ChatDesk.most && desk.messages.last?.id == "youtube 699" && !desk.messages.contains { $0.id == "twitch 1" })
-    }
-
-    @Test func aMessageStaysOffAPictureThatGoesToTwitch() throws {
-        let pm = makeTestManager(), studio = Self.studio(pm)
-        let wide = try #require(pm.screens.addStream(.wide)), tall = try #require(pm.screens.addStream(.tall))
-        let message = Self.message("1")
-        studio.put(message)
-        #expect(pm.layers.layers(on: wide.id).count == 1 && pm.layers.layers(on: tall.id).count == 1 && pm.layers.layers(on: Layers.room).isEmpty)
-
-        studio.messageScreens = [Layers.room]
-        #expect(pm.layers.layers(on: Layers.room).count == 1)
-
-        _ = studio.broadcast.add(.twitch)
-        studio.put(message)
-        #expect(studio.refusals(of: message) == [.wide: "Twitch"])
-        #expect(pm.layers.layers(on: wide.id).isEmpty && pm.layers.layers(on: tall.id).count == 1)
-        // Its own are allowed there.
-        studio.put(Self.message("2", .twitch))
-        #expect(pm.layers.layers(on: wide.id).count == 1)
-
-        // A moderator took it out of the chat.
-        studio.chat.take(.removed("twitch 2"), from: .twitch)
-        #expect(studio.onPicture == nil && pm.layers.message == nil && pm.layers.layers(on: Layers.room).isEmpty)
     }
 }

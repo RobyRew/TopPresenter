@@ -154,7 +154,7 @@ nonisolated struct ZipArchiveReader {
     private static let maxInflateRatio = 1000
     private static let maxInflateBytes = 512 * 1024 * 1024
 
-    private static func inflate(_ input: Data, uncompressedSize: Int) -> Data? {
+    static func inflate(_ input: Data, uncompressedSize: Int) -> Data? {
         guard uncompressedSize > 0 else { return Data() }
         let ceiling = min(maxInflateBytes, max(input.count, 1) * maxInflateRatio)
         guard uncompressedSize <= ceiling else { return nil }

@@ -514,7 +514,7 @@ import SwiftData
         return root
     }
 
-    private static func bibleJSON(_ code: String) -> String {
+    static func bibleJSON(_ code: String) -> String {
         """
         {"format":"TopPresenter Bible","translation":{"code":"\(code)","name":"\(code)"},
          "books":[{"number":1,"name":"Genesis","testament":"OT",

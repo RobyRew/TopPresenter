@@ -12,7 +12,8 @@ import SwiftUI
 struct OutputKeys: ViewModifier {
     @Environment(Cues.self) private var cues
     @Environment(PresentationManager.self) private var pm
-    @Environment(AppState.self) private var appState
+    /// Not in the window of the stream, which has no page.
+    @Environment(AppState.self) private var appState: AppState?
     let isSearching: Bool
 
     func body(content: Content) -> some View {
@@ -27,11 +28,11 @@ struct OutputKeys: ViewModifier {
         }
         // Up, down; these go on while they are held.
         if event.keyCode == 126 || event.keyCode == 125, modifiers.isEmpty || modifiers == .shift {
-            guard let step = appState.pageKeys.step else { return false }
+            guard let step = appState?.pageKeys.step else { return false }
             step(event.keyCode == 125 ? 1 : -1, modifiers == .shift)
             return true
         }
-        if modifiers == .option, (123...126).contains(event.keyCode), let turn = appState.pageKeys.turn {
+        if modifiers == .option, (123...126).contains(event.keyCode), let turn = appState?.pageKeys.turn {
             turn(event.keyCode == 124 || event.keyCode == 125 ? 1 : -1, event.keyCode > 124)
             return true
         }
@@ -47,7 +48,7 @@ struct OutputKeys: ViewModifier {
         case 123: return act(event) { isLive ? cues.showPreceding() : cues.moveChoice(by: -1) }
         // Backspace, delete.
         case 51, 117:
-            guard let delete = appState.pageKeys.delete else { return false }
+            guard let delete = appState?.pageKeys.delete else { return false }
             return act(event, delete)
         default: break
         }
@@ -57,7 +58,7 @@ struct OutputKeys: ViewModifier {
         case "h": return act(event) { cues.toggleHidden() }
         case "f": return act(event) { pm.toggleFreeze() }
         default:
-            guard let choosePart = appState.pageKeys.choosePart, "cgp123456789".contains(key) else { return false }
+            guard let choosePart = appState?.pageKeys.choosePart, "cgp123456789".contains(key) else { return false }
             return event.isARepeat || choosePart(key)
         }
     }
