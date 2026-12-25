@@ -268,6 +268,15 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         let heard: AVAudioPCMBuffer?
     }
 
+    /// Blocks nobody has time for any more. A Mac that mixes slower than the
+    /// sound goes came later with every minute, and after five of them the
+    /// viewers heard what they had seen two and a half minutes before.
+    func missed(from block: Int, at now: Double) -> Range<Int> { time(of: block) < now - 0.5 ? block..<self.block(at: now) : block..<block }
+
+    /// In the place of a block that was missed: with none there, a player puts
+    /// what follows too early.
+    func silence() -> Mixed? { buffer().map { Mixed(sound: $0, level: .silence, heard: nil) } }
+
     /// Everything that belongs to one block, put together. Blocks are taken in
     /// their order; what was read is gone.
     func mix(_ block: Int) -> Mixed? {

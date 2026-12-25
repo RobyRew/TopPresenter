@@ -151,13 +151,16 @@ its source. This is where each group of them is found. What was given up is at t
 
 | What | Where |
 |---|---|
-| Several screens, linked to the service or with content of their own, each with its own look | Sidebar ▸ Screens; strip in the output column from the second screen on |
-| Layers that lie over every slide: logo, text, clock, countdown, picture, camera | Sidebar ▸ Screens ▸ a screen; "Layers" in the dock |
+| Several screens, linked to the service or with content of their own, each with its own look | Sidebar ▸ Screens; the line "Screens" under the buttons from the second screen on |
+| Layers that lie over every slide: logo, text, clock, countdown, picture, camera | Sidebar ▸ Screens ▸ a screen; the line "Layers" under the buttons |
 | Stream to several platforms at once, wide and upright, and a recording of it | Sidebar ▸ Live: Go live, Record, a card for each platform with its connection, speed, viewers and title |
 | Scenes: layers, looks, words and places of cameras with one click | Sidebar ▸ Live, cards under the picture |
-| Chat of YouTube and Twitch in one list, answers, deleting, silencing, a message on the picture | Sidebar ▸ Live, at the right; one choice for all platforms or one of them |
+| Chat of YouTube and Twitch in one list, answers, deleting, silencing, a message on the picture | Right side of Live, closed and opened with the button at the end of the toolbar (⌃⌘I); one choice for all platforms or one of them |
 | Questions to the viewers, asked on several platforms and counted together, results on the picture | Sidebar ▸ Live ▸ Ask the viewers |
 | The control room in a window of its own | Button at the top of Live |
+| The Room, a screen or each picture of the stream in a small window, over other programs or like any window, as large as wanted | Button at each picture on Live and Screens; Room menu; Presentation menu; menu bar of macOS |
+| Where the slides lie: on top of everything, just under PowerPoint, among other windows, behind all windows, in a window | Room menu ▸ Position; Screen setup; Presentation menu; menu bar of macOS |
+| Show, Back, Black, Hide text, Freeze and the position while another program is in front | Menu bar of macOS; switched off in Settings ▸ Interface |
 | Cameras on USB, on a capture card or in the network: turning, zoom, focus, light, colours, places with a picture | Sidebar ▸ Cameras; also with a game controller |
 | Sound of the stream: a strip for each input with equalizer, compressor, gate and ready-made settings, lowering while somebody speaks, loudness, limiter, headphones | Sidebar ▸ Sound |
 | PowerPoint files (.pptx, .ppt) shown as they were made: letters, pictures, colours, places, clicks, notes. Without PowerPoint on the Mac. Not shown: movement, films, sounds, charts, drawings of Windows (EMF, WMF) made of lines; a letter that is not on this Mac is replaced by a similar one, and the page says so | Presentations ▸ the file |

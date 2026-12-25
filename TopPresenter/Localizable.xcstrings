@@ -1017,6 +1017,137 @@
         }
       }
     },
+    "%lld lines" : {
+      "comment" : "How many lines of a song a slide has",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Zeile"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Zeilen"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld line"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lines"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld línea"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld líneas"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ligne"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld lignes"
+                }
+              }
+            }
+          }
+        },
+        "ro" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rânduri"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rând"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de rânduri"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld строки"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld строк"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld строка"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld строки"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld new" : {
       "comment" : "State — of the songs in a file",
       "localizations" : {
@@ -2488,6 +2619,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Куплет песни"
+          }
+        }
+      }
+    },
+    "A window that is clicked on that display comes in front of the slides." : {
+      "comment" : "Note under a position of the slides",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Fenster, das auf diesem Bildschirm angeklickt wird, kommt vor die Folien."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A window that is clicked on that display comes in front of the slides."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Una ventana en la que se hace clic en esa pantalla pasa delante de las diapositivas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Une fenêtre sur laquelle on clique sur cet écran passe devant les diapositives."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O fereastră pe care dai clic pe acel ecran vine în fața slide-urilor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Окно, по которому щёлкнули на этом экране, выходит перед слайдами."
           }
         }
       }
@@ -4460,6 +4632,47 @@
         }
       }
     },
+    "Among other windows" : {
+      "comment" : "Position of the slides on their display",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zwischen anderen Fenstern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Among other windows"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre las demás ventanas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parmi les autres fenêtres"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Printre celelalte ferestre"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Среди других окон"
+          }
+        }
+      }
+    },
     "Another answer" : {
       "comment" : "Button — of a poll",
       "localizations" : {
@@ -5768,6 +5981,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Полоса %lld"
+          }
+        }
+      }
+    },
+    "Behind all windows" : {
+      "comment" : "Position of the slides on their display",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hinter allen Fenstern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Behind all windows"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Detrás de todas las ventanas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Derrière toutes les fenêtres"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În spatele tuturor ferestrelor"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Позади всех окон"
           }
         }
       }
@@ -8105,6 +8359,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Часы"
+          }
+        }
+      }
+    },
+    "Close its window" : {
+      "comment" : "Tooltip — of a picture",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fenster schließen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Close its window"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cerrar su ventana"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fermer sa fenêtre"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Închide fereastra"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Закрыть окно"
           }
         }
       }
@@ -13857,6 +14152,88 @@
         }
       }
     },
+    "Hide the chat (⌃⌘I)" : {
+      "comment" : "Tooltip",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat ausblenden (⌃⌘I)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide the chat (⌃⌘I)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar el chat (⌃⌘I)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le chat (⌃⌘I)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascunde chatul (⌃⌘I)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть чат (⌃⌘I)"
+          }
+        }
+      }
+    },
+    "Hide the right side" : {
+      "comment" : "Menu item — the output or the chat",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechte Seite ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide the right side"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar el lado derecho"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer le côté droit"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascunde partea dreaptă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть правую сторону"
+          }
+        }
+      }
+    },
     "Hide this page" : {
       "comment" : "Advanced button",
       "localizations" : {
@@ -15095,6 +15472,88 @@
         }
       }
     },
+    "In a window of its own" : {
+      "comment" : "Tooltip, menu — a picture, small over other programs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In einem eigenen Fenster"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In a window of its own"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En una ventana propia"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans sa propre fenêtre"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Într-o fereastră separată"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В отдельном окне"
+          }
+        }
+      }
+    },
+    "In place of the desktop picture: every window is in front of the slides." : {
+      "comment" : "Note under a position of the slides",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anstelle des Schreibtischbilds: Jedes Fenster liegt vor den Folien."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In place of the desktop picture: every window is in front of the slides."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En lugar del fondo de escritorio: todas las ventanas quedan delante de las diapositivas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "À la place du fond d’écran : toutes les fenêtres sont devant les diapositives."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În locul imaginii de pe birou: orice fereastră este în fața slide-urilor."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вместо картинки рабочего стола: любое окно находится перед слайдами."
+          }
+        }
+      }
+    },
     "In the channel: Live Stream, then “Stream with…”. Begin the stream there first." : {
       "comment" : "Note on a streaming platform",
       "localizations" : {
@@ -15132,6 +15591,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "В канале: Трансляция, затем «Начать с помощью…». Сначала начните трансляцию там."
+          }
+        }
+      }
+    },
+    "In the menu bar of macOS" : {
+      "comment" : "Setting label",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Menüleiste von macOS"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the menu bar of macOS"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En la barra de menús de macOS"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans la barre des menus de macOS"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În bara de meniu macOS"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В строке меню macOS"
+          }
+        }
+      }
+    },
+    "In windows of their own" : {
+      "comment" : "Heading — pictures, small over other programs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In eigenen Fenstern"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In windows of their own"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En ventanas propias"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans leurs propres fenêtres"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În ferestre separate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В отдельных окнах"
           }
         }
       }
@@ -16403,6 +16944,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Снизу"
+          }
+        }
+      }
+    },
+    "Just under PowerPoint" : {
+      "comment" : "Position of the slides on their display",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Direkt unter PowerPoint"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just under PowerPoint"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Justo debajo de PowerPoint"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Juste sous PowerPoint"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiar sub PowerPoint"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сразу под PowerPoint"
           }
         }
       }
@@ -18781,6 +19363,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нижние средние"
+          }
+        }
+      }
+    },
+    "macOS asks whether TopPresenter may read this key. It goes on when the question is answered." : {
+      "comment" : "State of a destination — a window of the system is open",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS fragt, ob TopPresenter diesen Schlüssel lesen darf. Es geht weiter, sobald die Frage beantwortet ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS asks whether TopPresenter may read this key. It goes on when the question is answered."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS pregunta si TopPresenter puede leer esta clave. Continúa cuando se responde a la pregunta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS demande si TopPresenter peut lire cette clé. La suite vient une fois la question traitée."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS întreabă dacă TopPresenter poate citi această cheie. Continuă după ce se răspunde la întrebare."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS спрашивает, может ли TopPresenter прочитать этот ключ. Продолжение последует после ответа на вопрос."
           }
         }
       }
@@ -21204,6 +21827,47 @@
         }
       }
     },
+    "No display is covered. The window can be moved, made larger, and shared in a video call." : {
+      "comment" : "Note under a position of the slides",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein Bildschirm wird verdeckt. Das Fenster lässt sich verschieben, vergrößern und in einem Videoanruf teilen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No display is covered. The window can be moved, made larger, and shared in a video call."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se cubre ninguna pantalla. La ventana se puede mover, agrandar y compartir en una videollamada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun écran n’est couvert. La fenêtre peut être déplacée, agrandie et partagée dans un appel vidéo."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Niciun ecran nu este acoperit. Fereastra poate fi mutată, mărită și partajată într-un apel video."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ни один экран не закрыт. Окно можно двигать, увеличивать и показывать в видеозвонке."
+          }
+        }
+      }
+    },
     "No file is open" : {
       "comment" : "Empty state title",
       "localizations" : {
@@ -22475,6 +23139,47 @@
         }
       }
     },
+    "Nothing covers the slides, whatever is opened on that display." : {
+      "comment" : "Note under a position of the slides",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts verdeckt die Folien, was auch immer auf diesem Bildschirm geöffnet wird."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing covers the slides, whatever is opened on that display."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada tapa las diapositivas, se abra lo que se abra en esa pantalla."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ne couvre les diapositives, quoi qu’on ouvre sur cet écran."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimic nu acoperă slide-urile, orice s-ar deschide pe acel ecran."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничто не закрывает слайды, что бы ни открыли на этом экране."
+          }
+        }
+      }
+    },
     "Nothing follows" : {
       "comment" : "Nothing follows the slide on the output",
       "localizations" : {
@@ -23705,6 +24410,47 @@
         }
       }
     },
+    "On top of everything" : {
+      "comment" : "Position of the slides on their display",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über allem"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On top of everything"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encima de todo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Au-dessus de tout"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Peste toate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Поверх всего"
+          }
+        }
+      }
+    },
     "Once more" : {
       "comment" : "Menu — a part of the song is sung again",
       "localizations" : {
@@ -24566,6 +25312,47 @@
         }
       }
     },
+    "Open TopPresenter" : {
+      "comment" : "Button — in the menu bar of macOS",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter öffnen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open TopPresenter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir TopPresenter"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir TopPresenter"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deschide TopPresenter"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыть TopPresenter"
+          }
+        }
+      }
+    },
     "Opened" : {
       "comment" : "History column — what was opened after a search",
       "localizations" : {
@@ -24894,6 +25681,47 @@
         }
       }
     },
+    "Output" : {
+      "comment" : "Toolbar button — the column at the right with what people see",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgabe"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Output"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salida"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sortie"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ieșirea"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вывод"
+          }
+        }
+      }
+    },
     "Over every slide until you switch them off: a clock, a logo, an announcement. A switch is seen at once." : {
       "comment" : "Beside the heading of the layers",
       "localizations" : {
@@ -24935,43 +25763,43 @@
         }
       }
     },
-    "Over other windows" : {
-      "comment" : "Screen setup — level of the output window",
+    "Over other windows. While PowerPoint, Keynote or Impress shows slides on the whole display, those are in front." : {
+      "comment" : "Note under a position of the slides",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Über anderen Fenstern"
+            "value" : "Über anderen Fenstern. Solange PowerPoint, Keynote oder Impress Folien auf dem ganzen Bildschirm zeigt, sind diese vorn."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Over other windows"
+            "value" : "Over other windows. While PowerPoint, Keynote or Impress shows slides on the whole display, those are in front."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Encima de otras ventanas"
+            "value" : "Encima de las demás ventanas. Mientras PowerPoint, Keynote o Impress muestran diapositivas en toda la pantalla, esas quedan delante."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Au-dessus des autres fenêtres"
+            "value" : "Au-dessus des autres fenêtres. Tant que PowerPoint, Keynote ou Impress affiche des diapositives sur tout l’écran, elles sont devant."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Deasupra altor ferestre"
+            "value" : "Peste celelalte ferestre. Cât timp PowerPoint, Keynote sau Impress arată slide-uri pe tot ecranul, acelea sunt în față."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Поверх других окон"
+            "value" : "Поверх других окон. Пока PowerPoint, Keynote или Impress показывает слайды на весь экран, впереди они."
           }
         }
       }
@@ -26083,6 +26911,47 @@
         }
       }
     },
+    "Pictures and videos" : {
+      "comment" : "Heading — how they fill the screen",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bilder und Videos"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pictures and videos"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imágenes y vídeos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Images et vidéos"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Imagini și videoclipuri"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Картинки и видео"
+          }
+        }
+      }
+    },
     "Pictures it did not draw in the last ten seconds: %lld. Close other programs, or choose a smaller picture." : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -26530,6 +27399,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Порт"
+          }
+        }
+      }
+    },
+    "Position" : {
+      "comment" : "Where the slides lie: over other windows, behind them, in a window",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Posición"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Position"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poziția"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Положение"
           }
         }
       }
@@ -29117,6 +30027,88 @@
         }
       }
     },
+    "Screens and layers" : {
+      "comment" : "Tooltip — a button that opens their settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildschirme und Ebenen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screens and layers"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantallas y capas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrans et calques"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ecrane și straturi"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экраны и слои"
+          }
+        }
+      }
+    },
+    "Screens, layers and look" : {
+      "comment" : "Tooltip — a button that opens their settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildschirme, Ebenen und Aussehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Screens, layers and look"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pantallas, capas y aspecto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrans, calques et aspect"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ecrane, straturi și aspect"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Экраны, слои и вид"
+          }
+        }
+      }
+    },
     "Se alege din temele combinate" : {
       "comment" : "Combine themes — empty name",
       "localizations" : {
@@ -30306,6 +31298,47 @@
         }
       }
     },
+    "Show or hide the right side" : {
+      "comment" : "Shortcut — the output or the chat",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechte Seite ein- oder ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show or hide the right side"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar u ocultar el lado derecho"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher ou masquer le côté droit"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arată sau ascunde partea dreaptă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать или скрыть правую сторону"
+          }
+        }
+      }
+    },
     "Show the Box" : {
       "comment" : "Notice button — the box media are drawn in",
       "localizations" : {
@@ -30343,6 +31376,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Показать блок"
+          }
+        }
+      }
+    },
+    "Show the chat (⌃⌘I)" : {
+      "comment" : "Tooltip",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat einblenden (⌃⌘I)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the chat (⌃⌘I)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar el chat (⌃⌘I)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le chat (⌃⌘I)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arată chatul (⌃⌘I)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать чат (⌃⌘I)"
           }
         }
       }
@@ -30466,6 +31540,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Показать следующий слайд только здесь"
+          }
+        }
+      }
+    },
+    "Show the right side" : {
+      "comment" : "Menu item — the output or the chat",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rechte Seite einblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the right side"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar el lado derecho"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher le côté droit"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arată partea dreaptă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать правую сторону"
+          }
+        }
+      }
+    },
+    "Show, black, hide text, freeze and the position of the slides, at hand while another program is in front." : {
+      "comment" : "Setting hint",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anzeigen, Schwarz, Text aus, Einfrieren und die Position der Folien, zur Hand, während ein anderes Programm vorn ist."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show, black, hide text, freeze and the position of the slides, at hand while another program is in front."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar, negro, sin texto, congelar y la posición de las diapositivas, a mano mientras otro programa está delante."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher, noir, sans texte, geler et la position des diapositives, à portée de main quand un autre programme est devant."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afișează, negru, fără text, îngheață și poziția slide-urilor, la îndemână când alt program este în față."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать, чёрный, без текста, стоп-кадр и положение слайдов под рукой, пока впереди другая программа."
           }
         }
       }
@@ -32270,6 +33426,129 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Остаться в эфире"
+          }
+        }
+      }
+    },
+    "Stay on top" : {
+      "comment" : "Button, menu — a small window over other programs",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Im Vordergrund halten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stay on top"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener encima"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester au premier plan"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rămâne deasupra"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Держать поверх"
+          }
+        }
+      }
+    },
+    "Stay over other windows" : {
+      "comment" : "Tooltip — the pin of a small window",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Über anderen Fenstern halten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stay over other windows"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantener encima de las demás ventanas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester au-dessus des autres fenêtres"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rămâne peste celelalte ferestre"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Держать поверх других окон"
+          }
+        }
+      }
+    },
+    "Stays over other windows. Click: like any other window." : {
+      "comment" : "Tooltip — the pin of a small window",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bleibt über anderen Fenstern. Klick: wie jedes andere Fenster."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stays over other windows. Click: like any other window."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se mantiene encima de las demás ventanas. Clic: como cualquier otra ventana."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reste au-dessus des autres fenêtres. Clic : comme toute autre fenêtre."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rămâne peste celelalte ferestre. Clic: ca orice altă fereastră."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Остаётся поверх других окон. Щелчок: как любое другое окно."
           }
         }
       }
@@ -34279,6 +35558,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Предыдущий"
+          }
+        }
+      }
+    },
+    "The output at the foot of the page (⌃⌘I)" : {
+      "comment" : "Tooltip — in place of its column",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgabe unten auf der Seite (⌃⌘I)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output at the foot of the page (⌃⌘I)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La salida al pie de la página (⌃⌘I)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sortie en bas de la page (⌃⌘I)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ieșirea în josul paginii (⌃⌘I)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вывод внизу страницы (⌃⌘I)"
+          }
+        }
+      }
+    },
+    "The output in a column (⌃⌘I)" : {
+      "comment" : "Tooltip — in place of the bar at the foot of the page",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ausgabe in einer Spalte (⌃⌘I)"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The output in a column (⌃⌘I)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La salida en una columna (⌃⌘I)"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La sortie dans une colonne (⌃⌘I)"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ieșirea într-o coloană (⌃⌘I)"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вывод в колонке (⌃⌘I)"
           }
         }
       }
@@ -36374,43 +37735,43 @@
         }
       }
     },
-    "To use this one, choose it in the menu “Room” above the picture." : {
+    "To use this one, choose it in the menu “Room”." : {
       "comment" : "Notice",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um diesen zu verwenden, wähle ihn im Menü „Saal“ über dem Bild."
+            "value" : "Um diesen zu verwenden, wähle ihn im Menü „Saal“."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To use this one, choose it in the menu “Room” above the picture."
+            "value" : "To use this one, choose it in the menu “Room”."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para usar esta, elígela en el menú «Sala» sobre la imagen."
+            "value" : "Para usar esta, elígela en el menú «Sala»."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pour utiliser celui-ci, choisissez-le dans le menu « Salle » au-dessus de l’image."
+            "value" : "Pour utiliser celui-ci, choisissez-le dans le menu « Salle »."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ca să îl folosești pe acesta, alege-l în meniul „Sală” de deasupra imaginii."
+            "value" : "Ca să îl folosești pe acesta, alege-l în meniul „Sală”."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Чтобы использовать этот, выберите его в меню «Зал» над изображением."
+            "value" : "Чтобы использовать этот, выберите его в меню «Зал»."
           }
         }
       }
@@ -38256,47 +39617,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Зрители"
-          }
-        }
-      }
-    },
-    "Viewers are counted once an account is connected." : {
-      "comment" : "Note in place of the number of viewers",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zuschauer werden gezählt, sobald ein Konto verbunden ist."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Viewers are counted once an account is connected."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Los espectadores se cuentan cuando hay una cuenta conectada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les spectateurs sont comptés dès qu’un compte est connecté."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Spectatorii se numără după ce este conectat un cont."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Зрители считаются после подключения аккаунта."
           }
         }
       }
@@ -44909,47 +46229,6 @@
         }
       }
     },
-    "Always on Top" : {
-      "comment" : "Window level option",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Immer im Vordergrund"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Always on top"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Siempre visible"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Toujours au premier plan"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deasupra tuturor"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Поверх всех окон"
-          }
-        }
-      }
-    },
     "Am căutat și cu toleranță la greșeli de scriere" : {
       "comment" : "Palette empty note",
       "localizations" : {
@@ -46135,47 +47414,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Боковая панель"
-          }
-        }
-      }
-    },
-    "Behind Desktop" : {
-      "comment" : "Window level option",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hinter dem Schreibtisch"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Behind desktop"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detrás del escritorio"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Derrière le bureau"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "În spatele desktopului"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Позади рабочего стола"
           }
         }
       }
@@ -53188,47 +54426,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Закрепить сверху"
-          }
-        }
-      }
-    },
-    "Floating" : {
-      "comment" : "Window level option",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Floating"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flotante"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Plutitor"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Flottant"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Schwebend"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Плавающий"
           }
         }
       }

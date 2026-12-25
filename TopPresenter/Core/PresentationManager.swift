@@ -173,6 +173,7 @@ final class PresentationManager {
         }
         loadBackgroundMedia()
         screens.pm = self
+        self.displays.isInWindow = { [weak window = self.window] in window?.level == .window }
         scenes.pm = self
     }
 
@@ -197,6 +198,8 @@ final class PresentationManager {
             self?.history.end()
         }
         watch(NSApplication.didResignActiveNotification) { [weak self] in self?.storeLookNow() }
+        window.others = { [weak self] in self?.screens.windows?.shown ?? [] }
+        window.watchSlideShows()
     }
 
     isolated deinit {
@@ -328,7 +331,7 @@ final class PresentationManager {
         shows += 1
         nextRequest()
         correcting?.cancel()
-        let waits = window.exists && !displays.hasNone && (!window.isVisible || staged != nil)
+        let waits = window.exists && coversDisplay && (!window.isVisible || staged != nil)
         dropStaged()
         if let item { history.begin(item) } else { history.end() }
         if content.source != .video { retireVideo(after: outputLook.duration(of: .change)) }
@@ -578,13 +581,17 @@ final class PresentationManager {
         if isPutAway { isPutAway = false }
         // There is only the display the app is on: the column shows the slide,
         // and the app is not covered by it unless that display is chosen.
-        guard !displays.hasNone else { return window.hide() }
+        guard coversDisplay else {
+            if window.level == .window { screens.setInWindow(Layers.room, true, staysOnTop: false) }
+            return window.hide()
+        }
         if !displays.isPlaced { place() }
         window.show(isSeen: staged == nil)
     }
 
     private func putAway() {
         window.hide()
+        if window.level == .window { screens.setInWindow(Layers.room, false) }
         if isShowing, !isPutAway { isPutAway = true }
     }
 
@@ -594,8 +601,33 @@ final class PresentationManager {
     private func settle() {
         guard !isShowing else { return }
         place()
-        if displays.targetIsOperators || isPutAway || isHiddenByOperator { window.hide() } else { window.show() }
+        let isAway = isPutAway || isHiddenByOperator
+        if displays.targetIsOperators || !coversDisplay || isAway { window.hide() } else { window.show() }
+        // Its window is there too, to be shared before the first slide.
+        if window.level == .window, !isAway { screens.setInWindow(Layers.room, true, staysOnTop: false) }
         isPutAway = false
+    }
+
+    /// The slides fill a display: there is one, and they are not kept in a
+    /// window.
+    private var coversDisplay: Bool { !displays.hasNone && window.level != .window }
+
+    /// Over everything, under the slides of PowerPoint, behind all windows, or
+    /// in a window of their own. At once, with something live too.
+    var position: OutputWindow.Level {
+        get { window.level }
+        set {
+            let old = window.level
+            if newValue != old { window.level = newValue }
+            defer { screens.arrange() }
+            // What the operator took off the screen stays off until it is asked
+            // for. Off because its projector went, or with nothing on it, the
+            // slides come where they are put now.
+            guard newValue == .window || old == .window, !(isPutAway && isHiddenByOperator) else { return }
+            isHiddenByOperator = false
+            if newValue == .window { window.hide() } else { screens.setInWindow(Layers.room, false) }
+            moveToTarget()
+        }
     }
 
     /// Chosen in the toolbar or in Settings; nil: the external one, if there is
@@ -616,6 +648,8 @@ final class PresentationManager {
     }
 
     private func moveToTarget() {
+        // The windows of the pictures have the shape of the display.
+        defer { screens.arrange() }
         guard isShowing else { return settle() }
         place()
         if !isHiddenByOperator { showWindow() }
@@ -629,7 +663,10 @@ final class PresentationManager {
 
     func displaysChanged() {
         defer { screens.arrange() }
-        switch displays.update(isShowing: isShowing, wasUsed: shows > 0) {
+        // In a window the slides are on none of them: nothing went, and there is
+        // nothing to ask.
+        let covers = window.level != .window
+        switch displays.update(isShowing: isShowing && covers, wasUsed: shows > 0 && covers) {
         case .place: if isShowing { place() } else { settle() }
         case .placeAndShow: moveToTarget()
         // A slide whose text was still being fetched came seconds later, over

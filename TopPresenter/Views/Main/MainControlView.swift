@@ -57,6 +57,12 @@ struct MainControlView: View {
     @State private var showsFloatingSidebar = false
     @State private var size = CGSize(width: 1440, height: 900)
     @AppStorage("outputColumnWidth") private var outputWidth = Double(Column.output)
+    @State private var showsOutput = RightSide.wasOpen(RightSide.outputKey)
+    @State private var showsChat = RightSide.wasOpen(RightSide.chatKey)
+    /// What is chosen on the page of the stream, for the chat beside it too.
+    @State private var live = LiveDesk()
+    /// Without the sidebar.
+    @State private var inside: CGFloat = 1240
 
     private var page: AppState.SidebarItem { appState.selectedSidebarItem }
     private var isWide: Bool { size.width >= Column.sidebarFloatsUnder }
@@ -129,9 +135,22 @@ struct MainControlView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) { NoticesView() }
-                PaneDivider(value: { output }) { start, moved in outputWidth = min(max(start - moved, Column.outputNarrow), Column.outputWidest) }
-                OutputColumn(page: page, width: output, isLow: size.height < 750)
+                // Outside the page: ⌘K and the notices end above it. On the page
+                // of the stream the right side is the chat.
+                .safeAreaInset(edge: .bottom, spacing: 0) { if !showsOutput || page == .stream { OutputBar(page: page).transition(.move(edge: .bottom)) } }
+                if page == .stream {
+                    if showsChat { LiveSide(room: inside).transition(.move(edge: .trailing)) }
+                } else if showsOutput {
+                    HStack(spacing: 0) {
+                        PaneDivider(value: { output }) { start, moved in outputWidth = min(max(start - moved, Column.outputNarrow), Column.outputWidest) }
+                        OutputColumn(page: page, width: output, isLow: size.height < 750)
+                    }
+                    .transition(.move(edge: .trailing))
+                }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inside = $0 }
+            .environment(live)
+            .background { LookFollowsPage(page: page) }
             .environment(\.stageInset, size.width < Column.narrowUnder ? 16 : 24)
             .overlay(alignment: .leading) { floatingSidebar }
             // On the content, not on the split view: there the search, 320 wide, went
@@ -142,16 +161,21 @@ struct MainControlView: View {
             // "NSToolbar already contains an item with the identifier
             // …toggleSidebar". So the button is ours, and the bar's id names its
             // version: a layout saved for other items is left behind.
-            .toolbar(id: "tp-toolbar-v5") {
+            .toolbar(id: "tp-toolbar-v6") {
                 MainToolbar(showsSidebar: isWide ? wantsSidebar : showsFloatingSidebar, toggleSidebar: toggleSidebar,
-                            search: { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch.toggle() } })
+                            search: { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch.toggle() } },
+                            rightSide: RightSide(isChat: page == .stream, isOpen: rightSide))
             }
+            .focusedSceneValue(\.rightSide, rightSide)
+            .onKeyWindowNotification(.toggleRightSide) { _ in rightSide.wrappedValue.toggle() }
             .toolbarRole(.editor)
         }
         .modifier(PageTitle(page: page))
     }
 
     // MARK: - The sidebar
+
+    private var rightSide: Binding<Bool> { page == .stream ? RightSide.binding($showsChat, RightSide.chatKey) : RightSide.binding($showsOutput, RightSide.outputKey) }
 
     private var columns: Binding<NavigationSplitViewVisibility> {
         Binding(get: { isWide && wantsSidebar ? .all : .detailOnly }, set: { if isWide { wantsSidebar = $0 != .detailOnly } })

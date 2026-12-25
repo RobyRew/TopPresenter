@@ -9,25 +9,58 @@ import AppKit
 
 @Observable
 final class OutputWindow {
-    /// Above or below what else is on that display.
+    /// Where the slides lie among everything else on that display. Kept under
+    /// the names of earlier versions.
     enum Level: String, CaseIterable {
-        case normal, floating, alwaysOnTop, behindDesktop
+        case alwaysOnTop
+        /// Over other windows, and under the slides of PowerPoint.
+        case floating
+        case normal
+        case behindDesktop
+        /// They cover no display: they are in a window that can be moved.
+        case window
 
         var windowLevel: NSWindow.Level {
             switch self {
-            case .normal: .normal
+            case .alwaysOnTop, .window: .statusBar
             case .floating: .floating
-            case .alwaysOnTop: .statusBar
-            case .behindDesktop: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopWindow)) - 1)
+            case .normal: .normal
+            // Over the wallpaper with its icons and widgets, under every window.
+            // One under the desktop it had the level of the wallpaper, and which
+            // of the two was seen was left to chance.
+            case .behindDesktop: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 20)
             }
+        }
+
+        /// In every space. Slides of PowerPoint that fill a display have a space
+        /// of their own: what lies under them is not in it.
+        var behavior: NSWindow.CollectionBehavior {
+            self == .floating ? [.canJoinAllSpaces, .stationary] : [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
         }
     }
 
     var level: Level {
         didSet {
             defaults.set(level.rawValue, forKey: Self.levelKey)
-            window?.level = level.windowLevel
+            if let window { lay(window) }
+            slideShows.isWatching = level == .floating
         }
+    }
+
+    /// The windows of the other screens lie as this one does.
+    @ObservationIgnored var others: () -> [NSWindow] = { [] }
+    @ObservationIgnored private lazy var slideShows = SlideShows { [weak self] in self.map { ($0.window.map { [$0] } ?? []) + $0.others() } ?? [] }
+
+    func lay(_ window: NSWindow) {
+        // Not over the slides of PowerPoint for the moment until they are seen.
+        if level != .floating || !slideShows.isWatching { window.level = level.windowLevel }
+        window.collectionBehavior = level.behavior
+    }
+
+    /// Not in front of the slides of PowerPoint first and behind them half a
+    /// second later.
+    func bringUp(_ window: NSWindow) {
+        if !window.isVisible, !slideShows.putUnder(window) { window.orderFrontRegardless() }
     }
 
     /// Where to look for the window. The app's own list of windows is there once
@@ -42,6 +75,9 @@ final class OutputWindow {
         self.defaults = defaults
         level = defaults.string(forKey: Self.levelKey).flatMap(Level.init) ?? .alwaysOnTop
     }
+
+    /// Not in tests: they have no other programs.
+    func watchSlideShows() { slideShows.isWatching = level == .floating }
 
     private var all: [NSWindow] { windows().filter { $0.identifier?.rawValue == WindowIdentifiers.presentation } }
     private var window: NSWindow? { all.first }
@@ -64,7 +100,7 @@ final class OutputWindow {
         closeDuplicates()
         guard let window else { return }
         window.alphaValue = isSeen ? 1 : 0
-        if !window.isVisible { window.orderFront(nil) }
+        bringUp(window)
     }
 
     func reveal() { window?.alphaValue = 1 }
@@ -85,9 +121,8 @@ final class OutputWindow {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.hasShadow = false
-        window.level = level.windowLevel
         window.styleMask = [.borderless]
-        window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
+        lay(window)
         window.ignoresMouseEvents = true
     }
 }

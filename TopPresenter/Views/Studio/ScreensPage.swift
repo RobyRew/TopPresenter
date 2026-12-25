@@ -107,10 +107,11 @@ private struct RoomCard: View {
             HStack {
                 Text(String(localized: "Room", comment: "The main screen, that people look at")).font(.system(size: 15, weight: .semibold))
                 Spacer(minLength: 4)
-                RoomMenu(isShort: true)
+                if pm.position != .window { PictureWindowButton(id: Layers.room) }
+                RoomMenu(label: .dots)
             }
             .frame(height: 28)
-            Text(pm.displays.hasNone ? String(localized: "No second screen", comment: "Room menu — heading")
+            Text(pm.position == .window ? pm.position.name : pm.displays.hasNone ? String(localized: "No second screen", comment: "Room menu — heading")
                  : "\(display.name) · \(Int(display.resolution.width)) × \(Int(display.resolution.height))")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
         }
@@ -144,6 +145,7 @@ private struct ScreenCard: View {
                     .onChange(of: isNaming) { if !isNaming { rename() } }
                     .onChange(of: screen.name, initial: true) { name = screen.name }
                 LinkSign(screen: screen, hasWords: true).fixedSize()
+                PictureWindowButton(id: screen.id)
                 Menu {
                     ScreenMenu(screen: screen, opensPage: false)
                     if screen.stream == nil {
@@ -168,17 +170,11 @@ private struct ScreenCard: View {
                         .labelStyle(.iconOnly).buttonStyle(.smallTile)
                 }
             }
-            if screen.stream == nil { CardRow(String(localized: "Display", comment: "Screen setup — which display it is")) {
+            // With nothing to choose from it said "Nowhere" on every card.
+            if screen.stream == nil, screen.display != nil || pm.displays.plugged.count > 1 { CardRow(String(localized: "Display", comment: "Screen setup — which display it is")) {
                 Picker(String(localized: "Display", comment: "Screen setup — which display it is"), selection: ScreenPlaces.binding(screen, pm)) { ScreenPlaces(screen: screen) }
             } }
-            if isLinked {
-                CardRow(String(localized: "Room is black", comment: "Setting of a screen — what it does meanwhile")) {
-                    Picker(String(localized: "Room is black", comment: "Setting of a screen — what it does meanwhile"), selection: value(\.keepsWords)) {
-                        Text(String(localized: "Black too", comment: "Setting value — a screen while the Room is black")).tag(false)
-                        Text(String(localized: "The words stay", comment: "Setting value — a screen while the Room is black")).tag(true)
-                    }
-                }
-            } else {
+            if !isLinked {
                 CardRow(String(localized: "Goes on after", comment: "Setting of a screen on its own")) {
                     Picker(String(localized: "Goes on after", comment: "Setting of a screen on its own"), selection: value(\.pace)) {
                         Text(String(localized: "By hand", comment: "Setting value — a screen goes on when it is told to")).tag(0.0)

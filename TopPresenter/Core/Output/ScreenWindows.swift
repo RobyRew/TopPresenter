@@ -2,103 +2,221 @@
 //  ScreenWindows.swift
 //  TopPresenter
 //
-//  The windows of the screens besides the Room. They are made here and not by
-//  SwiftUI: that one opens them again after a start on whatever display it
-//  likes, and in front of the app.
+//  The windows of the screens besides the Room, on their displays, and those of
+//  single pictures: the Room, a screen or what is streamed, small over other
+//  programs. They are made here and not by SwiftUI: that one opens them again
+//  after a start on whatever display it likes, and in front of the app.
 //
 
 import AppKit
+import SwiftUI
 
 @MainActor
 final class ScreenWindows: NSObject, NSWindowDelegate {
-    private struct Made {
-        let window: NSPanel
-        let isOnDisplay: Bool
+    /// A picture that is to be in a window of its own.
+    struct Picture {
+        var id: UUID
+        var name: String
+        var size: CGSize
+        var staysOnTop: Bool
     }
-    private var made: [OutputScreen.ID: Made] = [:]
-    private let content: (OutputScreen.ID) -> NSView
-    /// The operator closed the window of one.
-    private let closed: (OutputScreen.ID) -> Void
 
-    init(content: @escaping (OutputScreen.ID) -> NSView, closed: @escaping (OutputScreen.ID) -> Void) {
+    private var onDisplays: [OutputScreen.ID: NSPanel] = [:]
+    private var pictures: [UUID: PicturePanel] = [:]
+    /// nil: it fills a display and has nothing over it.
+    private let content: (UUID, PicturePointer?) -> NSView
+    /// The operator closed the window of one.
+    private let closed: (UUID) -> Void
+    /// Where new ones are put: the display the operator works on.
+    private let desk: () -> NSScreen?
+
+    init(content: @escaping (UUID, PicturePointer?) -> NSView, closed: @escaping (UUID) -> Void, desk: @escaping () -> NSScreen? = { MainWindows.front?.screen ?? .main }) {
         self.content = content
         self.closed = closed
+        self.desk = desk
     }
 
-    /// `displays`: those a screen may cover.
-    func arrange(_ screens: [OutputScreen], on displays: [OutputDisplay], level: NSWindow.Level) {
-        for id in made.keys where !screens.contains(where: { $0.id == id }) { close(id) }
+    // MARK: - On displays
+
+    var shown: [NSWindow] { onDisplays.values.filter(\.isVisible) }
+
+    /// `displays`: those a screen may cover. `lay`: over or under what else is
+    /// there. `bringUp`: one that is not seen yet.
+    func arrange(_ screens: [OutputScreen], on displays: [OutputDisplay], lay: (NSWindow) -> Void, bringUp: (NSWindow) -> Void) {
+        for id in onDisplays.keys where screens.first(where: { $0.id == id })?.display == nil { onDisplays.removeValue(forKey: id)?.close() }
         for screen in screens {
-            switch screen.place {
-            case .nowhere, .stream: close(screen.id)
-            case .window:
-                let window = window(of: screen, isOnDisplay: false)
-                window.title = screen.name
-                if !window.isVisible { window.orderFront(nil) }
-            case .display(let id):
-                // Unplugged: it waits, and is there again with the display.
-                guard let display = displays.first(where: { $0.id == id }) else {
-                    made[screen.id]?.window.orderOut(nil)
-                    continue
-                }
-                let window = window(of: screen, isOnDisplay: true)
-                window.level = level
-                window.setFrame(display.frame, display: true)
-                window.orderFrontRegardless()
+            guard let id = screen.display else { continue }
+            // Unplugged: it waits, and is there again with the display.
+            guard let display = displays.first(where: { $0.id == id }) else {
+                onDisplays[screen.id]?.orderOut(nil)
+                continue
             }
+            let window = onDisplays[screen.id] ?? cover(for: screen.id)
+            lay(window)
+            window.setFrame(display.frame, display: true)
+            bringUp(window)
         }
     }
 
-    private func close(_ id: OutputScreen.ID) {
-        guard let window = made.removeValue(forKey: id)?.window else { return }
-        window.delegate = nil
-        window.close()
-    }
-
-    private func window(of screen: OutputScreen, isOnDisplay: Bool) -> NSPanel {
-        if let known = made[screen.id], known.isOnDisplay == isOnDisplay { return known.window }
-        close(screen.id)
-        // Never the one with the keyboard: Space and the arrows belong to the
-        // main window, wherever the last click was.
-        let style: NSWindow.StyleMask = isOnDisplay ? [.borderless, .nonactivatingPanel] : [.titled, .closable, .resizable, .nonactivatingPanel]
-        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: style, backing: .buffered, defer: false)
-        window.identifier = NSUserInterfaceItemIdentifier("screen-\(screen.id.uuidString)")
+    private func cover(for id: OutputScreen.ID) -> NSPanel {
+        let window = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 640, height: 360), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.identifier = NSUserInterfaceItemIdentifier("screen-\(id.uuidString)")
         window.isReleasedWhenClosed = false
         window.becomesKeyOnlyIfNeeded = true
         window.hidesOnDeactivate = false
-        window.isFloatingPanel = false
+        window.isExcludedFromWindowsMenu = true
         window.backgroundColor = .black
-        // One view deeper: as the window's own content an `NSHostingView` sets
-        // its smallest size to nothing, and it could be made two points wide.
-        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360)), picture = content(screen.id)
-        picture.frame = holder.bounds
-        picture.autoresizingMask = [.width, .height]
-        holder.addSubview(picture)
-        window.contentView = holder
-        window.isExcludedFromWindowsMenu = isOnDisplay
-        if isOnDisplay {
-            window.hasShadow = false
-            window.ignoresMouseEvents = true
-            window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary]
-        } else {
-            window.level = .normal
-            window.contentAspectRatio = NSSize(width: 16, height: 9)
-            window.contentMinSize = NSSize(width: 320, height: 180)
-            window.delegate = self
-            window.center()
-            // After the smallest size: one that was kept smaller gets that.
-            window.setFrameAutosaveName("screen-\(screen.id.uuidString)")
-        }
-        made[screen.id] = Made(window: window, isOnDisplay: isOnDisplay)
+        window.hasShadow = false
+        window.ignoresMouseEvents = true
+        window.contentView = Self.inside(NSView(), content(id, nil), window)
+        onDisplays[id] = window
         return window
     }
 
-    /// By its red button. Not `windowWillClose`: when the app quits, the windows
+    /// One view deeper: as the window's own content an `NSHostingView` sets its
+    /// smallest size to nothing, and it could be made two points wide.
+    fileprivate static func inside(_ holder: NSView, _ picture: NSView, _ window: NSWindow) -> NSView {
+        holder.frame = NSRect(origin: .zero, size: window.contentRect(forFrameRect: window.frame).size)
+        picture.frame = holder.bounds
+        picture.autoresizingMask = [.width, .height]
+        holder.addSubview(picture)
+        return holder
+    }
+
+    // MARK: - In windows of their own
+
+    func arrange(_ wanted: [Picture]) {
+        for id in pictures.keys where !wanted.contains(where: { $0.id == id }) {
+            guard let window = pictures.removeValue(forKey: id) else { continue }
+            window.delegate = nil
+            window.close()
+        }
+        for picture in wanted {
+            let window = pictures[picture.id] ?? open(picture)
+            window.title = picture.name
+            window.keep(picture.size)
+            window.stay(onTop: picture.staysOnTop)
+            if !window.isVisible { window.orderFrontRegardless() }
+        }
+    }
+
+    private func open(_ picture: Picture) -> PicturePanel {
+        let window = PicturePanel(size: picture.size), name = "picture-\(picture.id.uuidString)"
+        window.identifier = NSUserInterfaceItemIdentifier(name)
+        window.delegate = self
+        window.fill(with: content(picture.id, window.pointer))
+        window.keep(picture.size)
+        // Where it was the last time, unless that display is not there today.
+        let hadPlace = window.setFrameUsingName(name)
+        if hadPlace { window.fit() }
+        if !hadPlace || !NSScreen.screens.contains(where: { $0.visibleFrame.intersection(window.frame).width >= 60 }) { place(window) }
+        window.setFrameAutosaveName(name)
+        pictures[picture.id] = window
+        return window
+    }
+
+    /// All as high, from the right corner of the desk on, one beside the other.
+    private func place(_ window: PicturePanel) {
+        guard let room = desk()?.visibleFrame else { return }
+        let gap = 16.0, taken = pictures.values.map(\.frame).filter { room.intersects($0) }
+        let right = taken.filter { $0.minY < room.minY + 60 }.map(\.minX).min() ?? room.maxX
+        let size = window.frame.size
+        let x = right - gap - size.width
+        window.setFrameOrigin(NSPoint(x: x >= room.minX ? x : room.maxX - gap - size.width, y: x >= room.minX ? room.minY + gap : room.midY))
+    }
+
+    /// By its button. Not `windowWillClose`: when the app quits, the windows
     /// that are open then are to be there again.
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard let id = made.first(where: { $0.value.window === sender })?.key else { return true }
-        made[id] = nil
+        guard let id = pictures.first(where: { $0.value === sender })?.key else { return true }
+        pictures[id] = nil
         closed(id)
         return true
     }
+}
+
+/// Whether the pointer is over a picture: only then does it have buttons.
+@Observable
+final class PicturePointer { var isOver = false }
+
+/// Nothing but the picture, in its own proportions: moved by the picture itself,
+/// made larger at its edges.
+final class PicturePanel: NSPanel {
+    let pointer = PicturePointer()
+    private var proportions = CGSize.zero
+
+    init(size: CGSize) {
+        let height = 270.0, width = (height * size.width / max(size.height, 1)).rounded()
+        // Never the one with the keyboard: Space and the arrows belong to the
+        // main window, wherever the last click was.
+        super.init(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .closable, .resizable, .fullSizeContentView, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        becomesKeyOnlyIfNeeded = true
+        hidesOnDeactivate = false
+        titleVisibility = .hidden
+        titlebarAppearsTransparent = true
+        isMovableByWindowBackground = true
+        backgroundColor = .black
+        for button in [NSWindow.ButtonType.miniaturizeButton, .zoomButton] { standardWindowButton(button)?.isHidden = true }
+        standardWindowButton(.closeButton)?.isHidden = true
+    }
+
+    func fill(with picture: NSView) {
+        contentView = ScreenWindows.inside(PictureHolder { [weak self] isOver in
+            self?.pointer.isOver = isOver
+            self?.standardWindowButton(.closeButton)?.isHidden = !isOver
+        }, picture, self)
+    }
+
+    /// The projector was changed for one with another shape: as high as before.
+    func keep(_ size: CGSize) {
+        guard size.width > 0, size.height > 0, size != proportions else { return }
+        proportions = size
+        let shape = size.width / size.height
+        contentAspectRatio = size
+        contentMinSize = shape > 1 ? NSSize(width: (120 * shape).rounded(), height: 120) : NSSize(width: 120, height: (120 / shape).rounded())
+        fit()
+    }
+
+    /// `setFrame` asks neither the proportions nor the smallest size: those are
+    /// for the hand at the edge. The upper left corner stays.
+    func fit() {
+        let shape = proportions.width / proportions.height, height = max(frame.height, contentMinSize.height)
+        let size = CGSize(width: (height * shape).rounded(), height: height)
+        guard size != frame.size else { return }
+        setFrame(NSRect(origin: NSPoint(x: frame.minX, y: frame.maxY - height), size: size), display: true)
+    }
+
+    /// Over the output too, wherever it is put.
+    func stay(onTop isOnTop: Bool) {
+        level = isOnTop ? NSWindow.Level(NSWindow.Level.statusBar.rawValue + 1) : .normal
+        collectionBehavior = isOnTop ? [.canJoinAllSpaces, .fullScreenAuxiliary] : [.fullScreenAuxiliary]
+    }
+}
+
+private final class PictureHolder: NSView {
+    private let pointed: (Bool) -> Void
+
+    init(pointed: @escaping (Bool) -> Void) {
+        self.pointed = pointed
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        // Always: the app is behind another one while people watch.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect], owner: self))
+    }
+
+    override func mouseEntered(with event: NSEvent) { pointed(true) }
+    override func mouseExited(with event: NSEvent) { pointed(false) }
+}
+
+/// The first click on a button in it counts, with another window in front too.
+final class PictureHost<Content: View>: NSHostingView<Content> {
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }

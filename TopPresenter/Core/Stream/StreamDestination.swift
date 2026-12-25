@@ -97,8 +97,21 @@ nonisolated struct StreamKeys: Sendable {
 
     /// The only way to read one. macOS asks the person whether this app may, after
     /// every update anew, and `read` waits for the answer: at the start of the app
-    /// it stood on the main thread, and no window came up.
-    @concurrent func secret(_ id: UUID) async -> String { read(id) }
+    /// it stood on the main thread, and no window came up. Nor does it stand on one
+    /// of the few threads all tasks share.
+    func secret(_ id: UUID) async -> String { await wanted(id) ?? "" }
+
+    /// nil: whoever waited was cancelled. The question of macOS cannot be taken
+    /// back, but nothing here hangs on it any more.
+    func wanted(_ id: UUID) async -> String? {
+        let (answers, answer) = AsyncStream<String>.makeStream(), read = read
+        DispatchQueue.global(qos: .userInitiated).async {
+            answer.yield(read(id))
+            answer.finish()
+        }
+        for await key in answers { return Task.isCancelled ? nil : key }
+        return nil
+    }
 }
 
 private nonisolated enum Keychain {

@@ -162,12 +162,12 @@ final class PresentationCommandRouter {
         on(.endService) { cues.endService() }
         on(.startPresentation) {
             guard pm.window.exists else { return }
-            guard !pm.displays.hasNone || pm.displays.prompt != nil else {
+            guard pm.hasScreen || pm.displays.prompt != nil else {
                 pm.answer(.move)
                 // It is said in a main window.
                 if MainWindows.key == nil { MainWindows.front?.makeKeyAndOrderFront(nil) }
                 return AppNotices.shared.done(String(localized: "No second screen is connected", comment: "Notice — the output has no display"),
-                                              String(localized: "To use this one, choose it in the menu “Room” above the picture.", comment: "Notice"))
+                                              String(localized: "To use this one, choose it in the menu “Room”.", comment: "Notice"))
             }
             pm.answer(.move)
         }

@@ -62,6 +62,8 @@ final class Broadcast {
     private(set) var since: Date?
     private(set) var recordingSince: Date?
     private(set) var recordings: [StreamShape: URL] = [:]
+    /// Those that wait until macOS has been told that this app may read the key.
+    private(set) var askedForKey: Set<UUID> = []
     /// The file could not be written, or not to its end.
     private(set) var recordingFault: String?
 
@@ -162,7 +164,16 @@ final class Broadcast {
         lines[id] = LineStatistics(goal: Double(format.bits + sound.bits))
         running[id] = shape
         tasks[id] = Task { [weak self, keys] in
-            let key = await keys.secret(id)
+            let question = Task { [weak self] in
+                try await Task.sleep(for: .seconds(2))
+                self?.askedForKey.insert(id)
+            }
+            let key = await keys.wanted(id)
+            question.cancel()
+            self?.askedForKey.remove(id)
+            // Ended before there was a key: it said "Connecting" for as long as the
+            // question stood, and could not be begun again.
+            guard let key else { self?.ended(id); return }
             if key.isEmpty {
                 self?.tell(id, .refused(String(localized: "macOS did not give the key out of the keychain. Enter it once more.", comment: "Error — why a stream could not begin")), nil, 0)
             } else if !Task.isCancelled, let address = RTMPAddress(destination.address, key: key) {

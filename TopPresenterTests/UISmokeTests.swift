@@ -150,9 +150,13 @@ enum UIRemote {
         guard let context = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
         func look(_ view: NSView) {
             guard !view.isHiddenOrHasHiddenAncestor else { return }
-            for layer in view.layer?.sublayers ?? [] {
-                guard let layer = layer as? AVSampleBufferDisplayLayer, let film = layer.sampleBufferRenderer.displayedPixelBuffer() else { continue }
-                let picture = CIImage(cvPixelBuffer: film), place = root.convert(view.bounds, from: view)
+            for layer in [view.layer].compactMap(\.self) + (view.layer?.sublayers ?? []) {
+                let picture: CIImage
+                if let layer = layer as? AVSampleBufferDisplayLayer, let film = layer.sampleBufferRenderer.displayedPixelBuffer() { picture = CIImage(cvPixelBuffer: film) }
+                // The video of the Room in another window.
+                else if view is MirrorView, let contents = layer.contents, CFGetTypeID(contents as CFTypeRef) == IOSurfaceGetTypeID() { picture = CIImage(ioSurface: contents as! IOSurfaceRef) }
+                else { continue }
+                let place = root.convert(view.bounds, from: view)
                 guard let image = CIContext().createCGImage(picture, from: picture.extent) else { continue }
                 let whole = CGRect(x: place.minX, y: root.isFlipped ? root.bounds.height - place.maxY : place.minY, width: place.width, height: place.height)
                 let scale = min(whole.width / picture.extent.width, whole.height / picture.extent.height), size = CGSize(width: picture.extent.width * scale, height: picture.extent.height * scale)

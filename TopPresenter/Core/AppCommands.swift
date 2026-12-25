@@ -66,6 +66,8 @@ struct FileCommands: Commands {
 
 // MARK: - Presentation Menu Commands
 struct PresentationCommands: Commands {
+    let pm: PresentationManager
+
     var body: some Commands {
         CommandMenu(String(localized: "Presentation", comment: "Menu title")) {
             Button(String(localized: "Put on the screen", comment: "Menu item — opens the output window")) {
@@ -94,6 +96,10 @@ struct PresentationCommands: Commands {
                 NotificationCenter.default.post(name: .hideOutput, object: nil)
             }
             .keyboardShortcut(.escape, modifiers: [.command])
+
+            Picker(String(localized: "Position", comment: "Where the slides lie: over other windows, behind them, in a window"), selection: Bindable(pm).position) { PositionChoices() }
+
+            Menu(String(localized: "In windows of their own", comment: "Heading — pictures, small over other programs")) { PictureWindowToggles().environment(pm) }
 
             Divider()
 
@@ -125,8 +131,18 @@ struct PresentationCommands: Commands {
 
 // MARK: - View Menu Commands
 struct ViewCommands: Commands {
+    /// For the words only: SwiftUI brings the values of the window in front into a
+    /// menu when it is opened. Until then an item that was grey without one had no
+    /// shortcut either.
+    @FocusedBinding(\.rightSide) private var rightSide: Bool?
+
     var body: some Commands {
         CommandGroup(after: .sidebar) {
+            Button(rightSide == false ? String(localized: "Show the right side", comment: "Menu item — the output or the chat") : String(localized: "Hide the right side", comment: "Menu item — the output or the chat")) {
+                NotificationCenter.default.post(name: .toggleRightSide, object: nil)
+            }
+            .keyboardShortcut("i", modifiers: [.command, .control])
+
             Divider()
 
             ForEach(Array(AppState.SidebarItem.numbered.enumerated()), id: \.element) { place, module in
@@ -233,6 +249,7 @@ nonisolated extension Notification.Name {
     static let toggleFreeze = Notification.Name("TopPresenter.toggleFreeze")
     static let clearOutput = Notification.Name("TopPresenter.clearOutput")
     static let hideOutput = Notification.Name("TopPresenter.hideOutput")
+    static let toggleRightSide = Notification.Name("TopPresenter.toggleRightSide")
     static let endService = Notification.Name("TopPresenter.endService")
     static let increaseFontSize = Notification.Name("TopPresenter.increaseFontSize")
     static let decreaseFontSize = Notification.Name("TopPresenter.decreaseFontSize")

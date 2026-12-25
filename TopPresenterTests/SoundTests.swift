@@ -174,6 +174,26 @@ struct SoundTests {
         return Array(out.dropFirst(4 * SoundMixer.block))
     }
 
+    /// A Mac that mixed slower than the sound goes fell behind by more and more:
+    /// the sound of the stream stood at 138 seconds, its pictures at 290.
+    @Test func whatWasNotMixedInTimeIsSilent() throws {
+        let mixer = SoundMixer(rate: 44_100), id = UUID(), first = mixer.block(at: 100)
+        mixer.set(.init(), for: id)
+        #expect(mixer.missed(from: first, at: mixer.time(of: first) + 0.4).isEmpty, "a moment is made up for")
+        let missed = mixer.missed(from: first, at: mixer.time(of: first) + 3)
+        #expect(missed.lowerBound == first)
+        #expect(mixer.missed(from: missed.upperBound, at: mixer.time(of: first) + 3).isEmpty)
+        // For the encoder nothing is missing: the times of the sound stay in a row.
+        let format = SoundFormat(), voice = try SoundEncoder(format, from: mixer.format)
+        var times: [Double] = []
+        for block in first ..< missed.upperBound + 4 {
+            let sound = missed.contains(block) ? mixer.silence() : mixer.mix(block)
+            for case (_, .sound(_, _, let time)) in voice.encode(try #require(sound).sound, at: mixer.time(of: block)) { times.append(time) }
+        }
+        #expect(times.count >= missed.count)
+        #expect(zip(times, times.dropFirst()).allSatisfy { abs($1 - $0 - Double(SoundMixer.block) / 44_100) < 0.0001 })
+    }
+
     /// What came after its time was thrown away, and a film that had fallen
     /// behind once was not heard on the stream any more.
     @Test func whatComesTooLateIsHeardLate() throws {

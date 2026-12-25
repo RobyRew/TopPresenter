@@ -2,8 +2,8 @@
 //  ScreenTiles.swift
 //  TopPresenter
 //
-//  The screens besides the Room, small: under the buttons of the output, and
-//  what can be done with each.
+//  The screens besides the Room, small: in the column of the output, and what
+//  can be done with each.
 //
 
 import SwiftData
@@ -36,18 +36,12 @@ struct ScreenPicture: View {
     }
 }
 
-/// Under the buttons, only when there are others besides the Room.
-struct ScreenStrip: View {
+/// The others besides the Room, as many beside each other as there is room.
+struct ScreenTiles: View {
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
-        if !pm.screens.all.isEmpty {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) { ForEach(pm.screens.all) { ScreenTile(screen: $0) } }.padding(2)
-            }
-            .scrollBounceBehavior(.basedOnSize)
-            .frame(height: 86)
-        }
+        FlowLayout(hSpacing: 12, vSpacing: 12, isCentered: false) { ForEach(pm.screens.all) { ScreenTile(screen: $0) } }
     }
 }
 
@@ -58,10 +52,10 @@ private struct ScreenTile: View {
     @State private var isAimedAt = false
 
     var body: some View {
-        let size = pm.screens.size(of: screen), width = min((61 * size.width / max(size.height, 1)).rounded(), 108)
+        let size = pm.screens.size(of: screen), width = min((56 * size.width / max(size.height, 1)).rounded(), 100)
         Menu { ScreenMenu(screen: screen) } label: {
             VStack(alignment: .leading, spacing: 5) {
-                ScreenPicture(screen: screen).frame(width: width, height: 61)
+                ScreenPicture(screen: screen).frame(width: width, height: 56)
                 HStack(spacing: 4) {
                     Text(screen.name).font(.system(size: 11, weight: .medium)).lineLimit(1)
                     Spacer(minLength: 2)
@@ -132,6 +126,16 @@ struct ScreenMenu: View {
             if screen.stream == nil {
                 Picker(String(localized: "Display", comment: "Screen setup — which display it is"), selection: ScreenPlaces.binding(screen, pm)) { ScreenPlaces(screen: screen) }
             }
+            Toggle(String(localized: "In a window of its own", comment: "Tooltip, menu — a picture, small over other programs"),
+                   isOn: Binding(get: { screens.isInWindow(screen.id) }, set: { screens.setInWindow(screen.id, $0) }))
+            if isLinked {
+                Picker(String(localized: "Room is black", comment: "Setting of a screen — what it does meanwhile"),
+                       selection: Binding(get: { screen.keepsWords }, set: { keeps in screens.change(screen.id) { $0.keepsWords = keeps } })) {
+                    Text(String(localized: "Black too", comment: "Setting value — a screen while the Room is black")).tag(false)
+                    Text(String(localized: "The words stay", comment: "Setting value — a screen while the Room is black")).tag(true)
+                }
+                .pickerStyle(.menu)
+            }
             if opensPage, let appState {
                 Button(String(localized: "Set up screens…", comment: "Menu"), systemImage: "slider.horizontal.3") { appState.selectedSidebarItem = .screens }
             }
@@ -139,7 +143,7 @@ struct ScreenMenu: View {
     }
 }
 
-/// Where a screen can be: a window, or a display that nothing else is on.
+/// Where a screen can be: on a display that nothing else is on.
 struct ScreenPlaces: View {
     let screen: OutputScreen
     @Environment(PresentationManager.self) private var pm
@@ -150,8 +154,7 @@ struct ScreenPlaces: View {
 
     var body: some View {
         Text(String(localized: "Nowhere", comment: "A screen that is not shown on any display")).tag(OutputScreen.Place.nowhere)
-        Text(String(localized: "In a window", comment: "A screen that is shown in a window")).tag(OutputScreen.Place.window)
-        ForEach(pm.displays.plugged.filter { $0.id != pm.displays.operators && ($0.id != pm.displays.target.id || pm.displays.hasNone) }) {
+        ForEach(pm.displays.plugged.filter { $0.id != pm.displays.operators && !pm.displays.hasRoom($0.id) }) {
             Text($0.name).tag(OutputScreen.Place.display($0.id))
         }
         if let id = screen.display, !pm.displays.plugged.contains(where: { $0.id == id }) {

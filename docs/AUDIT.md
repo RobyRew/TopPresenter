@@ -1343,6 +1343,18 @@ A reader who saw only pictures of the running app, 30 points:
   no words, and `ImageRenderer`, asked to draw nothing, gives the picture it drew before:
   that was the background, and it lay over the slide.
 
+### From the redesign of the right side
+
+- While macOS asked whether the app may read the key of a stream, which it does after every update, the
+  destination said "Connecting…" and nothing else. "End the stream" did not end that wait: the encoders went
+  on, and "Go live" did nothing for that destination until the question was answered. The wait ends with the
+  stream (`StreamKeys.wanted`), and the card says what it waits for
+- Several of these questions at once stood on the threads all tasks share. They are asked on a queue
+
+- A Mac that mixes the sound slower than it goes fell behind by more and more. On a Mac with a load of 267
+  the sound of the stream stood at 138 seconds when its pictures were at 290. What is more than half a second
+  late is silent now, and "This Mac is too busy" counts it (`SoundMixer.missed`)
+
 ### From the review of opened files and native slides
 
 Three readers and a second one for each list; 26 findings, each with its path through the

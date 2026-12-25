@@ -166,22 +166,17 @@ struct LayerPicture: View {
     }
 }
 
-/// Beside the slides: those of the Room. Not there while there are no layers.
+/// Beside the slides: those of the Room.
 struct LayerSwitches: View {
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
-        if !pm.layers.all.isEmpty {
-            VStack(alignment: .leading, spacing: 4) {
-                DockHeading(title: String(localized: "Layers", comment: "Heading — what lies over the slides"))
-                FlowLayout(hSpacing: 6, vSpacing: 6, isCentered: false) {
-                    ForEach(pm.layers.all.reversed()) { layer in
-                        let isOn = pm.layers.isOn(layer.id, Layers.room)
-                        Button(layer.name, systemImage: layer.systemImage) { pm.layers.set(layer.id, !isOn, on: Layers.room) }
-                            .buttonStyle(TileButtonStyle(isOn: isOn, height: 28, hugs: true))
-                            .accessibilityAddTraits(isOn ? .isSelected : [])
-                    }
-                }
+        FlowLayout(hSpacing: 6, vSpacing: 6, isCentered: false) {
+            ForEach(pm.layers.all.reversed()) { layer in
+                let isOn = pm.layers.isOn(layer.id, Layers.room)
+                Button(layer.name, systemImage: layer.systemImage) { pm.layers.set(layer.id, !isOn, on: Layers.room) }
+                    .buttonStyle(TileButtonStyle(isOn: isOn, height: 28, hugs: true))
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
     }

@@ -28,8 +28,9 @@ One person at the back of a church hall, often a volunteer, in the dark, while t
 4. **Only five buttons change what people see**: Back, Show, Black, Hide text, Freeze, and the player of a video.
    A new look, corrected words or another number of lines are drawn at once in every small picture and reach the
    screen with the next Show.
-5. **The output column never changes.** The picture, what is next and the buttons have the same place on every
-   page, so the hand finds them without looking.
+5. **The output is always there.** The picture, what is next and the buttons have the same place on every page, so
+   the hand finds them without looking. Who needs the width closes the column: the same is then at the foot of the
+   page. On the page Live it always is, because the right side there belongs to the people who watch.
 6. **One way in for each thing.** One search, one place for the look, one name for a thing. A button stands once on
    a screen. What is rare is in a menu, and the same menu opens with a right click.
 7. **Nothing is lost without a question, and nothing asks without a reason.** What cannot be undone is confirmed;
@@ -53,8 +54,11 @@ sidebar 200 │ list 240 │ stage │ output 372
 | **Sidebar** | Library (Songs, Bible, Media, Presentations), Services (today's and the next two, then all), History. Later Studio. 200 to 320 wide. In a window under 1360 it closes by itself and opens over the content |
 | **List** | What the page is narrowed with: songs, books, the order of a service, presentations. A filter field with + beside it, then rows; the edge can be dragged, 200 to 420. Media and History have none, and songs shown as cards need none either |
 | **Stage** | The slides of what is open, under one header: 84 high, title 22 bold, facts, actions, one tile. 24 at the sides, 16 in a window under 1200 |
-| **Output** | Header with the state and the Room menu; picture; what is on the screen; next; Back and Show; Black, Hide text, Freeze; below them the dock. The edge can be dragged from 340 up to 640 while the page has room; 340 in a window under 1200 |
-| **Toolbar** | Title and one fact; search. No other button by default |
+| **Output** | Header with the state and the Room menu; picture; what is on the screen; next; Back and Show; Black, Hide text, Freeze; below them the dock: a line for the sound that plays, the screens, the layers, the look and the slides, each with what is set, 34 high. A line opens with a click, and closes the one that was open. The edge can be dragged from 340 up to 640 while the page has room; 340 in a window under 1200 |
+| **Bar** | In place of the column: 72 high at the foot of the page, with both pictures 44 high, the state, Back, Show, Black, Hide text, Freeze, a button that opens the lines of the dock, and the Room menu. While a video, a sound or the stream runs, a line of 40 over it. Narrower than 1080 the buttons are signs; narrower than 880 the next slide is its picture |
+| **Toolbar** | Title and one fact; search; at the end the button that closes the right side. No other button by default |
+| **Menu bar of macOS** | A panel 340 wide with the output, its buttons, the position of the slides and the windows of the pictures. Its sign shows black, frozen and hidden words |
+| **Window of a picture** | The picture and nothing else; the name, a pin and the red button only under the pointer |
 
 The smallest window is 1100 × 700. Settings, the song editor and the look editor are windows of their own: the
 service goes on behind them.
@@ -160,13 +164,13 @@ No page takes the keyboard by itself. Every key stands on its button or in the m
 None of this is built, and no button says otherwise. [MASTER-PLAN.md](MASTER-PLAN.md) has the order. The layout keeps
 the place for it.
 
-- **Several screens.** A strip of small pictures under the buttons, 108 × 61 each, with the name, a chain for "linked"
-  and a state. A click opens its menu: look, on its own or linked, Black for this screen alone. Under the large
-  picture, which is always the Room, a line says how many screens the next Show reaches.
+- **Several screens.** The line "Screens" in the dock opens small pictures, 56 high, with the name, a chain for
+  "linked" and a state. A click opens the menu of one: look, on its own or linked, Black for this screen alone.
 - **Studio** in the sidebar, once there is something in it: *Screens* (a card for each, and the table of looks),
   *Stream* (the picture on air, wide and tall side by side, scenes as cards with ⌥1 to ⌥5, destinations with their
   state), *Sound* (a fader, a meter, mute and delay for each input; one mix for the room, one for the stream).
-- **The dock** has tabs: *Look* today, then *Sound* and *Chat*, for what is watched while the slides go on.
+- **Live** has the pictures over the whole page, under them scenes and sound at the left and the destinations at the
+  right, and the chat as the right side of the window.
 - **One editor** for looks and scenes. At the left what lies on the picture, in order, with the background at the
   bottom; in the middle the picture, wide or tall; at the right what is chosen; below, the looks there are. A layer
   that is linked has a chain, one with an own value in tall a sign that gives it back.

@@ -43,6 +43,7 @@ struct TopPresenterApp: App {
     /// Handles output-wide menu commands (black/freeze/clear/font) exactly once —
     /// they act on the shared PresentationManager, not per window/tab.
     private let commandRouter: PresentationCommandRouter
+    @AppStorage(MenuBarPanel.key) private var showsMenuBarItem = true
 
     init() {
         // Enumerating the installed font families costs ~268 ms on first call.
@@ -67,21 +68,26 @@ struct TopPresenterApp: App {
         _sessionRunner = State(initialValue: runner)
         let cues = Cues(pm: pm, runner: runner, video: video, audio: audio, context: Self.container.mainContext)
         cues.startWatching()
-        pm.screens.windows = ScreenWindows { id in
-            let view = NSHostingView(rootView: ScreenView(id: id).environment(pm).environment(video).environment(cues))
+        let studio = StreamStudio(pm: pm, video: video, audio: audio)
+        pm.screens.windows = ScreenWindows { id, pointer in
+            guard let pointer else {
+                let view = NSHostingView(rootView: ScreenView(id: id).environment(pm).environment(video).environment(cues))
+                (view.safeAreaRegions, view.sizingOptions) = ([], [])
+                return view
+            }
             // The picture fills the window, and the window keeps the size the
-            // operator gave it. After a change of the content the title bar was
-            // taken off it a second time.
+            // operator gave it.
+            let view = PictureHost(rootView: PictureInWindow(id: id, pointer: pointer).environment(pm).environment(video).environment(cues).environment(studio))
             (view.safeAreaRegions, view.sizingOptions) = ([], [])
             return view
-        } closed: { [weak pm] id in pm?.screens.change(id) { $0.place = .nowhere } }
+        } closed: { [weak pm] id in pm?.screens.windowWasClosed(id) }
         _cues = State(initialValue: cues)
         OpenedFile.removeOldStores()
         // Not beside a library that had to be begun anew: the old one can be
         // asked back, and wants its pictures then.
         if Self.storeOutcome.result.isClean { SlideDecks.removeUnusedMedia(in: Self.container.mainContext) } else { SlideMedia.forgetWhatToLookAt() }
         _opened = State(initialValue: OpenedFiles(cues: cues, library: Self.container))
-        _studio = State(initialValue: StreamStudio(pm: pm, video: video, audio: audio))
+        _studio = State(initialValue: studio)
         commandRouter = PresentationCommandRouter(pm: pm, cues: cues)
         // Before anything can change it: the language this process actually
         // launched under is what decides whether a restart is still owed.
@@ -148,7 +154,7 @@ struct TopPresenterApp: App {
         .commands {
             FileCommands()
             ViewCommands()
-            PresentationCommands()
+            PresentationCommands(pm: presentationManager)
             UpdaterCommands(updater: updateController)
             HelpCommands()
         }
@@ -225,7 +231,7 @@ struct TopPresenterApp: App {
         // The control room of the stream, for a second display. One: there is one
         // stream.
         Window(AppState.SidebarItem.stream.localizedName, id: WindowIdentifiers.live) {
-            LivePage(isWindow: true)
+            LiveWindow()
                 .modifier(OutputKeys(isSearching: false))
                 .environment(presentationManager)
                 .environment(audioPlayerManager)
@@ -240,6 +246,16 @@ struct TopPresenterApp: App {
         .defaultSize(width: 1440, height: 860)
         .restorationBehavior(.disabled)
         .commandsRemoved()
+
+        MenuBarExtra(isInserted: $showsMenuBarItem) {
+            MenuBarPanel()
+                .environment(presentationManager)
+                .environment(videoPlayerService)
+                .environment(searchIndex)
+                .environment(cues)
+        } label: { MenuBarSign().environment(presentationManager) }
+        .menuBarExtraStyle(.window)
+        .modelContainer(sharedModelContainer)
 
         Settings {
             SettingsWindow()

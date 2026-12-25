@@ -149,7 +149,11 @@ final class OutputDisplays {
     /// The display with the app's own window.
     var operators: OutputDisplay.ID? { source.operatorDisplay() }
     /// Those with neither the app nor the output nor another screen on them.
-    var free: [OutputDisplay] { all.filter { $0.id != operators && (hasNone || $0.id != target.id) } }
+    var free: [OutputDisplay] { all.filter { $0.id != operators && !hasRoom($0.id) } }
+    /// The slides are kept in a window, and cover none of them.
+    @ObservationIgnored var isInWindow: () -> Bool = { false }
+    /// The slides are on it, or will be with the next one.
+    func hasRoom(_ id: OutputDisplay.ID) -> Bool { !hasNone && !isInWindow() && id == target.id }
 
     /// Another screen took a display or gave one back. The output stays where it
     /// is: none was plugged in, so there is nothing to ask either.

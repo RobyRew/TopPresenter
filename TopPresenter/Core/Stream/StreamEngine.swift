@@ -186,7 +186,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     /// Of the mix, and of each input.
     func levels() -> (mix: SoundMixer.Level, inputs: [UUID: SoundMixer.Level]) { (lock.withLock { level }, mixer.levels()) }
 
-    /// Pictures that were not drawn because the Mac was busy.
+    /// Pictures that were not drawn, and sound that was not mixed, because the
+    /// Mac was busy.
     var late: Int { lock.withLock { lateCount } }
 
     private func draw(_ drawer: Drawer) {
@@ -257,10 +258,12 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     private func hear() {
         let now = CACurrentMediaTime() - 0.12
         var next = block ?? mixer.block(at: now)
+        let missed = mixer.missed(from: next, at: now)
+        if !missed.isEmpty { lock.withLock { lateCount += missed.count } }
         while mixer.time(of: next + 1) <= now {
             let time = mixer.time(of: next)
             next += 1
-            guard let mixed = mixer.mix(next - 1) else { continue }
+            guard let mixed = missed.contains(next - 1) ? mixer.silence() : mixer.mix(next - 1) else { continue }
             lock.withLock { level = mixed.level }
             if let heard = mixed.heard { monitor.play(heard) }
             // The limiter looks ahead: what it gives was heard that much earlier.

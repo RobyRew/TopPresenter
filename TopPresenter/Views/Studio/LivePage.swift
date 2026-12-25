@@ -2,24 +2,31 @@
 //  LivePage.swift
 //  TopPresenter
 //
-//  Studio ▸ Live: everything of the stream in one room. The picture and its
-//  scenes in the middle, how each destination is doing on one side, and those
-//  who watch on the other. It is the same in a window of its own, for a second
-//  display.
+//  Studio ▸ Live: everything of the stream in one room. Its pictures over the
+//  whole page, the scenes and the destinations under them. Those who watch are
+//  the right side of the window, where a button of the toolbar closes them. It
+//  is the same in a window of its own, for a second display.
 //
 
 import SwiftUI
+
+/// What is chosen on the page of the stream. The chat beside it is about the same.
+@Observable
+final class LiveDesk {
+    var focus: LiveFocus?
+    var showsSettings = false
+}
 
 struct LivePage: View {
     var isWindow = false
     @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
     @Environment(\.openWindow) private var openWindow
-    @State private var focus: LiveFocus?
-    @State private var showsSettings = false
+    @Environment(LiveDesk.self) private var desk
     @State private var me = UUID().uuidString
 
     var body: some View {
+        @Bindable var desk = desk
         Stage {
             StageHeader(title: AppState.SidebarItem.stream.localizedName) {
                 LiveFacts()
@@ -28,17 +35,17 @@ struct LivePage: View {
                     Button(String(localized: "Open in a window of its own", comment: "Tooltip — the page of the stream"), systemImage: "macwindow.badge.plus") { openWindow(id: WindowIdentifiers.live) }
                         .labelStyle(.iconOnly).help(String(localized: "Open in a window of its own", comment: "Tooltip — the page of the stream"))
                 }
-                Button(String(localized: "Picture, recordings, accounts", comment: "Tooltip — the settings of the stream"), systemImage: "gearshape") { showsSettings = true }
+                Button(String(localized: "Picture, recordings, accounts", comment: "Tooltip — the settings of the stream"), systemImage: "gearshape") { desk.showsSettings = true }
                     .labelStyle(.iconOnly).help(String(localized: "Picture, recordings, accounts", comment: "Tooltip — the settings of the stream"))
                     .padding(.trailing, 6)
                 RecordButton()
                 LiveButton()
             }
         } content: { width in
-            LiveRoom(width: width, focus: $focus) { showsSettings = true }
+            LiveRoom(width: width, focus: $desk.focus)
         }
         .pageDetail(studio.broadcast.isOnAir ? String(localized: "On air", comment: "State of the stream") : "")
-        .sheet(isPresented: $showsSettings) { LiveSettings() }
+        .sheet(isPresented: $desk.showsSettings) { LiveSettings() }
         .onAppear {
             pm.screens.addStream(.wide)
             studio.look(true)
@@ -48,67 +55,81 @@ struct LivePage: View {
             studio.look(false)
             studio.audience.watch(false, because: me)
         }
-        .onChange(of: studio.broadcast.destinations.map(\.id)) { _, ids in if let one = focus?.destination, !ids.contains(one) { focus = nil } }
+        .onChange(of: studio.broadcast.destinations.map(\.id)) { _, ids in if let one = desk.focus?.destination, !ids.contains(one) { desk.focus = nil } }
     }
 }
 
-/// Side by side as far as there is room: three columns in a wide window, two
-/// beside the output column, one in a narrow place.
+/// The chat, as the right side of a window.
+struct LiveSide: View {
+    /// Of the page and the chat together: the buttons under the page need theirs.
+    let room: CGFloat
+    @Environment(LiveDesk.self) private var desk
+    @AppStorage("liveChatWidth") private var width = Double(Column.outputNarrow)
+
+    private var widest: CGFloat { min(max(room - 760, 300), 480) }
+    private var shown: CGFloat { min(max(width, 300), widest) }
+
+    var body: some View {
+        @Bindable var desk = desk
+        HStack(spacing: 0) {
+            PaneDivider(value: { shown }) { start, moved in width = min(max(start - moved, 300), widest) }
+            LiveChat(focus: $desk.focus) { desk.showsSettings = true }.frame(width: shown)
+        }
+    }
+}
+
+/// On a second display, with the same button for the chat in its bar.
+struct LiveWindow: View {
+    @State private var showsChat = RightSide.wasOpen(RightSide.chatKey)
+    @State private var desk = LiveDesk()
+    @State private var room: CGFloat = 1440
+
+    var body: some View {
+        let isOpen = RightSide.binding($showsChat, RightSide.chatKey)
+        HStack(spacing: 0) {
+            LivePage(isWindow: true).frame(maxWidth: .infinity)
+            if showsChat { LiveSide(room: room).transition(.move(edge: .trailing)) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        .environment(desk)
+            .toolbar { ToolbarItem(placement: .primaryAction) { RightSideButton(side: RightSide(isChat: true, isOpen: isOpen)) } }
+            .focusedSceneValue(\.rightSide, isOpen)
+            .onKeyWindowNotification(.toggleRightSide) { _ in isOpen.wrappedValue.toggle() }
+    }
+}
+
+/// The pictures first. Under them what is changed while people watch, the
+/// scenes, beside what is only looked at: how each destination is doing.
 private struct LiveRoom: View {
     let width: CGFloat
     @Binding var focus: LiveFocus?
-    let settings: () -> Void
+    @State private var height: CGFloat = 680
 
     var body: some View {
-        if width >= 1180 {
-            let side = min(max(width * 0.25, 320), 400)
-            HStack(alignment: .top, spacing: 20) {
-                ScrollView { StreamCards(focus: $focus).padding(.vertical, 20) }.frame(width: side)
-                middle(width - side * 2 - 40)
-                LiveChat(focus: $focus, settings: settings).frame(width: side).padding(.vertical, 16)
-            }
-            .frame(width: width)
-        } else if width >= 720 {
-            let side = min(max(width * 0.38, 300), 340)
-            HStack(alignment: .top, spacing: 20) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 26) {
-                        StreamPictures(width: width - side - 20)
-                        SceneCards()
-                        StreamCards(focus: $focus)
-                        SoundSummary()
+        ScrollView {
+            VStack(alignment: .leading, spacing: 26) {
+                // Never so high that the scenes under them are out of sight.
+                StreamPictures(width: width, highest: max(height * 0.56, 260))
+                if width >= 720 {
+                    HStack(alignment: .top, spacing: 28) {
+                        VStack(alignment: .leading, spacing: 26) {
+                            SceneCards()
+                            SoundSummary()
+                        }
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                        StreamCards(focus: $focus).frame(width: min(max(width * 0.42, 320), 420))
                     }
-                    .padding(.vertical, 20)
-                }
-                LiveChat(focus: $focus, settings: settings).frame(width: side).padding(.vertical, 16)
-            }
-            .frame(width: width)
-        } else {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 26) {
-                    StreamPictures(width: width)
+                } else {
                     SceneCards()
-                    LiveChat(focus: $focus, settings: settings).frame(height: 460)
                     StreamCards(focus: $focus)
                     SoundSummary()
                 }
-                .frame(width: width, alignment: .leading)
-                .frame(maxWidth: .infinity)
-                .padding(.vertical, 20)
             }
-        }
-    }
-
-    private func middle(_ width: CGFloat) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 26) {
-                StreamPictures(width: width)
-                SceneCards()
-                SoundSummary()
-            }
+            .frame(width: width, alignment: .leading)
+            .frame(maxWidth: .infinity)
             .padding(.vertical, 20)
         }
-        .frame(width: width)
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 }
 
@@ -213,6 +234,7 @@ struct RecordButton: View {
 
 private struct StreamPictures: View {
     let width: CGFloat
+    let highest: CGFloat
     @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
 
@@ -224,7 +246,7 @@ private struct StreamPictures: View {
     var body: some View {
         let shapes = shapes
         // Both as high, side by side.
-        let height = shapes.count > 1 ? (width - 16) / (16.0 / 9 + 9.0 / 16) : width * 9 / 16
+        let height = min(shapes.count > 1 ? (width - 16) / (16.0 / 9 + 9.0 / 16) : width * 9 / 16, highest).rounded()
         HStack(alignment: .top, spacing: 16) {
             ForEach(shapes, id: \.self) { shape in
                 if let screen = pm.screens.stream(shape) { picture(screen, shape, height) }
@@ -250,6 +272,7 @@ private struct StreamPictures: View {
             HStack(spacing: 6) {
                 Text(shape.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 0)
+                PictureWindowButton(id: screen.id)
                 Menu { ScreenMenu(screen: screen) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize().padding(.trailing, -9)
                     .accessibilityLabel(String(localized: "Mai multe", comment: "Menu button"))

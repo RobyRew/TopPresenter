@@ -105,7 +105,7 @@ One screen for everything. Drop a file, a folder, a folder of folders, or a mix 
 |---|---|
 | **Bible** | TopPresenter Bible (`.tpbible`) · OSIS XML · Zefania XML · MySword SQLite · USFM (file or folder) · Unbound Bible |
 | **Songs** | TopPresenter Song (`.tpsong`, `.tpsongcollection`) · OpenSong XML · OpenLyrics XML · ChordPro (`.cho`, `.crd`, `.chordpro`) · Plain text · PowerPoint (`.pptx`, `.ppt`) |
-| **Media** | Images (jpg, png, gif, heic, tiff, bmp, webp, svg) · Audio (mp3, wav, aac, m4a, flac, ogg, aiff) · Video (mp4, mov, mkv, webm, m4v) · **PDF** |
+| **Media** | Images (jpg, png, gif, heic, tiff, bmp, webp, svg) · Audio (mp3, wav, aac, m4a, flac, ogg, opus, aiff) · Video (mp4, mov, m4v, avi, mpg) · **PDF** |
 | **Documents** | Looks (`.tptheme`) · Services (`.tpschedule`) · Presentations (`.tpslides`) |
 
 Everything TopPresenter writes, it can read back without losing a field — including the parts most formats drop: red-letter words of Christ, section headings, footnotes, cross-references, Strong's numbers, poetry indentation, song versions, chord positions and bilingual lines.
@@ -144,7 +144,11 @@ Bulk deletes run as SQL rather than by loading every row into memory first; for 
 
 The output window is transparent and borderless, opens on the display you choose in the **Room** menu, and shows nothing at all when idle: no logo, no placeholder.
 
-The column on the right is the same on every page. Above, the slide people see; below it the next one, which is simply what follows (the next slide of the song, the next verses, the next item of the service) until you choose another. A corrected word or a changed look waits for the next slide too.
+The column on the right is the same on every page. Above, the slide people see; below it the next one, which is simply what follows (the next slide of the song, the next verses, the next item of the service) until you choose another. A corrected word or a changed look waits for the next slide too. A button at the end of the toolbar closes the column; the same buttons are then at the foot of the page.
+
+**Where the slides lie** is the operator's choice: on top of everything, just under PowerPoint (whoever speaks starts their own slides, and yours are back with the last one), among other windows, behind all of them, or in a window for a video call.
+
+**The menu bar of macOS** has the output too: show, back, black, hide text, freeze and the position, while another program is in front.
 
 <details>
 <summary><b>Controls and shortcuts</b></summary>
@@ -172,6 +176,15 @@ The column on the right is the same on every page. Above, the slide people see; 
 | `⇧⌘K` | All shortcuts |
 
 **A single display?** The output does not cover the app unless you choose that display in the Room menu.
+
+## Screens, stream, cameras and sound
+
+- **Several screens.** The words in the hall, words with chords for the band, a film in the foyer: each screen follows the service with a look of its own, or shows something else.
+- **Layers and scenes.** A logo, a clock, a text or a camera lies over every slide. A scene switches several of them with one click.
+- **Live.** One picture, wide and upright, sent to several platforms at once and recorded; the state, speed and viewers of each; the chat of YouTube and Twitch beside it, with answers and questions to the viewers.
+- **Small windows.** The hall, a screen or each picture of the stream can float over other programs, as large as you like.
+- **Cameras** on USB, on a capture card or in the network, with turning, zoom, focus, colours and saved places, where the camera lets a program do it.
+- **Sound** of the stream: a strip for each input with equalizer, compressor, gate, loudness and limiter.
 
 </details>
 
@@ -264,7 +277,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1749 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1778 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|
@@ -290,11 +303,8 @@ The app updates itself. Settings ▸ Updates has a **Stable / Beta** channel swi
 
 [`docs/MASTER-PLAN.md`](docs/MASTER-PLAN.md) has the whole plan, in this order:
 
-- Scenes with layers, used again in every place
-- Several screens, each with its own content or the same one shown another way (words in the hall, chords for the band)
-- Cameras and sound
-- Streaming to several platforms at once, wide and tall, with one chat
-- PowerPoint files presented as they are
+- PowerPoint: movement and transitions, films and sound inside a file, charts
+- One editor for looks and scenes
 - Remote control from a phone or tablet
 
 </details>
@@ -372,7 +382,9 @@ TopPresenter/
 ├── Views/
 │   ├── Main/      window, sidebar, toolbar, tabs, the list for large libraries
 │   ├── Design/    colours, measures, buttons, cards, sheets
-│   ├── Output/    the output column and its dock
+│   ├── Output/    the output column, the bar in its place, small windows
+│   ├── MenuBar/   the output in the menu bar of macOS
+│   ├── Studio/    screens, stream, cameras, sound
 │   ├── Presentation/  the output window, the look editor, text and media boxes
 │   └── …          one folder per page
 └── scripts/       theme pack builder, background generator, i18n coverage

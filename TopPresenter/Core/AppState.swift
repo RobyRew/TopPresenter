@@ -75,6 +75,9 @@ final class AppState {
             }
         }
 
+        /// Screens, stream, cameras, sound: nothing on them has a look.
+        var isStudio: Bool { [.screens, .stream, .cameras, .sound].contains(self) }
+
         /// What slides are taken from.
         static let library: [SidebarItem] = [.songs, .bible, .customSlides, .media]
         /// ⌘1 to ⌘5, as they always were.

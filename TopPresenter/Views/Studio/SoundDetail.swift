@@ -330,7 +330,6 @@ struct SoundSummary: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(AppState.SidebarItem.sound.localizedName).font(.system(size: 15, weight: .semibold))
-                if studio.silentSince != nil { Label(String(localized: "Nothing is heard", comment: "Warning — the stream has no sound"), systemImage: "speaker.slash.fill").labelStyle(TightLabelStyle()).font(.system(size: 12)).foregroundStyle(Palette.warning) }
                 Spacer(minLength: 8)
                 if let appState { Button(String(localized: "Mixer", comment: "Button — opens the page of the sound"), systemImage: "slider.vertical.3") { appState.selectedSidebarItem = .sound }.buttonStyle(.smallTile) }
             }

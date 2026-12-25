@@ -34,8 +34,8 @@ struct LiveChat: View {
                 }
                 menu(platforms)
             }
-            .frame(height: 44)
-            .padding(.leading, 14).padding(.trailing, 6)
+            .frame(height: 28)
+            .padding(.leading, 14).padding(.trailing, 6).padding(.vertical, 12)
             if platforms.count > 1 { choice(platforms, only).padding(.horizontal, 14).padding(.bottom, 10) } else if let one = platforms.first, chat.state(one) != .reading { state(one).padding(.horizontal, 14).padding(.bottom, 10) }
             line
             if let running = studio.polls.running {
@@ -52,9 +52,8 @@ struct LiveChat: View {
                 ChatWriter(only: only, settings: settings)
             }
         }
-        .background(Palette.raised)
-        .clipShape(.rect(cornerRadius: Corner.card, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+        .frame(maxHeight: .infinity)
+        .background(Palette.panel)
         .onAppear { chat.look(true) }
         .onDisappear { chat.look(false) }
         .confirmationDialog(String(localized: "Shut \(unwanted?.author ?? "") out?", comment: "Dialog title — of the chat of a platform, for good"), isPresented: Binding(get: { unwanted != nil }, set: { if !$0 { unwanted = nil } }), presenting: unwanted) { message in

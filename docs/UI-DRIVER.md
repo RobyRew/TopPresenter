@@ -61,7 +61,7 @@ Coordinates are points from the top-left of the window's picture.
 | `language\tde` | The language of the next start; without one, that of macOS again |
 | `recordings` | Gives the copy a folder of its own for recordings, in place of the panel that asks for one |
 | `toolbar\tmain` | The items of a window's toolbar, whether each is seen and how wide it is |
-| `menu\tFile>Export Bibles…` | Presses a menu bar item, by its title in the language the copy runs in; `menus` lists them |
+| `menu\tFile>Export Bibles…` | Presses a menu bar item, by its title in the language the copy runs in; `menus` lists them. What depends on the window in front is as it was when the menu was last opened by hand |
 | `drop\tpath1\|path2` | What a drop on the window posts: the import sheet opens with these files |
 | `open\tpath1\|path2` | What Finder sends when a file is opened with the app |
 | `db\tcounts` | Library counts; also `n` (songs and Bibles only, cheap enough to poll), `songs`, `song:<title>`, `bibles`, `sessions`, `verseindex:<abbreviation>` |

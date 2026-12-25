@@ -2,54 +2,202 @@
 //  OutputDock.swift
 //  TopPresenter
 //
-//  Under the buttons: the look of what comes next, how it is cut into slides,
-//  and the players. What is changed here is drawn at once in the slides, and
-//  people see it with the next one.
+//  Under the buttons: the sound that plays, the other screens, the layers, the
+//  look of what comes next and how it is cut into slides. Each is a line that
+//  says what is set, and opens to change it. One is open at a time: all of them
+//  open at once, the column was full of things nobody touches in a service.
+//  What is changed here is drawn at once in the slides, and people see it with
+//  the next one.
 //
 
 import SwiftUI
 
 struct OutputDock: View {
     let page: AppState.SidebarItem
-    @Environment(Cues.self) private var cues
-    @Environment(PresentationManager.self) private var pm
-
-    /// What it is about: the kind of slides on the page beside it, where a
-    /// change is seen at once, and in a service what comes next. By the next
-    /// slide everywhere, the page of the Bible had the settings of songs beside
-    /// it for as long as a song was next.
-    private var key: String {
-        page.layoutProfileKey ?? cues.nextCue?.key ?? (pm.liveContent.isLive ? pm.outputProfileKey : "song")
-    }
 
     var body: some View {
-        let key = key
-        VStack(spacing: 0) {
-            LiveStrip(page: page)
-            looks(key)
-        }
-        // The window of the look opens with it.
-        .onChange(of: key, initial: true) { _, key in pm.activeProfileKey = key }
-    }
-
-    private func looks(_ key: String) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(spacing: 0) {
+                LiveStrip(page: page)
                 SoundPlayer()
-                LayerSwitches().padding(.bottom, pm.layers.all.isEmpty ? 0 : 12)
-                LookPicker(key: key)
-                SlideOptions(key: key)
+                DockLines(page: page)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 12)
-            .padding(.bottom, 16)
+            .padding(8)
         }
         .scrollBounceBehavior(.basedOnSize)
     }
 }
 
-/// One line about the stream, on every page while people watch: everything else
-/// about it is on its own page.
+/// What is set now and then.
+private struct DockLines: View {
+    let page: AppState.SidebarItem
+
+    /// Its own page says all of the screens, and has the layers under them.
+    /// Beside a camera or the mixer nothing has a look.
+    static func hasSome(_ page: AppState.SidebarItem, _ pm: PresentationManager) -> Bool { !page.isStudio || page != .screens && !(pm.screens.all.isEmpty && pm.layers.all.isEmpty) }
+
+    var body: some View {
+        if page != .screens {
+            ScreensLine()
+            LayersLine()
+        }
+        if !page.isStudio { LookLines(page: page) }
+    }
+}
+
+/// The same lines where there is no column.
+struct DockButton: View {
+    let page: AppState.SidebarItem
+    @Environment(PresentationManager.self) private var pm
+    @State private var isOpen = false
+    @AppStorage(DockPart.key) private var part = ""
+
+    var body: some View {
+        if DockLines.hasSome(page, pm) {
+            let name = page.isStudio ? String(localized: "Screens and layers", comment: "Tooltip — a button that opens their settings") : String(localized: "Screens, layers and look", comment: "Tooltip — a button that opens their settings")
+            Button(name, systemImage: "slider.horizontal.3") { isOpen.toggle() }
+                .labelStyle(.iconOnly).buttonStyle(QuietButtonStyle(isOn: isOpen)).help(name)
+                .modifier(OpensUnderSlides {
+                    part = DockPart.screens.rawValue
+                    isOpen = true
+                })
+                .popover(isPresented: $isOpen, arrowEdge: .top) {
+                    let lines = VStack(spacing: 0) { DockLines(page: page) }.padding(8)
+                    // Measured in a scroll view its height came after the
+                    // popover was open, and the last line stood outside.
+                    ViewThatFits(in: .vertical) {
+                        lines
+                        ScrollView { lines }
+                    }
+                    .frame(width: 340).frame(maxHeight: 560)
+                }
+        }
+    }
+}
+
+/// Over the bar: what plays, and what is on the air. Only while something does.
+struct RunningLine: View {
+    let page: AppState.SidebarItem
+    @Environment(PresentationManager.self) private var pm
+    @Environment(VideoPlayerService.self) private var video
+    @Environment(AudioPlayerManager.self) private var audio
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        let hasVideo = pm.liveContent.source == .video && video.player != nil, hasSound = !audio.currentFileName.isEmpty
+        let hasStream = page != .stream && (studio.broadcast.isOnAir || studio.broadcast.isRecording)
+        if hasVideo || hasSound || hasStream {
+            HStack(spacing: 16) {
+                if hasVideo { HStack(spacing: 8) { VideoLine(video: video, name: pm.liveContent.reference) }.frame(maxWidth: 420) }
+                if hasSound { SoundPlayer(isInLine: true).frame(maxWidth: 360) }
+                if hasStream { LiveStrip(page: page).frame(maxWidth: 360).padding(.leading, hasVideo || hasSound ? 0 : -8) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 16)
+            .frame(height: 40)
+            .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        }
+    }
+}
+
+/// Slides that are dragged over it open it: what they are dropped on is inside.
+private struct OpensUnderSlides: ViewModifier {
+    let open: () -> Void
+    @State private var isOver = false
+
+    func body(content: Content) -> some View {
+        content
+            .dropDestination(for: DraggedContent.self) { _, _ in false } isTargeted: { isOver = $0 }
+            .task(id: isOver) {
+                guard isOver else { return }
+                try? await Task.sleep(for: .milliseconds(400))
+                if !Task.isCancelled { open() }
+            }
+    }
+}
+
+/// What the look and the slides are about: the kind of slides on the page beside
+/// them, where a change is seen at once, and in a service what comes next. By
+/// the next slide everywhere, the page of the Bible had the settings of songs
+/// beside it for as long as a song was next.
+struct LookKey {
+    let page: AppState.SidebarItem
+
+    func of(_ cues: Cues, _ pm: PresentationManager) -> String {
+        page.layoutProfileKey ?? cues.nextCue?.key ?? (pm.liveContent.isLive ? pm.outputProfileKey : "song")
+    }
+}
+
+/// The window of the look opens with what is worked on, with the column closed
+/// too.
+struct LookFollowsPage: View {
+    let page: AppState.SidebarItem
+    @Environment(Cues.self) private var cues
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        Color.clear.onChange(of: LookKey(page: page).of(cues, pm), initial: true) { _, key in pm.activeProfileKey = key }
+    }
+}
+
+// MARK: - A line that opens
+
+private enum DockPart: String {
+    case sound, screens, layers, look, slides
+    static let key = "openDockPart"
+}
+
+private struct DockLine<Value: View, Content: View>: View {
+    let part: DockPart
+    let title: String
+    @ViewBuilder let value: Value
+    @ViewBuilder let content: () -> Content
+    @AppStorage(DockPart.key) private var open = ""
+
+    var body: some View {
+        let isOpen = open == part.rawValue
+        VStack(alignment: .leading, spacing: 0) {
+            Button { withAnimation(Motion.quick) { open = isOpen ? "" : part.rawValue } } label: {
+                HStack(spacing: 8) {
+                    Text(title).font(.system(size: 13, weight: isOpen ? .semibold : .medium))
+                    Spacer(minLength: 12)
+                    if !isOpen { value.font(.system(size: 13)).foregroundStyle(Palette.secondary).truncationMode(.tail) }
+                    DockChevron(isOpen: isOpen)
+                }
+            }
+            .buttonStyle(DockLineStyle())
+            .accessibilityValue(isOpen ? String(localized: "Open", comment: "State — a part of the column that is unfolded") : "")
+            if isOpen { content().padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
+        }
+    }
+}
+
+private struct DockChevron: View {
+    var isOpen = false
+    var body: some View {
+        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 10)
+    }
+}
+
+/// A ground only under the pointer: closed, the lines are no more than words.
+private struct DockLineStyle: ButtonStyle {
+    @State private var isHovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .lineLimit(1)
+            .padding(.horizontal, 8)
+            .frame(maxWidth: .infinity, minHeight: 34)
+            .background(.primary.opacity(configuration.isPressed ? 0.12 : isHovered ? 0.06 : 0), in: .rect(cornerRadius: Corner.control, style: .continuous))
+            .contentShape(.rect)
+            .onHover { isHovered = $0 }
+    }
+}
+
+// MARK: - The stream
+
+/// One line about the stream, while people watch: everything else about it is on
+/// its own page.
 private struct LiveStrip: View {
     let page: AppState.SidebarItem
     @Environment(StreamStudio.self) private var studio
@@ -70,37 +218,62 @@ private struct LiveStrip: View {
                     LevelMeter(of: nil, height: 5)
                     if let viewers = studio.audience.viewers { Label(viewers.formatted(), systemImage: "eye").monospacedDigit() }
                     if studio.chat.unread > 0 { Label(studio.chat.unread.formatted(), systemImage: "bubble.left").monospacedDigit() }
-                    Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
+                    DockChevron()
                 }
-                .labelStyle(TightLabelStyle()).font(.system(size: 12)).lineLimit(1)
+                .labelStyle(TightLabelStyle()).font(.system(size: 13))
             }
-            .buttonStyle(TileButtonStyle(height: 32))
+            .buttonStyle(DockLineStyle())
             .help(String(localized: "To the page of the stream", comment: "Tooltip"))
-            .padding(.horizontal, 16).padding(.top, 10)
         }
     }
 }
 
-struct DockHeading<Trailing: View>: View {
-    let title: String
-    @ViewBuilder let trailing: () -> Trailing
+// MARK: - The other screens, the layers
+
+private struct ScreensLine: View {
+    @Environment(PresentationManager.self) private var pm
+    @AppStorage(DockPart.key) private var open = ""
 
     var body: some View {
-        HStack(spacing: 2) {
-            Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            Spacer(minLength: 6)
-            HStack(spacing: 2) { trailing() }.labelStyle(.titleOnly).buttonStyle(.quiet).padding(.trailing, -9)
+        let screens = pm.screens
+        if !screens.all.isEmpty {
+            DockLine(part: .screens, title: AppState.SidebarItem.screens.localizedName) {
+                // Which of them is missing says its tile.
+                if screens.all.contains(where: screens.isMissing) {
+                    Label(String(localized: "Not connected", comment: "The display of a screen is unplugged"), systemImage: "cable.connector.slash").labelStyle(TightLabelStyle()).foregroundStyle(Palette.warning)
+                } else {
+                    let others = screens.all.compactMap(state)
+                    Text((others.isEmpty ? screens.all.map(\.name) : others).formatted(.list(type: .and, width: .narrow)))
+                        .foregroundStyle(others.isEmpty ? AnyShapeStyle(Palette.secondary) : AnyShapeStyle(.primary))
+                }
+            } content: { ScreenTiles() }
+                .modifier(OpensUnderSlides { withAnimation(Motion.quick) { open = DockPart.screens.rawValue } })
         }
-        .frame(height: 28)
+    }
+
+    /// Of one that does not do as the Room does. Its tile says so, but the line
+    /// is closed as soon as another is opened, and the screen stayed black.
+    private func state(_ screen: OutputScreen) -> String? {
+        let screens = pm.screens
+        let state = screens.black.contains(screen.id) ? String(localized: "Black", comment: "Control button")
+            : screens.withoutWords.contains(screen.id) ? String(localized: "Text is hidden", comment: "Output state")
+            : !screens.isLinked(screen.id) ? String(localized: "On its own", comment: "A screen that does not follow the service") : nil
+        return state.map { "\(screen.name): \($0)" }
     }
 }
 
-extension DockHeading where Trailing == EmptyView {
-    init(title: String) { self.init(title: title) { EmptyView() } }
-}
+private struct LayersLine: View {
+    @Environment(PresentationManager.self) private var pm
 
-private struct DockDivider: View {
-    var body: some View { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.vertical, 12) }
+    var body: some View {
+        let layers = pm.layers
+        if !layers.all.isEmpty {
+            DockLine(part: .layers, title: String(localized: "Layers", comment: "Heading — what lies over the slides")) {
+                let on = layers.layers(on: Layers.room)
+                Text(on.isEmpty ? String(localized: "Off", comment: "No layer is switched on") : on.reversed().map(\.name).formatted(.list(type: .and, width: .narrow)))
+            } content: { LayerSwitches() }
+        }
+    }
 }
 
 // MARK: - Looks
@@ -117,12 +290,20 @@ struct EditLookButton: View {
     }
 }
 
-private struct LookPicker: View {
-    let key: String
+private struct LookLines: View {
+    let page: AppState.SidebarItem
+    @Environment(Cues.self) private var cues
     @Environment(PresentationManager.self) private var pm
-    @State private var dialog: ThemeDialog?
 
-    private var heading: String {
+    var body: some View {
+        let key = LookKey(page: page).of(cues, pm)
+        DockLine(part: .look, title: heading(key)) {
+            Text(pm.resolvedThemeID(for: key).flatMap(pm.theme)?.name ?? String(localized: "Own", comment: "A look that has no name"))
+        } content: { LookPicker(key: key) }
+        SlidesLine(key: key)
+    }
+
+    private func heading(_ key: String) -> String {
         guard pm.usesPerPresenterThemes else { return String(localized: "Look", comment: "Heading — how slides look, for all of them") }
         return switch key {
         case "song": String(localized: "Look for songs", comment: "Heading")
@@ -131,22 +312,29 @@ private struct LookPicker: View {
         default: String(localized: "Look for presentations", comment: "Heading")
         }
     }
+}
+
+private struct LookPicker: View {
+    let key: String
+    @Environment(PresentationManager.self) private var pm
+    @State private var dialog: ThemeDialog?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            DockHeading(title: heading) {
-                EditLookButton()
+        VStack(alignment: .leading, spacing: 12) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 4), spacing: 10) {
+                ForEach(pm.looks(for: key)) { LookCard(theme: $0, key: key, isWorn: $0.id == pm.resolvedThemeID(for: key), dialog: $dialog) }
+            }
+            HStack(spacing: 4) {
+                EditLookButton().labelStyle(.titleOnly).buttonStyle(.smallTile)
+                Spacer(minLength: 0)
                 Menu {
                     Button(String(localized: "Salvează ca temă nouă…", comment: "Themes menu"), systemImage: "plus") { dialog = .save }
                     ThemeLibraryMenu(key: key, dialog: $dialog) {
                         NotificationCenter.default.post(name: .importFiles, object: nil, userInfo: ["kinds": [ImportKind.theme.rawValue]])
                     }
                 } label: { Image(systemName: "ellipsis") }
-                    .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+                    .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize().padding(.trailing, -9)
                     .accessibilityLabel(String(localized: "Mai multe", comment: "Menu button"))
-            }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 4), spacing: 10) {
-                ForEach(pm.looks(for: key)) { LookCard(theme: $0, key: key, isWorn: $0.id == pm.resolvedThemeID(for: key), dialog: $dialog) }
             }
         }
         .themeDialogs($dialog, for: key)
@@ -225,22 +413,26 @@ struct LookCard: View {
 // MARK: - Slides
 
 /// How what comes next is cut into slides, and what is drawn with it.
-private struct SlideOptions: View {
+private struct SlidesLine: View {
     let key: String
+    @Environment(PresentationManager.self) private var pm
+    @AppStorage("song_maxLinesPerSlide") private var lines = 6
+    @AppStorage(VerseCut.blockKey) private var verses = 1
 
     var body: some View {
         switch key {
         case "song":
-            DockDivider()
-            DockHeading(title: String(localized: "Slides of songs", comment: "Heading — how they are cut and what is on them"))
-            SongSlideOptions()
+            DockLine(part: .slides, title: String(localized: "Slides of songs", comment: "Heading — how they are cut and what is on them")) {
+                Text(lines == 0 ? String(localized: "Nelimitat", comment: "Setting value") : String(localized: "\(lines) lines", comment: "How many lines of a song a slide has"))
+            } content: { VStack(spacing: 0) { SongSlideOptions() } }
         case "bible":
-            DockDivider()
-            DockHeading(title: String(localized: "Slides of verses", comment: "Heading — how they are cut and what is on them"))
-            VerseSlideOptions()
+            DockLine(part: .slides, title: String(localized: "Slides of verses", comment: "Heading — how they are cut and what is on them")) {
+                Text(verses == 0 ? String(localized: "As many as fit", comment: "Setting value — verses on a slide") : String(localized: "\(verses) verses", comment: "Verse count"))
+            } content: { VStack(alignment: .leading, spacing: 0) { VerseSlideOptions() } }
         case "media":
-            DockDivider()
-            MediaSlideOptions()
+            DockLine(part: .slides, title: String(localized: "Pictures and videos", comment: "Heading — how they fill the screen")) {
+                Text(pm.liveMediaFillRaw == "fill" ? String(localized: "Fill the screen", comment: "Setting value") : String(localized: "Whole picture", comment: "Setting value"))
+            } content: { VStack(spacing: 0) { MediaSlideOptions() } }
         default: EmptyView()
         }
     }
@@ -365,34 +557,48 @@ struct MediaSlideOptions: View {
 /// The sound that is loaded, wherever it was started from. A video has its
 /// controls under its picture: it stops when it leaves the screen.
 private struct SoundPlayer: View {
+    /// Its controls open over it, not under it.
+    var isInLine = false
     @Environment(AudioPlayerManager.self) private var audio
+    @AppStorage(DockPart.key) private var open = ""
+    @State private var showsControls = false
 
     var body: some View {
         if !audio.currentFileName.isEmpty {
-            VStack(spacing: 4) {
-                HStack(spacing: 7) {
-                    Image(systemName: "waveform").foregroundStyle(Palette.secondary)
-                    Text(audio.currentFileName).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Spacer(minLength: 8)
-                    Text(verbatim: "\(audio.formattedCurrentTime) / \(audio.formattedDuration)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
+            let isOpen = isInLine ? showsControls : open == DockPart.sound.rawValue
+            HStack(spacing: 0) {
+                Button(audio.isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
+                       systemImage: audio.isPlaying ? "pause.fill" : "play.fill", action: audio.togglePlayPause)
+                    .labelStyle(.iconOnly).buttonStyle(.quiet).contentTransition(.symbolEffect(.replace))
+                Button {
+                    if isInLine { showsControls.toggle() } else { withAnimation(Motion.quick) { open = isOpen ? "" : DockPart.sound.rawValue } }
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(audio.currentFileName).font(.system(size: 13, weight: .medium)).truncationMode(.middle)
+                        Spacer(minLength: 8)
+                        Text(verbatim: "\(audio.formattedCurrentTime) / \(audio.formattedDuration)").font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary).fixedSize()
+                        DockChevron(isOpen: isOpen)
+                    }
                 }
-                Slider(value: Binding(get: { audio.progress }, set: { audio.seekToProgress($0) }), in: 0...1).controlSize(.small)
-                HStack(spacing: 2) {
-                    Button(audio.isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
-                           systemImage: audio.isPlaying ? "pause.fill" : "play.fill", action: audio.togglePlayPause)
-                        .contentTransition(.symbolEffect(.replace))
-                    Button(String(localized: "Stop", comment: "Button"), systemImage: "stop.fill", action: audio.stop).help(String(localized: "Stop", comment: "Button"))
-                    Button(String(localized: "Back 10 seconds", comment: "Player tooltip"), systemImage: "gobackward.10") { audio.skipBackward() }
-                    Button(String(localized: "Forward 10 seconds", comment: "Player tooltip"), systemImage: "goforward.10") { audio.skipForward() }
-                    speed
-                    Spacer(minLength: 4)
-                    VolumeControls(isMuted: audio.isMuted, mute: audio.toggleMute, volume: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }))
-                }
-                .labelStyle(.iconOnly)
-                .buttonStyle(.quiet)
-                .padding(.leading, -9)
+                .buttonStyle(DockLineStyle())
+                .popover(isPresented: $showsControls, arrowEdge: .top) { controls.padding(14).frame(width: 320) }
             }
-            DockDivider()
+            if isOpen, !isInLine { controls.padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: 6) {
+            Slider(value: Binding(get: { audio.progress }, set: { audio.seekToProgress($0) }), in: 0...1).controlSize(.small)
+            HStack(spacing: 2) {
+                Button(String(localized: "Stop", comment: "Button"), systemImage: "stop.fill", action: audio.stop).help(String(localized: "Stop", comment: "Button"))
+                Button(String(localized: "Back 10 seconds", comment: "Player tooltip"), systemImage: "gobackward.10") { audio.skipBackward() }
+                Button(String(localized: "Forward 10 seconds", comment: "Player tooltip"), systemImage: "goforward.10") { audio.skipForward() }
+                speed
+                Spacer(minLength: 4)
+                VolumeControls(isMuted: audio.isMuted, mute: audio.toggleMute, volume: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }))
+            }
+            .labelStyle(.iconOnly).buttonStyle(.quiet).padding(.leading, -9)
         }
     }
 

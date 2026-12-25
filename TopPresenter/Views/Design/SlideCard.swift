@@ -59,8 +59,10 @@ struct SlideCard<Picture: View>: View {
 }
 
 extension PresentationManager {
-    /// A display takes the picture: only then does anybody see it.
-    var isSeen: Bool { !displays.hasNone && !isPutAway }
+    /// A display takes the picture, or the window it was put in: only then does
+    /// anybody see it.
+    var hasScreen: Bool { !displays.hasNone || position == .window }
+    var isSeen: Bool { hasScreen && !isPutAway }
     /// Of the slide that was shown.
     var liveColor: Color { isSeen ? Palette.live : Palette.warning }
 

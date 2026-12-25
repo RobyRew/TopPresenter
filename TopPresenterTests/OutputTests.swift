@@ -78,9 +78,12 @@ struct OutputDisplayTests {
             while window.attachedSheet == nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
             func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
             let sheet = try #require(window.attachedSheet), all = buttons(try #require(sheet.contentView))
+            // The keys are given to the buttons a moment after the sheet is there.
+            while !all.contains(where: { $0.keyEquivalent == "\r" }), Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            let pressed = all.first { $0.keyEquivalent == "\r" }?.title
             pm.displays.prompt = nil
             while window.attachedSheet != nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
-            return try #require(all.first { $0.keyEquivalent == "\r" }, "\(all.map { [$0.title, $0.keyEquivalent] })").title
+            return try #require(pressed, "\(all.map(\.title))")
         }
         let leave = String(localized: "Lasă cum e", comment: "Alert button"), stayHidden = String(localized: "Lasă ascuns", comment: "Alert button")
         let (pm, displays) = live(.ask)

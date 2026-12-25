@@ -29,7 +29,7 @@ struct StreamCards: View {
                 Spacer(minLength: 8)
                 add.menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
             }
-            if destinations.count > 1 || studio.audience.viewers != nil { AudienceCard(isChosen: focus == nil) { focus = nil } }
+            if studio.audience.viewers != nil { AudienceCard(isChosen: focus == nil) { focus = nil } }
             ForEach(destinations) { destination in
                 DestinationCard(destination: destination, isFirst: destinations.first { $0.platform == destination.platform }?.id == destination.id, isChosen: isChosen(destination)) {
                     focus = isChosen(destination) ? nil : LiveFocus(platform: destination.platform, destination: destination.id)
@@ -100,14 +100,12 @@ private struct AudienceCard: View {
             Text(String(localized: "All platforms", comment: "Heading of a card")).font(.system(size: 13, weight: .semibold))
             HStack(spacing: 12) {
                 LiveNumber(value: audience.viewers?.formatted() ?? "–", name: String(localized: "watching now", comment: "Under a number of viewers"))
-                LiveNumber(value: audience.most > 0 ? audience.most.formatted() : "–", name: String(localized: "at most", comment: "Under the highest number of viewers"))
+                if audience.most > 0 { LiveNumber(value: audience.most.formatted(), name: String(localized: "at most", comment: "Under the highest number of viewers")) }
             }
             if isChosen, audience.samples.count > 2 { LiveGraph(samples: audience.samples) { Int($0.rounded()).formatted() }.frame(height: 110) }
-            if audience.viewers == nil {
-                Text(String(localized: "Viewers are counted once an account is connected.", comment: "Note in place of the number of viewers")).font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-            }
         }
-        .liveCard(isChosen)
+        // No ring for "all": that is how it is when nothing was chosen.
+        .liveCard(false)
         .onTapGesture(perform: choose)
         .accessibilityAddTraits(isChosen ? [.isButton, .isSelected] : .isButton)
     }
@@ -130,11 +128,16 @@ private struct DestinationCard: View {
         let broadcast = studio.broadcast, state = broadcast.state(destination.id), line = broadcast.lines[destination.id], count = isFirst ? studio.audience.counts[destination.platform] : nil
         VStack(alignment: .leading, spacing: 12) {
             head(state)
-            if state.isTrying || (line?.samples.isEmpty == false && broadcast.isOnAir) || count?.numbers.viewers != nil {
+            // A number is there once it is known.
+            let isMeasured = line?.samples.isEmpty == false && (state.isTrying || broadcast.isOnAir)
+            if isMeasured || count?.numbers.viewers != nil {
                 HStack(spacing: 10) {
-                    LiveNumber(value: count?.numbers.viewers?.formatted() ?? "–", name: String(localized: "watching", comment: "Under a number of viewers"))
-                    LiveNumber(value: line.map { $0.samples.isEmpty ? "–" : ($0.speed / 1_000_000).formatted(.number.precision(.fractionLength(1))) } ?? "–", name: "Mbit/s", isWarning: line?.grade == .poor)
-                    LineQuality(grade: line?.grade).frame(maxWidth: .infinity, alignment: .leading)
+                    // Many platforms never tell it: a dash there said nothing.
+                    if let viewers = count?.numbers.viewers { LiveNumber(value: viewers.formatted(), name: String(localized: "watching", comment: "Under a number of viewers")) }
+                    if let line, isMeasured {
+                        LiveNumber(value: (line.speed / 1_000_000).formatted(.number.precision(.fractionLength(1))), name: "Mbit/s", isWarning: line.grade == .poor)
+                        LineQuality(grade: line.grade).frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
             if let words = warning(state, line) {
@@ -265,7 +268,7 @@ private struct DestinationCard: View {
     private func warning(_ state: Broadcast.State, _ line: LineStatistics?) -> String? {
         switch state {
         case .off: return destination.isOn && studio.broadcast.missing(destination) == nil && isStill ? String(localized: "Slides alone are not enough here: add a camera", comment: "State of a destination — the platform ends a stream whose picture does not move") : nil
-        case .connecting: return nil
+        case .connecting: return studio.broadcast.askedForKey.contains(destination.id) ? String(localized: "macOS asks whether TopPresenter may read this key. It goes on when the question is answered.", comment: "State of a destination — a window of the system is open") : nil
         case .retrying(let times): return String(localized: "Not connected. Try \(times + 1) follows by itself.", comment: "State of a destination")
         case .refused(let reason): return String(localized: "Refused: \(reason)", comment: "State of a destination — with the words of the platform")
         case .live:

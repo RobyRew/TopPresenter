@@ -32,6 +32,8 @@ struct LiveGraph: View {
     var body: some View {
         let shown = Self.thinned(samples, to: isSmall ? 60 : 180), top = max(shown.map(\.value).max() ?? 0, goal ?? 0, 1) * 1.15
         let read = time.flatMap { time in shown.min { abs($0.time.timeIntervalSince(time)) < abs($1.time.timeIntervalSince(time)) } }
+        // In the first minutes three times the same minute stood under it.
+        let isShort = shown.last.map { $0.time.timeIntervalSince(shown[0].time) < 240 } ?? true
         Chart {
             ForEach(shown, id: \.time) { sample in
                 AreaMark(x: .value("", sample.time), y: .value("", sample.value)).foregroundStyle(Palette.ink.opacity(0.08))
@@ -60,7 +62,7 @@ struct LiveGraph: View {
         .chartYScale(domain: 0...top)
         .chartXAxis(isSmall ? .hidden : .visible)
         .chartYAxis(isSmall ? .hidden : .visible)
-        .chartXAxis { if !isSmall { AxisMarks(values: .automatic(desiredCount: 3)) { AxisValueLabel(format: .dateTime.hour().minute()).font(.system(size: 10)).foregroundStyle(Palette.secondary) } } }
+        .chartXAxis { if !isSmall { AxisMarks(values: .automatic(desiredCount: 3)) { AxisValueLabel(format: isShort ? .dateTime.hour().minute().second() : .dateTime.hour().minute()).font(.system(size: 10)).foregroundStyle(Palette.secondary) } } }
         .chartYAxis {
             if !isSmall {
                 AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { value in

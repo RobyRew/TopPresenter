@@ -2,9 +2,11 @@
 //  OutputColumn.swift
 //  TopPresenter
 //
-//  The right side of every page, and the same on every page: what people see,
-//  what comes next, and the few buttons that change what they see. Nothing in
+//  The right side of the pages, and the same on all of them: what people see,
+//  what comes next, and the few buttons that change what they see. Nothing of
 //  it moves, whatever is open beside it: the hand finds Black without looking.
+//  What is set now and then is under it, in lines that open. Without the column
+//  the same is at the foot of the page: `OutputBar`.
 //
 
 import SwiftUI
@@ -41,8 +43,7 @@ struct OutputColumn: View {
             WaitingLine().frame(height: isLow ? 6 : 20)
             ShowButtons()
             HoldButtons(height: isLow ? 36 : 44).padding(.top, isLow ? 6 : 8)
-            ScreenStrip().padding(.top, isLow ? 8 : 14)
-            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, -16).padding(.top, isLow ? 8 : 15)
+            Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, -16).padding(.top, isLow ? 8 : 16)
             OutputDock(page: page).padding(.horizontal, -16)
         }
         .padding(.horizontal, 16)
@@ -64,7 +65,7 @@ enum OutputState: Equatable {
         self = if pm.isBlackScreen { .black }
         else if pm.isPutAway { .putAway }
         else if pm.isFrozen { .frozen }
-        else if pm.liveContent.isLive { pm.displays.hasNone ? .noScreen : .live }
+        else if pm.liveContent.isLive { pm.hasScreen ? .live : .noScreen }
         else if pm.hidden != nil { .wordsHidden }
         else { .nothing }
     }
@@ -76,7 +77,7 @@ private struct OutputHeader: View {
     var body: some View {
         let state = OutputState(pm)
         HStack(spacing: 8) {
-            mark(state).transition(.opacity)
+            OutputStateMark(state: state).transition(.opacity)
             if state == .putAway {
                 Button(String(localized: "Show again", comment: "Button — the output was taken off its screen")) { pm.answer(.move) }.buttonStyle(.smallTile)
             }
@@ -85,8 +86,12 @@ private struct OutputHeader: View {
         }
         .motion(Motion.quick, value: state)
     }
+}
 
-    @ViewBuilder private func mark(_ state: OutputState) -> some View {
+struct OutputStateMark: View {
+    let state: OutputState
+
+    var body: some View {
         switch state {
         case .nothing: Text(String(localized: "Nothing on screen", comment: "Output state")).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.secondary)
         case .live: StateMark(text: String(localized: "On screen", comment: "A slide is on the output now"), fill: Palette.liveFill)
@@ -101,8 +106,10 @@ private struct OutputHeader: View {
 
 /// The screen people look at, which display it is, and what can be done with it.
 struct RoomMenu: View {
-    /// Beside its name, on the page of the screens.
-    var isShort = false
+    /// Dots beside its name, on the page of the screens; its sign alone, where
+    /// there is no room for the word.
+    enum Look { case words, sign, dots }
+    var label = Look.words
     @Environment(PresentationManager.self) private var pm
     @Environment(\.openSettings) private var openSettings
     @State private var showsSetup = false
@@ -116,19 +123,26 @@ struct RoomMenu: View {
                 Picker(String(localized: "Screen", comment: "Room menu"), selection: $pm.chosenDisplay) { DisplayChoices() }
                     .pickerStyle(.inline).labelsHidden()
             }
+            Picker(String(localized: "Position", comment: "Where the slides lie: over other windows, behind them, in a window"), selection: $pm.position) { PositionChoices() }
+                .pickerStyle(.menu)
             Divider()
             if pm.isPutAway {
                 Button(String(localized: "Show again", comment: "Button — the output was taken off its screen"), systemImage: "rectangle.on.rectangle") { pm.answer(.move) }
             } else {
                 Button(String(localized: "Take off the screen", comment: "Room menu — hides the output window"), systemImage: "rectangle.slash") { pm.hideOutputNow() }
             }
+            // Kept in a window it has one.
+            if pm.position != .window {
+                Toggle(String(localized: "In a window of its own", comment: "Tooltip, menu — a picture, small over other programs"),
+                       isOn: Binding(get: { pm.screens.isInWindow(Layers.room) }, set: { pm.screens.setInWindow(Layers.room, $0) }))
+            }
             Button(String(localized: "Look for screens again", comment: "Room menu"), systemImage: "arrow.clockwise") { pm.displaysChanged() }
             Button(String(localized: "Screen setup…", comment: "Room menu"), systemImage: "slider.horizontal.3") { showsSetup = true }
         } label: {
             HStack(spacing: 6) {
-                if isShort { Image(systemName: "ellipsis") } else {
+                if label == .dots { Image(systemName: "ellipsis") } else {
                     Image(systemName: "display")
-                    Text(String(localized: "Room", comment: "The main screen, that people look at"))
+                    if label == .words { Text(String(localized: "Room", comment: "The main screen, that people look at")) }
                     Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
                 }
             }
@@ -138,7 +152,8 @@ struct RoomMenu: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .padding(.trailing, -9)
-        .help(String(localized: "The screen people look at", comment: "Tooltip"))
+        .accessibilityLabel(String(localized: "Room", comment: "The main screen, that people look at"))
+        .help(label == .sign ? String(localized: "Room", comment: "The main screen, that people look at") : String(localized: "The screen people look at", comment: "Tooltip"))
         .popover(isPresented: $showsSetup, arrowEdge: .bottom) { ScreenSetup() }
     }
 }
@@ -146,22 +161,24 @@ struct RoomMenu: View {
 // MARK: - The large picture
 
 /// Alone: the whole column would be drawn anew with every slide.
-private struct LivePlace<Content: View>: View {
+struct LivePlace<Content: View>: View {
     @ViewBuilder let content: () -> Content
     @Environment(Cues.self) private var cues
     var body: some View { PlaceButton(source: cues.live, content: content) }
 }
 
-private struct LivePicture: View {
+struct LivePicture: View {
+    /// In the bar and in the menu bar of macOS.
+    var isSmall = false
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
         let state = OutputState(pm), look = pm.outputLook, live = pm.liveContent
-        let shape = RoundedRectangle(cornerRadius: Corner.slide, style: .continuous)
+        let corner = isSmall ? Corner.small : Corner.slide, shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         ZStack {
             Color.black
             if state == .black {
-                Image(systemName: "moon.fill").font(.system(size: 26)).foregroundStyle(.white.opacity(0.28))
+                Image(systemName: "moon.fill").font(.system(size: isSmall ? 14 : 26)).foregroundStyle(.white.opacity(0.28))
             } else if live.isLive || look.backgroundStays {
                 SlidePicture(key: look.key, slide: live.isLive ? live.slide : nil, look: look, layers: pm.layers.layers(on: Layers.room))
             }
@@ -169,12 +186,12 @@ private struct LivePicture: View {
         .clipShape(shape)
         .overlay { shape.strokeBorder(Palette.hairline) }
         .overlay {
+            // Red round it: people see it. Without a screen the words above say
+            // what is wrong.
             switch state {
-            case .live: SlideRing(state: .live)
-            case .noScreen, .putAway:
-                shape.inset(by: -2).strokeBorder(Palette.warning, style: StrokeStyle(lineWidth: 2, dash: [6, 4]))
-            case .frozen: shape.inset(by: -4).strokeBorder(Palette.held, lineWidth: 3)
-            case .nothing, .black, .wordsHidden: EmptyView()
+            case .live: SlideRing(state: .live, corner: corner)
+            case .frozen: shape.inset(by: isSmall ? -2 : -4).strokeBorder(Palette.held, lineWidth: isSmall ? 2 : 3)
+            case .nothing, .black, .wordsHidden, .noScreen, .putAway: EmptyView()
             }
         }
         .overlay(alignment: .bottomTrailing) { if pm.isResolvingSlide { ProgressView().controlSize(.small).padding(8) } }
@@ -196,7 +213,7 @@ private struct LiveLine: View {
                 VideoLine(video: video, name: pm.liveContent.reference)
             } else if pm.liveContent.isLive {
                 let slide = pm.liveContent.slide, cue = cues.live.flatMap(cues.cue)
-                let title = title(slide, cue), origin = origin(slide)
+                let (title, origin) = pm.liveNames(cue)
                 Text(title).font(.system(size: 15, weight: .bold)).layoutPriority(2)
                 PlaceOfSlide(tint: cue?.tint, position: cue?.position ?? Cue.position(slide.slideIndex, of: slide.slideCount)).layoutPriority(1)
                 if origin != title { Text(origin).font(.system(size: 13, weight: .medium)) }
@@ -205,27 +222,23 @@ private struct LiveLine: View {
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
+}
 
-    private func origin(_ slide: PresentationManager.SlideValues) -> String {
-        switch pm.liveContent.contentType {
-        case .song: slide.reference
-        case .bible: slide.translationName
-        default: ""
-        }
-    }
-
-    private func title(_ slide: PresentationManager.SlideValues, _ cue: Cue?) -> String {
-        switch pm.liveContent.contentType {
+extension PresentationManager {
+    /// What the slide on the output is called, and what it is of.
+    func liveNames(_ cue: Cue?) -> (title: String, origin: String) {
+        let slide = liveContent.slide
+        return switch liveContent.contentType {
         // As its card is called. What the slide says of itself can be "1/3".
-        case .song: cue?.title ?? (slide.subtitle.isEmpty ? slide.reference : slide.subtitle)
-        case .bible: BibleBookLocalization.localizedReference(slide.reference)
-        default: slide.reference.isEmpty ? cue?.title ?? "" : slide.reference
+        case .song: (cue?.title ?? (slide.subtitle.isEmpty ? slide.reference : slide.subtitle), slide.reference)
+        case .bible: (BibleBookLocalization.localizedReference(slide.reference), slide.translationName)
+        default: (slide.reference.isEmpty ? cue?.title ?? "" : slide.reference, "")
         }
     }
 }
 
 /// "2 of 7", behind the colour of its part.
-private struct PlaceOfSlide: View {
+struct PlaceOfSlide: View {
     let tint: Color?
     let position: String
 
@@ -241,7 +254,7 @@ private struct PlaceOfSlide: View {
 }
 
 /// Alone: the time changes ten times a second.
-private struct VideoLine: View {
+struct VideoLine: View {
     let video: VideoPlayerService
     let name: String
     @State private var choosesVolume = false
@@ -316,7 +329,7 @@ private struct NextSlide: View {
                     Text(String(localized: "Next", comment: "The slide that Show brings"))
                         .font(.system(size: 11, weight: .bold)).foregroundStyle(cue == nil ? Palette.secondary : appAccent)
                 }
-                Text(cue?.title ?? emptyTitle)
+                Text(cue?.title ?? cues.wordsForNothing)
                     .font(.system(size: isLow ? 14 : 17, weight: .bold)).minimumScaleFactor(0.8).lineLimit(cue == nil ? 2 : 1).truncationMode(.head)
                     .foregroundStyle(cue == nil ? AnyShapeStyle(Palette.secondary) : AnyShapeStyle(.primary))
                 if let cue {
@@ -331,33 +344,57 @@ private struct NextSlide: View {
                         if !cue.origin.isEmpty { Text(cue.origin).font(.system(size: 13, weight: .medium)).lineLimit(cues.jump == nil && !isTooLong ? 2 : 1) }
                     }
                 }
-                if isTooLong {
-                    Label(String(localized: "Too long, drawn smaller", comment: "Of the next slide"), systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.warning).lineLimit(1).minimumScaleFactor(0.8)
-                        .help(String(localized: "There is more text than its box holds at the size that is set. Put fewer verses on a slide, or make the letters smaller.", comment: "Tooltip"))
-                }
+                if isTooLong { TooLongSign() }
                 Spacer(minLength: 0)
-                if cue == nil, let service = cues.current?.service, cues.runner.activeScheduleID == service.schedule {
-                    Button(String(localized: "End the service", comment: "Button — nothing follows from it any more"), action: cues.endService).buttonStyle(.smallTile)
-                        .help(String(localized: "Nothing comes next from it any more. The screen stays as it is.", comment: "Tooltip"))
-                } else {
-                    JumpButton()
-                }
+                if cue == nil, cues.canEndService { EndServiceButton() } else { JumpButton() }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .accessibilityElement(children: .contain)
     }
+}
 
-    private var emptyTitle: String {
-        cues.current?.service != nil ? String(localized: "End of the service", comment: "Nothing follows the slide on the output")
-            : cues.current != nil ? String(localized: "Nothing follows", comment: "Nothing follows the slide on the output")
+struct TooLongSign: View {
+    var hasWords = true
+
+    var body: some View {
+        let words = String(localized: "Too long, drawn smaller", comment: "Of the next slide"), why = String(localized: "There is more text than its box holds at the size that is set. Put fewer verses on a slide, or make the letters smaller.", comment: "Tooltip")
+        HStack(spacing: 5) {
+            Image(systemName: "exclamationmark.triangle.fill")
+            if hasWords { Text(words).minimumScaleFactor(0.8) }
+        }
+        .font(.system(size: 11, weight: .medium)).foregroundStyle(Palette.warning).lineLimit(1)
+        .accessibilityElement(children: .ignore).accessibilityLabel(words)
+        .help(hasWords ? why : words + "\n" + why)
+    }
+}
+
+struct EndServiceButton: View {
+    var height: CGFloat = 28
+    @Environment(Cues.self) private var cues
+
+    var body: some View {
+        Button(String(localized: "End the service", comment: "Button — nothing follows from it any more"), action: cues.endService).buttonStyle(TileButtonStyle(height: height, hugs: true))
+            .help(String(localized: "Nothing comes next from it any more. The screen stays as it is.", comment: "Tooltip"))
+    }
+}
+
+extension Cues {
+    /// Its last slide is on the output, and it goes on running.
+    var canEndService: Bool { current?.service.map { runner.activeScheduleID == $0.schedule } ?? false }
+
+    /// In place of the next slide, when there is none.
+    var wordsForNothing: String {
+        current?.service != nil ? String(localized: "End of the service", comment: "Nothing follows the slide on the output")
+            : current != nil ? String(localized: "Nothing follows", comment: "Nothing follows the slide on the output")
             : String(localized: "Choose a slide", comment: "Nothing is on the output and nothing is chosen")
     }
 }
 
 /// Back to what follows the screen, or on to the next item of the service.
-private struct JumpButton: View {
+struct JumpButton: View {
+    /// Where it goes is in its tooltip then.
+    var isSign = false
     @Environment(Cues.self) private var cues
 
     var body: some View {
@@ -366,15 +403,19 @@ private struct JumpButton: View {
             Button { cues.choose(jump.source) } label: {
                 HStack(spacing: 5) {
                     Image(systemName: isBack(jump) ? "arrow.uturn.backward" : "forward.end.fill").imageScale(.small).foregroundStyle(Palette.secondary)
-                    HStack(spacing: 0) {
-                        Text(whole).truncationMode(.tail)
-                        if !part.isEmpty { Text(verbatim: " · \(part)").fixedSize() }
+                    if !isSign {
+                        HStack(spacing: 0) {
+                            Text(whole).truncationMode(.tail)
+                            if !part.isEmpty { Text(verbatim: " · \(part)").fixedSize() }
+                        }
                     }
                 }
             }
             .buttonStyle(TileButtonStyle(height: 24, hugs: true))
-            .help(isBack(jump) ? String(localized: "What follows the slide on the screen comes next again", comment: "Tooltip")
-                               : String(localized: "Go on with the next item (⌘→)", comment: "Tooltip"))
+            .accessibilityLabel([whole, part].filter { !$0.isEmpty }.joined(separator: " · "))
+            .help((isSign ? [whole, part].filter { !$0.isEmpty }.joined(separator: " · ") + "\n" : "")
+                  + (isBack(jump) ? String(localized: "What follows the slide on the screen comes next again", comment: "Tooltip")
+                                  : String(localized: "Go on with the next item (⌘→)", comment: "Tooltip")))
         }
     }
 
@@ -390,7 +431,7 @@ private struct JumpButton: View {
 }
 
 /// The slide as Show would bring it, with its live data filled in.
-private struct NextPicture: View {
+struct NextPicture: View {
     let cue: Cue?
     @Environment(SearchIndex.self) private var index
     @Environment(\.modelContext) private var context
@@ -459,7 +500,11 @@ private struct WaitingLine: View {
 
 /// In force while ⌘K is open too: whoever looks for the next song has a service
 /// going on. Its keys are not, they write.
-private struct ShowButtons: View {
+struct ShowButtons: View {
+    var height: CGFloat = 44
+    /// Back as its sign alone, and no key on Show: the two words lay over each
+    /// other in every language but English.
+    var isTight = false
     @Environment(Cues.self) private var cues
     @Environment(\.isQuickSearchOpen) private var isQuickSearchOpen
 
@@ -468,11 +513,12 @@ private struct ShowButtons: View {
             Button { cues.showPreceding() } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "chevron.left").fontWeight(.semibold)
-                    Text(String(localized: "Back", comment: "Button — the slide before this one"))
+                    if !isTight { Text(String(localized: "Back", comment: "Button — the slide before this one")) }
                 }
             }
-            .buttonStyle(TileButtonStyle(size: 13))
-            .frame(width: 88)
+            .buttonStyle(TileButtonStyle(height: height, size: 13))
+            .frame(width: isTight ? height + 4 : 88)
+            .accessibilityLabel(String(localized: "Back", comment: "Button — the slide before this one"))
             .disabled(!cues.canGoBack)
             .help(String(localized: "The slide before (←)", comment: "Tooltip"))
             Button { cues.showNext() } label: {
@@ -481,9 +527,9 @@ private struct ShowButtons: View {
                     Text(String(localized: "Show", comment: "Control button"))
                     Spacer(minLength: 0)
                 }
-                .overlay(alignment: .trailing) { KeyHint(String(localized: "space", comment: "The name of the space bar, printed on a button"), isOnFill: cues.next != nil).padding(.trailing, 6).opacity(isQuickSearchOpen ? 0 : 1) }
+                .overlay(alignment: .trailing) { if !isTight { KeyHint(String(localized: "space", comment: "The name of the space bar, printed on a button"), isOnFill: cues.next != nil).padding(.trailing, 6).opacity(isQuickSearchOpen ? 0 : 1) } }
             }
-            .buttonStyle(PrimaryButtonStyle())
+            .buttonStyle(PrimaryButtonStyle(height: height))
             .disabled(cues.next == nil)
             .help(String(localized: "Show the next slide (space, ⏎, →)", comment: "Tooltip"))
         }
@@ -494,16 +540,19 @@ private struct ShowButtons: View {
 /// are.
 struct HoldButtons: View {
     var height: CGFloat = 44
+    /// Their signs alone, where there is no room for the words.
+    var isTight = false
+    var hasKeys = true
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
         HStack(spacing: 8) {
-            Button { pm.toggleBlack() } label: { HoldLabel(text: String(localized: "Black", comment: "Control button"), key: "B") }
+            Button { pm.toggleBlack() } label: { HoldLabel(text: String(localized: "Black", comment: "Control button"), key: hasKeys ? "B" : nil, sign: isTight ? "moon.fill" : nil) }
                 .buttonStyle(TileButtonStyle(isOn: pm.isBlackScreen, light: .ink, height: height, size: 13, weight: .semibold))
                 .help(String(localized: "Black picture; the slide stays under it (B)", comment: "Tooltip"))
                 .accessibilityAddTraits(pm.isBlackScreen ? .isSelected : [])
-            HideTextButton(height: height)
-            Button { pm.toggleFreeze() } label: { HoldLabel(text: String(localized: "Freeze", comment: "Control button"), key: "F") }
+            HideTextButton(height: height, isTight: isTight, hasKey: hasKeys)
+            Button { pm.toggleFreeze() } label: { HoldLabel(text: String(localized: "Freeze", comment: "Control button"), key: hasKeys ? "F" : nil, sign: isTight ? "snowflake" : nil) }
                 .buttonStyle(TileButtonStyle(isOn: pm.isFrozen, light: .held, height: height, size: 13, weight: .semibold))
                 .help(String(localized: "Îngheață ieșirea — modifici liber fără să se vadă pe ecran", comment: "Toolbar tooltip"))
                 .accessibilityAddTraits(pm.isFrozen ? .isSelected : [])
@@ -514,17 +563,24 @@ struct HoldButtons: View {
 /// Its key at the end; where a language leaves no room for it, the words alone.
 private struct HoldLabel: View {
     let text: String
-    let key: String
+    let key: String?
+    var sign: String?
     @Environment(\.isQuickSearchOpen) private var isQuickSearchOpen
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 0) {
+        if let sign {
+            Image(systemName: sign).accessibilityLabel(text)
+        } else if let key {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 0) {
+                    Text(text)
+                    Spacer(minLength: 5)
+                    KeyHint(key).opacity(isQuickSearchOpen ? 0 : 1)
+                }
+                .padding(.horizontal, 2)
                 Text(text)
-                Spacer(minLength: 5)
-                KeyHint(key).opacity(isQuickSearchOpen ? 0 : 1)
             }
-            .padding(.horizontal, 2)
+        } else {
             Text(text)
         }
     }
@@ -534,10 +590,13 @@ private struct HoldLabel: View {
 /// press does more, as chosen in Settings.
 private struct HideTextButton: View {
     let height: CGFloat
+    let isTight: Bool
+    let hasKey: Bool
     @Environment(PresentationManager.self) private var pm
     @Environment(Cues.self) private var cues
-    @Environment(AppState.self) private var appState
-    @Environment(LibraryManager.self) private var library
+    /// Not in the menu bar of macOS, which has no pages.
+    @Environment(AppState.self) private var appState: AppState?
+    @Environment(LibraryManager.self) private var library: LibraryManager?
     @AppStorage(ClearAction.deepPressKey) private var deepPress = ClearAction.clearAll.rawValue
     @State private var deepPressedAt: Date?
 
@@ -550,7 +609,7 @@ private struct HideTextButton: View {
             // back what it did.
             if let deepPressedAt, Date.now.timeIntervalSince(deepPressedAt) < 1.5 { self.deepPressedAt = nil } else { cues.toggleHidden() }
         } label: {
-            HoldLabel(text: String(localized: "Hide text", comment: "Button — the words leave the output, the background stays"), key: "H")
+            HoldLabel(text: String(localized: "Hide text", comment: "Button — the words leave the output, the background stays"), key: hasKey ? "H" : nil, sign: isTight ? "eye.slash.fill" : nil)
         }
         .buttonStyle(TileButtonStyle(isOn: isOn, light: .ink, height: height, size: 13, weight: .semibold))
         .disabled(!isOn && !pm.isShowing)
@@ -561,7 +620,7 @@ private struct HideTextButton: View {
             }
         }
         .contextMenu {
-            ForEach(ClearAction.menu) { action in
+            ForEach(appState == nil ? [.goBlack] : ClearAction.menu) { action in
                 if action == .clearAll { Divider() }
                 Button(action.title, systemImage: action.systemImage) { action.perform(pm, cues, appState, library) }
             }
@@ -606,15 +665,15 @@ enum ClearAction: String, CaseIterable, Identifiable {
         }
     }
 
-    func perform(_ pm: PresentationManager, _ cues: Cues, _ appState: AppState, _ library: LibraryManager) {
+    func perform(_ pm: PresentationManager, _ cues: Cues, _ appState: AppState?, _ library: LibraryManager?) {
         if self == .freeze { return pm.toggleFreeze() }
         pm.clearOutput(thenBlack: self == .goBlack)
         switch self {
-        case .gotoBible: appState.selectedSidebarItem = .bible
-        case .gotoSongs: appState.selectedSidebarItem = .songs
-        case .gotoMedia: appState.selectedSidebarItem = .media
+        case .gotoBible: appState?.selectedSidebarItem = .bible
+        case .gotoSongs: appState?.selectedSidebarItem = .songs
+        case .gotoMedia: appState?.selectedSidebarItem = .media
         case .clearAll:
-            library.clearVerseSelection()
+            library?.clearVerseSelection()
             cues.forget()
         case .clear, .goBlack, .freeze: break
         }

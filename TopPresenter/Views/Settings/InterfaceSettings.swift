@@ -10,6 +10,7 @@ import SwiftUI
 struct InterfaceSettings: View {
     @AppStorage(AppState.SidebarItem.startKey) private var startupSection = AppState.SidebarItem.schedule.rawValue
     @AppStorage("confirmBeforeDelete") private var confirmBeforeDelete = true
+    @AppStorage(MenuBarPanel.key) private var showsMenuBarItem = true
     @AppStorage(ClearAction.deepPressKey) private var deepPress = ClearAction.clearAll.rawValue
     @AppStorage("sidebarRowSizeOption") private var sidebarRowSizeRaw = "system"
     @AppStorage("sidebarCustomIconSize") private var sidebarCustomSize = 14.0
@@ -47,6 +48,10 @@ struct InterfaceSettings: View {
             .onAppear {
                 AppLanguage.captureLaunchState()
                 languageNeedsRestart = AppLanguage.restartPending(for: AppLanguage(rawValue: languageOverride) ?? .system)
+            }
+            Toggle(isOn: $showsMenuBarItem) {
+                Text(String(localized: "In the menu bar of macOS", comment: "Setting label"))
+                Text(String(localized: "Show, black, hide text, freeze and the position of the slides, at hand while another program is in front.", comment: "Setting hint"))
             }
             if languageNeedsRestart {
                 Label(String(localized: "Repornește TopPresenter ca schimbarea să aibă efect.", comment: "Settings info — language restart"),

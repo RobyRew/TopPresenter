@@ -14,8 +14,8 @@ import SwiftUI
 struct OutputScreen: Identifiable, Codable, Equatable {
     enum Place: Codable, Hashable {
         case nowhere
-        /// On the operator's own display: to look at it, or for another program
-        /// to take it.
+        /// Of earlier versions: a window is no place any more, but something every
+        /// picture can have besides.
         case window
         case display(OutputDisplay.ID)
         /// No display: it is sent, or recorded.
@@ -85,6 +85,17 @@ final class OutputScreens {
     @ObservationIgnored private let defaults: UserDefaults
     private static let key = "pm_screens"
 
+    /// A picture in a window of its own: to look at it, over other programs, or
+    /// for another program to take it. The Room's too.
+    struct InWindow: Codable, Equatable {
+        var isOpen = true
+        var staysOnTop = true
+    }
+    private(set) var inWindows: [ID: InWindow] {
+        didSet { if inWindows != oldValue, let data = try? JSONEncoder().encode(inWindows) { defaults.set(data, forKey: Self.windowsKey) } }
+    }
+    private static let windowsKey = "pm_pictureWindows"
+
     private(set) var all: [OutputScreen] {
         didSet { if all != oldValue, let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.key) } }
     }
@@ -98,7 +109,21 @@ final class OutputScreens {
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
-        all = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([OutputScreen].self, from: $0) } ?? []
+        var all = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([OutputScreen].self, from: $0) } ?? []
+        var inWindows = defaults.data(forKey: Self.windowsKey).flatMap { try? JSONDecoder().decode([ID: InWindow].self, from: $0) } ?? [:]
+        let old = all.indices.filter { all[$0].place == .window }
+        for index in old {
+            all[index].place = .nowhere
+            if inWindows[all[index].id] == nil { inWindows[all[index].id] = InWindow(staysOnTop: false) }
+        }
+        // Written here: what is set in an `init` does not reach `didSet`, and a
+        // window that was closed was there again after every start.
+        if !old.isEmpty {
+            if let data = try? JSONEncoder().encode(all) { defaults.set(data, forKey: Self.key) }
+            if let data = try? JSONEncoder().encode(inWindows) { defaults.set(data, forKey: Self.windowsKey) }
+        }
+        self.all = all
+        self.inWindows = inWindows
     }
 
     subscript(id: ID) -> OutputScreen? { all.first { $0.id == id } }
@@ -119,7 +144,7 @@ final class OutputScreens {
             screen.looks = Dictionary(uniqueKeysWithValues: PresentationManager.profileKeys.map { ($0, PresentationManager.stageLookID) })
             screen.keepsWords = true
         }
-        screen.place = pm?.displays.free.first.map { .display($0.id) } ?? .window
+        if let free = pm?.displays.free.first { screen.place = .display(free.id) } else { inWindows[screen.id] = InWindow() }
         all.append(screen)
         dress()
         placesChanged()
@@ -147,6 +172,7 @@ final class OutputScreens {
         worn[id] = nil
         black.remove(id)
         withoutWords.remove(id)
+        inWindows[id] = nil
         pm?.layers.forget(id)
         all.removeAll { $0.id == id }
         placesChanged()
@@ -163,7 +189,7 @@ final class OutputScreens {
             for other in all.indices where other != index && all[other].display == display { all[other].place = .nowhere }
         }
         all[index] = screen
-        if screen.place != old.place { placesChanged() }
+        if screen.place != old.place { placesChanged() } else if screen.name != old.name { arrange() }
         if screen.pace != old.pace, own[id] != nil { turnLater(id) }
     }
 
@@ -176,7 +202,47 @@ final class OutputScreens {
     /// Every window to its display.
     func arrange() {
         guard let pm, let windows else { return }
-        windows.arrange(all, on: pm.displays.plugged.filter { $0.id != pm.displays.operators }, level: pm.window.level.windowLevel)
+        windows.arrange(all, on: pm.displays.plugged.filter { $0.id != pm.displays.operators }, lay: pm.window.lay, bringUp: pm.window.bringUp)
+        windows.arrange(pictures.compactMap { id in
+            guard let inWindow = inWindows[id], inWindow.isOpen else { return nil }
+            return ScreenWindows.Picture(id: id, name: name(of: id), size: size(of: id), staysOnTop: inWindow.staysOnTop)
+        })
+    }
+
+    // MARK: - In windows of their own
+
+    /// All there are: the Room, then the others.
+    var pictures: [ID] { [Layers.room] + all.map(\.id) }
+    /// Those whose window is opened and closed as one likes. Kept in a window,
+    /// the Room has it for as long as it is on the screen: closed as one of
+    /// these, nobody saw the slides, and "On screen" stood over them.
+    var picturesToChoose: [ID] { pm?.window.level == .window ? all.map(\.id) : pictures }
+
+    func name(of id: ID) -> String { self[id]?.name ?? String(localized: "Room", comment: "The main screen, that people look at") }
+
+    private func size(of id: ID) -> CGSize { self[id].map(size) ?? pm?.displays.picture.frame.size ?? OutputDisplay.assumed.frame.size }
+
+    func isInWindow(_ id: ID) -> Bool { inWindows[id]?.isOpen == true }
+    /// As it was the last time it had a window.
+    func staysOnTop(_ id: ID) -> Bool { inWindows[id]?.staysOnTop ?? true }
+
+    /// `staysOnTop`: for one that never had a window.
+    func setInWindow(_ id: ID, _ isOpen: Bool, staysOnTop: Bool = true) {
+        guard isOpen != isInWindow(id) else { return }
+        inWindows[id] = InWindow(isOpen: isOpen, staysOnTop: inWindows[id]?.staysOnTop ?? staysOnTop)
+        arrange()
+    }
+
+    func setStaysOnTop(_ id: ID, _ isOnTop: Bool) {
+        inWindows[id]?.staysOnTop = isOnTop
+        arrange()
+    }
+
+    /// By the button of the window. The Room that was only there is off the
+    /// screen with it: the slides do not jump onto a display for that.
+    func windowWasClosed(_ id: ID) {
+        inWindows[id]?.isOpen = false
+        if id == Layers.room, pm?.window.level == .window { pm?.hideOutputNow() }
     }
 
     // MARK: - What they show
@@ -197,7 +263,7 @@ final class OutputScreens {
     /// Something of it can be seen: for the sign on its tile.
     func isShowing(_ screen: OutputScreen) -> Bool {
         if let shape = screen.stream { return pm?.isOnAir(shape) == true }
-        guard screen.place != .nowhere, let shown = shown(on: screen) else { return false }
+        guard screen.place != .nowhere || isInWindow(screen.id), let shown = shown(on: screen) else { return false }
         return shown.slide != nil && !shown.isBlack
     }
 

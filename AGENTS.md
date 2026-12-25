@@ -81,8 +81,10 @@ TopPresenter/
     ├── Main/                MainControlView (sidebar, page, output column), MainToolbar, MainCommandHandlers,
     │                        SidebarView, QuickSearchPalette (⌘K), VirtualList, WindowTitle, NoticesView
     ├── Output/              OutputColumn (on the screen, next, Back/Show, Black/Hide text/Freeze), OutputDock
-    │                        (look, lines, players), OutputKeys (the keys), ScreenSetup (the menu "Room"),
-    │                        ScreenView, ScreenTiles (the other screens, small), LayerStack
+    │                        (lines that open: stream, sound, screens, layers, look, slides), OutputBar (the same
+    │                        at the foot of a page), OutputKeys (the keys), ScreenSetup (the menu "Room", the
+    │                        positions), ScreenView (also of a picture in a window), ScreenTiles, LayerStack
+    ├── MenuBar/             MenuBarPanel (the output in the menu bar of macOS)
     ├── Studio/              ScreensPage, LayerControls; LivePage (the control room) with SceneCards, StreamCards,
     │                        LiveGraph, LiveChat, PollViews, LiveSettings, DestinationEditor; CamerasPage,
     │                        CameraSettings; SoundPage (strips), SoundDetail (one input), SoundParts
@@ -166,13 +168,19 @@ TopPresenter/
 - Tests plug displays in and out through `TestDisplays` (`OutputTests.swift`)
 
 ### Several screens and layers (`Core/Output/OutputScreens.swift`, `Layers.swift`)
-- The Room is the output described above. Every other screen is an `OutputScreen`: a name, a place (nowhere, a window, a display, the stream), a look for each presenter
+- The Room is the output described above. Every other screen is an `OutputScreen`: a name, a place (nowhere, a display, the stream), a look for each presenter
   (`looks`, by profile key; a missing one means "as in the Room"), and either linked to the service or with content of its own (`OutputScreens.Own`: a cue that goes on by itself every `pace` seconds)
 - `pm.screens.shown(on:)` is the only answer to "what does this screen show": the slide, the look, black or not. `ScreenView` (window), `ScreenPicture` (small) and `StreamPainter`
   all draw from it. A linked screen changes with Show, like the Room; looks are taken over with the next slide (`dress()` at once, for a scene)
 - `ScreenWindows` makes the windows as `NSPanel`s that never take the keyboard. They are not SwiftUI scenes: SwiftUI opens those again after a start on any display. The hosting view has no
   safe area and no size of its own: after a change of the content the title bar was taken off the picture a second time. It is a subview of the content, never the content itself: there it
   sets the smallest size of the window to nothing
+- **Every picture can be in a window of its own**: the Room, a screen, each shape of the stream. That is no place but something it has besides (`OutputScreens.inWindows`, by the id of the screen or
+  `Layers.room`), so a screen can be on its display and in a small window too. `PicturePanel` keeps the proportions of the picture, never takes the keyboard, remembers its frame, and has
+  buttons only while the pointer is over it. "On top" is one level over the output. `PictureInWindow` draws a stream with `EnginePicture`, what the encoder gets, while the engine runs
+- **Where the slides lie** is `pm.position` (`OutputWindow.Level`); nothing sets `window.level` itself, or the windows of the other screens stay where they were. `.floating` is "Just under
+  PowerPoint": over other windows, and `SlideShows` puts the output under the slides of PowerPoint, Keynote or Impress while these cover the whole display. It reads the list of windows
+  twice a second, which needs no permission as long as nothing asks for their names. `.window` covers no display: the Room is in its window, and `hasScreen` counts it as seen
 - A `Layer` is one box taken out of a look, with the letters it was made with, and lies over every slide until it is switched off. `Layers.on` says for each screen which ones are on;
   `Layers.room` is the id of the Room in it. Black covers layers
 - In a view builder never write `let slide = look.map { $0.withNext(slide) } ?? slide`: the closure reads the name that is being defined. In a function the compiler refuses it, in a view
@@ -191,11 +199,13 @@ TopPresenter/
 - Secrets (`StreamKeys`): `isThere(_:)` for "has it one", `await secret(_:)` to read. Never `read` on the main thread: after every update macOS asks the person first, and it waits
 - `Broadcast` holds destinations and one task for each: connect, send, connect again after 1, 2, 4 … 30 s. A refusal on the first attempt ends it with the platform's words; after it was live
   the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another. `changed` is said once for all lines that begin together: the studio stops drawing the shapes nobody is sent.
-- **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain
+- **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain.
+  macOS asks the person before a new version reads an old key, for as long as nobody answers: read with `wanted(_:)`, which ends with the task, and never on the main thread
 - `StreamStudio` joins them: it starts drawing when something is sent or recorded and ends it afterwards, keeps the Mac awake, says when nothing was heard for 20 s, and is asked before the app
   quits. The size of a shape that is on the air does not change: platforms end a stream when it does
 - `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones. The C callbacks of the tap are written in a function that belongs to no actor: inside a `@MainActor` one they belong to it too, the player calls them on its own thread, and Swift ends the app. **Microphones go only into the stream**, never to the loudspeakers: in the hall they whistle.
   They are heard on this Mac only while "Listen" is on (`SoundMonitor`, meant for headphones). `AudioPlayerManager` plays with `AVPlayer`, because `AVAudioPlayer` cannot be tapped
+- Sound and pictures go by the clock of the Mac, never by counting. What a busy Mac did not mix within half a second is silent (`SoundMixer.missed`): mixed late, it falls behind the pictures for the rest of the stream
 - The way of a sound: channels and trim → low cut → gate → equalizer → softener → compressor (`ChannelStrip`, one for each input) → pan, fader, lowering while somebody speaks (`SoundMixer`)
   → loudness (LUFS, up to 12 dB slowly), limiter (`MasterChain`). The limiter looks ahead: what comes out is `mixer.delay` older than what went in, and the engine writes that time on it
 - The engine reads the mixer 0.12 s behind the clock. A piece that comes later than that is put after its place, and what follows with it (`Source.behind`), until its sound was in time for ten seconds:
@@ -207,6 +217,11 @@ TopPresenter/
 - An `OutputScene` is a set of layers, looks, "without words" and places of cameras, put on wide and upright with one click. It belongs to no screen
 - **The page "Live" (`LivePage`) is the only place for the state of a stream.** One choice, all platforms or one of them, goes through cards, chat and questions. The output column shows only
   `LiveStrip`: a line with state, viewers and level that opens the page. No second chat or mixer belongs there
+- On that page the right side is the chat (`LiveSide`), and the output is the bar at the foot (`OutputBar`). The button at the end of the toolbar closes the right side on every page (`RightSide`, ⌃⌘I): elsewhere
+  the column makes way for the same bar. The output is never gone. Open or closed is kept per window; the stored value is only what a new window begins with
+- **What is put into the column is put into the bar too.** `RunningLine` over it has the player of a video, the sound and the stream while there is one; `DockButton` opens the lines of the dock; `LiveWords` has "Show again"
+  and "Update the screen", `NextWords` the way back, "Too long" and "End the service". The bar and the right side belong to the window and not to the page: inside the page ⌘K and the notices lay over Show and Black
+- With the position "In a window" the Room's window IS the output: it is opened and closed by `hideOutputNow()`, `answer(.move)` and `position`, and is not among `OutputScreens.picturesToChoose`
 - `StreamTests` record a film with the engine. Sending is tried with `scripts/stream/server.py`, a small RTMP server that writes what it is sent into a file
 
 ### Platforms: viewers, chat, questions (`Core/Live/`, `Core/Chat/`)
@@ -344,7 +359,7 @@ TopPresenter/
 ### Per-Content Backgrounds & Themes
 - **Backgrounds support the full media trio** (image / animated GIF / looping muted video) at BOTH levels: global (`pm.background`) and per presenter (`LayoutProfile.background`), both a `BackgroundConfig`; a slot is `commonBackground` or a presenter's key. `SlideLook.background` says which of the two applies and `SlideBackground` draws it. The open files are in `backgroundMedia`; one whose file is gone has none, and the picture before it does not stay up. Whether it is a picture, a GIF or a video is said by the file, not by `mediaTypeRaw`: old themes say "image" of a video
 - Bookmarks: ALWAYS use `PresentationManager.makeBookmark(for:)` / `resolveBookmark(_:)` — they try security-scoped first and fall back to plain (app-container files have no scope)
-- Themes (`Theme`; `formatRaw` = the presenter it was saved for, or "all") are a whole look under a name. The dock under the output column shows them as small slides (`pm.looks(for:)`: one's own first, then the `builtInLooks`, which cannot be changed or deleted), the editor has them in its header; both use the menus of `ThemeActions.swift`. With `usesPerPresenterThemes` a theme is put on the edited presenter only; `setUsesPerPresenterThemes(_:)` changes the looks along with the switch, in one undo step, and keeps who had which theme
+- Themes (`Theme`; `formatRaw` = the presenter it was saved for, or "all") are a whole look under a name. The line "Look" under the output column opens them as small slides (`pm.looks(for:)`: one's own first, then the `builtInLooks`, which cannot be changed or deleted), the editor has them in its header; both use the menus of `ThemeActions.swift`. With `usesPerPresenterThemes` a theme is put on the edited presenter only; `setUsesPerPresenterThemes(_:)` changes the looks along with the switch, in one undo step, and keeps who had which theme
 - **A theme for one presenter leaves the others as they are**, text and background included: `look(with:for:)` gives each of them what it had as its own before the common parts change. Who wears a theme is asked of `presentersUsing(themeID:)`, never of `themeAssignments`: with one theme for all those are only remembered
 - **A package is somebody else's file.** `ThemePackage.copyMedia` takes a plain file name out of the package's own `media` folder and nothing else: a name with `..` in it deleted a file of the app before the copy. Every import has a folder of its own under `ThemeMedia/<theme>/`, and `removeUnusedMedia(ofTheme:)` leaves what a look still has that is on or can be undone to
 - **Decoding is resilient**: `ThemePayload`/`Theme`/`BackgroundConfig`/`ThemeArchive` use decodeIfPresent with defaults — adding payload fields never breaks stored themes again. Keep this invariant when adding fields
@@ -399,7 +414,8 @@ TopPresenter/
 - **Result priority is the operator's, and configurable (v1.1)**: `Core/Search/SongPriority.swift` — ordered `SongPriorityBand`s over a fixed set of `SongFacet`s (songbook/author/collection/source/website/language), each with an ordered value list; `restrictedToValues` is what separates "any song with an author" from "songs written here" (a value of a facet every song has). Persisted by `SongPriorityStore` (app-global, UserDefaults). Applied INSIDE the relevance buckets of `PaletteSearch.songBuckets` — relevance still wins, priority breaks ties, and priority outranks popularity because one is configured and the other inferred. Edited in Settings ▸ Cântece, whose value picker is fed from `SearchIndex.songs` so a book name cannot be typed in a form that silently matches nothing.
 - **ONE song ranking (v1.1)**: ⌘K and the Songs tab both call `PaletteSearch.songBuckets`/`rankedSongList` — title-prefix, then title-contains, then lyrics/author, with the fuzzy fallback. The Songs tab used to AND-match and render alphabetically, so the same query ranked differently per box and one typo returned nothing. While a query is active the browser shows ONE flat section (A-Z headings would scatter the ranking) and `ScrollViewReader` reveals the selected song — ⌘K selected results the list never scrolled to.
 - **List-row perf invariants (v10.7)**: (1) NEVER stack `.onTapGesture(count: 2)` + `.onTapGesture` on a row — AppKit waits out the double-click interval before delivering the single click; use `.gesture(TapGesture(count: 2))` + `.simultaneousGesture(TapGesture())` (see BibleVerseRow). (2) JSON-backed @Model computed vars (`BibleVerse.runs` & friends) must NEVER decode per row render — go through `VerseRunsCache`. (3) Row selection checks read `libraryManager.selectedVerseIDs` (Set, maintained by `didSet` on `selectedVerses`) — never `.contains` over the model array.
-- **Toolbar — customizable**: `.toolbar(id: "tp-toolbar-v5")` — the id keys the customization macOS keeps. It holds the sidebar button, the search field that opens ⌘K, and the menu "Room" with the display of the output; black, freeze and the look editor can be added with Customize. New things are made with the + beside the filter field of their own list. Every item needs a stable `ToolbarItem(id:)`; a second item with the same id is an `NSToolbar` assertion. A new id resets the layouts people made
+- **Values of the window in front reach a menu only when it is opened** (`@FocusedValue`, `@FocusedBinding`): they may choose its words, but an item is never `.disabled` by one, and its shortcut posts a notification that the key window takes (`onKeyWindowNotification`)
+- **Toolbar — customizable**: `.toolbar(id: "tp-toolbar-v6")` — the id keys the customization macOS keeps. It holds the sidebar button, the search field that opens ⌘K, the menu "Room" with the display of the output, and at the end the button of the right side; black, freeze and the look editor can be added with Customize. New things are made with the + beside the filter field of their own list. Every item needs a stable `ToolbarItem(id:)`; a second item with the same id is an `NSToolbar` assertion. A new id resets the layouts people made
 - **Search**: ⌘K owns global search; there is no second search path. A library's own field filters that library (⌘L). ⏎ makes the result next, ⌘⏎ shows it now, ⌥⏎ adds it to the service, ⌘O opens it. The panel at the right keeps its buttons at one height whatever is chosen; the foot names the service, what was added last, and takes it back (`SessionRunner.remove`). The name of a Bible book alone comes after the songs that are called so, except on the Bible page
 - **Bible page**: books and chapters on the left, the open chapter on the right as text with the cuts of its slides drawn in it. A click on a slide makes it next, a double click shows it; ⌘ or ⇧ with a click marks verses, which make one slide. ⌥← ⌥→ go to another chapter, ⌥↑ ⌥↓ to another book
 - **Tabs name themselves**: `WindowTitle` derives the title per module (bible: "(RO) EDC100 – ref", songs, media, schedule: session name + date through `WindowTitle.scheduleTabDetail`). There is no rename command
@@ -454,7 +470,7 @@ TopPresenter/
 
 ### The interface: one way for each thing (2026-12, drawn anew)
 `docs/DESIGN.md` is the design language (measures, colours, words, states, keys) and `docs/MASTER-PLAN.md` where it goes: scenes with layers, several screens, streaming. `docs/FEATURES.md` says where everything the released version could do is now. Before adding a control, look for the one there is:
-- **A window is** sidebar · page (list and stage) · output column. The column is the same on every page: what the room sees, what comes next, Back and Show, Black, Hide text and Freeze, and the dock. Nothing on a page shows a slide by a button of its own
+- **A window is** sidebar · page (list and stage) · output column. The column is the same on every page: what the room sees, what comes next, Back and Show, Black, Hide text and Freeze. Under them is the dock: lines that say what is set (`DockLine`), one open at a time, none at first. Something new in the column is such a line or it does not belong there: nine blocks had come together, all open at once. Nothing on a page shows a slide by a button of its own
 - **A click never changes the screen.** On a row it opens, on a slide it makes it next; a double click shows. The single click does not wait for the double-click interval
 - **The way back** is `PlaceButton`: the live picture and the next one open the page their slide is on (`CueSource` → `LibraryManager`, `serviceItemToOpen` for a service). It changes neither of them
 - **Black, Hide text and Freeze** print their keys only where the words leave room for them (`ViewThatFits`); the words of a language are kept short instead of being shrunk

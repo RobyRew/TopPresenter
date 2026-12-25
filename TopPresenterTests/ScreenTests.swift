@@ -113,7 +113,7 @@ struct ScreenTests {
         pm.displays.onChange = .ask
         pm.showBibleVerse(text: "La început", reference: "Geneza 1:1")
         let first = pm.screens.add(.stage)
-        #expect(first.place == .window, "the projector is that of the Room")
+        #expect(first.place == .nowhere && pm.screens.isInWindow(first.id), "the projector is that of the Room")
         displays.plug("monitor")
         pm.displaysChanged()
         pm.displays.prompt = nil
@@ -144,44 +144,206 @@ struct ScreenTests {
         #expect(Set([pm.screens.add(.stage), pm.screens.add(.stage), pm.screens.add(.stage)].map(\.name)).count == 3)
     }
 
-    /// Ids of the window list: one that is gone closes, and the red button says
-    /// that it is nowhere now.
+    // MARK: - In windows of their own
+
+    private func pictures(closed: @escaping (UUID) -> Void = { _ in }, content: @escaping (UUID, PicturePointer?) -> NSView = { _, _ in NSView() }) -> ScreenWindows {
+        ScreenWindows(content: content, closed: closed, desk: { .main })
+    }
+    private func panel(of id: UUID) -> PicturePanel? {
+        NSApplication.shared.windows.lazy.compactMap { $0 as? PicturePanel }.first { $0.identifier?.rawValue == "picture-\(id.uuidString)" && $0.isVisible }
+    }
+    private func forget(_ id: UUID) { UserDefaults.standard.removeObject(forKey: "NSWindow Frame picture-\(id.uuidString)") }
+
+    /// One that is gone closes, and by its own button it is not opened again.
     @Test func windowsFollowTheList() throws {
-        var closed: [OutputScreen.ID] = []
-        let windows = ScreenWindows { _ in NSView() } closed: { closed.append($0) }
-        func open(_ screen: OutputScreen) -> NSWindow? { NSApplication.shared.windows.first { $0.identifier?.rawValue == "screen-\(screen.id.uuidString)" && $0.isVisible } }
-        var screen = OutputScreen(name: "Stage", place: .window)
-        windows.arrange([screen], on: [], level: .normal)
-        let window = try #require(open(screen))
+        var closed: [UUID] = []
+        let windows = pictures(closed: { closed.append($0) }), id = UUID()
+        defer { windows.arrange([]); forget(id) }
+        windows.arrange([.init(id: id, name: "Stage", size: CGSize(width: 1920, height: 1080), staysOnTop: true)])
+        let window = try #require(panel(of: id))
         #expect(!window.isKeyWindow)
+        #expect(window.level.rawValue > OutputWindow.Level.alwaysOnTop.windowLevel.rawValue, "over the output too")
+        windows.arrange([.init(id: id, name: "Stage", size: CGSize(width: 1920, height: 1080), staysOnTop: false)])
+        #expect(window.level == .normal)
         #expect(window.delegate?.windowShouldClose?(window) == true)
-        #expect(closed == [screen.id])
+        #expect(closed == [id])
         window.close()
-        screen.place = .display("away")
-        windows.arrange([screen], on: [], level: .normal)
-        #expect(open(screen) == nil)
-        windows.arrange([], on: [], level: .normal)
+        windows.arrange([])
+        #expect(panel(of: id) == nil)
+        #expect(closed == [id], "one that is taken away was not closed by anybody")
     }
 
     /// A hosting view takes the smallest size away from the window whose content
     /// it is. One was dragged to two points, and that was kept for the next start.
-    @Test func aWindowIsNeverTooSmallToBeFound() async throws {
-        let screen = OutputScreen(name: "Foyer", place: .window), name = "NSWindow Frame screen-\(screen.id.uuidString)"
-        UserDefaults.standard.set("420 500 2 57 0 0 2048 1255 ", forKey: name)
-        defer { UserDefaults.standard.removeObject(forKey: name) }
-        let windows = ScreenWindows { _ in
+    @Test(arguments: [CGSize(width: 1920, height: 1080), CGSize(width: 1080, height: 1920)])
+    func aWindowKeepsTheShapeOfItsPicture(size: CGSize) async throws {
+        let id = UUID(), key = "NSWindow Frame picture-\(id.uuidString)"
+        UserDefaults.standard.set("420 500 2 57 0 0 2048 1255 ", forKey: key)
+        let windows = pictures(content: { _, _ in
             let view = NSHostingView(rootView: Color.black)
             view.sizingOptions = []
             return view
-        } closed: { _ in }
-        windows.arrange([screen], on: [], level: .normal)
-        let window = try #require(NSApplication.shared.windows.first { $0.identifier?.rawValue == "screen-\(screen.id.uuidString)" })
+        })
+        defer { windows.arrange([]); forget(id) }
+        windows.arrange([.init(id: id, name: "Foyer", size: size, staysOnTop: true)])
+        let window = try #require(panel(of: id))
         window.layoutIfNeeded()
         try await Task.sleep(for: .milliseconds(100))
-        #expect(window.contentMinSize == NSSize(width: 320, height: 180))
-        let size = try #require(window.contentView?.frame.size)
-        #expect(size.width >= 320 && size.height >= 180)
+        #expect(min(window.contentMinSize.width, window.contentMinSize.height) == 120)
+        let shown = try #require(window.contentView?.frame.size)
+        #expect(min(shown.width, shown.height) >= 119)
+        #expect(abs(shown.width / shown.height - size.width / size.height) < 0.02)
         #expect(window.contentView?.subviews.first?.frame == window.contentView?.bounds, "the picture fills it")
-        windows.arrange([], on: [], level: .normal)
+        // The projector was changed for one of another shape.
+        windows.arrange([.init(id: id, name: "Foyer", size: CGSize(width: 1024, height: 768), staysOnTop: true)])
+        #expect(abs(window.frame.width / window.frame.height - 4.0 / 3) < 0.02)
+    }
+
+    /// Side by side, and not one over the other.
+    @Test func newOnesDoNotCoverEachOther() throws {
+        let ids = [UUID(), UUID()], windows = pictures()
+        defer { windows.arrange([]); ids.forEach(forget) }
+        windows.arrange([.init(id: ids[0], name: "Wide", size: CGSize(width: 1920, height: 1080), staysOnTop: true),
+                         .init(id: ids[1], name: "Upright", size: CGSize(width: 1080, height: 1920), staysOnTop: true)])
+        let frames = try ids.map { try #require(panel(of: $0)).frame }
+        #expect(!frames[0].intersects(frames[1]))
+        #expect(frames[0].height == frames[1].height)
+    }
+
+    /// A screen "in a window" of an earlier version is one that is on no display
+    /// and has a window, as it had: not over everything.
+    @Test func screensOfEarlierVersionsKeepTheirWindow() throws {
+        let store = makeTestDefaults(), old = OutputScreen(name: "Foyer", place: .window)
+        store.set(try JSONEncoder().encode([old]), forKey: "pm_screens")
+        let screens = makeTestManager(store).screens
+        #expect(screens.all.map(\.place) == [.nowhere])
+        #expect(screens.isInWindow(old.id) && !screens.staysOnTop(old.id))
+        #expect(screens.isShowing(screens.all[0]) == false, "nothing is live")
+        // And over the next start.
+        screens.setInWindow(old.id, false)
+        #expect(!makeTestManager(store).screens.isInWindow(old.id))
+    }
+
+    /// Any of them has a window besides its display, the Room and the stream too.
+    @Test func everyPictureCanHaveAWindow() {
+        let pm = makeTestManager(), stream = pm.screens.addStream(.tall)
+        #expect(pm.screens.pictures == [Layers.room, stream.id])
+        pm.screens.setInWindow(Layers.room, true)
+        pm.screens.setInWindow(stream.id, true)
+        #expect(pm.screens.staysOnTop(stream.id))
+        pm.screens.setStaysOnTop(stream.id, false)
+        #expect(pm.screens.staysOnTop(Layers.room) && !pm.screens.staysOnTop(stream.id))
+        pm.screens.windowWasClosed(stream.id)
+        #expect(!pm.screens.isInWindow(stream.id) && pm.screens.isInWindow(Layers.room))
+        // As it was left, when it is opened again.
+        pm.screens.setInWindow(stream.id, true)
+        #expect(!pm.screens.staysOnTop(stream.id))
+        pm.screens.remove(stream.id)
+        #expect(!pm.screens.isInWindow(stream.id))
+    }
+
+    // MARK: - Where the slides lie
+
+    @Test func inAWindowNoDisplayIsCovered() {
+        let pm = makeTestManager(displays: TestDisplays("laptop"))
+        #expect(!pm.hasScreen, "there is only the display the app is on")
+        pm.position = .window
+        #expect(pm.hasScreen && pm.screens.isInWindow(Layers.room))
+        #expect(!pm.screens.staysOnTop(Layers.room), "a window like others, to be shared in a call")
+        pm.showBibleVerse(text: "La început", reference: "Geneza 1:1")
+        #expect(pm.isSeen && !pm.isPutAway)
+        // Its own button takes the slides off, and they come back into it.
+        pm.screens.windowWasClosed(Layers.room)
+        #expect(!pm.isSeen && !pm.screens.isInWindow(Layers.room))
+        pm.answer(.move)
+        #expect(pm.isSeen && pm.screens.isInWindow(Layers.room))
+        pm.position = .alwaysOnTop
+        #expect(!pm.screens.isInWindow(Layers.room))
+    }
+
+    /// The slides are on none of the displays: nobody is asked where to put them.
+    @Test func inAWindowAProjectorCanGo() {
+        let displays = TestDisplays("laptop", "projector"), pm = makeTestManager(displays: displays)
+        pm.displays.onChange = .ask
+        pm.position = .window
+        pm.showBibleVerse(text: "La început", reference: "Geneza 1:1")
+        displays.unplug("projector")
+        pm.displaysChanged()
+        #expect(pm.displays.prompt == nil)
+        #expect(pm.isSeen && pm.screens.isInWindow(Layers.room))
+        displays.plug("another")
+        pm.displaysChanged()
+        #expect(pm.displays.prompt == nil)
+        // From there onto the display that is there now.
+        pm.position = .alwaysOnTop
+        #expect(pm.displays.target.id == "another" && pm.isSeen)
+    }
+
+    /// Closed with nothing on it, it is there again when it is asked for, and the
+    /// other positions are not left empty either.
+    @Test func aWindowThatWasClosedComesBack() {
+        let store = makeTestDefaults(), displays = TestDisplays("laptop", "projector"), pm = makeTestManager(store, displays: displays)
+        pm.position = .window
+        #expect(pm.screens.isInWindow(Layers.room), "before the first slide")
+        pm.screens.windowWasClosed(Layers.room)
+        #expect(!pm.screens.isInWindow(Layers.room))
+        pm.position = .window
+        #expect(pm.screens.isInWindow(Layers.room), "chosen again")
+        pm.hideOutputNow()
+        #expect(!pm.screens.isInWindow(Layers.room))
+        pm.answer(.move)
+        #expect(pm.screens.isInWindow(Layers.room), "put on the screen")
+        // What the operator took off stays off, whatever is chosen meanwhile.
+        pm.showBibleVerse(text: "La început", reference: "Geneza 1:1")
+        pm.hideOutputNow()
+        pm.position = .alwaysOnTop
+        pm.position = .window
+        #expect(pm.isPutAway && !pm.screens.isInWindow(Layers.room))
+    }
+
+    /// The projector went, and the slides are to go on without it.
+    @Test func inAWindowTheSlidesGoOnWithoutTheProjector() {
+        let displays = TestDisplays("laptop", "projector"), pm = makeTestManager(displays: displays)
+        pm.displays.onChange = .ask
+        pm.showBibleVerse(text: "La început", reference: "Geneza 1:1")
+        displays.unplug("projector")
+        pm.displaysChanged()
+        pm.answer(.leave)
+        #expect(pm.isPutAway)
+        pm.position = .window
+        #expect(!pm.isPutAway && pm.isSeen && pm.screens.isInWindow(Layers.room))
+    }
+
+    /// The Room covers no display then, and its window is not one of those that
+    /// are closed without a word.
+    @Test func inAWindowTheProjectorIsFree() {
+        let pm = makeTestManager(displays: TestDisplays("laptop", "projector"))
+        #expect(pm.displays.free.isEmpty)
+        #expect(pm.screens.picturesToChoose.first == Layers.room)
+        pm.position = .window
+        #expect(pm.displays.free.map(\.id) == ["projector"])
+        #expect(!pm.screens.picturesToChoose.contains(Layers.room))
+        #expect(pm.screens.add(.stage).display == "projector")
+        #expect(pm.screens.isInWindow(Layers.room))
+    }
+
+    @Test func thePositionIsKept() {
+        let store = makeTestDefaults(), pm = makeTestManager(store)
+        for position in OutputWindow.Level.allCases {
+            pm.position = position
+            #expect(makeTestManager(store).position == position)
+        }
+        pm.position = .alwaysOnTop
+    }
+
+    /// The window of its slides, not the one it is worked in, which leaves the
+    /// menu bar free.
+    @Test func onlySlidesOnTheWholeDisplayAreInFront() {
+        let display = CGRect(x: 1440, y: 0, width: 1920, height: 1080)
+        let work = SlideShows.Show(window: 1, level: 0, frame: CGRect(x: 1440, y: 25, width: 1920, height: 1055)), elsewhere = SlideShows.Show(window: 2, level: 0, frame: CGRect(x: 0, y: 0, width: 1440, height: 900))
+        let slides = SlideShows.Show(window: 3, level: 0, frame: display)
+        #expect(SlideShows.over(display, among: [work, elsewhere]) == nil)
+        #expect(SlideShows.over(display, among: [work, elsewhere, slides]) == slides)
+        #expect(SlideShows.over(.zero, among: [slides]) == nil)
     }
 }

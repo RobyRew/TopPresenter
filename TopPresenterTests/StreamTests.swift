@@ -43,6 +43,30 @@ struct StreamTests {
         #expect(broadcast.missing(youtube) == .key)
     }
 
+    /// macOS asks the person about every key after an update. Ended meanwhile, the
+    /// line said "Connecting" until the question was answered, and could not be
+    /// begun again.
+    @Test(.timeLimit(.minutes(1))) func aQuestionOfMacOSHoldsNoStreamUp() async throws {
+        let answered = DispatchSemaphore(value: 0), drawer = Drawer()
+        defer { for _ in 0..<3 { answered.signal() } }
+        let keys = StreamKeys(read: { id in answered.wait(); return drawer.read(id) }, write: { drawer.write($0, $1) }, isThere: { _ in true })
+        let broadcast = Broadcast(defaults: makeTestDefaults(), keys: keys), engine = try StreamEngine()
+        let own = broadcast.add(.own)
+        broadcast.change(own.id) { $0.address = "rtmp://127.0.0.1:1/live" }
+        broadcast.setKey("abcd", for: own.id)
+        for _ in 0..<2 {
+            broadcast.begin(with: engine)
+            #expect(broadcast.state(own.id) == .connecting)
+            broadcast.end()
+            while broadcast.state(own.id) != .off { try await Task.sleep(for: .milliseconds(5)) }
+            #expect(!broadcast.isOnAir)
+        }
+        broadcast.begin(with: engine)
+        while !broadcast.askedForKey.contains(own.id) { try await Task.sleep(for: .milliseconds(20)) }
+        await broadcast.end(within: .seconds(5))
+        #expect(broadcast.askedForKey.isEmpty && broadcast.state(own.id) == .off)
+    }
+
     @Test func aKeyIsNeverWrittenToTheSettings() throws {
         let store = makeTestDefaults(), drawer = Drawer(), broadcast = Broadcast(defaults: store, keys: drawer.all)
         let twitch = broadcast.add(.twitch)
@@ -304,7 +328,8 @@ struct StreamTests {
         // Each width has its own order of the parts.
         func draw(_ page: some View) {
             for width in [620.0, 1000, 1500] {
-                let view = NSHostingView(rootView: page.environment(pm).environment(cues).environment(studio).environment(AppState()).frame(width: width, height: 800))
+                let view = NSHostingView(rootView: page.environment(pm).environment(cues).environment(studio).environment(AppState())
+                    .environment(LibraryManager()).environment(cues.video).environment(cues.audio).environment(SearchIndex()).environment(LiveDesk()).frame(width: width, height: 800))
                 view.frame = CGRect(x: 0, y: 0, width: width, height: 800)
                 view.layoutSubtreeIfNeeded()
                 view.display()
@@ -324,12 +349,24 @@ struct StreamTests {
         #expect(studio.cameras.add(StudioCamera(name: "Laptop")))
         studio.chosenCamera = studio.cameras.cameras[0].id
         draw(LivePage())
-        draw(LivePage(isWindow: true))
+        draw(LiveWindow())
+        draw(LiveSide(room: 1100))
         draw(LiveSettings())
         draw(DestinationEditor(youtube))
         draw(SoundPage())
         draw(CamerasPage())
         draw(CameraEditor(camera: studio.cameras.cameras[0]))
+        // Every line of the column, and the column beside every page.
+        for part in ["", "sound", "screens", "layers", "look", "slides"] {
+            UserDefaults.standard.set(part, forKey: "openDockPart")
+            for page in [AppState.SidebarItem.songs, .bible, .media, .stream] { draw(OutputColumn(page: page, width: 340, isLow: false)) }
+        }
+        UserDefaults.standard.removeObject(forKey: "openDockPart")
+        for page in [AppState.SidebarItem.songs, .stream, .screens, .sound] { draw(OutputBar(page: page)) }
+        draw(MenuBarPanel())
+        let pointer = PicturePointer()
+        pointer.isOver = true
+        for id in pm.screens.pictures { draw(PictureInWindow(id: id, pointer: pointer)) }
     }
 
     /// The second line found no picture: when the first had begun, every shape
