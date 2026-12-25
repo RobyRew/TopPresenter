@@ -199,3 +199,11 @@ test('resursecrestine: translated into what, and from which song', () => {
   const capo = line => lyricsPage(item, page(`<script>window.cantecContent = ${JSON.stringify(`I: ${line}\n\n1. Un rând`)};</script>`)).song.versions[0].capo;
   assert.deepEqual(['Capo 4th fret.', 'Capo pe primul fret', 'Capo / Transpose +1'].map(capo), [4, 1, 1]);
 });
+
+test('cantaricrestine: the place of a slide and the title over the words are not sung', () => {
+  const lines = raw => cantaricrestine({ id: '4', ...raw })?.song.versions[0].sections.map(s => s.lines.map(l => l.text));
+  assert.deepEqual(lines({ denumire: 'Rand nou', descriere: '1 / 2\r\nPrimul rând\r\nal doilea\r\n\r\n2 / 2\r\nAlt rând\r\nși altul' }), [['Primul rând', 'al doilea'], ['Alt rând', 'și altul']]);
+  assert.deepEqual(lines({ denumire: 'Rand nou', descriere: 'Primul rând\r\n\r\n3 / 4\r\n\r\nAlt rând' }), [['Primul rând'], ['3 / 4'], ['Alt rând']]);
+  assert.deepEqual(lines({ denumire: 'Rand nou I', descriere: 'Rând nou (I)\r\n\r\nRând nou de cântec,\r\nîncă un rând' }), [['Rând nou de cântec,', 'încă un rând']]);
+  assert.deepEqual(lines({ denumire: 'Rand nou', descriere: 'Rând nou\r\n\r\nCu totul altul\r\nși încă unul' }), [['Rând nou'], ['Cu totul altul', 'și încă unul']]);
+});

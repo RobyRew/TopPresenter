@@ -1,7 +1,7 @@
 // cantaricrestine.ro: every song through the site's own API
 // (https://www.cantaricrestine.ro/documentatie-api.php).
 
-import { credits, nameChoruses, orderLine, outline, stanzas, textLines } from '../lib/song-text.mjs';
+import { credits, nameChoruses, orderLine, outline, stanzas, textLines, withoutPageMarks, withoutTitle } from '../lib/song-text.mjs';
 import { unlessRefused } from '../lib/client.mjs';
 import { language, plain, romanian, spelledAsIn, words } from '../lib/text.mjs';
 import { songDocument } from '../lib/tpsong.mjs';
@@ -26,8 +26,8 @@ export function name(denumire, numar, category) {
 export function song(raw) {
   const lyrics = romanian(raw.descriere ?? '');
   const { title: site, number, suffix } = name(raw.denumire, raw.numar, raw.categoria_simbol);
-  const { lines: written, about } = credits(textLines(lyrics)), { lines, order } = orderLine(written);
-  const shape = outline(nameChoruses(stanzas(lines), site), { order });
+  const { lines: written, about } = credits(withoutPageMarks(textLines(lyrics))), { lines, order } = orderLine(written);
+  const shape = outline(nameChoruses(withoutTitle(stanzas(lines), site), site), { order });
   const isEmpty = !shape.sections.length;
   if (isEmpty && !raw.url_fisier) return null;
   // The halves of "A - B" stand in the lyrics apart from each other.

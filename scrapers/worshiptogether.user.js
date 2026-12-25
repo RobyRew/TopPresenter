@@ -801,10 +801,33 @@ function credits(lines) {
   return { lines: kept, about };
 }
 
+/**
+ * "1 / 8", "2 / 8": which slide the words were copied from. One alone could be
+ * a time signature, so there have to be two that count the same slides.
+ */
+function withoutPageMarks(lines) {
+  const mark = line => line.text.match(/^\s*(\d{1,2})\s*\/\s*(\d{1,2})\s*$/), marks = lines.map(mark).filter(Boolean);
+  const isCount = marks.length > 1 && marks.every((m, i) => m[2] === marks[0][2] && +m[1] <= +m[2] && (!i || +m[1] > +marks[i - 1][1]));
+  return isCount ? lines.map(line => (mark(line) ? { text: '' } : line)) : lines;
+}
+
+/**
+ * The title written over the words, in a paragraph of its own: it was sung as a
+ * first verse. Only where the words go on with it again; a line of its own that
+ * comes nowhere else may be one that is sung.
+ */
+function withoutTitle(units, title) {
+  const [first, second] = units, line = first?.lines[0]?.text ?? '';
+  if (!second || first.lines.length !== 1 || first.kind || first.number !== null || first.lines[0].chords?.length) return units;
+  const bare = words(line.replace(/\s*\([^)]*\)\s*$/, '')), wanted = words(title);
+  if (!bare || (words(line) !== wanted && bare !== wanted)) return units;
+  return `${words(second.lines.map(l => l.text).join(' '))} `.startsWith(`${bare} `) ? units.slice(1) : units;
+}
+
 /** Text with one line per line → lines, for sites that have no chords. */
 const textLines = text => String(text ?? '').replace(/\r\r\n/g, '\n\n').replace(/\r\n?|[\v\u2028]/g, '\n').replace(/\u00a0/g, ' ')
   .split('\n').map(text => ({ text: text.replace(/\s+$/, '') }));
-return { heading, chartHeading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, textLines };
+return { heading, chartHeading, repeats, trimmed, stanzas, nameChoruses, outline, orderLine, credits, withoutPageMarks, withoutTitle, textLines };
 })();
 
 modules['lib/chords.mjs'] = (() => {
