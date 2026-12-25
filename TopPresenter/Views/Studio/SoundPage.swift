@@ -88,7 +88,7 @@ private struct AddInputMenu: View {
                 }
             }
         } label: { Label(String(localized: "Add an input", comment: "Button — a microphone or a mixing desk"), systemImage: "plus") }
-            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
             .task { if devices.microphoneAccess == .granted { devices.watch() } }
     }
 }

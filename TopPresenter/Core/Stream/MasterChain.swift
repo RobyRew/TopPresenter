@@ -195,6 +195,10 @@ nonisolated final class MasterChain {
     /// Seconds what comes out is behind what went in.
     var delay: Double { Double(ahead + TruePeak.late - 1) / rate }
 
+    /// Nobody listened for a while. The four thousandths of a second that wait
+    /// here are of then.
+    func forget() { for index in waiting.left.indices { (waiting.left[index], waiting.right[index]) = (0, 0) } }
+
     func run(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ count: Int) {
         if setting.keepsLoudness { follow(left, right, count) } else { ride = 0 }
         let target = Float(pow(10, (setting.gain + ride) / 20)), length = vDSP_Length(count)

@@ -23,11 +23,9 @@ struct MediaItemPage: View {
 
     /// Only of this page. The one on the output is another: a player is drawn by
     /// one surface.
-    @State private var player: AVPlayer?
+    @State private var player: FilmPlayer?
     @State private var playhead = Playhead()
     @State private var picture: NSImage?
-    /// Held while the player reads the file.
-    @State private var scoped: URL?
 
     /// Where the player is. An object and not values of the page: the time
     /// changes five times a second, and with it all of the page was drawn again,
@@ -97,7 +95,7 @@ struct MediaItemPage: View {
             .frame(maxHeight: 300)
         } else {
             // Drawn as the output does, in the boxes of the look for media.
-            FramingPicture(url: item.resolvedURL, slide: .init(item, picture: picture), player: player)
+            FramingPicture(url: item.resolvedURL, slide: .init(item, picture: picture), player: player?.drawn)
                 .overlay { SlideRing(state: cues.live == source ? .live : cues.next == source ? .next : .idle) }
         }
     }
@@ -116,9 +114,10 @@ struct MediaItemPage: View {
     private func load() async {
         end()
         guard let url = item.resolvedURL else { return }
-        if url.startAccessingSecurityScopedResource() { scoped = url }
         switch kind {
         case .image, .document:
+            let isOpen = url.startAccessingSecurityScopedResource()
+            defer { if isOpen { url.stopAccessingSecurityScopedResource() } }
             // Read off the main thread; a picture of AppKit does not cross
             // threads, so it is made here.
             let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
@@ -127,13 +126,11 @@ struct MediaItemPage: View {
             guard !Task.isCancelled else { return }
             picture = data.flatMap { NSImage(data: $0) }
         case .video, .audio:
-            let player = AVPlayer(url: url)
             // The room is not to hear a video that is only looked at.
-            player.isMuted = kind == .video
+            let player = FilmPlayer(url, repeats: false, isMuted: kind == .video)
             self.player = player
-            guard let duration = try? await AVURLAsset(url: url).load(.duration), !Task.isCancelled else { return }
-            let seconds = CMTimeGetSeconds(duration)
-            playhead.duration = seconds.isFinite ? seconds : 0
+            await player.loaded()
+            if !Task.isCancelled { playhead.duration = player.length }
         }
     }
 
@@ -144,30 +141,26 @@ struct MediaItemPage: View {
         while !Task.isCancelled {
             do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
             guard let player else { continue }
-            let seconds = CMTimeGetSeconds(player.currentTime())
-            if seconds.isFinite, !playhead.isScrubbing { playhead.time = seconds }
+            if !playhead.isScrubbing { playhead.time = player.place }
             // It stops by itself at the end; the button went on saying Pause.
-            if playhead.isPlaying, player.timeControlStatus == .paused { playhead.isPlaying = false }
+            if playhead.isPlaying, player.player.rate == 0 { playhead.isPlaying = false }
         }
     }
 
-    private func seek(to seconds: Double) {
-        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 600), toleranceBefore: .zero, toleranceAfter: .zero)
-    }
+    private func seek(to seconds: Double) { player?.seek(to: seconds) }
 
     private func toggle() {
         guard let player else { return }
         if playhead.isPlaying {
-            player.pause()
+            player.player.pause()
         } else {
-            if playhead.duration > 0, playhead.time >= playhead.duration - 0.1 { seek(to: 0) }
             player.play()
         }
         playhead.isPlaying.toggle()
     }
 
     private func pause() {
-        player?.pause()
+        player?.player.pause()
         playhead.isPlaying = false
     }
 
@@ -176,8 +169,6 @@ struct MediaItemPage: View {
         player = nil
         picture = nil
         (playhead.time, playhead.duration, playhead.isScrubbing) = (0, 0, false)
-        scoped?.stopAccessingSecurityScopedResource()
-        scoped = nil
     }
 }
 

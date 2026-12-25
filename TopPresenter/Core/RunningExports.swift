@@ -6,7 +6,7 @@
 //  waits for these before it quits.
 //
 
-import AppKit
+import Foundation
 
 @MainActor
 enum RunningExports {
@@ -18,10 +18,17 @@ enum RunningExports {
         count += 1
         return {
             count -= 1
-            if count == 0, isQuitting { NSApp.reply(toApplicationShouldTerminate: true) }
+            guard count == 0 else { return }
+            for each in waiting { each.resume() }
+            waiting = []
         }
     }
 
+    private static var waiting: [CheckedContinuation<Void, Never>] = []
+
     /// ⌘Q came and waits for them (`applicationShouldTerminate`).
-    static var isQuitting = false
+    static func finished() async {
+        guard count > 0 else { return }
+        await withCheckedContinuation { waiting.append($0) }
+    }
 }

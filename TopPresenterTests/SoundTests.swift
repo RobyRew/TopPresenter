@@ -174,6 +174,80 @@ struct SoundTests {
         return Array(out.dropFirst(4 * SoundMixer.block))
     }
 
+    /// What came after its time was thrown away, and a film that had fallen
+    /// behind once was not heard on the stream any more.
+    @Test func whatComesTooLateIsHeardLate() throws {
+        let mixer = SoundMixer(rate: 44_100), id = UUID(), first = mixer.block(at: 100), sound = tone(500, 0.1, 18)
+        mixer.masterSetting.keepsLoudness = false
+        mixer.set(.init(), for: id)
+        var out: [Float] = [], given = 0
+        for step in 0 ..< 640 {
+            // One block ahead, then twenty late, then one ahead again.
+            let last = (60 ..< 140).contains(step) ? step - 20 : step + 1
+            while given <= last {
+                let piece = Array(sound[given * SoundMixer.block ..< (given + 1) * SoundMixer.block])
+                mixer.add(try buffer(piece, mixer.format), at: mixer.time(of: first + given), to: id)
+                given += 1
+            }
+            let mixed = try #require(mixer.mix(first + step)).sound
+            out += UnsafeBufferPointer(start: mixed.floatChannelData![0], count: SoundMixer.block)
+        }
+        func part(_ blocks: Range<Int>) -> [Float] { Array(out[blocks.lowerBound * SoundMixer.block ..< blocks.upperBound * SoundMixer.block]) }
+        #expect(abs(strength(500, part(10 ..< 55)) + 20) < 0.3, "in time")
+        #expect(decibels(part(64 ..< 78)[...]) < -60, "nothing came")
+        #expect(abs(strength(500, part(90 ..< 138)) + 20) < 0.3, "late, and without a hole")
+        #expect(abs(strength(500, part(590 ..< 638)) + 20) < 0.3, "in time again")
+        // Where the tone stands says how late it is: at its own place again.
+        let own = Array(sound[600 * SoundMixer.block ..< 638 * SoundMixer.block]), heard = part(600 ..< 638), shift = Int(mixer.delay * Self.rate)
+        #expect(zip(heard.dropFirst(shift), own).allSatisfy { abs($0 - $1) < 0.02 })
+    }
+
+    /// What the player reads before it plays was all put at the same place, and
+    /// the first tenths of a second of a film were a mixture.
+    @Test func theBeginningOfAFilmIsHeardWhole() async throws {
+        let mixer = SoundMixer(rate: 44_100), id = UUID(), sound = tone(500, 0.1, 2), clock = try CMTimebase(sourceClock: .hostTimeClock)
+        mixer.masterSetting.keepsLoudness = false
+        mixer.set(.init(), for: id)
+        let tap = SoundTap(mixer, id, 1, clock, nil)
+        func give(_ pieces: Range<Int>) throws {
+            for piece in pieces { tap.take(try buffer(Array(sound[piece * SoundMixer.block ..< (piece + 1) * SoundMixer.block]), mixer.format), from: CMTime(value: Int64(piece * SoundMixer.block), timescale: 44_100)) }
+        }
+        try give(0 ..< 20)
+        // From elsewhere, before a leap to the beginning.
+        try give(60 ..< 64)
+        try give(0 ..< 20)
+        try await Task.sleep(for: .milliseconds(50))
+        let begin = CACurrentMediaTime() + 1
+        try clock.setRateAndAnchorTime(rate: 1, anchorTime: .zero, referenceTime: CMTime(seconds: begin, preferredTimescale: 1_000_000_000))
+        try await Task.sleep(for: .milliseconds(50))
+        try give(20 ..< 60)
+        try await Task.sleep(for: .milliseconds(50))
+        let first = mixer.block(at: begin) + 1
+        var out: [Float] = []
+        for step in 0 ..< 50 {
+            // Kept while it is read: its memory goes with it.
+            let mixed = try #require(mixer.mix(first + step))
+            withExtendedLifetime(mixed) { out += UnsafeBufferPointer(start: mixed.sound.floatChannelData![0], count: SoundMixer.block) }
+        }
+        #expect(abs(strength(500, Array(out[2 * SoundMixer.block ..< 18 * SoundMixer.block])) + 20) < 0.3, "what was read before it played")
+        #expect(abs(strength(500, Array(out[2 * SoundMixer.block ..< 48 * SoundMixer.block])) + 20) < 0.3, "and what follows")
+    }
+
+    /// The page was left while a song went on. Minutes later its last seconds
+    /// were at the beginning of a recording.
+    @Test func whatNobodyHeardIsGone() throws {
+        let mixer = SoundMixer(rate: 44_100), id = UUID(), first = mixer.block(at: 100), sound = tone(500, 0.3, 4)
+        mixer.set(.init(), for: id)
+        func give(_ blocks: Range<Int>) throws {
+            for block in blocks { mixer.add(try buffer(Array(sound[block * SoundMixer.block ..< (block + 1) * SoundMixer.block]), mixer.format), at: mixer.time(of: first + block), to: id) }
+        }
+        try give(0 ..< 4)
+        for step in 0 ..< 4 { _ = mixer.mix(first + step) }
+        try give(4 ..< 120)
+        let later = first + 5000
+        #expect((0 ..< 140).allSatisfy { (mixer.mix(later + $0)?.level.peak ?? 1) < 0.001 })
+    }
+
     /// How much of a tone is in a sound, in decibels.
     private func strength(_ frequency: Double, _ sound: [Float]) -> Double {
         var one = 0.0, two = 0.0
@@ -268,16 +342,20 @@ struct SoundTests {
         video.play()
         defer { video.stop() }
         let player = try #require(video.player)
+        for _ in 0 ..< 400 where !(player.currentTime().seconds >= 0.2) { try await Task.sleep(for: .milliseconds(10)) }
+        // By the clock of the film: this thread can be late.
+        let clock = try #require(player.currentItem?.timebase), from = (CACurrentMediaTime(), clock.time.seconds)
         var rounds = 0, stops = 0, last = 0.0
         for _ in 0 ..< 800 where rounds < 3 {
             try await Task.sleep(for: .milliseconds(10))
-            let now = player.currentTime().seconds
-            if now < last - 0.3 { rounds += 1 }
+            if video.currentTime < last - 0.3 { rounds += 1 }
             if player.rate == 0 { stops += 1 }
-            last = now
+            last = video.currentTime
         }
+        let to = (CACurrentMediaTime(), clock.time.seconds)
         #expect(rounds == 3)
         #expect(stops == 0)
+        #expect(abs((to.0 - from.0) - (to.1 - from.1)) < 0.1, "a tenth of a second was lost at the start of every round")
         video.isLooping = false
         for _ in 0 ..< 400 where video.isPlaying { try await Task.sleep(for: .milliseconds(10)) }
         #expect(!video.isPlaying, "and ends when it is not to be repeated any more")

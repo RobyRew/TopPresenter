@@ -38,7 +38,7 @@ nonisolated final class VideoPicture: PictureSource, @unchecked Sendable {
     /// Another takes its place when a picture of it does not get drawn: it can
     /// be held up itself.
     private let reader = OSAllocatedUnfairLock(initialState: Reader())
-    private weak let item: AVPlayerItem?
+    weak let item: AVPlayerItem?
 
     @MainActor
     init?(_ player: AVPlayer) {
@@ -48,9 +48,8 @@ nonisolated final class VideoPicture: PictureSource, @unchecked Sendable {
     }
 
     deinit {
-        nonisolated(unsafe) let item = item
         let output = reader.withLock(\.output)
-        Task { @MainActor in item?.remove(output) }
+        Task { @MainActor [item] in item?.remove(output) }
     }
 
     func buffer() -> CVPixelBuffer? { reader.withLock { $0 }.buffer() }
@@ -71,36 +70,23 @@ nonisolated final class VideoPicture: PictureSource, @unchecked Sendable {
 
 /// A video that plays by itself, again and again and without sound: behind the
 /// words, or in a box.
-nonisolated final class LoopingVideo: PictureSource, @unchecked Sendable {
-    private let picture_: VideoPicture
-    private let stop: @Sendable @MainActor () -> Void
+nonisolated final class LoopingVideo: PictureSource {
+    private let film: FilmPlayer
+    /// nil until its film is read.
+    private let reader = OSAllocatedUnfairLock<VideoPicture?>(initialState: nil)
 
     @MainActor
-    init?(_ file: URL) {
-        let isOpen = file.startAccessingSecurityScopedResource(), player = AVPlayer(url: file)
-        player.isMuted = true
-        player.actionAtItemEnd = .none
-        guard let picture = VideoPicture(player) else { return nil }
-        picture_ = picture
-        let end = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: player.currentItem, queue: .main) { [weak player] _ in
-            Task { @MainActor in player?.seek(to: .zero) }
+    init(_ file: URL) {
+        film = FilmPlayer(file, repeats: true)
+        film.ready = { [reader, unowned film] _ in
+            let picture = VideoPicture(film.player)
+            reader.withLock { $0 = picture }
         }
-        nonisolated(unsafe) let watching = end
-        stop = {
-            NotificationCenter.default.removeObserver(watching)
-            player.pause()
-            if isOpen { file.stopAccessingSecurityScopedResource() }
-        }
-        player.play()
+        film.play()
     }
 
-    deinit {
-        let stop = stop
-        Task { @MainActor in stop() }
-    }
-
-    func picture() -> CIImage? { picture_.picture() }
-    func forget() { picture_.forget() }
+    func picture() -> CIImage? { reader.withLock { $0 }?.picture() }
+    func forget() { reader.withLock { $0 }?.forget() }
 }
 
 /// A GIF, by the clock: every screen is at the same picture of it.

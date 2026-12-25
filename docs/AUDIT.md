@@ -1264,8 +1264,52 @@ A reader who saw only pictures of the running app, 30 points:
 - "Cancel" in the sheet for a new destination left one behind, without a key.
 - **A film that is repeated stood for a moment at every round, and beside a camera for half
   a second**, in the hall as well: it stopped at its end and was started anew, and macOS lets
-  go of the sound in between. It is not stopped any more, only set back. Standing still,
-  measured by the player's own clock: 80 to 100 ms before, 35 to 65 ms now.
+  go of the sound in between. Only set back, it still lost 130 ms at every round, and 400
+  while the mixer listened to it: received on the test server, the sound of a film of ten
+  seconds was away for 0.4 s in every round. The film stands in what is played many times now,
+  one after the other (`FilmRounds`). Measured over a round of 10 s: 10.39 s before, 10.001 now.
+- **A film taken with a telephone held upright lay on its side** on the stream, in the small
+  pictures of the app and on the page of the file, and stood upright only in the hall: it is
+  stored on its side, and only a player view turns it. Old films with pixels that are not
+  square came out too narrow in the same places.
+- Two films at once, one in the Room and one on a screen of its own, took the place of each
+  other in the small pictures with every picture, and neither was seen there.
+- A film alone on a screen that goes on by itself faded and was loaded anew after each round.
+- "On the picture" in the results of a poll was cut off at every width of the chat.
+- The keys for music and Control Center could stop the film of the hall, and the button in the
+  app went on saying "Pause".
+- "End the stream and quit" cut the lines without telling the platforms, and with a recording
+  running the app did not wait for a file that was being exported.
+- Sound that came more than 0.12 s late was thrown away by the mixer. On a Mac that was too busy
+  for a moment, a film falls behind and stays behind: heard late in the hall, not at all on the
+  stream until it was over. It is put after its place now, and goes back when it is in time.
+- What a player reads before a film runs was put into the mix at one and the same place: the
+  first tenths of a second of its sound were a mixture on the stream.
+- Songs went on into the mix while nobody streamed, recorded or looked at the levels: up to three
+  seconds of an old one were at the beginning of the next recording.
+- Quit just after a recording was stopped, the app was gone before the end of the file was written.
+- A film macOS cannot play stood black on a screen of its own, without a word.
+- Escape, ⌘B and ⌘F repeated while they were held: the words, the black and the freeze went on
+  and off at the speed of the key repeat, and stayed as the last one left them.
+- The question about a lost display had four answers, and macOS draws three: "End the
+  presentation" was never seen, and none of the three had a key.
+- The question about a new or a lost display had Return on "move the presentation". Return is
+  also a key for the next slide: pressed for that, it took the picture off the projector or put
+  it over the app.
+- After something was typed into a filter and a slide clicked, the field kept the keyboard:
+  Space, Return and the arrows did not reach the output (Bible, Presentations, Media).
+- Return in "Filter files" of the import started the import of everything that was ticked.
+- Escape in a text of a service threw away what had been written.
+- Tab left the search over everything for the field of the page behind it; from there Escape
+  did not close the search.
+- On the page of an opened song the keys that stand on the parts (1, C, G, P) did nothing.
+- In the window of the page Live, Escape did not hide the words. In the window with the look of
+  one slide, ⌥⌘+ changed the letters of all presentations.
+- ⌘L did nothing on pages without a filter field, commands under a sheet were dropped without a
+  sign, and "Put on the screen" said that there is no display where nobody saw it.
+- `mkv`, `webm`, `wmv` and `wma` were taken into the library though macOS has no reader for
+  them; they stood black on the screen and nothing said why. The import refuses them with the
+  way out (convert to MP4), and a film that is there already and cannot be played says so.
 - The first look at the Cameras page held everything up for two seconds, and the film with
   it: asking for the list of cameras starts services of macOS, and that was done on the main
   thread.

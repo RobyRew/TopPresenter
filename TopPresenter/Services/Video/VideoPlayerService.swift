@@ -9,26 +9,23 @@ import SwiftUI
 import AVKit
 import Observation
 
-// Written out: `isolated deinit` needs it when a release build is read by the
-// tests, which do not share the app's default isolation.
 @Observable
 @MainActor
 final class VideoPlayerService {
-    var player: AVPlayer?
+    /// The film of the Room.
+    private var film: FilmPlayer?
+    var player: AVPlayer? { film?.drawn }
     var isPlaying: Bool = false
     var isMuted: Bool = false
     var volume: Float = 1.0
-    var isLooping: Bool = false { didSet { player?.actionAtItemEnd = atTheEnd } }
+    var isLooping: Bool = false { didSet { film?.repeats = isLooping } }
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 0
     var currentFileName: String = ""
 
-    /// A video is there to be played, and does not play yet.
+    /// A video is there to be played.
     @ObservationIgnored var loaded: ((AVPlayerItem) -> Void)?
-    private var timeObserver: Any?
-    private var endObserver: (any NSObjectProtocol)?
-    /// URL we hold security-scoped access on for the duration of playback (sandbox).
-    private var scopedURL: URL?
+    @ObservationIgnored private var timeObserver: Any?
 
     // MARK: - Computed
     var progress: Double {
@@ -40,63 +37,30 @@ final class VideoPlayerService {
 
     func loadVideo(url: URL) {
         stop()
-
-        // Keep security-scoped access alive while the player streams from the file.
-        if url.startAccessingSecurityScopedResource() {
-            scopedURL = url
+        let film = FilmPlayer(url, repeats: isLooping, isMuted: false)
+        film.player.volume = isMuted ? 0 : volume
+        film.ready = { [weak self, unowned film] item in
+            self?.duration = film.length
+            self?.loaded?(item)
+            film.tellIfUnplayable()
         }
-
-        let playerItem = AVPlayerItem(url: url)
-        player = AVPlayer(playerItem: playerItem)
-        player?.volume = isMuted ? 0 : volume
-        player?.actionAtItemEnd = atTheEnd
-        currentFileName = url.lastPathComponent
-        loaded?(playerItem)
-
-        // Observe duration
-        Task { @MainActor [weak self] in
+        film.ended = { [weak self] in
             guard let self else { return }
-            if let loadedDuration = try? await playerItem.asset.load(.duration) {
-                self.duration = loadedDuration.seconds.isNaN ? 0 : loadedDuration.seconds
-            }
+            isPlaying = false
+            currentTime = duration
         }
-
-        // Time observer
-        let interval = CMTime(seconds: 0.1, preferredTimescale: 600)
-        timeObserver = player?.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
-            Task { @MainActor [weak self] in
-                self?.currentTime = time.seconds
-            }
-        }
-
-        // Loop notification
-        endObserver = NotificationCenter.default.addObserver(
-            forName: .AVPlayerItemDidPlayToEndTime,
-            object: playerItem,
-            queue: .main
-        ) { [weak self] _ in
+        timeObserver = film.player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 10), queue: .main) { [weak self, weak film] time in
             MainActor.assumeIsolated {
-                guard let self else { return }
-                if self.isLooping {
-                    self.player?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
-                } else {
-                    self.isPlaying = false
-                    self.hasEnded = true
-                }
+                guard let self, let film else { return }
+                self.currentTime = film.place(at: time)
             }
         }
+        currentFileName = url.lastPathComponent
+        self.film = film
     }
 
-    /// One that begins again never stops: macOS would let go of the sound, and
-    /// needs up to half a second to take it up again.
-    private var atTheEnd: AVPlayer.ActionAtItemEnd { isLooping ? .none : .pause }
-
-    /// It stands on its last picture, where "play" did nothing.
-    @ObservationIgnored private var hasEnded = false
-
     func play() {
-        if hasEnded { seek(to: 0) }
-        player?.playImmediately(atRate: 1)
+        film?.play()
         isPlaying = true
     }
 
@@ -106,35 +70,15 @@ final class VideoPlayerService {
     }
 
     func stop() {
+        // Whoever draws it can hold it a moment longer.
         player?.pause()
-        player?.seek(to: .zero)
+        if let timeObserver { player?.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        film = nil
         isPlaying = false
-        hasEnded = false
         currentTime = 0
         duration = 0
         currentFileName = ""
-
-        if let observer = timeObserver {
-            player?.removeTimeObserver(observer)
-            timeObserver = nil
-        }
-        if let observer = endObserver {
-            NotificationCenter.default.removeObserver(observer)
-            endObserver = nil
-        }
-
-        player = nil
-
-        scopedURL?.stopAccessingSecurityScopedResource()
-        scopedURL = nil
-    }
-
-    // isolated deinit (SE-0371): main-actor teardown may read isolated state.
-    isolated deinit {
-        if let observer = endObserver {
-            NotificationCenter.default.removeObserver(observer)
-        }
-        scopedURL?.stopAccessingSecurityScopedResource()
     }
 
     func togglePlayPause() {
@@ -146,10 +90,8 @@ final class VideoPlayerService {
     }
 
     func seek(to time: TimeInterval) {
-        let cmTime = CMTime(seconds: time, preferredTimescale: 600)
-        player?.seek(to: cmTime, toleranceBefore: .zero, toleranceAfter: .zero)
+        film?.seek(to: time)
         currentTime = time
-        hasEnded = false
     }
 
     func setVolume(_ newVolume: Float) {

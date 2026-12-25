@@ -7,6 +7,7 @@
 
 import Testing
 import Foundation
+import AVFoundation
 import UniformTypeIdentifiers
 import Compression
 import CoreData
@@ -1170,6 +1171,19 @@ struct SessionArchiveTests {
         #expect(MediaKind.classify(extension: "xyz") == nil)      // "not media" is sayable now
         #expect(MediaKind.classify(extension: "svg") == .image)   // was known to one list only
         #expect(MediaKind.classify(extension: "flv") == nil)      // AVPlayer cannot play it
+    }
+
+    /// Four kinds of file were taken in that macOS has no reader for: they stood
+    /// black on the screen.
+    @Test func onlyFilmsThatCanBePlayedAreTaken() {
+        let known = Set(AVURLAsset.audiovisualTypes().map(\.rawValue))
+        for each in MediaKind.video.fileExtensions {
+            #expect(UTType(filenameExtension: each).map { known.contains($0.identifier) } == true, "\(each)")
+        }
+        for each in MediaKind.unplayable {
+            #expect(MediaKind.classify(extension: each) == nil)
+            #expect(ImportPlanModel.reason(unsupported: URL(filePath: "/x/film.\(each)")).contains("MP4"))
+        }
     }
 
     @Test @MainActor func filterByKindAndQueryPreservesOrder() {

@@ -88,7 +88,9 @@ struct FilterField: View {
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($isFocused)
-                .onSubmit { submit?() }
+                // Handled without anything to do too: let go, it pressed the
+                // default button of the sheet, and all that was ticked was imported.
+                .onKeyPress(keys: [.return, .enter]) { _ in submit?(); return .handled }
                 // Escape clears rather than only unfocusing: with a filter
                 // applied, an empty-looking list is otherwise a puzzle.
                 .onExitCommand { if text.isEmpty { isFocused = false } else { text = "" } }
@@ -104,6 +106,7 @@ struct FilterField: View {
         .motion(Motion.quick, value: isFocused)
         .contentShape(shape)
         .onTapGesture { isFocused = true }
+        .background(ClickElsewhere(isAwaited: isFocused) { isFocused = false })
         .onChange(of: takesKeyboard.wrappedValue, initial: true) { _, wanted in
             guard wanted else { return }
             takesKeyboard.wrappedValue = false
@@ -112,7 +115,54 @@ struct FilterField: View {
         }
         // Not while ⌘K is open: it took the keyboard into this field, behind
         // the palette, which stayed on screen.
-        .onKeyWindowNotification(.focusSearch) { _ in if answersFocusCommand, !isQuickSearchOpen { isFocused = true } }
+        .onKeyWindowNotification(.focusSearch) { note in
+            guard answersFocusCommand, !isQuickSearchOpen else { return }
+            (note.object as? SearchRequest)?.isTaken = true
+            isFocused = true
+        }
+    }
+}
+
+extension KeyEquivalent {
+    /// The other Return, on the keypad.
+    static let enter = KeyEquivalent("\u{3}")
+}
+
+/// ⌘L. Untaken, there is no field on the page: the search over everything opens.
+@MainActor
+final class SearchRequest { var isTaken = false }
+
+/// Slides and buttons do not take the keyboard from a field on macOS: something
+/// was typed, a verse clicked, and Space wrote a space instead of showing it.
+private struct ClickElsewhere: NSViewRepresentable {
+    let isAwaited: Bool
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> Watcher { Watcher() }
+    func updateNSView(_ view: Watcher, context: Context) {
+        view.action = action
+        view.watch(isAwaited)
+    }
+
+    final class Watcher: NSView {
+        var action: (() -> Void)?
+        private var monitor: Any?
+
+        func watch(_ isAwaited: Bool) {
+            guard isAwaited != (monitor != nil) else { return }
+            guard isAwaited else { return stop() }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
+                if let self, event.window === window, !bounds.contains(convert(event.locationInWindow, from: nil)) { action?() }
+                return event
+            }
+        }
+
+        private func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        isolated deinit { stop() }
     }
 }
 

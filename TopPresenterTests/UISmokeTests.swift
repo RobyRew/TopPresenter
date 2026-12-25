@@ -380,7 +380,10 @@ enum UIRemote {
             let item = menu.items[index]
             if i == path.count - 1 {
                 guard item.isEnabled else { return "\"\(title)\" is disabled" }
-                menu.performActionForItem(at: index)
+                // From the run loop, as a click does. From here it ran inside the
+                // main queue, and a question (`runModal`) held all of it up.
+                nonisolated(unsafe) let last = menu
+                RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { last.performActionForItem(at: index) } }
                 return "pressed " + path.joined(separator: " > ")
             }
             guard let sub = item.submenu else { return "\"\(title)\" has no submenu" }

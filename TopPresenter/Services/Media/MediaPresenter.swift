@@ -37,8 +37,8 @@ enum MediaPresenter {
         case .image:
             guard pm.showMedia(.image, url: url) else { return false }
         case .video:
-            video.loadVideo(url: url)
             video.isLooping = pm.videoLoopsByDefault
+            video.loadVideo(url: url)
             video.play()
             pm.showMedia(.video, url: url)
         case .audio:

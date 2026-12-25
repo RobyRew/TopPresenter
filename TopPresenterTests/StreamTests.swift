@@ -359,6 +359,35 @@ struct StreamTests {
         #expect(studio.formats.isEmpty, "what nobody takes is not drawn")
     }
 
+    /// Quitting waits for the platforms, but not for one that does not answer.
+    @Test func quittingEndsTheLinesFirst() async throws {
+        let drawer = Drawer()
+        let studio = StreamStudio(pm: makeTestManager(), video: VideoPlayerService(), audio: AudioPlayerManager(), defaults: makeTestDefaults(), keys: drawer.all, folder: try libraryFolder("places"))
+        #expect(!studio.isWorking)
+        let new = studio.broadcast.add(.own)
+        studio.broadcast.change(new.id) { $0.address = "rtmp://127.0.0.1:9/live" }
+        studio.broadcast.setKey("a", for: new.id)
+        studio.goLive()
+        #expect(studio.isWorking)
+        let begin = ContinuousClock.now
+        await studio.close()
+        #expect(!studio.isWorking)
+        #expect(ContinuousClock.now - begin < .seconds(10))
+    }
+
+    @Test func quittingWaitsForWhatIsBeingWritten() async {
+        await RunningExports.finished()
+        let one = RunningExports.begin(), other = RunningExports.begin()
+        var isDone = false
+        let waiting = Task { await RunningExports.finished(); isDone = true }
+        one()
+        await Task.yield()
+        #expect(!isDone)
+        other()
+        await waiting.value
+        #expect(isDone)
+    }
+
     /// A second of a slide into a file, with the engine as it runs in the app.
     @Test func aRecordingIsAFilmOfThePicture() async throws {
         let pm = makeTestManager(), engine = try StreamEngine()
@@ -442,7 +471,7 @@ private final class StandingFilm: PictureSource, @unchecked Sendable {
     @Test func aPausedFilmIsSeenAgainAfterItsPicturesWereDropped() async throws {
         let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
         defer { try? FileManager.default.removeItem(at: file) }
-        try await film(to: file)
+        try await writeFilm(to: file)
         let player = AVPlayer(url: file), picture = try #require(VideoPicture(player))
         player.pause()
         await player.seek(to: CMTime(value: 10, timescale: 30), toleranceBefore: .zero, toleranceAfter: .zero)
@@ -458,27 +487,5 @@ private final class StandingFilm: PictureSource, @unchecked Sendable {
             try? await Task.sleep(for: .milliseconds(50))
         }
         return false
-    }
-
-    private func film(to file: URL) async throws {
-        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
-        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180])
-        let taker = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
-            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180])
-        writer.add(input)
-        try #require(writer.startWriting())
-        writer.startSession(atSourceTime: .zero)
-        for number in 0..<30 {
-            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
-            var made: CVPixelBuffer?
-            CVPixelBufferPoolCreatePixelBuffer(nil, try #require(taker.pixelBufferPool), &made)
-            let picture = try #require(made)
-            CVPixelBufferLockBaseAddress(picture, [])
-            memset(CVPixelBufferGetBaseAddress(picture)!, Int32(number * 8), CVPixelBufferGetDataSize(picture))
-            CVPixelBufferUnlockBaseAddress(picture, [])
-            taker.append(picture, withPresentationTime: CMTime(value: Int64(number), timescale: 30))
-        }
-        input.markAsFinished()
-        await writer.finishWriting()
     }
 }

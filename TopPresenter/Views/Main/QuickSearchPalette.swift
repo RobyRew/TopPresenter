@@ -218,9 +218,15 @@ struct QuickSearchPalette: View {
             if !Task.isCancelled { preview = selectedResult.flatMap(makePreview) }
         }
         .onKeyPress(.escape) { dismiss(); return .handled }
+        // It went into the field of the page behind, and Escape did not close the
+        // search from there. The second is what ⇧ makes of it.
+        .onKeyPress(keys: [.tab, KeyEquivalent("\u{19}")]) { press in
+            moveSelection(press.key == .tab && !press.modifiers.contains(.shift) ? +1 : -1)
+            return .handled
+        }
         .onKeyPress(.downArrow) { moveSelection(+1); return .handled }
         .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-        .onKeyPress(keys: [.return], phases: .down) { press in
+        .onKeyPress(keys: [.return, .enter], phases: .down) { press in
             // Handled with nothing to open too: let go, the key pressed Show in
             // the column beside the palette.
             guard let result = chosenNow() else { return .handled }

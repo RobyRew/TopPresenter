@@ -445,6 +445,14 @@ final class Cues {
         return slides.place(of: last.songSlide)
     }
 
+    /// The part a key stands for, seen from where the song is. False: none does.
+    func choosePart(_ key: String, of song: Song, version: SongVersion?) -> Bool {
+        let slides = SongSlideCache.slides(for: song, version: version)
+        guard let slide = slides.next(forKey: key, after: lastPlace(of: song, version: version, in: slides)) else { return false }
+        choose(.song(song.id, version: version?.id, slide: slide), slide: slides[slide])
+        return true
+    }
+
     /// The same, only while people can see it.
     func livePlace(of song: Song, version: SongVersion?, in slides: [SongSlide]) -> Int? {
         pm.nextContent.isLive ? lastPlace(of: song, version: version, in: slides) : nil

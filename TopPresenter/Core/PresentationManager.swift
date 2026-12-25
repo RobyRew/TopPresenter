@@ -646,7 +646,7 @@ final class PresentationManager {
     }
 
     /// The answers to what is asked when a display went or came.
-    enum DisplayAnswer { case move, black, leave, clear }
+    enum DisplayAnswer { case move, black, leave }
 
     func answer(_ answer: DisplayAnswer) {
         let prompt = displays.prompt
@@ -670,7 +670,6 @@ final class PresentationManager {
             // display there is nothing to black out.
             if !displays.targetIsOperators { showOnTarget() }
         case .leave: break
-        case .clear: clearOutput()
         }
     }
 }

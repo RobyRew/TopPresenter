@@ -6,6 +6,7 @@
 //
 
 import Testing
+import AVFoundation
 import Foundation
 import UniformTypeIdentifiers
 import Compression
@@ -116,4 +117,46 @@ extension Cues {
     @discardableResult func show(_ schedule: ServiceSchedule, at index: Int = 0) -> Bool {
         show(.service(schedule.id, .init(item: schedule.sortedItems[index].id)))
     }
+}
+
+/// One second, a little brighter with every picture. `turn`: as a telephone writes
+/// down that it was held upright. `sounds`: silence of these lengths, each in a
+/// track of its own.
+func writeFilm(to file: URL, turn: CGAffineTransform = .identity, sounds: [Double] = []) async throws {
+    let writer = try AVAssetWriter(outputURL: file, fileType: sounds.isEmpty ? .mp4 : .mov)
+    let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180])
+    let taker = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+        kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180])
+    input.transform = turn
+    writer.add(input)
+    let format = try #require(AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 44_100, channels: 1, interleaved: true))
+    let voices = sounds.map { _ in AVAssetWriterInput(mediaType: .audio, outputSettings: nil, sourceFormatHint: format.formatDescription) }
+    voices.forEach(writer.add)
+    try #require(writer.startWriting())
+    writer.startSession(atSourceTime: .zero)
+    for number in 0..<30 {
+        while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+        var made: CVPixelBuffer?
+        CVPixelBufferPoolCreatePixelBuffer(nil, try #require(taker.pixelBufferPool), &made)
+        let picture = try #require(made)
+        CVPixelBufferLockBaseAddress(picture, [])
+        memset(CVPixelBufferGetBaseAddress(picture)!, Int32(number * 8), CVPixelBufferGetDataSize(picture))
+        CVPixelBufferUnlockBaseAddress(picture, [])
+        taker.append(picture, withPresentationTime: CMTime(value: Int64(number), timescale: 30))
+    }
+    input.markAsFinished()
+    for (voice, length) in zip(voices, sounds) {
+        let frames = Int(length * 44_100), bytes = frames * 2
+        var block: CMBlockBuffer?, sample: CMSampleBuffer?
+        CMBlockBufferCreateWithMemoryBlock(allocator: nil, memoryBlock: nil, blockLength: bytes, blockAllocator: nil, customBlockSource: nil, offsetToData: 0, dataLength: bytes, flags: kCMBlockBufferAssureMemoryNowFlag, blockBufferOut: &block)
+        let silence = try #require(block)
+        CMBlockBufferFillDataBytes(with: 0, blockBuffer: silence, offsetIntoDestination: 0, dataLength: bytes)
+        CMAudioSampleBufferCreateReadyWithPacketDescriptions(allocator: nil, dataBuffer: silence, formatDescription: format.formatDescription, sampleCount: frames, presentationTimeStamp: .zero, packetDescriptions: nil, sampleBufferOut: &sample)
+        while !voice.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(voice.append(try #require(sample)))
+        voice.markAsFinished()
+    }
+    // Not `await writer.finishWriting()`: see `StreamRecorder.finish`.
+    await withCheckedContinuation { done in writer.finishWriting { done.resume() } }
+    #expect(writer.status == .completed, "\(String(describing: writer.error))")
 }

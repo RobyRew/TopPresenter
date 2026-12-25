@@ -50,7 +50,7 @@ private struct AddScreenMenu: View {
                 }
             }
         } label: { Label(String(localized: "Add a screen", comment: "Button"), systemImage: "plus") }
-            .menuStyle(.button).menuIndicator(.hidden).fixedSize()
+            .menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
     }
 }
 

@@ -64,6 +64,36 @@ struct OutputDisplayTests {
         pm.displaysChanged()
     }
 
+    /// Return shows the next slide, and the question comes by itself: a Return
+    /// meant for the slide must not move the output.
+    @Test func returnMovesNothingInTheQuestionAboutADisplay() async throws {
+        func answer(_ pm: PresentationManager) async throws -> String {
+            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 500, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.alphaValue = 0
+            window.contentView = NSHostingView(rootView: Color.clear.frame(width: 500, height: 400).modifier(ScreenChangeAlert()).environment(pm))
+            window.orderBack(nil)
+            defer { window.close() }
+            let end = Date.now.addingTimeInterval(5)
+            while window.attachedSheet == nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
+            let sheet = try #require(window.attachedSheet), all = buttons(try #require(sheet.contentView))
+            pm.displays.prompt = nil
+            while window.attachedSheet != nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            return try #require(all.first { $0.keyEquivalent == "\r" }, "\(all.map { [$0.title, $0.keyEquivalent] })").title
+        }
+        let leave = String(localized: "Lasă cum e", comment: "Alert button"), stayHidden = String(localized: "Lasă ascuns", comment: "Alert button")
+        let (pm, displays) = live(.ask)
+        change(pm, displays) { $0.plug("television") }
+        #expect(try await answer(pm) == leave)
+        let (other, some) = live(.ask)
+        change(other, some) { $0.unplug("projector") }
+        #expect(try await answer(other) == stayHidden)
+        change(other, some) { $0.plug("projector") }
+        #expect(other.displays.isNowhere)
+        #expect(try await answer(other) == String(localized: "Mută prezentarea acolo", comment: "Alert button"), "back on its display")
+    }
+
     @Test func itIsTheExternalOneUnlessAnotherIsChosen() {
         let displays = TestDisplays("laptop", "projector"), store = makeTestDefaults(), pm = makeTestManager(store, displays: displays)
         #expect(pm.displays.target.id == "projector")
@@ -115,11 +145,6 @@ struct OutputDisplayTests {
         black.answer(.black)
         #expect(black.isBlackScreen)
         #expect(black.isPutAway, "black on the only display left covers the app")
-
-        let (cleared, two) = live(.ask)
-        change(cleared, two) { $0.unplug("projector") }
-        cleared.answer(.clear)
-        #expect(!cleared.isShowing)
     }
 
     @Test func withoutAsking() {

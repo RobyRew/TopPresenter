@@ -69,6 +69,9 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         var left: [Float], right: [Float]
         /// Where the next piece belongs if nothing was lost.
         var next: Int?
+        /// Samples it is put after its place, because it came too late for that,
+        /// and how many have come in time since.
+        var behind = 0, inTime = 0
         var converter: AVAudioConverter?
         var mapped: [Int]?
         init(_ rate: Double) {
@@ -205,8 +208,24 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         return fault == nil ? out : nil
     }
 
+    /// What comes too late for its place is put where it can still be heard, and
+    /// what follows it as much later. A Mac that is too busy gives the sound of a
+    /// film a tenth of a second late, and does not make up for it: the stream had
+    /// none of it until the film was over. After ten seconds in time it goes back:
+    /// each way is heard as a cut.
+    private func shift(of source: Source, _ start: Int, _ count: Int, on line: Line) -> Int {
+        guard line.read > 0 else { return 0 }
+        source.inTime = start >= line.read ? source.inTime + count : 0
+        if Double(source.inTime) > 10 * rate { source.behind = 0 }
+        let late = line.read - (start + source.behind)
+        // More than all it holds is not late but from somewhere else.
+        if late > 0, late < source.left.count { source.behind += late + Int(rate / 20) }
+        return source.behind
+    }
+
     private func place(_ samples: UnsafePointer<UnsafeMutablePointer<Float>>, _ count: Int, _ speed: Double, at start: Int, _ source: Source, on line: Line) {
         let size = source.left.count
+        let start = start + shift(of: source, start, count, on: line)
         var begin = start, count = count
         // Two clocks are never quite alike. While they agree to a fiftieth of a
         // second the pieces follow each other without a gap, one sample longer
@@ -218,8 +237,8 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         }
         let made = (speed == 1 ? count : Int((Double(count) / speed).rounded())) + stretch
         defer { source.next = begin + made }
-        // Too late to be heard, or so far ahead that it would write over what is
-        // still to be read.
+        // Neither too late to be heard, nor so far ahead that it would write over
+        // what is still to be read.
         guard begin + made > line.read, begin + made <= line.read + size || line.read == 0 else { return }
         if line.read == 0 { line.read = begin }
         let step = made == count ? 1 : Float(count - 1) / Float(max(made - 1, 1))
@@ -234,6 +253,9 @@ nonisolated final class SoundMixer: @unchecked Sendable {
     }
 
     // MARK: - Out
+
+    /// The block that was mixed last.
+    private var last = 0
 
     /// The number of the block that begins at a time.
     func block(at time: Double) -> Int { Int((time * rate / Double(Self.block)).rounded(.down)) }
@@ -254,6 +276,8 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         return lock.withLock {
             let alone = listened.flatMap { $0.isEmpty ? nil : buffer() }
             for line in lines.values { take(block, from: line) }
+            if block != last + 1 { master.forget() }
+            last = block
             if let watched, let line = lines[watched] {
                 seen.removeFirst(Self.block)
                 seen.append(contentsOf: zip(line.leftBlock, line.rightBlock).lazy.map { ($0 + $1) / 2 })
@@ -300,6 +324,13 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         vDSP.clear(&line.leftBlock)
         vDSP.clear(&line.rightBlock)
         for source in line.sources.values {
+            // Nobody listened for a while: what was put there since is of then.
+            if begin > line.read, line.read > 0 {
+                for index in line.read ..< min(begin, line.read + source.left.count) {
+                    let place = index %% source.left.count
+                    (source.left[place], source.right[place]) = (0, 0)
+                }
+            }
             for index in max(line.read - begin, 0) ..< max(Self.block, line.read - begin) where index < Self.block {
                 let place = (begin + index) %% source.left.count
                 line.leftBlock[index] += source.left[place]

@@ -211,6 +211,10 @@ final class ImportPlanModel {
             return String(localized: "TopPresenter files use their own extensions now. Re-export it, or rename it.",
                           comment: "Unsupported file reason")
         }
+        if MediaKind.unplayable.contains(ext) {
+            return String(localized: "macOS cannot play .\(ext) files. Convert it to MP4 first, or a sound to M4A.",
+                          comment: "Unsupported file reason")
+        }
         return String(localized: ".\(ext) is not a format TopPresenter reads.",
                       comment: "Unsupported file reason")
     }

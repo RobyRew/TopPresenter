@@ -70,7 +70,11 @@ nonisolated final class StreamRecorder: @unchecked Sendable {
         }
         picture?.markAsFinished()
         sound.markAsFinished()
-        await writer.finishWriting()
+        // Not `await writer.finishWriting()`. The compiler makes a helper for it,
+        // and another one, of the same name and with other contents, where a file
+        // calls `AVAssetExportSession.export(to:as:)`. The linker keeps one of
+        // them, and whoever called the other ends the program (Swift 6.2.4).
+        await withCheckedContinuation { done in writer.finishWriting { done.resume() } }
         if let error = writer.error { throw error }
     }
 }

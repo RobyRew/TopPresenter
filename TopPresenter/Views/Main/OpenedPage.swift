@@ -282,7 +282,31 @@ private struct OpenedSongs: View {
     @State private var filter = ""
 
     var body: some View {
-        if songs.count == 1 { stage } else { ListAndStage { list } stage: { stage } }
+        Group { if songs.count == 1 { stage } else { ListAndStage { list } stage: { stage } } }
+            .pageKeys(PageKeys(choosePart: choosePart, step: { by, _ in step(by: by) }))
+    }
+
+    /// The keys that stand on the parts.
+    private func choosePart(_ key: String) -> Bool {
+        guard let song = library.selectedSong else { return false }
+        return cues.choosePart(key, of: song, version: library.selectedSongVersion ?? song.activeVersion)
+    }
+
+    private func step(by step: Int) {
+        let shown = shown
+        guard !shown.isEmpty else { return }
+        let place = shown.firstIndex { $0.id == library.selectedSong?.id }
+        let song = shown[place.map { min(max($0 + step, 0), shown.count - 1) } ?? 0]
+        // Chosen again, it goes back to its first arrangement.
+        if song.id != library.selectedSong?.id { library.selectSong(song) }
+    }
+
+    private var shown: [Song] {
+        let words = searchTokens(filter)
+        return words.isEmpty ? songs : songs.filter { song in
+            let title = searchFold(song.title)
+            return words.allSatisfy(title.contains)
+        }
     }
 
     @ViewBuilder private var stage: some View {
@@ -290,10 +314,7 @@ private struct OpenedSongs: View {
     }
 
     private var list: some View {
-        let words = searchTokens(filter), shown = words.isEmpty ? songs : songs.filter { song in
-            let title = searchFold(song.title)
-            return words.allSatisfy(title.contains)
-        }
+        let shown = shown
         return ListColumn {
             FilterField(text: $filter, prompt: String(localized: "Filter songs", comment: "Search field"))
         } rows: {

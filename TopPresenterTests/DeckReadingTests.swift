@@ -35,7 +35,7 @@ struct DeckReadingTests {
             ("ppt/theme/theme1.xml", Data("<a:theme \(Self.names)><a:themeElements><a:clrScheme>\(colours)</a:clrScheme></a:themeElements></a:theme>".utf8), true),
             ("ppt/slides/slide1.xml", Data("<p:sld \(Self.names)><p:cSld><p:spTree>\(shapes)</p:spTree></p:cSld>\(more)</p:sld>".utf8), true),
         ]
-        return try OpenXMLDeck.read(try PPTXImporterTests().makeZip(entries: entries))
+        return try OpenXMLDeck.read(PPTXImporterTests().makeZip(entries: entries))
     }
 
     /// Red, green, blue and alpha of each dot, from the top.

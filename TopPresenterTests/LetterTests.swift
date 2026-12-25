@@ -159,7 +159,7 @@ struct LetterCorrectionTests {
         #expect(try await correct() == .init(), "nothing is left to do")
 
         let after = ModelContext(container)
-        func read(_ id: UUID) throws -> Song { try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
+        func read(_ id: UUID) throws -> Song { try #require(after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
         let one = try read(first), version = try #require(one.versions.first)
         #expect(version.sortedSections.map(\.label) == ["Verse 1", "Chorus", "Verse 2"])
         #expect(version.sortedSections.map(\.plainText) == ["Holy", "Glory", "Worthy"] && version.arrangement == ["v2", "c", "v3", "c"])
@@ -204,7 +204,7 @@ struct LetterCorrectionTests {
         #expect(try await correct() == .init(), "nothing is left to do")
 
         let after = ModelContext(container)
-        func read(_ id: UUID) throws -> Song { try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
+        func read(_ id: UUID) throws -> Song { try #require(after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
         let one = try read(sung), version = try #require(one.versions.first)
         #expect(version.sortedSections.map(\.sectionKey) == ["v1", "c", "v2"] && version.arrangement == ["v1", "c", "v2", "c"])
         #expect(version.sortedSections.map(\.plainText) == ["Casa noastră e sus\nPregătită de Domnul", String(end.dropFirst()), "Sus e loc minunat\nPentru cei iertați"])
@@ -291,7 +291,7 @@ struct LetterCorrectionTests {
         let after = ModelContext(container)
         func read(_ song: Song) throws -> Song {
             let id = song.id
-            return try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
+            return try #require(after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
         }
         #expect(try read(five).title == "Viața mea")
         #expect(try read(six).versions.first { $0.language == "ro" }?.sections.first?.plainText == "către")
@@ -303,7 +303,7 @@ struct LetterCorrectionTests {
         #expect(try read(one).songbook?.name == "Cartea creștină" && read(two).songbook?.name == "Cartea creștină")
         #expect(try after.fetch(FetchDescriptor<SongCollection>()).map(\.name) == ["Cântãri și imnuri"])
 
-        let module = try #require(try after.fetch(FetchDescriptor<BibleModule>()).first { $0.abbreviation == "PRB" })
+        let module = try #require(after.fetch(FetchDescriptor<BibleModule>()).first { $0.abbreviation == "PRB" })
         let book = try #require(module.books.first), chapter = try #require(book.chapters.first)
         #expect(module.name == "Probă" && book.name == "Nașterea" && chapter.headings.map(\.text) == ["Facerea lumii și"])
         #expect(chapter.sortedVerses.map(\.text) == ["La început, și 1", "Pământul era pustiu", "La început, și 3"])

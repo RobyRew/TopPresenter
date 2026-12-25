@@ -146,7 +146,7 @@ struct ViewCommands: Commands {
             Divider()
 
             Button(String(localized: "Focus Search", comment: "Menu item")) {
-                NotificationCenter.default.post(name: .focusSearch, object: nil)
+                NotificationCenter.default.post(name: .focusSearch, object: SearchRequest())
             }
             .keyboardShortcut("l", modifiers: [.command])
 

@@ -182,6 +182,14 @@ final class Broadcast {
         since = nil
     }
 
+    /// And waits until each platform has been told, but not for one that does
+    /// not answer.
+    func end(within limit: Duration) async {
+        end()
+        let last = ContinuousClock.now + limit
+        while !running.isEmpty, ContinuousClock.now < last { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+
     private func tell(_ id: UUID, _ state: State, _ sample: LineStatistics.Sample?, _ bytes: Int) {
         guard running[id] != nil else { return }
         // It was there and is not any more.
@@ -276,6 +284,9 @@ final class Broadcast {
     }
 
     func endRecording(with engine: StreamEngine) async {
+        // Quit in this moment, the app was gone before the end was written.
+        let finish = RunningExports.begin()
+        defer { finish() }
         recordingSince = nil
         for shape in recordings.keys {
             if let fault = await engine.endRecording(shape) { recordingFault = fault.localizedDescription }

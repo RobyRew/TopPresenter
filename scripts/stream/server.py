@@ -151,6 +151,8 @@ class Visitor:
             self.answer("_result", number, {"fmsVer": "FMS/3,5,7,7009"}, {"level": "status", "code": "NetConnection.Connect.Success", "description": "Connected."})
         elif name == "createStream":
             self.answer("_result", number, None, 1)
+        elif name == "deleteStream":
+            self.tell("said goodbye")
         elif name == "publish":
             key = values[3]
             if "bad" in key:

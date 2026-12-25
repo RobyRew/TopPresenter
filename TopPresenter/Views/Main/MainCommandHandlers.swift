@@ -66,6 +66,11 @@ struct MainCommandHandlers: ViewModifier {
                     appState.selectedSidebarItem = action.module
                 }
                 .onKeyWindowNotification(.quickSearch) { _ in open() }
+                .onKeyWindowNotification(.focusSearch) { note in
+                    guard let request = note.object as? SearchRequest, !showsQuickSearch else { return }
+                    // When the fields of the page have heard it.
+                    Task { if !request.isTaken { open() } }
+                }
         }
 
         private func open() { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch = true } }

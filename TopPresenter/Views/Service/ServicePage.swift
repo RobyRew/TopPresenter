@@ -294,6 +294,10 @@ private struct TextItemSheet: View {
     @State private var title = ""
     @State private var subtitle = ""
     @State private var content = ""
+    @State private var asks = false
+
+    private var isChanged: Bool { (title, subtitle, content) != (item?.title ?? "", item?.subtitle ?? "", item?.content ?? "") }
+    private var isEmpty: Bool { "\(title)\(content)".trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -315,14 +319,19 @@ private struct TextItemSheet: View {
             .font(.system(size: 13))
             HStack(spacing: 10) {
                 Spacer()
-                Button(String(localized: "Cancel", comment: "Alert button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
+                // Escape, to get out of the text, threw all of it away.
+                Button(String(localized: "Cancel", comment: "Alert button")) { if isChanged { asks = true } else { dismiss() } }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
                 Button(item == nil ? String(localized: "Add", comment: "Button") : String(localized: "Save", comment: "Button"), action: save)
                     .buttonStyle(.primary).keyboardShortcut(.defaultAction)
-                    .disabled("\(title)\(content)".trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(isEmpty)
             }
         }
         .padding(24)
         .frame(width: 500)
+        .confirmationDialog(String(localized: "Save the changes?", comment: "Dialog title"), isPresented: $asks) {
+            Button(String(localized: "Save", comment: "Button"), action: save).disabled(isEmpty)
+            Button(String(localized: "Renunță la modificări", comment: "Dialog button"), role: .destructive) { dismiss() }
+        }
         .onAppear { if let item { (title, subtitle, content) = (item.title, item.subtitle, item.content) } }
     }
 

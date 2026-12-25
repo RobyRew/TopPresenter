@@ -89,12 +89,19 @@ final class MirrorView: NSView {
 @MainActor
 final class VideoPictures {
     static let shared = VideoPictures()
-    private weak var item: AVPlayerItem?
-    private var source: VideoPicture?
+    /// One for each: a film in the Room and another in the foyer took the place
+    /// of each other with every picture, and neither was seen.
+    private var sources: [VideoPicture] = []
 
     func picture(of player: AVPlayer) -> IOSurface? {
         guard let item = player.currentItem else { return nil }
-        if item !== self.item || source == nil { (self.item, source) = (item, VideoPicture(player)) }
+        var source = sources.first { $0.item === item }
+        if source == nil, let new = VideoPicture(player) {
+            // Those of films that are gone keep their last picture.
+            sources.removeAll { $0.item == nil }
+            sources.append(new)
+            source = new
+        }
         return source?.buffer().flatMap { CVPixelBufferGetIOSurface($0)?.takeUnretainedValue() }
     }
 }

@@ -62,9 +62,6 @@ struct SongsView: View {
 
     private func choosePart(_ key: String) -> Bool {
         guard let song = library.selectedSong else { return false }
-        let version = library.selectedSongVersion ?? song.activeVersion, slides = SongSlideCache.slides(for: song, version: version)
-        guard let slide = slides.next(forKey: key, after: cues.lastPlace(of: song, version: version, in: slides)) else { return false }
-        cues.choose(.song(song.id, version: version?.id, slide: slide), slide: slides[slide])
-        return true
+        return cues.choosePart(key, of: song, version: library.selectedSongVersion ?? song.activeVersion)
     }
 }

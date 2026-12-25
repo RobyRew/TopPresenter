@@ -256,7 +256,7 @@ final class StreamPainter {
     }
 
     private func content(_ file: URL, _ kind: String, _ image: NSImage?) -> PicturePiece.Content? {
-        if kind == "video" { return LoopingVideo(file).map { .moving($0) } }
+        if kind == "video" { return .moving(LoopingVideo(file)) }
         guard let image = image ?? NSImage(contentsOf: file) else { return nil }
         if kind == "gif", let picture = GIFPicture(image) { return .moving(picture) }
         return Self.still(image)

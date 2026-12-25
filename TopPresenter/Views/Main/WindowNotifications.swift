@@ -138,14 +138,23 @@ final class PresentationCommandRouter {
             })
         }
 
-        on(.toggleBlackScreen) { pm.toggleBlack() }
-        on(.toggleFreeze) { pm.toggleFreeze() }
+        // A key that is held down does it once: the words came and went at the
+        // speed of the repeat.
+        on(.toggleBlackScreen) { if !Self.isHeld { pm.toggleBlack() } }
+        on(.toggleFreeze) { if !Self.isHeld { pm.toggleFreeze() } }
         on(.clearOutput) {
+            guard !Self.isHeld else { return }
             // The menu has Escape before the window in front. Pressed to close
             // the settings, a popover or the search, or to empty a field, it took
             // the words off the projector.
             if let event = NSApp.currentEvent, event.type == .keyDown, let key = NSApp.keyWindow, Self.takesEscape(key) {
-                key.sendEvent(event)
+                // In the question about a display, the answer that moves nothing
+                // has Return, and a button has one key.
+                if pm.displays.prompt != nil, key.sheetParent != nil {
+                    if !key.performKeyEquivalent(with: event) { pm.answer(.leave) }
+                } else {
+                    key.sendEvent(event)
+                }
             } else {
                 cues.toggleHidden()
             }
@@ -155,6 +164,8 @@ final class PresentationCommandRouter {
             guard pm.window.exists else { return }
             guard !pm.displays.hasNone || pm.displays.prompt != nil else {
                 pm.answer(.move)
+                // It is said in a main window.
+                if MainWindows.key == nil { MainWindows.front?.makeKeyAndOrderFront(nil) }
                 return AppNotices.shared.done(String(localized: "No second screen is connected", comment: "Notice — the output has no display"),
                                               String(localized: "To use this one, choose it in the menu “Room” above the picture.", comment: "Notice"))
             }
@@ -165,18 +176,37 @@ final class PresentationCommandRouter {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
                 nonisolated(unsafe) let note = note
                 MainActor.assumeIsolated {
-                    if MainWindows.front == nil, note.userInfo?["again"] == nil { OpenFileRouter.openWindow(for: note) }
+                    guard let window = MainWindows.key ?? MainWindows.front else {
+                        if note.userInfo?["again"] == nil { OpenFileRouter.openWindow(for: note) }
+                        return
+                    }
+                    // Nobody takes it there; macOS beeps at this too.
+                    guard window.attachedSheet != nil, name != .importFiles, name != .openFiles else { return }
+                    // The import has a field of its own for ⌘L.
+                    let request = note.object as? SearchRequest
+                    Task { if request?.isTaken != true { NSSound.beep() } }
                 }
             })
         }
         on(.hideOutput) { pm.hideOutputNow() }
-        on(.increaseFontSize) { pm.stepMainTextSize(by: 2) }
-        on(.decreaseFontSize) { pm.stepMainTextSize(by: -2) }
-        on(.resetFontSize) { pm.stepMainTextSize(by: nil) }
+        for (name, step) in Self.sizes {
+            on(name) { if !Self.isSlideLook(NSApp.keyWindow) { pm.stepMainTextSize(by: step) } }
+        }
     }
 
+    /// The words on the screen larger, smaller, as they were. The window with the
+    /// look of one slide answers for that slide.
+    static let sizes: [(name: Notification.Name, step: Double?)] = [(.increaseFontSize, 2), (.decreaseFontSize, -2), (.resetFontSize, nil)]
+
+    private static func isSlideLook(_ window: NSWindow?) -> Bool {
+        [window, window?.parent, window?.sheetParent].contains { $0?.identifier?.rawValue.hasPrefix(WindowIdentifiers.slideLook) == true }
+    }
+
+    private static var isHeld: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } == true }
+
     private static func takesEscape(_ window: NSWindow) -> Bool {
-        let isOurs = MainWindows.isOne(window) || window.identifier?.rawValue.hasPrefix(WindowIdentifiers.presentation) == true
+        let id = window.identifier?.rawValue ?? ""
+        let isOurs = MainWindows.isOne(window) || id.hasPrefix(WindowIdentifiers.presentation) || id.hasPrefix(WindowIdentifiers.live)
         return !isOurs || (window.firstResponder as? NSText)?.isEditable == true
     }
 

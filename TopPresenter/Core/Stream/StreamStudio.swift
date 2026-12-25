@@ -354,6 +354,16 @@ final class StreamStudio {
 
     // MARK: - The end of the app
 
+    /// Also while the platforms are being told that it is over.
+    var isWorking: Bool { !broadcast.shapesOnAir.isEmpty || broadcast.isRecording }
+
+    /// The platforms are told, or they wait for more and show the last picture;
+    /// the file is closed, or its last seconds are missing.
+    func close() async {
+        await broadcast.end(within: .seconds(3))
+        if broadcast.isRecording { await endRecording() }
+    }
+
     /// False: the operator wants to stay.
     func mayQuit() -> Bool {
         guard broadcast.isOnAir else { return true }

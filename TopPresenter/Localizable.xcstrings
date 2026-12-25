@@ -18785,6 +18785,47 @@
         }
       }
     },
+    "macOS cannot play .%@ files. Convert it to MP4 first, or a sound to M4A." : {
+      "comment" : "Unsupported file reason",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kann .%@-Dateien nicht abspielen. Wandle sie zuerst in MP4 um, einen Ton in M4A."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS cannot play .%@ files. Convert it to MP4 first, or a sound to M4A."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no puede reproducir archivos .%@. Conviértelo antes a MP4, o un sonido a M4A."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ne peut pas lire les fichiers .%@. Convertissez-le d’abord en MP4, ou un son en M4A."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nu poate reda fișiere .%@. Convertește-l întâi în MP4, iar un sunet în M4A."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS не воспроизводит файлы .%@. Сначала преобразуйте его в MP4, а звук — в M4A."
+          }
+        }
+      }
+    },
     "macOS did not give the key out of the keychain. Enter it once more." : {
       "comment" : "Error — why a stream could not begin",
       "localizations" : {
@@ -18863,6 +18904,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "macOS не сохранила ключ в связке ключей."
+          }
+        }
+      }
+    },
+    "macOS does not know how it is stored. Convert it to MP4 first." : {
+      "comment" : "Alert message — a film",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS kennt seine Speicherform nicht. Wandle es zuerst in MP4 um."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS does not know how it is stored. Convert it to MP4 first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no conoce la forma en que está guardado. Conviértelo antes a MP4."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS ne connaît pas son format. Convertissez-le d’abord en MP4."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nu cunoaște felul în care e salvat. Convertește-l întâi în MP4."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS не знает, как он сохранён. Сначала преобразуйте его в MP4."
           }
         }
       }
@@ -41376,6 +41458,47 @@
         }
       }
     },
+    "“%@” cannot be played" : {
+      "comment" : "Alert title — a film",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@“ kann nicht abgespielt werden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%@” cannot be played"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se puede reproducir «%@»"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossible de lire « %@ »"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%@” nu poate fi redat"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Не удаётся воспроизвести «%@»"
+          }
+        }
+      }
+    },
     "“%@” could not be opened" : {
       "comment" : "Notice — the name of a file",
       "localizations" : {
@@ -59586,47 +59709,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "OpenSong XML"
-          }
-        }
-      }
-    },
-    "Oprește prezentarea" : {
-      "comment" : "Alert button",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Präsentation beenden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop presentation"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detener la presentación"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrêter la présentation"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oprește prezentarea"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Остановить презентацию"
           }
         }
       }

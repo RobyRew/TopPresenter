@@ -25,28 +25,49 @@ nonisolated final class SoundTap: @unchecked Sendable {
     /// Of all taps: the mixer takes its time, and the player in the hall does
     /// not wait for it.
     private static let queue = DispatchQueue(label: "taps", qos: .userInteractive)
+    /// Read before it plays. The clock of the player stands then and says no
+    /// time; all of it at "now" is one piece written over the other. Only on the
+    /// queue.
+    private var waiting: [(sound: AVAudioPCMBuffer, start: CMTime)] = []
+    private var clock: NSObjectProtocol?
 
-    private init(_ mixer: SoundMixer, _ line: UUID, _ source: Int, _ timebase: CMTimebase?, _ layout: AVAudioChannelLayout?) {
+    init(_ mixer: SoundMixer, _ line: UUID, _ source: Int, _ timebase: CMTimebase?, _ layout: AVAudioChannelLayout?) {
         (self.mixer, self.line, self.source, self.timebase, self.layout) = (mixer, line, source, timebase, layout)
+        guard let timebase else { return }
+        clock = NotificationCenter.default.addObserver(forName: Notification.Name(kCMTimebaseNotification_EffectiveRateChanged as String), object: timebase, queue: nil) { [weak self] _ in
+            Self.queue.async { [weak self] in self?.give() }
+        }
     }
+
+    deinit { if let clock { NotificationCenter.default.removeObserver(clock) } }
 
     /// Before it begins to play: the way of the sound is laid then.
     @MainActor
     static func attach(to item: AVPlayerItem, _ mixer: SoundMixer, as line: UUID, from source: Int) async {
-        guard let track = try? await item.asset.loadTracks(withMediaType: .audio).first else { return }
+        guard let tracks = try? await item.asset.loadTracks(withMediaType: .audio), !tracks.isEmpty else { return }
+        // A camera writes each microphone into a track of its own. Those of the
+        // languages that are not chosen are never asked for.
+        var heard: [AVMutableAudioMixInputParameters] = []
+        for (number, track) in tracks.enumerated() { if let one = await parameters(for: track, item, mixer, line, source + number * 100) { heard.append(one) } }
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = heard
+        item.audioMix = mix
+    }
+
+    @MainActor
+    private static func parameters(for track: AVAssetTrack, _ item: AVPlayerItem, _ mixer: SoundMixer, _ line: UUID, _ source: Int) async -> AVMutableAudioMixInputParameters? {
         var size = 0
         let layout = (try? await track.load(.formatDescriptions).first).flatMap { CMAudioFormatDescriptionGetChannelLayout($0, sizeOut: &size) }.map { AVAudioChannelLayout(layout: $0) }
         let own = SoundTap(mixer, line, source, item.timebase, layout)
         var callbacks = callbacks(for: own)
         var tap: MTAudioProcessingTap?
         guard MTAudioProcessingTapCreate(nil, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) == noErr, let tap else {
-            return Unmanaged.passUnretained(own).release()
+            Unmanaged.passUnretained(own).release()
+            return nil
         }
         let settings = AVMutableAudioMixInputParameters(track: track)
         settings.audioTapProcessor = tap
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = [settings]
-        item.audioMix = mix
+        return settings
     }
 
     /// Apart from `attach`: written there, they belong to the main actor as it
@@ -76,14 +97,31 @@ nonisolated final class SoundTap: @unchecked Sendable {
             guard let source = from[index].mData, let target = to[index].mData else { continue }
             memcpy(target, source, Int(min(from[index].mDataByteSize, to[index].mDataByteSize)))
         }
-        // The player reads ahead: its own time says when this will be heard.
-        let time = timebase.map { $0.convertTime(range.start, to: CMClock.hostTimeClock).seconds } ?? .nan
-        let rate = timebase.map(CMTimebaseGetRate) ?? 1, speed = (0.1 ... 10).contains(rate) ? rate : 1, heard = time.isFinite ? time : CACurrentMediaTime()
+        take(sound, from: range.start)
+    }
+
+    /// `start`: on the clock of the player.
+    func take(_ sound: AVAudioPCMBuffer, from start: CMTime) {
         nonisolated(unsafe) let made = sound
         Self.queue.async { [self] in
-            mixer.add(made, at: heard, to: line, from: source, speed: speed)
-            lock.withLock { if made.format == self.format, free.count < 8 { free.append(made) } }
+            // After a leap what was read before it is not heard any more.
+            if let last = waiting.last, abs(start.seconds - last.start.seconds - Double(last.sound.frameLength) / last.sound.format.sampleRate) > 0.05 { waiting = [] }
+            waiting.append((made, start))
+            if waiting.count > 40 { waiting.removeFirst() }
+            give()
         }
+    }
+
+    /// The player reads ahead: its own time says when each piece will be heard.
+    private func give() {
+        let rate = timebase.map(CMTimebaseGetRate) ?? 1, speed = (0.1 ... 10).contains(rate) ? rate : 1
+        guard rate != 0 else { return }
+        for (sound, start) in waiting {
+            let time = timebase.map { $0.convertTime(start, to: CMClock.hostTimeClock).seconds } ?? .nan
+            mixer.add(sound, at: time.isFinite ? time : CACurrentMediaTime(), to: line, from: source, speed: speed)
+            lock.withLock { if sound.format == format, free.count < 8 { free.append(sound) } }
+        }
+        waiting = []
     }
 
     private func prepare(_ most: Int, _ stream: UnsafePointer<AudioStreamBasicDescription>) {

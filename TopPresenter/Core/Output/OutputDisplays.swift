@@ -183,6 +183,7 @@ final class OutputDisplays {
 
     /// The window is where the output belongs.
     var isPlaced: Bool { placedOn == target.id }
+    var isNowhere: Bool { placedOn == nil }
     /// The window fills `target` now.
     func placed() {
         placedOn = target.id

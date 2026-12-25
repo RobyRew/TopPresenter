@@ -285,6 +285,7 @@ struct MediaBoxVideoView: NSViewRepresentable {
         view.controlsStyle = .none
         view.videoGravity = fills ? .resizeAspectFill : .resizeAspect
         view.allowsPictureInPicturePlayback = false
+        view.updatesNowPlayingInfoCenter = false
         // See OutputVideoView: a decorative looping overlay has even less use for
         // Live Text than the projector does.
         view.allowsVideoFrameAnalysis = false
@@ -299,32 +300,26 @@ struct MediaBoxVideoView: NSViewRepresentable {
     func updateNSView(_ nsView: AVPlayerView, context: Context) {
         nsView.videoGravity = fills ? .resizeAspectFill : .resizeAspect
         if context.coordinator.url != url {
-            nsView.player?.pause()
-            context.coordinator.looper = nil
             load(url, into: nsView, coordinator: context.coordinator)
         }
     }
 
     private func load(_ url: URL, into view: AVPlayerView, coordinator: Coordinator) {
-        let item = AVPlayerItem(url: url)
-        let player = AVQueuePlayer()
-        player.isMuted = true
-        coordinator.looper = AVPlayerLooper(player: player, templateItem: item)
-        coordinator.url = url
-        view.player = player
-        player.play()
+        let film = FilmPlayer(url, repeats: true)
+        (coordinator.film, coordinator.url) = (film, url)
+        view.player = film.player
+        film.play()
     }
 
     static func dismantleNSView(_ nsView: AVPlayerView, coordinator: Coordinator) {
-        nsView.player?.pause()
-        coordinator.looper = nil
+        coordinator.film = nil
         nsView.player = nil
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     final class Coordinator {
-        var looper: AVPlayerLooper?
+        var film: FilmPlayer?
         var url: URL?
     }
 }

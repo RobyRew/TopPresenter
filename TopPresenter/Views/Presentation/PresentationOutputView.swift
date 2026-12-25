@@ -109,6 +109,9 @@ struct OutputVideoView: NSViewRepresentable {
         let view = AVPlayerView()
         view.controlsStyle = .none
         view.allowsPictureInPicturePlayback = false
+        // Control Center and the keys for music stopped the film of the hall, and
+        // the app did not hear of it.
+        view.updatesNowPlayingInfoCenter = false
         // Every paused frame went to the system's text recognition.
         view.allowsVideoFrameAnalysis = false
         updateNSView(view, context: context)

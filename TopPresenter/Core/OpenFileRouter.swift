@@ -76,29 +76,26 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
         var info = command.userInfo ?? [:]
         info["again"] = true
         let name = command.name
-        nonisolated(unsafe) let given = info
+        nonisolated(unsafe) let given = info, object = command.object
         openWindowIfNone()
         Task { @MainActor in
             for _ in 0 ..< 25 where MainWindows.key == nil { try? await Task.sleep(for: .milliseconds(200)) }
             // Its views have to be there to hear it.
             try? await Task.sleep(for: .milliseconds(300))
-            NotificationCenter.default.post(name: name, object: nil, userInfo: given)
+            NotificationCenter.default.post(name: name, object: object, userInfo: given)
         }
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if SongEditSession.hasUnsaved, !quitsWithoutSaving() { return .terminateCancel }
-        if let studio = StreamStudio.current, !studio.mayQuit() { return .terminateCancel }
-        if let studio = StreamStudio.current, studio.broadcast.isRecording {
-            // The file is closed first, or its last seconds are missing.
-            Task {
-                await studio.endRecording()
-                NSApp.reply(toApplicationShouldTerminate: true)
-            }
-            return .terminateLater
+        let studio = StreamStudio.current
+        if let studio, !studio.mayQuit() { return .terminateCancel }
+        guard studio?.isWorking == true || !RunningExports.isEmpty else { return .terminateNow }
+        Task {
+            await studio?.close()
+            await RunningExports.finished()
+            NSApp.reply(toApplicationShouldTerminate: true)
         }
-        guard !RunningExports.isEmpty else { return .terminateNow }
-        RunningExports.isQuitting = true
         return .terminateLater
     }
 

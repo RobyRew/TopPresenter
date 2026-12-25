@@ -64,7 +64,8 @@ final class OutputScreens {
         var first: CueSource
         /// The pictures or slides it stands among.
         var row: [UUID]
-        var video: OwnVideo?
+        /// Without sound: that of the Room is heard.
+        var video: FilmPlayer?
     }
 
     /// What there is to draw on a screen.
@@ -185,7 +186,7 @@ final class OutputScreens {
         let isHidden = withoutWords.contains(screen.id), isBlack = black.contains(screen.id)
         if let own = own[screen.id] {
             return Shown(look: SlideLook(pm: pm, key: own.cue.key, held: own.look), slide: isHidden ? nil : own.slide,
-                         isBlack: isBlack || own.cue.kind == .black, player: own.video?.player)
+                         isBlack: isBlack || own.cue.kind == .black, player: own.video?.drawn)
         }
         let live = pm.liveContent.isLive ? pm.liveContent : screen.keepsWords ? pm.hidden : nil
         let key = live.map { PresentationManager.contentKey(for: $0.contentType) } ?? pm.outputProfileKey
@@ -261,12 +262,18 @@ final class OutputScreens {
     // MARK: - On its own
 
     /// `row`: the slides or pictures it stands among.
-    func show(_ cue: Cue, among row: [UUID] = [], on id: ID, first: CueSource? = nil) {
+    func show(_ cue: Cue, among row: [UUID] = [], on id: ID, first: CueSource? = nil, isByItself: Bool = false) {
         guard let screen = self[id], let pm, cue.kind != .sound else { return }
         var slide = cue.values
         slide.shownAt = .now
         let old = own[id]
-        let video = slide.mediaKind == MediaKind.video.rawValue ? slide.mediaURL.map(OwnVideo.init) : nil
+        let video = slide.mediaKind == MediaKind.video.rawValue ? slide.mediaURL.map { FilmPlayer($0, repeats: false) } : nil
+        video?.ready = { [weak self, weak video] _ in
+            // On a screen that goes on by itself it comes round again and again.
+            guard let self, let video, !video.isPlayable, let file = slide.mediaURL, refused.insert(file).inserted || !isByItself else { return }
+            video.tellIfUnplayable()
+        }
+        video?.play()
         let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook(for: slide)), first: first ?? cue.source, row: row, video: video)
         withAnimation(.easeInOut(duration: SlideLook(pm: pm, key: cue.key, held: new.look).duration(of: old == nil ? .appear : .change))) {
             own[id] = new
@@ -287,28 +294,45 @@ final class OutputScreens {
     }
 
     /// After the last one it begins again.
-    func turn(_ id: ID, by step: Int = 1) {
+    func turn(_ id: ID, by step: Int = 1, isByItself: Bool = false) {
         guard let own = own[id] else { return }
-        guard let cue = following?(own.cue.source, step, own.row) ?? (step > 0 ? following?(own.first, 0, own.row) : nil) else { return }
+        guard let cue = cue(after: own, by: step) else { return }
         // One picture alone stays: shown again and again, it faded every ten
-        // seconds.
-        guard cue.source != own.cue.source || own.video != nil else { return }
-        show(cue, among: own.row, on: id, first: own.first)
+        // seconds. So does a film alone, which is repeated.
+        guard cue.source != own.cue.source else {
+            if let video = own.video, !isByItself || video.hasEnded {
+                video.seek(to: 0)
+                video.play()
+            }
+            return turnLater(id)
+        }
+        show(cue, among: own.row, on: id, first: own.first, isByItself: isByItself)
     }
+
+    private func cue(after own: Own, by step: Int = 1) -> Cue? {
+        following?(own.cue.source, step, own.row) ?? (step > 0 ? following?(own.first, 0, own.row) : nil)
+    }
+
+    /// Films macOS does not know, that this was said of.
+    @ObservationIgnored private var refused: Set<URL> = []
 
     private func stopTurning(_ id: ID) { turning.removeValue(forKey: id)?.cancel() }
 
     /// A video is shown to its end.
     private func turnLater(_ id: ID) {
         stopTurning(id)
-        guard let own = own[id], let pace = self[id]?.pace, pace > 0 else { return }
+        guard let own = own[id] else { return }
+        let pace = self[id]?.pace ?? 0
+        own.video?.repeats = pace > 0 && cue(after: own)?.source == own.cue.source
+        guard pace > 0 else { return }
         // A passage that was put there is what is meant to stand there: it went
         // on through the whole book.
         if case .verses = own.cue.source { return }
         turning[id] = Task { [weak self] in
-            let length = await own.video?.length ?? 0
+            await own.video?.loaded()
+            let length = own.video?.length ?? 0
             try? await Task.sleep(for: .seconds(max(pace, length)))
-            if !Task.isCancelled { self?.turn(id) }
+            if !Task.isCancelled { self?.turn(id, isByItself: true) }
         }
     }
 }
@@ -350,36 +374,6 @@ extension OutputScreens.Kind {
         case .foyer: "arrow.triangle.branch"
         }
     }
-}
-
-/// The video of a screen that goes on by itself. Without sound: that of the
-/// Room is heard.
-@MainActor
-final class OwnVideo {
-    let player: AVPlayer
-    private let file: URL
-    private let isOpen: Bool
-
-    init(_ file: URL) {
-        self.file = file
-        isOpen = file.startAccessingSecurityScopedResource()
-        player = AVPlayer(url: file)
-        player.isMuted = true
-        player.play()
-    }
-
-    var length: Double {
-        get async { (try? await player.currentItem?.asset.load(.duration))?.seconds.finite ?? 0 }
-    }
-
-    isolated deinit {
-        player.pause()
-        if isOpen { file.stopAccessingSecurityScopedResource() }
-    }
-}
-
-private extension Double {
-    var finite: Double? { isFinite ? self : nil }
 }
 
 private extension Set {

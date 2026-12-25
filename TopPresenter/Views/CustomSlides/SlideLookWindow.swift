@@ -31,6 +31,9 @@ struct SlideLookWindow: View {
             }
         }
         .frame(minWidth: 1040, minHeight: 660)
+        .onKeyWindowNotification(.increaseFontSize) { _ in session?.pm.stepMainTextSize(by: 2) }
+        .onKeyWindowNotification(.decreaseFontSize) { _ in session?.pm.stepMainTextSize(by: -2) }
+        .onKeyWindowNotification(.resetFontSize) { _ in session?.pm.stepMainTextSize(by: nil) }
         .onAppear {
             guard session == nil, let slide = context.model(PresentationSlide.self, id: slide) else { return }
             session = SlideLookSession(slide, look: pm.currentLook, screen: pm.displays.picture)

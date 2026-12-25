@@ -108,9 +108,9 @@ struct PollStand: View {
                     bar(answer, votes[index], total, isFirst: votes[index] == most && most > 0)
                 }
             }
+            // Beside the buttons it took the room of their names.
+            Text(details(total)).font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 6) {
-                Text(details(total)).font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 6)
                 Button(String(localized: "On the picture", comment: "Button — the results of a poll"), systemImage: "tv") { studio.putPoll(!studio.pollIsOnPicture) }.buttonStyle(.tile(isOn: studio.pollIsOnPicture))
                     .accessibilityAddTraits(studio.pollIsOnPicture ? .isSelected : [])
                 if running.isOpen {
@@ -123,6 +123,7 @@ struct PollStand: View {
                     .buttonStyle(.smallTile)
                 }
             }
+            .fixedSize()
             if studio.pollIsOnPicture, let name = studio.pollRefusals.values.sorted().first { RefusalNote(name: name) }
             ForEach(notes, id: \.self) { Text($0).font(.system(size: 11)).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true) }
         }

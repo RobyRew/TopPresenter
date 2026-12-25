@@ -313,7 +313,7 @@ struct LiveTests {
 
     @Test func aMessageStaysOffAPictureThatGoesToTwitch() throws {
         let pm = makeTestManager(), studio = try studio(pm)
-        let wide = try #require(pm.screens.addStream(.wide)), tall = try #require(pm.screens.addStream(.tall)), message = Self.message("1")
+        let wide = pm.screens.addStream(.wide), tall = pm.screens.addStream(.tall), message = Self.message("1")
         studio.put(message)
         #expect(pm.layers.layers(on: wide.id).count == 1 && pm.layers.layers(on: tall.id).count == 1 && pm.layers.layers(on: Layers.room).isEmpty)
         studio.messageScreens = [Layers.room]

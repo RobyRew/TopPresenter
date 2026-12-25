@@ -21,22 +21,25 @@ nonisolated enum MediaKind: String, CaseIterable, Identifiable, Sendable {
 
     var id: String { rawValue }
 
-    /// The extensions this kind owns. `flv` is deliberately absent: AVPlayer
-    /// cannot play it, so importing one produces a library item that never
-    /// works. `svg` and `ico` are images the old media list already accepted.
+    /// The extensions this kind owns, without `unplayable`: one of those in the
+    /// library never works. `svg` and `ico` are images the old media list
+    /// already accepted.
     var fileExtensions: Set<String> {
         switch self {
         case .image: return ["jpg", "jpeg", "png", "gif", "bmp", "tiff", "tif",
                              "heic", "heif", "webp", "svg", "ico"]
         case .audio: return ["mp3", "wav", "aac", "m4a", "flac", "aiff", "aif",
-                             "ogg", "wma", "opus"]
-        case .video: return ["mp4", "mov", "avi", "mkv", "m4v", "wmv", "webm",
-                             "mpg", "mpeg"]
+                             "ogg", "opus"]
+        case .video: return ["mp4", "mov", "avi", "m4v", "mpg", "mpeg"]
         // A PowerPoint file is a presentation here and words for a song when it
         // is imported among the songs: `ImportPlanModel.showsPowerPoint`.
         case .document: return DocumentPages.presentations.union(["pdf"])
         }
     }
+
+    /// Films and sounds macOS has no reader for (`AVURLAsset.audiovisualTypes()`).
+    /// Four of them were taken in, and stayed black when they were shown.
+    static let unplayable: Set<String> = ["mkv", "webm", "wmv", "wma", "flv"]
 
     /// Segmented-filter label (Toate is handled by the caller's "all" token).
     var filterLabel: String {
