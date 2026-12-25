@@ -67,6 +67,29 @@ struct StreamTests {
         #expect(broadcast.askedForKey.isEmpty && broadcast.state(own.id) == .off)
     }
 
+    /// Ended and begun again while macOS asks: the answer is for both, and it is
+    /// not asked a second time.
+    @Test(.timeLimit(.minutes(1))) func macOSIsAskedOnceForAKey() async throws {
+        let answered = DispatchSemaphore(value: 0), drawer = Drawer(), id = UUID()
+        defer { for _ in 0..<3 { answered.signal() } }
+        _ = drawer.write("abcd", id)
+        let keys = StreamKeys(read: { id in answered.wait(); return drawer.read(id) }, write: { drawer.write($0, $1) }, isThere: { _ in true })
+        let first = Task { await keys.wanted(id) }
+        for _ in 0..<5 { await Task.yield() }
+        first.cancel()
+        #expect(await first.value == nil)
+        let second = Task { await keys.wanted(id) }, third = Task { await keys.wanted(id) }
+        for _ in 0..<5 { await Task.yield() }
+        answered.signal()
+        #expect(await second.value == "abcd")
+        #expect(await third.value == "abcd")
+        #expect(drawer.reads == 1)
+        // The next time it is asked anew.
+        answered.signal()
+        #expect(await keys.wanted(id) == "abcd")
+        #expect(drawer.reads == 2)
+    }
+
     @Test func aKeyIsNeverWrittenToTheSettings() throws {
         let store = makeTestDefaults(), drawer = Drawer(), broadcast = Broadcast(defaults: store, keys: drawer.all)
         let twitch = broadcast.add(.twitch)
@@ -320,6 +343,30 @@ struct StreamTests {
         #expect(first.pieces.map(\.id) == second.pieces.map(\.id), "a new minute does not fade")
     }
 
+    /// Page, chat, output: who gives way when the window is not wide.
+    @Test func theChatStandsBesideTheOutput() {
+        func room(_ inside: CGFloat, output: Bool = true, chat: Bool = true, wanted: CGFloat = 320) -> RightSide.Room { .init(inside: inside, output: 372, chat: wanted, hasOutput: output, hasChat: chat) }
+        let wide = room(1400)
+        #expect(wide.output == 372 && wide.chat == 320)
+        // The window as it comes: both, and the page keeps its least.
+        let usual = room(1200)
+        #expect(usual.output == 372 && usual.chat == 308)
+        // Not all three: the output is the bar at the foot.
+        let narrow = room(1100)
+        #expect(narrow.output == 0 && narrow.chat == 320)
+        #expect(room(1100, chat: false).output == 372 && room(1100, chat: false).chat == 0)
+        #expect(room(1200, output: false).output == 0 && room(1200, output: false).chat == 320)
+        // However wide the chat was made, the buttons under the page have their
+        // room. A window is at least 1100 wide.
+        for inside in stride(from: 1040.0, through: 2000, by: 7) {
+            for (output, wanted) in [(true, 320.0), (true, 480), (false, 320), (false, 480)] {
+                let room = room(inside, output: output, wanted: wanted)
+                #expect(inside - room.output - room.chat >= (room.output == 0 ? RightSide.Room.bar : RightSide.Room.page) && room.chat >= RightSide.Room.chat && (room.output == 0 || room.output >= Column.outputNarrow), "\(inside) \(output) \(wanted)")
+            }
+        }
+        #expect(RightSide.Room(inside: 1100, output: 0, chat: 480, hasOutput: false, hasChat: true, hasBar: false).chat == 480)
+    }
+
     /// The pages are drawn, not only their logic: with nothing set up, and with
     /// everything.
     @Test func thePagesOfTheStudioAreDrawn() throws {
@@ -350,10 +397,18 @@ struct StreamTests {
         studio.chosenCamera = studio.cameras.cameras[0].id
         draw(LivePage())
         draw(LiveWindow())
-        draw(LiveSide(room: 1100))
+        draw(LiveSide(width: 340))
         draw(LiveSettings())
         draw(DestinationEditor(youtube))
-        draw(SoundPage())
+        // Every line of the sound, and every part of an input.
+        for line in ["", "mix"] + studio.sound.inputs.map(\.id.uuidString) {
+            UserDefaults.standard.set(line, forKey: "soundLine")
+            for part in ["tones", "peaks", "source"] {
+                UserDefaults.standard.set(part, forKey: "soundPart")
+                draw(SoundPage())
+            }
+        }
+        for key in ["soundLine", "soundPart"] { UserDefaults.standard.removeObject(forKey: key) }
         draw(CamerasPage())
         draw(CameraEditor(camera: studio.cameras.cameras[0]))
         // Every line of the column, and the column beside every page.
@@ -409,7 +464,8 @@ struct StreamTests {
         let begin = ContinuousClock.now
         await studio.close()
         #expect(!studio.isWorking)
-        #expect(ContinuousClock.now - begin < .seconds(10))
+        // Three seconds in the app. macOS itself gives a line up after 75.
+        #expect(ContinuousClock.now - begin < .seconds(40))
     }
 
     @Test func quittingWaitsForWhatIsBeingWritten() async {

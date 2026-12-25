@@ -7707,6 +7707,47 @@
         }
       }
     },
+    "Chat of the stream" : {
+      "comment" : "Menu item — shows it beside the page Live, or hides it",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat des Streams"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat of the stream"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat de la emisión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat de la diffusion"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chatul transmisiunii"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Чат трансляции"
+          }
+        }
+      }
+    },
     "Choir" : {
       "comment" : "Ready-made setting of an input of the sound",
       "localizations" : {
@@ -14029,6 +14070,47 @@
         }
       }
     },
+    "Headphones missing" : {
+      "comment" : "Warning — the ones that were chosen are not connected",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopfhörer fehlt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Headphones missing"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Faltan los auriculares"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Casque absent"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lipsesc căștile"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Нет наушников"
+          }
+        }
+      }
+    },
     "Headphones on" : {
       "comment" : "Menu — an output of the sound",
       "localizations" : {
@@ -14111,6 +14193,47 @@
         }
       }
     },
+    "Held back" : {
+      "comment" : "What the compressor or the limiter takes away just now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gerade zurückgehalten"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Held back"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se frena ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retenu à l’instant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reținut acum"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сдерживается сейчас"
+          }
+        }
+      }
+    },
     "Hide text" : {
       "comment" : "Button — the words leave the output, the background stays",
       "localizations" : {
@@ -14152,49 +14275,49 @@
         }
       }
     },
-    "Hide the chat (⌃⌘I)" : {
+    "Hide the chat (⌃⌘C)" : {
       "comment" : "Tooltip",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chat ausblenden (⌃⌘I)"
+            "value" : "Chat ausblenden (⌃⌘C)"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hide the chat (⌃⌘I)"
+            "value" : "Hide the chat (⌃⌘C)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ocultar el chat (⌃⌘I)"
+            "value" : "Ocultar el chat (⌃⌘C)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Masquer le chat (⌃⌘I)"
+            "value" : "Masquer le chat (⌃⌘C)"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ascunde chatul (⌃⌘I)"
+            "value" : "Ascunde chatul (⌃⌘C)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Скрыть чат (⌃⌘I)"
+            "value" : "Скрыть чат (⌃⌘C)"
           }
         }
       }
     },
     "Hide the right side" : {
-      "comment" : "Menu item — the output or the chat",
+      "comment" : "Menu item — the column of the output",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -14230,6 +14353,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Скрыть правую сторону"
+          }
+        }
+      }
+    },
+    "Hide the settings" : {
+      "comment" : "Accessibility — of an input of the sound",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen ausblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide the settings"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar los ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Masquer les réglages"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ascunde setările"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Скрыть настройки"
           }
         }
       }
@@ -15755,6 +15919,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Вход"
+          }
+        }
+      }
+    },
+    "Inputs" : {
+      "comment" : "Heading — microphones and mixing desks of the stream",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eingänge"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inputs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entradas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrées"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Intrări"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Входы"
           }
         }
       }
@@ -19162,6 +19367,47 @@
         }
       }
     },
+    "Loud enough" : {
+      "comment" : "How loud the stream is: as it should be",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gute Lautstärke"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Loud enough"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volumen correcto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bon volume"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volum potrivit"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Громкость в норме"
+          }
+        }
+      }
+    },
     "Loud moments" : {
       "comment" : "Heading — the compressor",
       "localizations" : {
@@ -22483,6 +22729,47 @@
         }
       }
     },
+    "Noise and peaks" : {
+      "comment" : "Part of the settings of an input of the sound — gate, de-esser, compressor",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rauschen und Spitzen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noise and peaks"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ruido y picos"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bruit et pics"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zgomot și vârfuri"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Шум и пики"
+          }
+        }
+      }
+    },
     "Noise in pauses" : {
       "comment" : "Heading — the noise gate",
       "localizations" : {
@@ -23586,6 +23873,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Нет: только в TopPresenter"
+          }
+        }
+      }
+    },
+    "Now" : {
+      "comment" : "The loudness of the last seconds",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Jetzt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ahora"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Maintenant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acum"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Сейчас"
           }
         }
       }
@@ -28305,47 +28633,6 @@
         }
       }
     },
-    "Ready-made settings" : {
-      "comment" : "Menu — of an input of the sound",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fertige Einstellungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ready-made settings"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ajustes predefinidos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Réglages tout prêts"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Setări gata făcute"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Готовые настройки"
-          }
-        }
-      }
-    },
     "Record" : {
       "comment" : "Button",
       "localizations" : {
@@ -30437,6 +30724,47 @@
         }
       }
     },
+    "Seconds without sound in the last ten: %@. Close other programs." : {
+      "comment" : "Tooltip — sound of the stream that was not mixed in time",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sekunden ohne Ton in den letzten zehn: %@. Schließ andere Programme."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seconds without sound in the last ten: %@. Close other programs."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Segundos sin sonido en los últimos diez: %@. Cierra otros programas."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secondes sans son au cours des dix dernières : %@. Fermez d’autres programmes."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Secunde fără sunet în ultimele zece: %@. Închideți alte programe."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Секунд без звука за последние десять: %@. Закройте другие программы."
+          }
+        }
+      }
+    },
     "Secțiunea de start" : {
       "comment" : "Setting label",
       "localizations" : {
@@ -30802,6 +31130,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Служение экспортировано"
+          }
+        }
+      }
+    },
+    "Set by hand" : {
+      "comment" : "Under the name of an input of the sound — none of the ready-made settings",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Von Hand eingestellt"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set by hand"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ajustado a mano"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Réglé à la main"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reglat manual"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Настроено вручную"
           }
         }
       }
@@ -31299,7 +31668,7 @@
       }
     },
     "Show or hide the right side" : {
-      "comment" : "Shortcut — the output or the chat",
+      "comment" : "Shortcut — the column of the output",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -31380,43 +31749,43 @@
         }
       }
     },
-    "Show the chat (⌃⌘I)" : {
+    "Show the chat (⌃⌘C)" : {
       "comment" : "Tooltip",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chat einblenden (⌃⌘I)"
+            "value" : "Chat einblenden (⌃⌘C)"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show the chat (⌃⌘I)"
+            "value" : "Show the chat (⌃⌘C)"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar el chat (⌃⌘I)"
+            "value" : "Mostrar el chat (⌃⌘C)"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Afficher le chat (⌃⌘I)"
+            "value" : "Afficher le chat (⌃⌘C)"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Arată chatul (⌃⌘I)"
+            "value" : "Arată chatul (⌃⌘C)"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Показать чат (⌃⌘I)"
+            "value" : "Показать чат (⌃⌘C)"
           }
         }
       }
@@ -31545,7 +31914,7 @@
       }
     },
     "Show the right side" : {
-      "comment" : "Menu item — the output or the chat",
+      "comment" : "Menu item — the column of the output",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -31581,6 +31950,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Показать правую сторону"
+          }
+        }
+      }
+    },
+    "Show the settings" : {
+      "comment" : "Accessibility — of an input of the sound",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einstellungen einblenden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show the settings"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar los ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Afficher les réglages"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Arată setările"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Показать настройки"
           }
         }
       }
@@ -32032,6 +32442,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Заглушить %@ на 10 минут"
+          }
+        }
+      }
+    },
+    "Silent" : {
+      "comment" : "How loud the stream is: nothing is heard just now",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stille"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silent"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En silencio"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Silence"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Liniște"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Тишина"
           }
         }
       }
@@ -38063,6 +38514,88 @@
         }
       }
     },
+    "Too loud" : {
+      "comment" : "How loud the stream is",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu laut"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too loud"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado alto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop fort"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prea tare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком громко"
+          }
+        }
+      }
+    },
+    "Too quiet" : {
+      "comment" : "How loud the stream is",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zu leise"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too quiet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Demasiado bajo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trop faible"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Prea încet"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слишком тихо"
+          }
+        }
+      }
+    },
     "Topics" : {
       "comment" : "Field — what a song is about",
       "localizations" : {
@@ -39576,6 +40109,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "видео"
+          }
+        }
+      }
+    },
+    "Videos and songs" : {
+      "comment" : "Under the name of an input of the sound — what the app plays",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos und Musik"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videos and songs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vídeos y canciones"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vidéos et musique"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Videoclipuri și melodii"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Видео и музыка"
           }
         }
       }

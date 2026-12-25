@@ -100,6 +100,9 @@ final class ScreenWindows: NSObject, NSWindowDelegate {
         }
     }
 
+    /// Under another window it counts as visible, and stays there.
+    func bringForward(_ id: UUID) { pictures[id]?.orderFrontRegardless() }
+
     private func open(_ picture: Picture) -> PicturePanel {
         let window = PicturePanel(size: picture.size), name = "picture-\(picture.id.uuidString)"
         window.identifier = NSUserInterfaceItemIdentifier(name)

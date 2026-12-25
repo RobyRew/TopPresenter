@@ -305,7 +305,8 @@ struct LiveTests {
         ])
         let polls = try studio(nil, platform, youtube: true).polls
         await polls.begin(Poll(question: "Da?", options: ["Da", "Nu"], seconds: 1), on: [.youtube])
-        for _ in 0 ..< 400 where polls.running?.told[.youtube] != [5, 2] { try await Task.sleep(for: .milliseconds(25)) }
+        // Up to a minute: on a machine with much to do, ten seconds were not enough.
+        for _ in 0 ..< 2400 where polls.running?.told[.youtube] != [5, 2] { try await Task.sleep(for: .milliseconds(25)) }
         #expect(polls.running?.isOpen == false && polls.running?.told[.youtube] == [5, 2] && platform.asked.contains { $0.url?.absoluteString.contains("status=closed") == true })
     }
 

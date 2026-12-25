@@ -163,12 +163,17 @@ jobs:
             clean build
 
       - name: Run unit tests (gate — failures fail the build)
+        # One after the other, as on a developer's Mac. Side by side more than a
+        # thousand of them share the main actor of one process: a test that
+        # allows ten seconds for something waited 36 for its turn, and the build
+        # failed on two of them from 2026-12-25 on.
         run: |
           xcodebuild \
             -scheme "$SCHEME" \
             -project "$PRODUCT_NAME.xcodeproj" \
             -destination 'platform=macOS' \
             -only-testing:TopPresenterTests \
+            -parallel-testing-enabled NO \
             CODE_SIGN_IDENTITY="-" \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGNING_ALLOWED=NO \

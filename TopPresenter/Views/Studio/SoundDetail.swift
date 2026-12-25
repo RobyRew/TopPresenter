@@ -2,35 +2,39 @@
 //  SoundDetail.swift
 //  TopPresenter
 //
-//  All that shapes one input of the sound: its tones on a curve that is pulled
-//  with the pointer over what is heard, its noise, its sharp sounds and its
-//  loud moments.
+//  All that shapes one input of the sound. What it is, first: a voice, a choir,
+//  a desk. By hand it goes on in three parts: its tones on a curve that is
+//  pulled with the pointer over what is heard, its noise and its loud moments,
+//  and where it comes from.
 //
 
 import SwiftUI
 
-struct ChannelDetail: View {
+struct InputDetail: View {
     let input: SoundInput
     let width: CGFloat
     @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
+    @AppStorage("soundPart") private var part = Part.tones
     @State private var band = 1
     @State private var asksForName = false
     @State private var name = ""
 
+    enum Part: String { case tones, peaks, source }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            head
-            let isWide = width >= 820
-            let layout = isWide ? AnyLayout(HStackLayout(alignment: .top, spacing: 14)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
-            layout {
-                equalizer.frame(width: isWide ? (width - 14) * 0.6 : width)
-                place.frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 16) {
+            starts
+            Picker("", selection: $part) {
+                Text(String(localized: "Tones", comment: "Heading — the equalizer")).tag(Part.tones)
+                Text(String(localized: "Noise and peaks", comment: "Part of the settings of an input of the sound — gate, de-esser, compressor")).tag(Part.peaks)
+                Text(String(localized: "Input", comment: "Heading — of the sound")).tag(Part.source)
             }
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14, alignment: .top), count: isWide ? 3 : 1), alignment: .leading, spacing: 14) {
-                gate
-                softener
-                compressor
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            switch part {
+            case .tones: tones
+            case .peaks: peaks
+            case .source: source
             }
         }
         .alert(String(localized: "Name of the setting", comment: "Dialog title — of the sound"), isPresented: $asksForName) {
@@ -38,63 +42,74 @@ struct ChannelDetail: View {
             Button(String(localized: "Save", comment: "Button")) { if !name.isEmpty { studio.sound.keepRecipe(of: input.id, named: name) } }
             Button(String(localized: "Cancel", comment: "Button"), role: .cancel) {}
         }
-        .onChange(of: input.id, initial: true) { _, id in studio.engine?.mixer.watch(id) }
-        .onChange(of: studio.engine == nil) { studio.engine?.mixer.watch(input.id) }
-        .onDisappear { studio.engine?.mixer.unwatch(input.id) }
     }
 
     private func change(_ change: (inout StripSetting) -> Void) { studio.sound.change(input.id) { change(&$0.strip) } }
 
+    /// Side by side while each has room.
+    private func columns<Content: View>(_ isWide: Bool, @ViewBuilder _ content: () -> Content) -> some View {
+        let layout = isWide ? AnyLayout(HStackLayout(alignment: .top, spacing: 28)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 18))
+        return layout { content() }
+    }
+
     // MARK: - What it is
 
-    private var head: some View {
+    private var starts: some View {
         let desk = studio.sound
-        return HStack(spacing: 10) {
-            if input.device == nil {
-                Text(input.title).font(.system(size: 15, weight: .semibold))
-            } else {
-                TextField(String(localized: "Name", comment: "Field"), text: Binding(get: { input.name }, set: { new in desk.change(input.id) { $0.name = new } }))
-                    .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).frame(maxWidth: 260)
+        return FlowLayout(hSpacing: 6, vSpacing: 6, isCentered: false) {
+            ForEach(StripStart.allCases, id: \.self) { start in
+                let isOn = start.fits(input.strip)
+                Button(start.name, systemImage: start.systemImage) { desk.apply(start, to: input.id) }.buttonStyle(.tile(isOn: isOn)).accessibilityAddTraits(isOn ? .isSelected : [])
             }
-            Spacer(minLength: 8)
+            ForEach(desk.recipes) { recipe in
+                let isOn = recipe.strip == input.strip
+                Button(recipe.name) { desk.apply(recipe, to: input.id) }.buttonStyle(.tile(isOn: isOn)).accessibilityAddTraits(isOn ? .isSelected : [])
+                    .contextMenu { Button(String(localized: "Remove a setting", comment: "Menu — of the sound"), systemImage: "trash", role: .destructive) { desk.removeRecipe(recipe.id) } }
+            }
             Menu {
-                StartsMenu(input: input)
-                Divider()
                 Button(String(localized: "Keep this setting…", comment: "Menu — of the sound"), systemImage: "plus") { (name, asksForName) = (input.title, true) }
                 if !desk.recipes.isEmpty {
                     Menu(String(localized: "Remove a setting", comment: "Menu — of the sound")) { ForEach(desk.recipes) { recipe in Button(recipe.name, role: .destructive) { desk.removeRecipe(recipe.id) } } }
                 }
-            } label: { Label(String(localized: "Ready-made settings", comment: "Menu — of an input of the sound"), systemImage: "wand.and.stars") }
-                .menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
-            if input.device != nil {
-                Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash") { desk.remove(input.id) }.labelStyle(.iconOnly).buttonStyle(.quiet).help(String(localized: "Elimină", comment: "Context menu"))
-            }
+            } label: { Image(systemName: "ellipsis") }
+                .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize()
+                .accessibilityLabel(String(localized: "Mai multe", comment: "Menu button"))
         }
-        .frame(height: 28)
     }
 
     // MARK: - Tones
 
-    private var equalizer: some View {
-        let strip = input.strip, band = min(band, strip.bands.count - 1), one = strip.bands[band]
-        return SoundCard(title: String(localized: "Tones", comment: "Heading — the equalizer"), isOn: strip.hasEqualizer, turn: { new in change { $0.hasEqualizer = new } }) {
-            VStack(alignment: .leading, spacing: 12) {
-                EqualizerView(strip: strip, chosen: $band, change: change).frame(height: 210).opacity(strip.hasEqualizer ? 1 : 0.5)
-                HStack(spacing: 6) {
-                    ForEach(strip.bands.indices, id: \.self) { index in
-                        Button(name(index)) { self.band = index }.buttonStyle(.tile(isOn: index == band)).accessibilityAddTraits(index == band ? .isSelected : [])
-                    }
-                    Spacer(minLength: 0)
-                    Button(String(localized: "Flat", comment: "Button — the equalizer changes nothing")) { change { strip in for index in strip.bands.indices { strip.bands[index].gain = 0 } } }.buttonStyle(.quiet).disabled(strip.bands.allSatisfy { $0.gain == 0 })
+    private var tones: some View {
+        let strip = input.strip, band = min(band, strip.bands.count - 1), one = strip.bands[band], isWide = width >= 680
+        return columns(isWide) {
+            EqualizerView(strip: strip, chosen: $band, change: change).frame(height: isWide ? 262 : 200).disabled(!strip.hasEqualizer).opacity(strip.hasEqualizer ? 1 : 0.5)
+                // What is heard is drawn behind the curve.
+                .onChange(of: input.id, initial: true) { old, new in
+                    if old != new { studio.engine?.mixer.unwatch(old) }
+                    studio.engine?.mixer.watch(new)
                 }
-                HStack(spacing: 14) {
-                    DialRow(name: String(localized: "Tone", comment: "Setting of the equalizer — a frequency"), value: one.frequency, range: StripSetting.frequencies, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.bands[band].frequency = new } }
-                    DialRow(name: String(localized: "Louder or quieter", comment: "Setting of the equalizer"), value: one.gain, range: StripSetting.gains, standard: 0, words: Decibels.words) { new in change { $0.bands[band].gain = abs(new) < 0.4 ? 0 : (new * 10).rounded() / 10 } }
-                    if one.kind == .bell {
-                        DialRow(name: String(localized: "Narrowness", comment: "Setting of the equalizer"), value: one.width, range: StripSetting.widths, standard: 1, isLogarithmic: true, words: { $0.formatted(.number.precision(.fractionLength(1))) }) { new in change { $0.bands[band].width = new } }
+                .onChange(of: studio.engine == nil) { studio.engine?.mixer.watch(input.id) }
+                .onDisappear { studio.engine?.mixer.unwatch(input.id) }
+            VStack(alignment: .leading, spacing: 14) {
+                SoundPart(title: String(localized: "Tones", comment: "Heading — the equalizer"), isOn: strip.hasEqualizer, turn: { new in change { $0.hasEqualizer = new } }) {
+                    HStack(spacing: 6) {
+                        ForEach(strip.bands.indices, id: \.self) { index in
+                            Button("\(index + 1)") { self.band = index }.buttonStyle(TileButtonStyle(isOn: index == band, height: 28)).help(name(index))
+                                .accessibilityLabel(name(index)).accessibilityAddTraits(index == band ? .isSelected : [])
+                        }
+                        Button(String(localized: "Flat", comment: "Button — the equalizer changes nothing")) { change { strip in for index in strip.bands.indices { strip.bands[index].gain = 0 } } }.buttonStyle(.quiet).disabled(strip.bands.allSatisfy { $0.gain == 0 })
                     }
+                    DialRow(name: "\(name(band)) · \(String(localized: "Tone", comment: "Setting of the equalizer — a frequency"))", value: one.frequency, range: StripSetting.frequencies, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.bands[band].frequency = new } }
+                    DialRow(name: String(localized: "Louder or quieter", comment: "Setting of the equalizer"), value: one.gain, range: StripSetting.gains, standard: 0, words: Decibels.words) { new in change { $0.bands[band].gain = abs(new) < 0.4 ? 0 : (new * 10).rounded() / 10 } }
+                    // A shelf has none: the space stays, so that nothing jumps.
+                    DialRow(name: String(localized: "Narrowness", comment: "Setting of the equalizer"), value: one.width, range: StripSetting.widths, standard: 1, isLogarithmic: true, words: { $0.formatted(.number.precision(.fractionLength(1))) }) { new in change { $0.bands[band].width = new } }
+                        .disabled(one.kind != .bell).opacity(one.kind == .bell ? 1 : 0.4)
+                }
+                SoundPart(title: String(localized: "Cut rumble", comment: "Switch — low tones are taken out"), isOn: strip.lowCut.isOn, turn: { new in change { $0.lowCut.isOn = new } }) {
+                    DialRow(name: String(localized: "Below", comment: "Setting — a frequency, all under it is taken out"), value: strip.lowCut.frequency, range: StripSetting.lowCuts, standard: 90, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.lowCut.frequency = new } }
                 }
             }
+            .frame(width: isWide ? 250 : nil)
         }
     }
 
@@ -109,10 +124,16 @@ struct ChannelDetail: View {
 
     // MARK: - Where it comes from
 
-    private var place: some View {
+    private var source: some View {
         let desk = studio.sound, strip = input.strip, channels = pm.devices.microphones.first { $0.id == input.device }?.channels ?? 1
-        return SoundCard(title: String(localized: "Input", comment: "Heading — of the sound")) {
-            VStack(alignment: .leading, spacing: 12) {
+        return columns(width >= 560) {
+            VStack(alignment: .leading, spacing: 14) {
+                if input.device != nil {
+                    HStack(spacing: 10) {
+                        Text(String(localized: "Name", comment: "Field")).font(.system(size: 12)).foregroundStyle(Palette.secondary)
+                        TextField(String(localized: "Name", comment: "Field"), text: Binding(get: { input.name }, set: { new in desk.change(input.id) { $0.name = new } })).textFieldStyle(.roundedBorder).labelsHidden()
+                    }
+                }
                 if channels > 1 {
                     HStack {
                         Text(String(localized: "Channels", comment: "Setting — which channels of a mixing desk")).foregroundStyle(Palette.secondary)
@@ -127,18 +148,22 @@ struct ChannelDetail: View {
                     .font(.system(size: 12))
                 }
                 DialRow(name: String(localized: "Sensitivity", comment: "Setting — the level at which an input comes in"), value: strip.trim, range: StripSetting.trims, standard: 0, words: Decibels.words) { new in change { $0.trim = abs(new) < 0.6 ? 0 : (new * 2).rounded() / 2 } }
-                VStack(alignment: .leading, spacing: 6) {
-                    Toggle(isOn: Binding(get: { strip.lowCut.isOn }, set: { new in change { $0.lowCut.isOn = new } })) { Text(String(localized: "Cut rumble", comment: "Switch — low tones are taken out")) }.toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
-                    if strip.lowCut.isOn { DialRow(name: String(localized: "Below", comment: "Setting — a frequency, all under it is taken out"), value: strip.lowCut.frequency, range: StripSetting.lowCuts, standard: 90, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.lowCut.frequency = new } } }
-                }
                 DialRow(name: String(localized: "Left and right", comment: "Setting — where an input is heard"), value: input.pan, range: -1...1, standard: 0, words: side) { new in desk.change(input.id) { $0.pan = abs(new) < 0.06 ? 0 : (new * 50).rounded() / 50 } }
                 if input.device != nil {
                     DialRow(name: String(localized: "Later by", comment: "Setting of a microphone — a delay"), value: input.delay, range: SoundInput.delays, standard: 0, words: { "\(Int($0)) ms" }) { new in desk.change(input.id) { $0.delay = (new / 5).rounded() * 5 } }
                         .help(String(localized: "The picture of a camera comes later than the sound. Clap your hands before it and set this until both fit.", comment: "Tooltip"))
                 }
-                Toggle(isOn: Binding(get: { input.leads }, set: { new in desk.change(input.id) { $0.leads = new; if new { $0.yields = false } } })) { Text(String(localized: "Others are lowered while somebody speaks here", comment: "Switch — of an input of the sound")) }.toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
-                Toggle(isOn: Binding(get: { input.yields }, set: { new in desk.change(input.id) { $0.yields = new; if new { $0.leads = false } } })) { Text(String(localized: "Is lowered while somebody speaks", comment: "Switch — of an input of the sound")) }.toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
             }
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+            VStack(alignment: .leading, spacing: 12) {
+                Toggle(isOn: Binding(get: { input.leads }, set: { new in desk.change(input.id) { $0.leads = new; if new { $0.yields = false } } })) { Text(String(localized: "Others are lowered while somebody speaks here", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true) }
+                Toggle(isOn: Binding(get: { input.yields }, set: { new in desk.change(input.id) { $0.yields = new; if new { $0.leads = false } } })) { Text(String(localized: "Is lowered while somebody speaks", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true) }
+                if input.device != nil {
+                    Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash", role: .destructive) { desk.remove(input.id) }.buttonStyle(.smallTile).padding(.top, 6)
+                }
+            }
+            .toggleStyle(.switch).controlSize(.mini).font(.system(size: 12))
+            .frame(maxWidth: .infinity, alignment: .topLeading)
         }
     }
 
@@ -148,59 +173,45 @@ struct ChannelDetail: View {
 
     // MARK: - Noise, sharp sounds, loud moments
 
-    private var gate: some View {
-        let gate = input.strip.gate
-        return SoundCard(title: String(localized: "Noise in pauses", comment: "Heading — the noise gate"), isOn: gate.isOn, turn: { new in change { $0.gate.isOn = new } }) {
-            VStack(spacing: 10) {
+    private var peaks: some View {
+        let gate = input.strip.gate, soft = input.strip.softener, press = input.strip.compressor
+        return columns(width >= 620) {
+            SoundPart(title: String(localized: "Noise in pauses", comment: "Heading — the noise gate"), isOn: gate.isOn, turn: { new in change { $0.gate.isOn = new } }) {
                 DialRow(name: String(localized: "Closes under", comment: "Setting of the noise gate"), value: gate.threshold, range: StripSetting.gates, standard: -48, words: Decibels.words) { new in change { $0.gate.threshold = new.rounded() } }
                 DialRow(name: String(localized: "Quieter by", comment: "Setting of the noise gate"), value: gate.range, range: StripSetting.ranges, standard: 14, words: { "\(Int($0.rounded())) dB" }) { new in change { $0.gate.range = new.rounded() } }
             }
-        }
-    }
-
-    private var softener: some View {
-        let soft = input.strip.softener
-        return SoundCard(title: String(localized: "Sharp S sounds", comment: "Heading — the de-esser"), isOn: soft.isOn, turn: { new in change { $0.softener.isOn = new } }) {
-            VStack(spacing: 10) {
+            SoundPart(title: String(localized: "Sharp S sounds", comment: "Heading — the de-esser"), isOn: soft.isOn, turn: { new in change { $0.softener.isOn = new } }) {
                 DialRow(name: String(localized: "Softens above", comment: "Setting of the de-esser — a level"), value: soft.threshold, range: StripSetting.thresholds, standard: -30, words: Decibels.words) { new in change { $0.softener.threshold = new.rounded() } }
                 DialRow(name: String(localized: "From the tone", comment: "Setting of the de-esser — a frequency"), value: soft.frequency, range: 3000...12_000, standard: 6500, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.softener.frequency = new } }
             }
-        }
-    }
-
-    private var compressor: some View {
-        let press = input.strip.compressor
-        return SoundCard(title: String(localized: "Loud moments", comment: "Heading — the compressor"), isOn: press.isOn, turn: { new in change { $0.compressor.isOn = new } }) {
-            VStack(spacing: 10) {
+            SoundPart(title: String(localized: "Loud moments", comment: "Heading — the compressor"), isOn: press.isOn, turn: { new in change { $0.compressor.isOn = new } }) {
                 DialRow(name: String(localized: "Holds back above", comment: "Setting of the compressor — a level"), value: press.threshold, range: StripSetting.thresholds, standard: -20, words: Decibels.words) { new in change { $0.compressor.threshold = new.rounded() } }
                 DialRow(name: String(localized: "How strongly", comment: "Setting of the compressor — a ratio"), value: press.ratio, range: StripSetting.ratios, standard: 3, isLogarithmic: true, words: { "\($0.formatted(.number.precision(.fractionLength(1)))) : 1" }) { new in change { $0.compressor.ratio = (new * 10).rounded() / 10 } }
                 DialRow(name: String(localized: "Raise all by", comment: "Setting of the compressor"), value: press.makeUp, range: StripSetting.makeUps, standard: 0, words: Decibels.words) { new in change { $0.compressor.makeUp = (new * 2).rounded() / 2 } }
+                HeldMeter(of: input.id)
             }
         }
     }
 }
 
-private struct SoundCard<Content: View>: View {
+/// A name with its switch, and what it does under both.
+private struct SoundPart<Content: View>: View {
     let title: String
-    var isOn: Bool?
-    var turn: (Bool) -> Void = { _ in }
+    let isOn: Bool
+    let turn: (Bool) -> Void
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
-                if let isOn { Toggle(title, isOn: Binding(get: { isOn }, set: { turn($0) })).toggleStyle(.switch).controlSize(.mini).labelsHidden() }
+                Toggle(title, isOn: Binding(get: { isOn }, set: { turn($0) })).toggleStyle(.switch).controlSize(.mini).labelsHidden()
             }
             .frame(height: 20)
-            content().disabled(isOn == false).opacity(isOn == false ? 0.55 : 1)
+            Group(content: content).disabled(!isOn).opacity(isOn ? 1 : 0.5)
         }
-        .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
-        .background(Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(Palette.hairline) }
     }
 }
 
@@ -225,19 +236,6 @@ nonisolated enum ToneCurve {
                 if x == 0 { path.move(to: point) } else { path.addLine(to: point) }
             }
         }
-    }
-}
-
-/// Small, on a strip.
-struct CurveView: View {
-    let strip: StripSetting
-
-    var body: some View {
-        Canvas { context, size in
-            context.fill(Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: 4), with: .color(.primary.opacity(0.06)))
-            context.stroke(ToneCurve.path(strip, size), with: .color(strip.isPlain ? Palette.secondary.opacity(0.6) : Palette.ink), lineWidth: 1.5)
-        }
-        .accessibilityHidden(true)
     }
 }
 
@@ -320,7 +318,8 @@ private struct EqualizerView: View {
 
 // MARK: - On the page of the stream
 
-/// All inputs in a few lines, for whoever runs the stream; the desk is a page.
+/// The same lines, shorter, for whoever runs the stream: is it heard, and is it
+/// loud enough. The rest is on its page.
 struct SoundSummary: View {
     @Environment(StreamStudio.self) private var studio
     @Environment(AppState.self) private var appState: AppState?
@@ -333,25 +332,32 @@ struct SoundSummary: View {
                 Spacer(minLength: 8)
                 if let appState { Button(String(localized: "Mixer", comment: "Button — opens the page of the sound"), systemImage: "slider.vertical.3") { appState.selectedSidebarItem = .sound }.buttonStyle(.smallTile) }
             }
-            HStack(alignment: .top, spacing: 18) {
-                VStack(spacing: 10) {
-                    ForEach(desk.inputs) { input in
-                        HStack(spacing: 10) {
-                            MuteButton(input: input, hugs: true)
-                            VStack(alignment: .leading, spacing: 5) {
-                                Text(input.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                LevelMeter(of: input.id, height: 6)
-                            }
-                        }
-                        .frame(height: 30)
-                    }
+            VStack(spacing: 0) {
+                line(String(localized: "On the stream", comment: "Heading — the level of the whole mix"), nil) { LoudnessWords().font(.system(size: 11)).foregroundStyle(Palette.secondary) } button: {
+                    Image(systemName: "dot.radiowaves.left.and.right").font(.system(size: 13)).foregroundStyle(Palette.secondary)
                 }
-                .frame(maxWidth: .infinity)
-                LoudnessView(target: desk.master.target).frame(width: 170)
+                ForEach(desk.inputs) { input in
+                    Rectangle().fill(Palette.hairline).frame(height: 1)
+                    line(input.title, input.id) {} button: { MuteButton(input: input) }
+                }
             }
-            .padding(14)
+            .padding(.horizontal, 12)
             .background(Palette.raised, in: shape)
             .overlay { shape.strokeBorder(Palette.hairline) }
         }
+    }
+
+    private func line(_ name: String, _ level: UUID?, @ViewBuilder note: () -> some View, @ViewBuilder button: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            button().frame(width: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                // The end says which channel of a desk it is.
+                Text(name).font(.system(size: 12, weight: .medium)).truncationMode(.middle).help(name)
+                note()
+            }
+            .lineLimit(1).frame(minWidth: 110, maxWidth: 210, alignment: .leading)
+            LevelMeter(of: level, height: 6).frame(minWidth: 100, maxWidth: .infinity)
+        }
+        .frame(height: 44)
     }
 }

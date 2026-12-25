@@ -188,9 +188,11 @@ final class OutputDisplays {
     /// The window is where the output belongs.
     var isPlaced: Bool { placedOn == target.id }
     var isNowhere: Bool { placedOn == nil }
-    /// The window fills `target` now.
+    /// The window fills `target` now. There is none for it: the one the app is
+    /// on is not where it was. Held there when the projector came back, the next
+    /// slide covered the app.
     func placed() {
-        placedOn = target.id
+        placedOn = hasNone ? nil : target.id
         guard !hasNone, target.frame.size != lastSize else { return }
         lastSize = target.frame.size
         defaults.set(NSStringFromSize(target.frame.size), forKey: Self.sizeKey)
@@ -244,9 +246,9 @@ final class OutputDisplays {
             self.lost = nil
             return arrive(lost, isBack: true)
         }
-        // Hidden since its display went, and nothing new to put it on: one
-        // unplugging is announced several times.
-        guard let placedOn else { return .stay }
+        // Hidden since its display went: one unplugging is announced several
+        // times. Another projector in its place is asked about.
+        guard let placedOn else { return onChange == .ask && !hasNone && !before.contains(target.id) ? arrive(target.id, isBack: false) : .stay }
         if target.id == placedOn { return .place }
         guard before.contains(target.id) else { return arrive(target.id, isBack: false) }
         // None is new: they stand in another order.

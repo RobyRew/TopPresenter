@@ -22,8 +22,8 @@ final class OutputWindow {
 
         var windowLevel: NSWindow.Level {
             switch self {
-            case .alwaysOnTop, .window: .statusBar
-            case .floating: .floating
+            // Over the menu bar too: every display has one of its own.
+            case .alwaysOnTop, .floating, .window: .statusBar
             case .normal: .normal
             // Over the wallpaper with its icons and widgets, under every window.
             // One under the desktop it had the level of the wallpaper, and which
@@ -42,10 +42,17 @@ final class OutputWindow {
     var level: Level {
         didSet {
             defaults.set(level.rawValue, forKey: Self.levelKey)
+            if level != .window {
+                covering = level
+                defaults.set(level.rawValue, forKey: Self.coveringKey)
+            }
             if let window { lay(window) }
-            slideShows.isWatching = level == .floating
+            watchSlideShows()
         }
     }
+    /// Where those lie that cover a display. Kept in a window the Room covers
+    /// none, and the other screens stay as they lay.
+    @ObservationIgnored private var covering: Level
 
     /// The windows of the other screens lie as this one does.
     @ObservationIgnored var others: () -> [NSWindow] = { [] }
@@ -53,8 +60,8 @@ final class OutputWindow {
 
     func lay(_ window: NSWindow) {
         // Not over the slides of PowerPoint for the moment until they are seen.
-        if level != .floating || !slideShows.isWatching { window.level = level.windowLevel }
-        window.collectionBehavior = level.behavior
+        if covering != .floating || !slideShows.isWatching { window.level = covering.windowLevel }
+        window.collectionBehavior = covering.behavior
     }
 
     /// Not in front of the slides of PowerPoint first and behind them half a
@@ -68,16 +75,18 @@ final class OutputWindow {
     /// showed the window of the first.
     @ObservationIgnored private let windows: () -> [NSWindow]
     @ObservationIgnored private let defaults: UserDefaults
-    private static let levelKey = "pm_windowLevel"
+    private static let levelKey = "pm_windowLevel", coveringKey = "pm_coveringLevel"
 
     init(defaults: UserDefaults, windows: @escaping () -> [NSWindow]) {
         self.windows = windows
         self.defaults = defaults
-        level = defaults.string(forKey: Self.levelKey).flatMap(Level.init) ?? .alwaysOnTop
+        let level = defaults.string(forKey: Self.levelKey).flatMap(Level.init) ?? .alwaysOnTop
+        self.level = level
+        covering = level != .window ? level : defaults.string(forKey: Self.coveringKey).flatMap(Level.init) ?? .alwaysOnTop
     }
 
     /// Not in tests: they have no other programs.
-    func watchSlideShows() { slideShows.isWatching = level == .floating }
+    func watchSlideShows() { slideShows.isWatching = covering == .floating }
 
     private var all: [NSWindow] { windows().filter { $0.identifier?.rawValue == WindowIdentifiers.presentation } }
     private var window: NSWindow? { all.first }

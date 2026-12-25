@@ -70,6 +70,9 @@ struct DockButton: View {
                         ScrollView { lines }
                     }
                     .frame(width: 340).frame(maxHeight: 560)
+                    // It has the keyboard once something in it was clicked, and
+                    // the clicker of the one who speaks did nothing.
+                    .modifier(OutputKeys(isSearching: false))
                 }
         }
     }
@@ -172,7 +175,7 @@ private struct DockLine<Value: View, Content: View>: View {
     }
 }
 
-private struct DockChevron: View {
+struct DockChevron: View {
     var isOpen = false
     var body: some View {
         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary).rotationEffect(.degrees(isOpen ? 90 : 0)).frame(width: 10)
@@ -581,7 +584,7 @@ private struct SoundPlayer: View {
                     }
                 }
                 .buttonStyle(DockLineStyle())
-                .popover(isPresented: $showsControls, arrowEdge: .top) { controls.padding(14).frame(width: 320) }
+                .popover(isPresented: $showsControls, arrowEdge: .top) { controls.padding(14).frame(width: 320).modifier(OutputKeys(isSearching: false)) }
             }
             if isOpen, !isInLine { controls.padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
         }

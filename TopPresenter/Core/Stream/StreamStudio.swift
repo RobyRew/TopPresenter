@@ -49,6 +49,9 @@ final class StreamStudio {
     @ObservationIgnored private var listening: Task<Void, Never>?
     @ObservationIgnored private var late: [Int] = []
     private(set) var lateLately = 0
+    /// Seconds without their sound, in the same time.
+    private(set) var silentLately = 0.0
+    @ObservationIgnored private var silent: [Double] = []
 
     init(pm: PresentationManager, video: VideoPlayerService, audio: AudioPlayerManager, defaults: UserDefaults = .standard, keys: StreamKeys = .keychain, load: @escaping LiveLoad = LiveNet.load,
          folder: URL = .applicationSupportDirectory.appending(path: "CameraPlaces", directoryHint: .isDirectory)) {
@@ -329,7 +332,7 @@ final class StreamStudio {
     private func watchForSilence(_ isBusy: Bool) {
         guard isBusy else {
             listening?.cancel()
-            (listening, silentSince, late, lateLately) = (nil, nil, [], 0)
+            (listening, silentSince, late, lateLately, silent, silentLately) = (nil, nil, [], 0, [], 0)
             return
         }
         guard listening == nil else { return }
@@ -348,6 +351,9 @@ final class StreamStudio {
                 late = Array((late + [engine.late]).suffix(20))
                 let new = (late.last ?? 0) - (late.first ?? 0)
                 if lateLately != new { lateLately = new }
+                silent = Array((silent + [engine.silent]).suffix(20))
+                let gap = (silent.last ?? 0) - (silent.first ?? 0)
+                if silentLately != gap { silentLately = gap }
             }
         }
     }

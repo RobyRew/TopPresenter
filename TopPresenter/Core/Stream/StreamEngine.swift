@@ -75,6 +75,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     private var level = SoundMixer.Level.silence
     private var pictures: [StreamShape: CVPixelBuffer] = [:]
     private var lateCount = 0
+    /// Blocks of sound that were not mixed in time, and are silent.
+    private var silentCount = 0
     private var isListening = false
     let monitor: SoundMonitor
 
@@ -189,6 +191,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     /// Pictures that were not drawn, and sound that was not mixed, because the
     /// Mac was busy.
     var late: Int { lock.withLock { lateCount } }
+    /// Seconds without its sound, since the beginning.
+    var silent: Double { Double(lock.withLock { silentCount } * SoundMixer.block) / Double(SoundFormat().rate) }
 
     private func draw(_ drawer: Drawer) {
         let now = CACurrentMediaTime()
@@ -259,7 +263,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
         let now = CACurrentMediaTime() - 0.12
         var next = block ?? mixer.block(at: now)
         let missed = mixer.missed(from: next, at: now)
-        if !missed.isEmpty { lock.withLock { lateCount += missed.count } }
+        if !missed.isEmpty { lock.withLock { silentCount += missed.count } }
         while mixer.time(of: next + 1) <= now {
             let time = mixer.time(of: next)
             next += 1

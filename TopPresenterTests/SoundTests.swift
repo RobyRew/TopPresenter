@@ -35,6 +35,56 @@ struct SoundTests {
         return Array(left.prefix(place))
     }
 
+    /// What stands beside the mix in words. A pause is no fault.
+    @Test func theLoudnessIsSaidInWords() {
+        func verdict(_ short: Double, _ whole: Double) -> Loudness.Verdict { Loudness(short: short, lately: whole).verdict(-14) }
+        #expect(verdict(Loudness.silence, Loudness.silence) == .silent && verdict(Loudness.silence, -14) == .silent)
+        #expect(verdict(-40, -14) == .good && verdict(-14, -16.9) == .good && verdict(-14, -11.1) == .good)
+        #expect(verdict(-14, -18) == .low && verdict(-14, -10) == .high)
+    }
+
+    /// Two minutes too quiet, then as it should be: half a minute later nobody is
+    /// told to turn it up.
+    @Test func theWordsFollowTheHand() {
+        let rate = 8000.0, meter = LoudnessMeter(rate: rate)
+        func hear(_ height: Double, _ seconds: Double) {
+            let sound = (0 ..< Int(rate * seconds)).map { Float(height * sin(2 * .pi * 1000 * Double($0) / rate)) }
+            sound.withUnsafeBufferPointer { meter.hear($0.baseAddress!, $0.baseAddress!, sound.count, peak: -20) }
+        }
+        hear(0.05, 120)
+        #expect(meter.value.verdict(-14) == .low)
+        hear(0.2, 31)
+        #expect(meter.value.verdict(-14) == .good && meter.value.whole < -17, "the average of all is still low")
+        // A pause is not heard as quiet.
+        hear(0, 20)
+        #expect(meter.value.verdict(-14) == .silent)
+        hear(0.2, 4)
+        #expect(meter.value.verdict(-14) == .good)
+    }
+
+    /// The fader of the mix goes as far as those of the inputs, and is off there.
+    @Test func theMixAllTheWayDownIsOff() {
+        #expect(MasterSetting.least == SoundInput.gains.lowerBound)
+        #expect(MasterSetting(gain: MasterSetting.least).factor == 0 && MasterSetting().factor == 1)
+        let chain = MasterChain(rate: Self.rate)
+        chain.setting = MasterSetting(gain: MasterSetting.least, keepsLoudness: false)
+        let out = run(tone(1000, 0.5, 1)) { chain.run($0, $1, $2) }
+        #expect(out.suffix(10_000).allSatisfy { $0 == 0 })
+    }
+
+    /// The name of a ready-made setting stays when only the level of the room was
+    /// set, and goes with anything else.
+    @Test func anInputSaysWhatItIsMadeFor() {
+        for start in StripStart.allCases {
+            var strip = start.setting
+            #expect(StripStart.allCases.filter { $0.fits(strip) } == [start])
+            strip.trim = 12
+            #expect(start.fits(strip))
+            strip.bands[1].gain += 1
+            #expect(!start.fits(strip))
+        }
+    }
+
     /// How much louder a tone comes out of a strip, once it has settled.
     private func gain(_ setting: StripSetting, _ frequency: Double, _ height: Double = 0.1) -> Double {
         let strip = ChannelStrip(rate: Self.rate), sound = tone(frequency, height, 1.5)

@@ -20,8 +20,8 @@ final class SlideShows {
         var frame: CGRect
     }
 
-    /// PowerPoint, Keynote, Impress.
-    private static let programs = ["com.microsoft.Powerpoint", "com.apple.iWork.Keynote", "org.libreoffice.script"]
+    /// PowerPoint, Keynote under its old name and its new one, Impress.
+    private static let programs = ["com.microsoft.Powerpoint", "com.apple.iWork.Keynote", "com.apple.Keynote", "org.libreoffice.script"]
 
     /// The windows that make way.
     private let windows: () -> [NSWindow]

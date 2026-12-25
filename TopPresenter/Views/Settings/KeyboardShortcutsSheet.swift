@@ -69,7 +69,8 @@ struct KeyboardShortcutsSheet: View {
         var keys: [Key] = AppState.SidebarItem.numbered.enumerated().map { place, page in Key("⌘ \(place + 1)", page.localizedName) }
         keys.append(Key("⌘ Y", String(localized: "Presentation History", comment: "Menu item")))
         keys.append(Key("⌘ ,", String(localized: "Settings", comment: "Shortcut")))
-        keys.append(Key("⌃ ⌘ I", String(localized: "Show or hide the right side", comment: "Shortcut — the output or the chat")))
+        keys.append(Key("⌃ ⌘ I", String(localized: "Show or hide the right side", comment: "Shortcut — the column of the output")))
+        keys.append(Key("⌃ ⌘ C", String(localized: "Chat of the stream", comment: "Menu item — shows it beside the page Live, or hides it")))
         keys.append(Key("⌘ T", String(localized: "Filă Nouă", comment: "Menu item — new tab")))
         return Group(String(localized: "Go to", comment: "Shortcut section"), keys)
     }()

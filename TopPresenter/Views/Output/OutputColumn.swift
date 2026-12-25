@@ -62,8 +62,10 @@ enum OutputState: Equatable {
     case nothing, live, black, frozen, wordsHidden, putAway, noScreen
 
     init(_ pm: PresentationManager) {
-        self = if pm.isBlackScreen { .black }
-        else if pm.isPutAway { .putAway }
+        // First: with black taken off the screen "Black is on" stood there, and
+        // nothing to bring it back.
+        self = if pm.isPutAway { .putAway }
+        else if pm.isBlackScreen { .black }
         else if pm.isFrozen { .frozen }
         else if pm.liveContent.isLive { pm.hasScreen ? .live : .noScreen }
         else if pm.hidden != nil { .wordsHidden }
@@ -79,12 +81,27 @@ private struct OutputHeader: View {
         HStack(spacing: 8) {
             OutputStateMark(state: state).transition(.opacity)
             if state == .putAway {
-                Button(String(localized: "Show again", comment: "Button — the output was taken off its screen")) { pm.answer(.move) }.buttonStyle(.smallTile)
+                ShowAgainButton().labelStyle(.titleOnly).buttonStyle(.smallTile)
             }
             Spacer(minLength: 8)
             RoomMenu()
         }
         .motion(Motion.quick, value: state)
+    }
+}
+
+/// Back onto the screen it was taken off.
+struct ShowAgainButton: View {
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        Button(String(localized: "Show again", comment: "Button — the output was taken off its screen"), systemImage: "rectangle.on.rectangle") {
+            guard !pm.showAgain() else { return }
+            // Where to is asked in a main window: from the menu bar of macOS it
+            // may not be in sight.
+            NSApp.activate()
+            MainWindows.front?.makeKeyAndOrderFront(nil)
+        }
     }
 }
 
@@ -126,13 +143,17 @@ struct RoomMenu: View {
             Picker(String(localized: "Position", comment: "Where the slides lie: over other windows, behind them, in a window"), selection: $pm.position) { PositionChoices() }
                 .pickerStyle(.menu)
             Divider()
-            if pm.isPutAway {
-                Button(String(localized: "Show again", comment: "Button — the output was taken off its screen"), systemImage: "rectangle.on.rectangle") { pm.answer(.move) }
+            if pm.isAway {
+                ShowAgainButton()
             } else {
                 Button(String(localized: "Take off the screen", comment: "Room menu — hides the output window"), systemImage: "rectangle.slash") { pm.hideOutputNow() }
             }
             // Kept in a window it has one.
-            if pm.position != .window {
+            if pm.position == .window {
+                Toggle(String(localized: "Stay on top", comment: "Button, menu — a small window over other programs"),
+                       isOn: Binding(get: { pm.screens.staysOnTop(Layers.room) }, set: { pm.screens.setStaysOnTop(Layers.room, $0) }))
+                    .disabled(pm.isAway)
+            } else {
                 Toggle(String(localized: "In a window of its own", comment: "Tooltip, menu — a picture, small over other programs"),
                        isOn: Binding(get: { pm.screens.isInWindow(Layers.room) }, set: { pm.screens.setInWindow(Layers.room, $0) }))
             }
@@ -177,7 +198,7 @@ struct LivePicture: View {
         let corner = isSmall ? Corner.small : Corner.slide, shape = RoundedRectangle(cornerRadius: corner, style: .continuous)
         ZStack {
             Color.black
-            if state == .black {
+            if pm.isBlackScreen {
                 Image(systemName: "moon.fill").font(.system(size: isSmall ? 14 : 26)).foregroundStyle(.white.opacity(0.28))
             } else if live.isLive || look.backgroundStays {
                 SlidePicture(key: look.key, slide: live.isLive ? live.slide : nil, look: look, layers: pm.layers.layers(on: Layers.room))
@@ -196,7 +217,7 @@ struct LivePicture: View {
         }
         .overlay(alignment: .bottomTrailing) { if pm.isResolvingSlide { ProgressView().controlSize(.small).padding(8) } }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(live.isLive && state != .black ? "\(live.reference) \(live.mainText)" : String(localized: "Nothing on screen", comment: "Output state"))
+        .accessibilityLabel(live.isLive && !pm.isBlackScreen ? "\(live.reference) \(live.mainText)" : String(localized: "Nothing on screen", comment: "Output state"))
     }
 }
 

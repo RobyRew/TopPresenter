@@ -2,44 +2,49 @@
 //  SoundPage.swift
 //  TopPresenter
 //
-//  Studio ▸ Sound: the mixing desk of the stream and of recordings. Every input
-//  is a strip with its fader; the one that is chosen opens below with all that
-//  shapes it.
+//  Studio ▸ Sound: what is heard on the stream and in recordings. Every input is
+//  one line, and so is the mix of all: what it is, how loud it is, how loud it
+//  is made, on headphones, off. A line opens to all that shapes it, one at a
+//  time.
 //
 
 import AVFoundation
 import SwiftUI
 
 struct SoundPage: View {
-    @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
-    @State private var chosen: SoundInput.ID?
+    /// The line that is open: `mix`, or the id of an input.
+    @AppStorage("soundLine") private var open = Self.mix
+    private static let mix = "mix"
 
     var body: some View {
         let desk = studio.sound
         Stage {
             StageHeader(title: AppState.SidebarItem.sound.localizedName) {
                 Text(String(localized: "What is heard on the stream and in recordings. In the hall, the volume of this Mac counts.", comment: "Under the title of the page of the sound"))
-            } actions: {
-                Headphones()
-                AddInputMenu { chosen = $0 }
-            }
+            } actions: {}
         } content: { width in
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    HStack(alignment: .top, spacing: 12) {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(desk.inputs) { input in ChannelView(input: input, isChosen: input.id == (desk[chosen] ?? desk.inputs.first)?.id) { chosen = input.id } }
-                            }
-                            .padding(1)
-                        }
-                        .scrollBounceBehavior(.basedOnSize)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        MasterView()
+                VStack(alignment: .leading, spacing: 26) {
+                    SoundLines {
+                        MixLine(isOpen: open == Self.mix, width: width) { turn(Self.mix) }
+                        if open == Self.mix { MixDetail(width: width - 32).modifier(OpenedLine()) }
                     }
-                    .frame(height: 400)
-                    if let input = desk[chosen] ?? desk.inputs.first { ChannelDetail(input: input, width: width).id(input.id) }
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(String(localized: "Inputs", comment: "Heading — microphones and mixing desks of the stream")).font(.system(size: 15, weight: .semibold))
+                            Spacer(minLength: 8)
+                            AddInputMenu { id in withAnimation(Motion.standard) { open = id.uuidString } }
+                        }
+                        SoundLines {
+                            ForEach(desk.inputs) { input in
+                                let id = input.id.uuidString
+                                if input.id != desk.inputs.first?.id { Rectangle().fill(Palette.hairline).frame(height: 1).padding(.leading, 50) }
+                                InputLine(input: input, isOpen: open == id, width: width) { turn(id) }
+                                if open == id { InputDetail(input: input, width: width - 32).modifier(OpenedLine()) }
+                            }
+                        }
+                    }
                 }
                 .frame(width: width, alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -53,13 +58,29 @@ struct SoundPage: View {
             desk.isListening = false
         }
     }
+
+    private func turn(_ line: String) { withAnimation(Motion.standard) { open = open == line ? "" : line } }
+}
+
+/// Lines on one card.
+private struct SoundLines<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
+        VStack(spacing: 0, content: content).background(Palette.raised, in: shape).clipShape(shape).overlay { shape.strokeBorder(Palette.hairline) }
+    }
+}
+
+private struct OpenedLine: ViewModifier {
+    func body(content: Content) -> some View { content.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 18).transition(.opacity) }
 }
 
 extension SoundInput {
     var title: String { device == nil ? String(localized: "TopPresenter", comment: "An input of the sound — videos and songs the app plays") : name }
 }
 
-// MARK: - In the header
+// MARK: - One more
 
 private struct AddInputMenu: View {
     let added: (SoundInput.ID) -> Void
@@ -93,70 +114,81 @@ private struct AddInputMenu: View {
     }
 }
 
-private struct Headphones: View {
-    @Environment(StreamStudio.self) private var studio
+// MARK: - A line
+
+/// The same places in every line, so that levels and volumes stand under each
+/// other.
+private struct SoundLine<Note: View, Buttons: View>: View {
+    let systemImage: String
+    var isWarning = false
+    let title: String
+    /// nil: the mix.
+    let level: UUID?
+    let gain: Double
+    let volume: String
+    let isOpen: Bool
+    let width: CGFloat
+    let set: (Double) -> Void
+    let turn: () -> Void
+    @ViewBuilder let note: () -> Note
+    @ViewBuilder let buttons: () -> Buttons
+    @State private var isHovered = false
 
     var body: some View {
-        @Bindable var desk = studio.sound
-        HStack(spacing: 0) {
-            Button(String(localized: "Listen", comment: "Button — the mix, on headphones"), systemImage: desk.isWaiting ? "exclamationmark.triangle" : "headphones") { desk.isListening.toggle() }
-                .buttonStyle(.quiet(isOn: desk.isListening))
-                .help(String(localized: "Plays the mix, or what is on solo, on the headphones of this Mac. The stream does not change. With loudspeakers near a microphone it whistles.", comment: "Tooltip"))
-                .accessibilityAddTraits(desk.isListening ? .isSelected : [])
-            Menu {
-                Picker(String(localized: "Headphones on", comment: "Menu — an output of the sound"), selection: $desk.output) {
-                    Text(String(localized: "The output of macOS", comment: "Menu — an output of the sound")).tag(String?.none)
-                    ForEach(desk.outputs) { Text($0.name).tag(String?.some($0.id)) }
-                    // The one of last Sunday, so that its absence is seen.
-                    if let output = desk.output, !desk.outputs.contains(where: { $0.id == output }) {
-                        Text(String(localized: "\(desk.outputName) (not connected)", comment: "Menu — an output of the sound that is not there")).tag(String?.some(output))
+        HStack(spacing: 14) {
+            Button(action: turn) {
+                HStack(spacing: 12) {
+                    Image(systemName: systemImage).font(.system(size: 15)).foregroundStyle(isWarning ? Palette.warning : Palette.secondary).frame(width: 22)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(title).font(.system(size: 13, weight: .semibold)).truncationMode(.middle).help(title)
+                        note().font(.system(size: 11)).foregroundStyle(Palette.secondary)
                     }
+                    .lineLimit(1)
+                    Spacer(minLength: 0)
                 }
-                .pickerStyle(.inline)
-            } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
-                .menuStyle(.button).menuIndicator(.hidden).fixedSize()
-                .accessibilityLabel(String(localized: "Headphones on", comment: "Menu — an output of the sound"))
-            if desk.isWaiting { Text(String(localized: "\(desk.outputName) is not connected", comment: "Beside the button that listens — the headphones")).font(.system(size: 12)).foregroundStyle(Palette.warning).lineLimit(1) }
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .frame(width: width < 640 ? 150 : 210)
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+            VStack(spacing: 7) {
+                LevelMeter(of: level, height: 7)
+                Fader(value: gain, name: volume, set: set).frame(height: 18)
+            }
+            Text(verbatim: gain <= SoundInput.gains.lowerBound ? "−∞" : Decibels.words(gain)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary).frame(width: 58, alignment: .trailing)
+            HStack(spacing: 6, content: buttons).frame(width: 74)
+            Button(action: turn) { DockChevron(isOpen: isOpen).frame(width: 24, height: 28).contentShape(.rect) }.buttonStyle(.plain)
+                .accessibilityLabel(isOpen ? String(localized: "Hide the settings", comment: "Accessibility — of an input of the sound") : String(localized: "Show the settings", comment: "Accessibility — of an input of the sound"))
         }
-        .task { desk.watchOutputs() }
+        .padding(.leading, 14).padding(.trailing, 6)
+        .frame(height: 64)
+        .background(.primary.opacity(isHovered && !isOpen ? 0.03 : 0))
+        .onHover { isHovered = $0 }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(title)
     }
 }
 
-// MARK: - One strip
-
-private struct ChannelView: View {
+private struct InputLine: View {
     let input: SoundInput
-    let isChosen: Bool
-    let choose: () -> Void
+    let isOpen: Bool
+    let width: CGFloat
+    let turn: () -> Void
     @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
 
     var body: some View {
-        let desk = studio.sound, isThere = input.device == nil || pm.devices.microphones.contains { $0.id == input.device }, shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        VStack(spacing: 8) {
-            VStack(spacing: 5) {
-                Image(systemName: input.device == nil ? "play.rectangle" : isThere ? "mic" : "mic.slash").font(.system(size: 13)).foregroundStyle(isThere ? Palette.secondary : Palette.warning).frame(height: 16)
-                Text(input.title).font(.system(size: 12, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center).frame(height: 30, alignment: .top).help(input.title)
-            }
-            CurveView(strip: input.strip).frame(height: 30)
-            HStack(spacing: 6) {
-                LevelMeter(upright: input.id)
-                Fader(value: input.gain, name: String(localized: "Volume of \(input.title)", comment: "Accessibility — a fader")) { new in desk.change(input.id) { $0.gain = new } }
-            }
-            Text(verbatim: input.gain <= SoundInput.gains.lowerBound ? "−∞" : Decibels.words(input.gain)).font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary)
-            HStack(spacing: 5) {
-                let isAlone = desk.soloed.contains(input.id)
-                Button { desk.solo(input.id, !isAlone) } label: { Image(systemName: "headphones") }.buttonStyle(TileButtonStyle(isOn: isAlone, height: 28))
-                    .help(String(localized: "Hear it alone on the headphones", comment: "Tooltip — an input of the sound")).accessibilityLabel(String(localized: "Hear it alone on the headphones", comment: "Tooltip — an input of the sound")).accessibilityAddTraits(isAlone ? .isSelected : [])
-                MuteButton(input: input)
-            }
+        let desk = studio.sound, isThere = input.device == nil || pm.devices.microphones.contains { $0.id == input.device }
+        SoundLine(systemImage: input.device == nil ? "play.rectangle" : isThere ? "mic" : "mic.slash", isWarning: !isThere, title: input.title, level: input.id, gain: input.gain,
+                  volume: String(localized: "Volume of \(input.title)", comment: "Accessibility — a fader"), isOpen: isOpen, width: width, set: { new in desk.change(input.id) { $0.gain = new } }, turn: turn) {
+            if isThere { Text(kind) } else { Text(String(localized: "Not connected", comment: "State of a destination")).foregroundStyle(Palette.warning) }
+        } buttons: {
+            let isAlone = desk.soloed.contains(input.id)
+            Button { desk.solo(input.id, !isAlone) } label: { Image(systemName: "headphones") }.buttonStyle(TileButtonStyle(isOn: isAlone, height: 28))
+                .help(String(localized: "Hear it alone on the headphones", comment: "Tooltip — an input of the sound")).accessibilityLabel(String(localized: "Hear it alone on the headphones", comment: "Tooltip — an input of the sound")).accessibilityAddTraits(isAlone ? .isSelected : [])
+            MuteButton(input: input)
         }
-        .padding(.horizontal, 10).padding(.vertical, 12)
-        .frame(width: 112)
-        .background(Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(isChosen ? Palette.ink : Palette.hairline, lineWidth: isChosen ? 1.5 : 1) }
-        .contentShape(shape)
-        .onTapGesture(perform: choose)
         .contextMenu {
             StartsMenu(input: input)
             if input.device != nil {
@@ -164,10 +196,14 @@ private struct ChannelView: View {
                 Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash", role: .destructive) { desk.remove(input.id) }
             }
         }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(input.title)
-        .accessibilityAddTraits(isChosen ? .isSelected : [])
-        .accessibilityAction(.default, choose)
+    }
+
+    /// What it is made for; without that, where it comes from.
+    private var kind: String {
+        if let start = StripStart.allCases.first(where: { $0 != .plain && $0.fits(input.strip) }) { return start.name }
+        if let recipe = studio.sound.recipes.first(where: { $0.strip == input.strip }) { return recipe.name }
+        if !StripStart.plain.fits(input.strip) { return String(localized: "Set by hand", comment: "Under the name of an input of the sound — none of the ready-made settings") }
+        return input.device == nil ? String(localized: "Videos and songs", comment: "Under the name of an input of the sound — what the app plays") : String(localized: "Untouched", comment: "Ready-made setting of an input of the sound")
     }
 }
 
@@ -185,95 +221,160 @@ struct MuteButton: View {
     }
 }
 
-/// What goes out: how loud it is to the ear, and that it is never cut.
-private struct MasterView: View {
+// MARK: - The mix
+
+private struct MixLine: View {
+    let isOpen: Bool
+    let width: CGFloat
+    let turn: () -> Void
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        let desk = studio.sound
+        SoundLine(systemImage: "dot.radiowaves.left.and.right", title: String(localized: "On the stream", comment: "Heading — the level of the whole mix"), level: nil, gain: desk.master.gain,
+                  volume: String(localized: "Volume of the stream", comment: "Accessibility — a fader"), isOpen: isOpen, width: width, set: { desk.master.gain = $0 }, turn: turn) {
+            if desk.isWaiting {
+                // With its name it did not fit, and what was cut off was the warning.
+                Text(String(localized: "Headphones missing", comment: "Warning — the ones that were chosen are not connected")).foregroundStyle(Palette.warning)
+                    .help(String(localized: "\(desk.outputName) is not connected", comment: "Beside the button that listens — the headphones"))
+            } else { LoudnessWords() }
+        } buttons: { Headphones() }
+    }
+}
+
+/// The mix, or what is alone, on the headphones of this Mac.
+private struct Headphones: View {
     @Environment(StreamStudio.self) private var studio
 
     var body: some View {
         @Bindable var desk = studio.sound
-        let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        HStack(alignment: .top, spacing: 14) {
-            VStack(spacing: 8) {
-                Text(String(localized: "On the stream", comment: "Heading — the level of the whole mix")).font(.system(size: 12, weight: .semibold)).lineLimit(1).frame(height: 20)
-                HStack(spacing: 6) {
-                    LevelMeter(upright: nil)
-                    Fader(value: desk.master.gain, range: MasterSetting.gains, name: String(localized: "Volume of the stream", comment: "Accessibility — a fader")) { desk.master.gain = $0 }
+        Button { desk.isListening.toggle() } label: { Image(systemName: desk.isWaiting ? "exclamationmark.triangle" : "headphones") }
+            .buttonStyle(TileButtonStyle(isOn: desk.isListening, height: 28))
+            .help(String(localized: "Plays the mix, or what is on solo, on the headphones of this Mac. The stream does not change. With loudspeakers near a microphone it whistles.", comment: "Tooltip"))
+            .accessibilityLabel(String(localized: "Listen", comment: "Button — the mix, on headphones"))
+            .accessibilityAddTraits(desk.isListening ? .isSelected : [])
+        Menu {
+            Picker(String(localized: "Headphones on", comment: "Menu — an output of the sound"), selection: $desk.output) {
+                Text(String(localized: "The output of macOS", comment: "Menu — an output of the sound")).tag(String?.none)
+                ForEach(desk.outputs) { Text($0.name).tag(String?.some($0.id)) }
+                // The one of last Sunday, so that its absence is seen.
+                if let output = desk.output, !desk.outputs.contains(where: { $0.id == output }) {
+                    Text(String(localized: "\(desk.outputName) (not connected)", comment: "Menu — an output of the sound that is not there")).tag(String?.some(output))
                 }
-                Text(Decibels.words(desk.master.gain)).font(.system(size: 11)).monospacedDigit().foregroundStyle(Palette.secondary)
             }
-            .frame(width: 92)
-            VStack(alignment: .leading, spacing: 14) {
-                LoudnessView(target: desk.master.target)
-                Toggle(isOn: $desk.master.keepsLoudness) { Text(String(localized: "Keep it even", comment: "Switch — the loudness of the stream")).font(.system(size: 12)) }.toggleStyle(.switch).controlSize(.mini)
-                    .help(String(localized: "Raises quiet parts and lowers loud ones slowly, up to 12 dB, so that nobody has to reach for the volume.", comment: "Tooltip"))
-                DialRow(name: String(localized: "Loudness", comment: "Setting of the stream's sound"), value: desk.master.target, range: MasterSetting.targets, standard: -14, words: { "\($0.formatted(.number.precision(.fractionLength(0)))) LUFS" }) { desk.master.target = $0.rounded() }
-                DialRow(name: String(localized: "Never above", comment: "Setting of the stream's sound — the limiter"), value: desk.master.ceiling, range: MasterSetting.ceilings, standard: -1, words: Decibels.words) { desk.master.ceiling = ($0 * 10).rounded() / 10 }
-                Spacer(minLength: 0)
+            .pickerStyle(.inline)
+        } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
+            .menuStyle(.button).buttonStyle(TileButtonStyle(height: 28)).menuIndicator(.hidden)
+            .help(String(localized: "Headphones on", comment: "Menu — an output of the sound"))
+            .accessibilityLabel(String(localized: "Headphones on", comment: "Menu — an output of the sound"))
+            .task { desk.watchOutputs() }
+    }
+}
+
+/// Is it good? The numbers are in the line when it is opened.
+struct LoudnessWords: View {
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 2, paused: studio.engine == nil)) { _ in
+            switch (studio.engine?.mixer.masterState().loudness ?? .init()).verdict(studio.sound.master.target) {
+            case .silent: Text(String(localized: "Silent", comment: "How loud the stream is: nothing is heard just now"))
+            case .low: Text(String(localized: "Too quiet", comment: "How loud the stream is")).foregroundStyle(Palette.warning)
+            case .good: Text(String(localized: "Loud enough", comment: "How loud the stream is: as it should be"))
+            case .high: Text(String(localized: "Too loud", comment: "How loud the stream is")).foregroundStyle(Palette.warning)
             }
         }
-        .padding(12)
-        .frame(width: 320)
-        .background(Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(Palette.hairline) }
+    }
+}
+
+/// How loud it is to the ear, what it is kept at, and that it is never cut.
+private struct MixDetail: View {
+    let width: CGFloat
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        @Bindable var desk = studio.sound
+        VStack(alignment: .leading, spacing: 18) {
+            LoudnessView(target: desk.master.target)
+            let layout = width >= 560 ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    Toggle(isOn: $desk.master.keepsLoudness) { Text(String(localized: "Keep it even", comment: "Switch — the loudness of the stream")).font(.system(size: 12)) }.toggleStyle(.switch).controlSize(.mini)
+                    Text(String(localized: "Raises quiet parts and lowers loud ones slowly, up to 12 dB, so that nobody has to reach for the volume.", comment: "Tooltip"))
+                        .font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                DialRow(name: String(localized: "Loudness", comment: "Setting of the stream's sound"), value: desk.master.target, range: MasterSetting.targets, standard: -14, words: { "\($0.formatted(.number.precision(.fractionLength(0)))) LUFS" }) { desk.master.target = $0.rounded() }
+                VStack(alignment: .leading, spacing: 10) {
+                    DialRow(name: String(localized: "Never above", comment: "Setting of the stream's sound — the limiter"), value: desk.master.ceiling, range: MasterSetting.ceilings, standard: -1, words: Decibels.words) { desk.master.ceiling = ($0 * 10).rounded() / 10 }
+                    HeldMeter(of: nil)
+                }
+            }
+        }
     }
 }
 
 /// LUFS: loudness as the platforms measure it.
-struct LoudnessView: View {
+private struct LoudnessView: View {
     let target: Double
     @Environment(StreamStudio.self) private var studio
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 5, paused: studio.engine == nil)) { _ in
             let state = studio.engine?.mixer.masterState() ?? .init(), loudness = state.loudness
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text(words(loudness.short)).font(.system(size: 26, weight: .semibold)).monospacedDigit()
-                    Text(verbatim: "LUFS").font(.system(size: 11)).foregroundStyle(Palette.secondary)
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 12) {
+                scale(loudness.short)
+                HStack(alignment: .top, spacing: 16) {
+                    LiveNumber(value: words(loudness.short, "LUFS"), name: String(localized: "Now", comment: "The loudness of the last seconds"))
+                    LiveNumber(value: words(loudness.whole, "LUFS"), name: String(localized: "On average", comment: "The loudness since the beginning"))
+                    LiveNumber(value: words(loudness.peak, "dB"), name: String(localized: "Highest peak", comment: "Of the sound"))
+                    LiveNumber(value: "\(state.ride.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)))) dB", name: String(localized: "Raised by", comment: "How much is added to keep the loudness"))
                     Button(String(localized: "Measure anew", comment: "Button — the loudness"), systemImage: "arrow.counterclockwise") { studio.engine?.mixer.measureAnew() }.labelStyle(.iconOnly).buttonStyle(.quiet).padding(.trailing, -9)
                         .help(String(localized: "Measure anew", comment: "Button — the loudness"))
                 }
-                scale(loudness.short)
-                VStack(spacing: 3) {
-                    fact(String(localized: "On average", comment: "The loudness since the beginning"), words(loudness.whole), "LUFS")
-                    fact(String(localized: "Highest peak", comment: "Of the sound"), words(loudness.peak), "dB")
-                    fact(String(localized: "Raised by", comment: "How much is added to keep the loudness"), state.ride.formatted(.number.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false))), "dB")
-                }
             }
         }
     }
 
-    private func words(_ value: Double) -> String { value <= Loudness.silence ? "–" : value.formatted(.number.precision(.fractionLength(1))) }
+    private func words(_ value: Double, _ unit: String) -> String { value <= Loudness.silence ? "–" : "\(value.formatted(.number.precision(.fractionLength(1)))) \(unit)" }
 
     /// From -36 to -6, with the part where it should be.
     private func scale(_ value: Double) -> some View {
-        GeometryReader { place in
-            let width = place.size.width, at = { (value: Double) in min(max((value + 36) / 30, 0), 1) * width }, isRight = abs(value - target) <= 2
-            ZStack(alignment: .leading) {
-                Capsule().fill(.primary.opacity(0.1))
-                Capsule().fill(Palette.meter.opacity(0.35)).frame(width: at(target + 1) - at(target - 1)).offset(x: at(target - 1))
-                if value > Loudness.silence { Capsule().fill(isRight ? Palette.meter : value > target ? Palette.warning : Palette.ink.opacity(0.7)).frame(width: 4, height: 14).offset(x: at(value) - 2) }
+        VStack(spacing: 4) {
+            GeometryReader { place in
+                let width = place.size.width, at = { (value: Double) in Self.place(value) * width }, isRight = abs(value - target) <= 2
+                ZStack(alignment: .leading) {
+                    Capsule().fill(.primary.opacity(0.1)).frame(height: 8)
+                    Capsule().fill(Palette.meter.opacity(0.4)).frame(width: at(target + 2) - at(target - 2), height: 8).offset(x: at(target - 2))
+                    if value > Loudness.silence { Capsule().fill(isRight ? Palette.meter : Palette.warning).frame(width: 5, height: 18).offset(x: at(value) - 2.5) }
+                }
+                .frame(maxHeight: .infinity)
             }
+            .frame(height: 18)
+            GeometryReader { place in
+                ForEach([-36, -30, -24, -18, -12, -6], id: \.self) { mark in
+                    Text(verbatim: "\(mark)").font(.system(size: 10)).monospacedDigit().foregroundStyle(Palette.secondary).fixedSize()
+                        .position(x: min(max(Self.place(Double(mark)) * place.size.width, 9), place.size.width - 6), y: 6)
+                }
+            }
+            .frame(height: 12)
         }
-        .frame(height: 8)
         .accessibilityHidden(true)
     }
 
-    private func fact(_ name: String, _ value: String, _ unit: String) -> some View {
-        HStack(spacing: 4) {
-            Text(name).foregroundStyle(Palette.secondary).lineLimit(1)
-            Spacer(minLength: 4)
-            Text(value).monospacedDigit()
-            Text(unit).foregroundStyle(Palette.secondary)
-        }
-        .font(.system(size: 11))
-    }
+    private static func place(_ value: Double) -> CGFloat { min(max((value + 36) / 30, 0), 1) }
 }
 
 // MARK: - Ready-made settings
 
 extension StripStart {
+    /// The level of the room is not part of it.
+    func fits(_ strip: StripSetting) -> Bool {
+        var mine = setting
+        mine.trim = strip.trim
+        return mine == strip
+    }
+
     var name: String {
         switch self {
         case .plain: String(localized: "Untouched", comment: "Ready-made setting of an input of the sound")

@@ -299,6 +299,34 @@ struct ScreenTests {
         pm.position = .alwaysOnTop
         pm.position = .window
         #expect(pm.isPutAway && !pm.screens.isInWindow(Layers.room))
+        // Nor is it seen in the window it had besides.
+        pm.position = .alwaysOnTop
+        pm.screens.setInWindow(Layers.room, true)
+        pm.position = .window
+        #expect(pm.isPutAway && !pm.screens.isInWindow(Layers.room))
+    }
+
+    /// The Room goes into a window: a screen that lay under the slides of
+    /// PowerPoint jumped in front of them.
+    @Test func inAWindowTheOtherScreensStayAsTheyLay() {
+        let store = makeTestDefaults(), pm = makeTestManager(store, displays: TestDisplays("laptop", "projector")), window = NSWindow()
+        window.isReleasedWhenClosed = false
+        pm.position = .behindDesktop
+        pm.window.lay(window)
+        let level = window.level
+        #expect(level.rawValue < 0)
+        pm.position = .window
+        pm.window.lay(window)
+        #expect(window.level == level)
+        // After a start too.
+        window.level = .normal
+        makeTestManager(store).window.lay(window)
+        #expect(window.level == level)
+    }
+
+    /// Every display has a menu bar of its own, and it lay over the slides.
+    @Test func overTheMenuBar() {
+        for level in [OutputWindow.Level.alwaysOnTop, .floating] { #expect(level.windowLevel > .mainMenu) }
     }
 
     /// The projector went, and the slides are to go on without it.

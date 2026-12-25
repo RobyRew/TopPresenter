@@ -150,6 +150,65 @@ struct OutputDisplayTests {
         #expect(black.isPutAway, "black on the only display left covers the app")
     }
 
+    /// In the menu bar of macOS it stands beside the picture while the question
+    /// is in a window behind another program: it filled the laptop.
+    @Test func showAgainIsNoAnswerToWhere() {
+        let (pm, displays) = live(.ask)
+        change(pm, displays) { $0.unplug("projector") }
+        #expect(!pm.showAgain())
+        #expect(pm.displays.prompt == .lost && pm.isPutAway && pm.displays.hasNone)
+        pm.answer(.leave)
+        #expect(pm.showAgain())
+        #expect(pm.displays.hasNone && OutputState(pm) == .noScreen)
+    }
+
+    /// Into a window and back, and the display the app is on was taken for the
+    /// one the slides had been on.
+    @Test func aDetourOverAWindowKeepsTheProjector() {
+        let (pm, displays) = live(.ask)
+        change(pm, displays) { $0.unplug("projector") }
+        pm.answer(.leave)
+        pm.position = .window
+        pm.position = .alwaysOnTop
+        change(pm, displays) { $0.plug("projector") }
+        #expect(pm.displays.prompt == .found("projector") && pm.displays.isNowhere)
+        #expect(OutputState(pm) == .putAway, "nobody sees it until that is answered")
+        pm.answer(.leave)
+        #expect(pm.displays.target.id == "projector")
+        #expect(pm.showAgain() && pm.isSeen && pm.displays.isPlaced)
+    }
+
+    @Test func anotherProjectorInItsPlaceIsAskedAbout() {
+        let (pm, displays) = live(.ask)
+        change(pm, displays) { $0.unplug("projector") }
+        pm.answer(.leave)
+        change(pm, displays) { $0.plug("beamer") }
+        #expect(pm.displays.prompt == .found("beamer"))
+        pm.answer(.move)
+        #expect(pm.displays.target.id == "beamer" && pm.isSeen)
+    }
+
+    /// "Black is on" stood there, and nothing to bring it back.
+    @Test func blackThatWasTakenOffComesBack() {
+        let (pm, _) = live(.ask)
+        pm.toggleBlack()
+        #expect(OutputState(pm) == .black)
+        pm.hideOutputNow()
+        #expect(OutputState(pm) == .putAway)
+        #expect(pm.showAgain() && OutputState(pm) == .black)
+    }
+
+    /// The background alone, or an empty window: it is to be had again too.
+    @Test func takenOffWithNothingOnIt() {
+        let pm = makeTestManager(displays: TestDisplays("laptop", "projector"))
+        pm.hideOutputNow()
+        #expect(pm.isAway && !pm.isPutAway)
+        #expect(pm.showAgain() && !pm.isAway)
+        pm.hideOutputNow()
+        pm.showCustomText(text: "Unu", title: "Unu")
+        #expect(!pm.isAway)
+    }
+
     @Test func withoutAsking() {
         let (moved, one) = live(.moveToAvailable)
         change(moved, one) { $0.unplug("projector") }

@@ -32,6 +32,7 @@ nonisolated struct LineStatistics: Equatable, Sendable {
 
     /// What it should be.
     var goal = 0.0
+    /// It is there, this time.
     var since = Date.now
     private(set) var samples: [Sample] = []
     var bytes = 0

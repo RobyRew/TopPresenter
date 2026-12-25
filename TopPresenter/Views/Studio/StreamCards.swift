@@ -29,7 +29,8 @@ struct StreamCards: View {
                 Spacer(minLength: 8)
                 add.menuStyle(.button).buttonStyle(.smallTile).menuIndicator(.hidden).fixedSize()
             }
-            if studio.audience.viewers != nil { AudienceCard(isChosen: focus == nil) { focus = nil } }
+            // How many it was at most is read when it is over.
+            if studio.audience.viewers != nil || studio.audience.most > 0 { AudienceCard(isChosen: focus == nil) { focus = nil } }
             ForEach(destinations) { destination in
                 DestinationCard(destination: destination, isFirst: destinations.first { $0.platform == destination.platform }?.id == destination.id, isChosen: isChosen(destination)) {
                     focus = isChosen(destination) ? nil : LiveFocus(platform: destination.platform, destination: destination.id)
@@ -99,7 +100,7 @@ private struct AudienceCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(String(localized: "All platforms", comment: "Heading of a card")).font(.system(size: 13, weight: .semibold))
             HStack(spacing: 12) {
-                LiveNumber(value: audience.viewers?.formatted() ?? "–", name: String(localized: "watching now", comment: "Under a number of viewers"))
+                if let viewers = audience.viewers { LiveNumber(value: viewers.formatted(), name: String(localized: "watching now", comment: "Under a number of viewers")) }
                 if audience.most > 0 { LiveNumber(value: audience.most.formatted(), name: String(localized: "at most", comment: "Under the highest number of viewers")) }
             }
             if isChosen, audience.samples.count > 2 { LiveGraph(samples: audience.samples) { Int($0.rounded()).formatted() }.frame(height: 110) }
@@ -128,8 +129,9 @@ private struct DestinationCard: View {
         let broadcast = studio.broadcast, state = broadcast.state(destination.id), line = broadcast.lines[destination.id], count = isFirst ? studio.audience.counts[destination.platform] : nil
         VStack(alignment: .leading, spacing: 12) {
             head(state)
-            // A number is there once it is known.
-            let isMeasured = line?.samples.isEmpty == false && (state.isTrying || broadcast.isOnAir)
+            // A number is there once it is known, and not any more when nothing
+            // is sent: "Good connection" stood beside "Off".
+            let isMeasured = line?.samples.isEmpty == false && state == .live
             if isMeasured || count?.numbers.viewers != nil {
                 HStack(spacing: 10) {
                     // Many platforms never tell it: a dash there said nothing.

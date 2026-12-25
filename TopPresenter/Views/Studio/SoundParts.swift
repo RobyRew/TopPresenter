@@ -2,7 +2,7 @@
 //  SoundParts.swift
 //  TopPresenter
 //
-//  The parts of a mixing desk: meter, fader, dial.
+//  The parts of the lines of the sound: meter, fader, dial.
 //
 
 import SwiftUI
@@ -31,95 +31,94 @@ nonisolated enum Decibels {
 struct LevelMeter: View {
     /// nil: the mix.
     var of: UUID?
-    var isUpright = false
-    /// Beside it, from the top: what the compressor holds back.
-    var showsHeld = false
-    var thickness: CGFloat = 8
+    var height: CGFloat = 8
     @Environment(StreamStudio.self) private var studio
-
-    init(of id: UUID?, height: CGFloat = 8) { (of, thickness) = (id, height) }
-    init(upright id: UUID?, showsHeld: Bool = true, thickness: CGFloat = 10) { (of, isUpright, self.showsHeld, self.thickness) = (id, true, showsHeld, thickness) }
 
     var body: some View {
         TimelineView(.animation(minimumInterval: 1 / 24, paused: studio.engine == nil)) { _ in
             let levels = studio.engine?.levels(), level = of.map { levels?.inputs[$0] ?? .silence } ?? levels?.mix ?? .silence
-            let held = showsHeld ? (of == nil ? studio.engine?.mixer.masterState().held : level.held) ?? 0 : 0
-            Canvas { context, size in
-                let place = CGRect(x: 0, y: 0, width: isUpright ? thickness : size.width, height: isUpright ? size.height : thickness)
-                draw(level, in: place, context)
-                if showsHeld {
-                    let side = CGRect(x: thickness + 3, y: 0, width: 4, height: size.height), shape = Path(roundedRect: side, cornerRadius: 2)
-                    context.fill(shape, with: .color(.primary.opacity(0.1)))
-                    if held > 0.2 {
-                        var inside = context
-                        inside.clip(to: shape)
-                        // 20 decibels are all of it.
-                        inside.fill(Path(CGRect(x: side.minX, y: 0, width: 4, height: size.height * min(held / 20, 1))), with: .color(Palette.warning))
-                    }
-                }
-            }
+            Canvas { context, size in draw(level, size, context) }
         }
-        .frame(width: isUpright ? thickness + (showsHeld ? 7 : 0) : nil, height: isUpright ? nil : thickness)
+        .frame(height: height)
         .accessibilityElement()
         .accessibilityLabel(String(localized: "Level", comment: "How loud an input is"))
     }
 
-    private func draw(_ level: SoundMixer.Level, in place: CGRect, _ context: GraphicsContext) {
-        let bar = Path(roundedRect: place, cornerRadius: min(place.width, place.height) / 2)
+    private func draw(_ level: SoundMixer.Level, _ size: CGSize, _ context: GraphicsContext) {
+        let bar = Path(roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
         context.fill(bar, with: .color(.primary.opacity(0.12)))
         var context = context
         context.clip(to: bar)
-        func part(_ from: Double, _ to: Double) -> Path {
-            Path(isUpright ? CGRect(x: 0, y: place.height * (1 - to), width: place.width, height: place.height * (to - from)) : CGRect(x: place.width * from, y: 0, width: place.width * (to - from), height: place.height))
-        }
+        func part(_ from: Double, _ to: Double) -> Path { Path(CGRect(x: size.width * from, y: 0, width: size.width * (to - from), height: size.height)) }
         let mean = Decibels.meter(level.mean), peak = Decibels.meter(level.peak), dim = level.isGated ? 0.4 : 1
         for (from, to, colour) in [(0.0, Decibels.meter(-12.0), Palette.meter), (Decibels.meter(-12.0), Decibels.meter(-3.0), Palette.warning), (Decibels.meter(-3.0), 1.0, Palette.live)] where mean > from {
             context.fill(part(from, min(mean, to)), with: .color(colour.opacity(dim)))
         }
-        if peak > 0 {
-            let line = 2 / max(isUpright ? place.height : place.width, 1)
-            context.fill(part(max(peak - line, 0), peak), with: .color(peak > Decibels.meter(-3.0) ? Palette.live : .primary.opacity(0.7)))
+        if peak > 0 { context.fill(part(max(peak - 2.0 / Double(max(size.width, 1)), 0), peak), with: .color(peak > Decibels.meter(-3.0) ? Palette.live : .primary.opacity(0.7))) }
+    }
+}
+
+/// What the compressor of an input, or the limiter of the mix, takes away just
+/// now; 20 decibels are all of it.
+struct HeldMeter: View {
+    /// nil: the mix.
+    let of: UUID?
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 12, paused: studio.engine == nil)) { _ in
+            let held = max(of.map { studio.engine?.levels().inputs[$0]?.held ?? 0 } ?? studio.engine?.mixer.masterState().held ?? 0, 0)
+            VStack(spacing: 5) {
+                HStack {
+                    Text(String(localized: "Held back", comment: "What the compressor or the limiter takes away just now")).foregroundStyle(Palette.secondary)
+                    Spacer(minLength: 8)
+                    Text(verbatim: held < 0.5 ? "0 dB" : "−\(held.formatted(.number.precision(.fractionLength(0)))) dB").monospacedDigit()
+                }
+                .font(.system(size: 12))
+                GeometryReader { place in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(.primary.opacity(0.12))
+                        Capsule().fill(Palette.warning).frame(width: place.size.width * min(held / 20, 1))
+                    }
+                }
+                .frame(height: 4)
+            }
         }
+        .accessibilityElement(children: .combine)
     }
 }
 
 /// It goes with the hand from where it is, and never jumps to the pointer; with
-/// ⇧ five times as finely. A double click puts it back to 0.
+/// ⇧ five times as finely. A double click puts it back to 0, where it has a
+/// mark.
 struct Fader: View {
     let value: Double
-    var range = SoundInput.gains
     let name: String
     let set: (Double) -> Void
     @State private var begin: Double?
     @State private var moved = 0.0
 
-    private static let cap = CGSize(width: 26, height: 36)
-    private static let marks = [12.0, 6, 0, -6, -12, -20, -30]
+    private static let knob: CGFloat = 16
 
     var body: some View {
+        let range = SoundInput.gains
         GeometryReader { place in
-            let way = place.size.height - Self.cap.height, at = Decibels.fader(value)
-            ZStack(alignment: .top) {
-                ForEach(Self.marks.filter { $0 <= range.upperBound }, id: \.self) { mark in
-                    let y = way * (1 - Decibels.fader(mark)) + Self.cap.height / 2
-                    HStack(spacing: 0) {
-                        Rectangle().fill(Palette.secondary.opacity(mark == 0 ? 0.9 : 0.4)).frame(width: mark == 0 ? 9 : 6, height: 1)
-                        Spacer()
-                        Text(verbatim: mark > 0 ? "+\(Int(mark))" : "\(Int(mark))").font(.system(size: 9)).monospacedDigit().foregroundStyle(Palette.secondary).frame(width: 18, alignment: .trailing)
-                    }
-                    .frame(height: 1).offset(y: y)
-                }
-                RoundedRectangle(cornerRadius: 2).fill(.primary.opacity(0.16)).frame(width: 4).padding(.vertical, Self.cap.height / 2 - 4)
-                cap.offset(y: way * (1 - at))
+            let way = max(place.size.width - Self.knob, 1), at = Decibels.fader(value), half = Self.knob / 2
+            ZStack(alignment: .leading) {
+                Capsule().fill(.primary.opacity(0.14)).frame(height: 4)
+                Capsule().fill(Palette.secondary).frame(width: way * at + half, height: 4)
+                Rectangle().fill(Palette.secondary).frame(width: 1, height: 12).offset(x: way * Decibels.fader(0) + half)
+                Circle().fill(.white).overlay { Circle().strokeBorder(.black.opacity(0.12)) }.shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                    .frame(width: Self.knob, height: Self.knob).offset(x: way * at)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxHeight: .infinity)
             .contentShape(.rect)
             .gesture(DragGesture(minimumDistance: 1).onChanged { drag in
                 let isFine = NSEvent.modifierFlags.contains(.shift)
                 if begin == nil { (begin, moved) = (at, 0) }
                 guard let begin else { return }
-                let step = -(drag.translation.height - moved) / max(way, 1) * (isFine ? 0.2 : 1)
-                moved = drag.translation.height
+                let step = (drag.translation.width - moved) / way * (isFine ? 0.2 : 1)
+                moved = drag.translation.width
                 let new = min(max(begin + step, 0), 1)
                 self.begin = new
                 let decibels = Decibels.decibels(fader: new)
@@ -131,15 +130,6 @@ struct Fader: View {
         .accessibilityLabel(name)
         .accessibilityValue(value <= range.lowerBound ? "−∞" : Decibels.words(value))
         .accessibilityAdjustableAction { set(min(max(value + ($0 == .increment ? 1 : -1), range.lowerBound), range.upperBound)) }
-    }
-
-    private var cap: some View {
-        RoundedRectangle(cornerRadius: 5, style: .continuous)
-            .fill(LinearGradient(colors: [Color(light: 0xFFFFFF, dark: 0x6A6A72), Color(light: 0xD9D9DE, dark: 0x45454B)], startPoint: .top, endPoint: .bottom))
-            .overlay { RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Palette.hairline) }
-            .overlay { Rectangle().fill(Palette.ink).frame(height: 2).padding(.horizontal, 4) }
-            .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
-            .frame(width: Self.cap.width, height: Self.cap.height)
     }
 }
 

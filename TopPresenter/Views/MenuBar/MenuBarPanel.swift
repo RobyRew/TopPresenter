@@ -58,8 +58,13 @@ struct MenuBarPanel: View {
             HStack {
                 Button(String(localized: "Open TopPresenter", comment: "Button — in the menu bar of macOS"), action: open).buttonStyle(.quiet).padding(.leading, -9)
                 Spacer(minLength: 8)
-                // "Show again" is beside the picture then.
-                if !pm.isPutAway { Button(String(localized: "Take off the screen", comment: "Room menu — hides the output window")) { pm.hideOutputNow() }.buttonStyle(.quiet).padding(.trailing, -9) }
+                // Beside the picture it is where a slide was taken off.
+                if !pm.isPutAway {
+                    Group {
+                        if pm.isAway { ShowAgainButton().labelStyle(.titleOnly) } else { Button(String(localized: "Take off the screen", comment: "Room menu — hides the output window")) { pm.hideOutputNow() } }
+                    }
+                    .buttonStyle(.quiet).padding(.trailing, -9)
+                }
             }
         }
         .padding(16)

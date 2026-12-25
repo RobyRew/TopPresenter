@@ -128,6 +128,7 @@ final class Broadcast {
     @discardableResult
     func setKey(_ key: String, for id: UUID) -> Bool {
         guard keys.write(key, id) else { return false }
+        keys.questions.forget(id)
         if key.isEmpty { withKey.remove(id) } else { withKey.insert(id) }
         return true
     }
@@ -208,7 +209,10 @@ final class Broadcast {
             lines[id]?.breaks += 1
             lines[id]?.isBroken = true
         }
-        if states[id] != state { states[id] = state }
+        if states[id] != state {
+            if state == .live { lines[id]?.since = .now }
+            states[id] = state
+        }
         if let sample { lines[id]?.add(sample) }
         lines[id]?.bytes += bytes
     }

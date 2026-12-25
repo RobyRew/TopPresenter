@@ -233,6 +233,8 @@ final class OutputScreens {
         arrange()
     }
 
+    func bringForward(_ id: ID) { windows?.bringForward(id) }
+
     func setStaysOnTop(_ id: ID, _ isOnTop: Bool) {
         inWindows[id]?.staysOnTop = isOnTop
         arrange()

@@ -256,7 +256,10 @@ final class PresentationManager {
     private(set) var isPutAway = false
     /// By ⌘⎋, live or not: no display that comes or goes brings it back, only
     /// what is shown next.
-    @ObservationIgnored private var isHiddenByOperator = false
+    private var isHiddenByOperator = false
+    /// The same with nothing on it: then there is no slide that went, and still
+    /// its window, or the background, is to be had again.
+    var isAway: Bool { isPutAway || isHiddenByOperator }
 
     /// What happened last, for the effect that plays.
     private(set) var lastChange = SlideChange.appear
@@ -577,7 +580,7 @@ final class PresentationManager {
     }
 
     private func showWindow() {
-        isHiddenByOperator = false
+        if isHiddenByOperator { isHiddenByOperator = false }
         if isPutAway { isPutAway = false }
         // There is only the display the app is on: the column shows the slide,
         // and the app is not covered by it unless that display is chosen.
@@ -601,7 +604,7 @@ final class PresentationManager {
     private func settle() {
         guard !isShowing else { return }
         place()
-        let isAway = isPutAway || isHiddenByOperator
+        let isAway = isAway
         if displays.targetIsOperators || !coversDisplay || isAway { window.hide() } else { window.show() }
         // Its window is there too, to be shared before the first slide.
         if window.level == .window, !isAway { screens.setInWindow(Layers.room, true, staysOnTop: false) }
@@ -623,10 +626,16 @@ final class PresentationManager {
             // What the operator took off the screen stays off until it is asked
             // for. Off because its projector went, or with nothing on it, the
             // slides come where they are put now.
-            guard newValue == .window || old == .window, !(isPutAway && isHiddenByOperator) else { return }
+            guard newValue == .window || old == .window else { return }
+            guard !(isPutAway && isHiddenByOperator) else {
+                // The window it had besides is the output from now on.
+                if newValue == .window { screens.setInWindow(Layers.room, false) }
+                return
+            }
             isHiddenByOperator = false
             if newValue == .window { window.hide() } else { screens.setInWindow(Layers.room, false) }
             moveToTarget()
+            if newValue == .window { screens.bringForward(Layers.room) }
         }
     }
 
@@ -678,8 +687,20 @@ final class PresentationManager {
             // left, black would cover the app.
             isShownFromBlack = false
             isBlackScreen = true
-        case .stay: break
+        case .stay:
+            // There is a display again, and it is not on it: "On screen" stood
+            // there while it was asked where to.
+            if covers, displays.isNowhere, !displays.hasNone, isShowing, !isPutAway { isPutAway = true }
         }
+    }
+
+    /// "Show again", beside what was taken off. false: it is being asked where
+    /// to, and this is no answer to that. Taken for one, it filled the only
+    /// display that was left, over whatever was worked in.
+    func showAgain() -> Bool {
+        guard displays.prompt == nil else { return false }
+        answer(.move)
+        return true
     }
 
     /// The answers to what is asked when a display went or came.
@@ -699,6 +720,7 @@ final class PresentationManager {
             }
             isHiddenByOperator = false
             moveToTarget()
+            if window.level == .window { screens.bringForward(Layers.room) }
         case .black:
             isShownFromBlack = false
             isBlackScreen = true

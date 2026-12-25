@@ -134,7 +134,7 @@ TopPresenter/
 - **What must go at another moment than it was drawn for is not a transition.** The black under a slide that comes out of black is an opacity with `.animation(…delay…, value:)`: a removal transition goes as it was when the view was last drawn, which is when the black came
 - **Black**: `isBlackScreen`. Everything stays mounted behind it and is unseen (`isUnseen`: opacity 0), so that a video does not begin again. A show takes the black away and comes as `.appear`, with a black under it until it is there (`isShownFromBlack`). `clearOutput(thenBlack: true)` is the "clear to black" action, with nothing in between
 - **Freeze** keeps `HeldLook` (the whole look, open backgrounds, transposes, zooms). `pm.show…` refuses while frozen; `Cues.show` ends the freeze first, because what the operator shows is to be seen. A sound changes nothing to look at and leaves it. Clocks in boxes go on. A clear ends it
-- **Clear** animates out, and only then does the window go back to waiting (`settle()`): hidden on the operator's own display, shown with the background on another. ⌘⎋ (`hideOutputNow()`) takes the window off at once and leaves everything live; `isPutAway` says so (`isHiddenByOperator` keeps it hidden through displays that come and go, until the next show)
+- **Clear** animates out, and only then does the window go back to waiting (`settle()`): hidden on the operator's own display, shown with the background on another. ⌘⎋ (`hideOutputNow()`) takes the window off at once and leaves everything live; `isPutAway` says so (`isHiddenByOperator` keeps it hidden through displays that come and go, until the next show). `OutputState` asks for it before black. "Show again" is `ShowAgainButton` → `pm.showAgain()`, which answers no question about a display; menus choose between it and "Take off the screen" by `pm.isAway`
 - **"Hide text" is a clear that can be taken back**: `hidden` keeps what was live, `showHidden()` puts it back (not a video), and what follows is still counted from it. A video, a photo or a page goes too: only the background stays
 
 ### What comes next (`Core/Output/Cues.swift`)
@@ -180,7 +180,8 @@ TopPresenter/
   buttons only while the pointer is over it. "On top" is one level over the output. `PictureInWindow` draws a stream with `EnginePicture`, what the encoder gets, while the engine runs
 - **Where the slides lie** is `pm.position` (`OutputWindow.Level`); nothing sets `window.level` itself, or the windows of the other screens stay where they were. `.floating` is "Just under
   PowerPoint": over other windows, and `SlideShows` puts the output under the slides of PowerPoint, Keynote or Impress while these cover the whole display. It reads the list of windows
-  twice a second, which needs no permission as long as nothing asks for their names. `.window` covers no display: the Room is in its window, and `hasScreen` counts it as seen
+  twice a second, which needs no permission as long as nothing asks for their names. `.window` covers no display: the Room is in its window, and `hasScreen` counts it as seen.
+  The other screens keep the last position that covers a display (`covering`), and `.floating` has the level of `.alwaysOnTop`: every display has a menu bar, and it lay over the slides
 - A `Layer` is one box taken out of a look, with the letters it was made with, and lies over every slide until it is switched off. `Layers.on` says for each screen which ones are on;
   `Layers.room` is the id of the Room in it. Black covers layers
 - In a view builder never write `let slide = look.map { $0.withNext(slide) } ?? slide`: the closure reads the name that is being defined. In a function the compiler refuses it, in a view
@@ -200,7 +201,7 @@ TopPresenter/
 - `Broadcast` holds destinations and one task for each: connect, send, connect again after 1, 2, 4 … 30 s. A refusal on the first attempt ends it with the platform's words; after it was live
   the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another. `changed` is said once for all lines that begin together: the studio stops drawing the shapes nobody is sent.
 - **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain.
-  macOS asks the person before a new version reads an old key, for as long as nobody answers: read with `wanted(_:)`, which ends with the task, and never on the main thread
+  macOS asks the person before a new version reads an old key, for as long as nobody answers: read with `wanted(_:)`, which ends with the task and joins a question that stands already, and never on the main thread
 - `StreamStudio` joins them: it starts drawing when something is sent or recorded and ends it afterwards, keeps the Mac awake, says when nothing was heard for 20 s, and is asked before the app
   quits. The size of a shape that is on the air does not change: platforms end a stream when it does
 - `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones. The C callbacks of the tap are written in a function that belongs to no actor: inside a `@MainActor` one they belong to it too, the player calls them on its own thread, and Swift ends the app. **Microphones go only into the stream**, never to the loudspeakers: in the hall they whistle.
@@ -217,8 +218,11 @@ TopPresenter/
 - An `OutputScene` is a set of layers, looks, "without words" and places of cameras, put on wide and upright with one click. It belongs to no screen
 - **The page "Live" (`LivePage`) is the only place for the state of a stream.** One choice, all platforms or one of them, goes through cards, chat and questions. The output column shows only
   `LiveStrip`: a line with state, viewers and level that opens the page. No second chat or mixer belongs there
-- On that page the right side is the chat (`LiveSide`), and the output is the bar at the foot (`OutputBar`). The button at the end of the toolbar closes the right side on every page (`RightSide`, ⌃⌘I): elsewhere
-  the column makes way for the same bar. The output is never gone. Open or closed is kept per window; the stored value is only what a new window begins with
+- The right side of every page is the output column; the button at the end of the toolbar (⌃⌘I) puts the bar at the foot (`OutputBar`) in its place. The output is never gone. The page Live has the chat as a SECOND
+  sidebar before that column (`LiveSide`, `ChatButton` in the toolbar, ⌃⌘C). `RightSide.Room` shares the width: the page keeps 520 (760 with the bar under it: its buttons need them), the chat 280 to 480, and where three do not fit the output goes to the foot. Open or
+  closed is kept per window; the stored value is only what a new window begins with
+- **The page Sound is a list of lines** (`SoundLine`): the mix first, then each input, with name, level, volume, headphones and off at the same places. A line opens under itself, one at a time (`MixDetail`, `InputDetail`):
+  what it is (`StripStart`), then Tones / Noise and peaks / Input. The page Live has the same lines, shorter (`SoundSummary`). No upright strips: with two inputs they left most of the page empty
 - **What is put into the column is put into the bar too.** `RunningLine` over it has the player of a video, the sound and the stream while there is one; `DockButton` opens the lines of the dock; `LiveWords` has "Show again"
   and "Update the screen", `NextWords` the way back, "Too long" and "End the service". The bar and the right side belong to the window and not to the page: inside the page ⌘K and the notices lay over Show and Black
 - With the position "In a window" the Room's window IS the output: it is opened and closed by `hideOutputNow()`, `answer(.move)` and `position`, and is not among `OutputScreens.picturesToChoose`
@@ -522,7 +526,8 @@ Same pattern — conform to `SongImporter`, add to `SupportedSongFormat`, add a 
 - **Commits made with git plumbing SKIP the pre-commit hook.** `git commit` porcelain hangs in the sandbox, so commits go through `write-tree`/`commit-tree`/`update-ref` — which bypasses `scripts/hooks/pre-commit` and therefore the README i18n table it regenerates. CI's `i18n_coverage.py --check` then fails on a stale table. **Run `python3 scripts/i18n_coverage.py` before committing whenever you added a `String(localized:)`**, and fill the new keys in `Localizable.xcstrings`. The script now exits 1 when any key lacks an `en` entry — English is the base language every other one falls back to, so a gap there shows the raw key text (often Romanian) in EVERY locale. See "English is the base language" under Localization
 - A hermetic manager starts from DEFAULTS, not from whatever is on disk — a test that needs a stored value must write it through the manager (or seed its store) first
 - Run unit tests with `-only-testing:TopPresenterTests` — the UI test target launches the real app and needs Accessibility permissions (it fails/hangs headless)
-- **Run the unit tests in ONE host** (`-parallel-testing-enabled NO`). With several, Xcode's summary said "0 failed" while one host had crashed: look at the exit code, not only at the summary
+- **After a push to `main` look at its run on GitHub** (`gh run list`): the same tests are the gate of a release. On 2026-12-25 six pushes in a row had failed there, unseen, on tests that allowed ten seconds for something and waited 36 for their turn. A wait in a test is a loop that ends when it is so, with a minute as its limit
+- **Run the unit tests in ONE host** (`-parallel-testing-enabled NO`, in the workflow too). With several, Xcode's summary said "0 failed" while one host had crashed: look at the exit code, not only at the summary
 - **A library on disk in a test belongs into `libraryFolder(_:)`, which is emptied at the next run, never into a folder that the test deletes at its end.** A SwiftData context saves itself a moment later, from a timer. With its folder gone Core Data throws there, outside of any test, and the whole host ends in the name of whichever test runs by then
 - A picture made by `ImageRenderer` lies on a surface that macOS takes back. Core Image then draws nothing ("volatile backing surface"), and only inside the app, not in a small program. `CIImage.copied(_:most:)` copies it into a buffer of our own first; without it the stream and its recordings were black
 - `TopPresenterTests/UISmokeTests.swift` is the UI driver (`docs/UI-DRIVER.md`), not a test of anything: it runs only when `TP_UI_DIR` is set
@@ -633,7 +638,7 @@ signatures (e.g. a dev-team app with ad-hoc Sparkle, or vice versa) crash at lau
 | `⌘I` `⇧⌘I` / `⌘E` `⇧⌘E` | Import a Bible, songs / export Bibles, all songs |
 | `⇧⌘K` | The list of all of these |
 
-Keys without ⌘ are read in `OutputKeys.swift`, and only while no field is typed in and no sheet or editor is in front.
+Keys without ⌘ are read in `OutputKeys.swift`, and only while no field is typed in and no sheet or editor is in front. A popover that belongs to the output (the lines of the bar, its player) has `OutputKeys` of its own: once something in it was clicked, the keyboard is there.
 
 ---
 

@@ -57,8 +57,8 @@ struct MainControlView: View {
     @State private var showsFloatingSidebar = false
     @State private var size = CGSize(width: 1440, height: 900)
     @AppStorage("outputColumnWidth") private var outputWidth = Double(Column.output)
+    @AppStorage(LiveSide.key) private var chatWidth = LiveSide.usual
     @State private var showsOutput = RightSide.wasOpen(RightSide.outputKey)
-    @State private var showsChat = RightSide.wasOpen(RightSide.chatKey)
     /// What is chosen on the page of the stream, for the chat beside it too.
     @State private var live = LiveDesk()
     /// Without the sidebar.
@@ -115,6 +115,10 @@ struct MainControlView: View {
     /// As wide as it was made, while the page beside it has room.
     private var output: CGFloat { size.width < Column.narrowUnder ? Column.outputNarrow : min(max(outputWidth, Column.outputNarrow), size.width * 0.36) }
 
+    private var room: RightSide.Room {
+        RightSide.Room(inside: inside, output: output, chat: chatWidth, hasOutput: showsOutput, hasChat: page == .stream && live.showsChat)
+    }
+
     private var splitContent: some View {
         NavigationSplitView(columnVisibility: columns) {
             SidebarView()
@@ -125,6 +129,7 @@ struct MainControlView: View {
                 // and the column is 140 wide.
                 .navigationSplitViewColumnWidth(min: SavedSidebar.narrowest, ideal: Column.sidebar, max: 320)
         } detail: {
+            let room = room
             HStack(spacing: 0) {
                 ZStack {
                     PageView(page: page)
@@ -135,15 +140,14 @@ struct MainControlView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .bottom) { NoticesView() }
-                // Outside the page: ⌘K and the notices end above it. On the page
-                // of the stream the right side is the chat.
-                .safeAreaInset(edge: .bottom, spacing: 0) { if !showsOutput || page == .stream { OutputBar(page: page).transition(.move(edge: .bottom)) } }
-                if page == .stream {
-                    if showsChat { LiveSide(room: inside).transition(.move(edge: .trailing)) }
-                } else if showsOutput {
+                // Outside the page: ⌘K and the notices end above it.
+                .safeAreaInset(edge: .bottom, spacing: 0) { if room.output == 0 { OutputBar(page: page).transition(.move(edge: .bottom)) } }
+                // Before the output, which stays where it is on every page.
+                if room.chat > 0 { LiveSide(width: room.chat).transition(.move(edge: .trailing)) }
+                if room.output > 0 {
                     HStack(spacing: 0) {
-                        PaneDivider(value: { output }) { start, moved in outputWidth = min(max(start - moved, Column.outputNarrow), Column.outputWidest) }
-                        OutputColumn(page: page, width: output, isLow: size.height < 750)
+                        PaneDivider(value: { room.output }) { start, moved in outputWidth = min(max(start - moved, Column.outputNarrow), Column.outputWidest) }
+                        OutputColumn(page: page, width: room.output, isLow: size.height < 750)
                     }
                     .transition(.move(edge: .trailing))
                 }
@@ -164,10 +168,16 @@ struct MainControlView: View {
             .toolbar(id: "tp-toolbar-v6") {
                 MainToolbar(showsSidebar: isWide ? wantsSidebar : showsFloatingSidebar, toggleSidebar: toggleSidebar,
                             search: { withAnimation(QuickSearchPalette.showHideAnimation) { showsQuickSearch.toggle() } },
-                            rightSide: RightSide(isChat: page == .stream, isOpen: rightSide))
+                            rightSide: rightSide, chat: page == .stream ? live : nil)
             }
             .focusedSceneValue(\.rightSide, rightSide)
             .onKeyWindowNotification(.toggleRightSide) { _ in rightSide.wrappedValue.toggle() }
+            // From another page it is the way to it.
+            .onKeyWindowNotification(.toggleChat) { note in
+                // Pressed without a window: this one was opened for it.
+                live.turnChat(page != .stream || note.userInfo?["again"] != nil || !live.showsChat)
+                if page != .stream { appState.selectedSidebarItem = .stream }
+            }
             .toolbarRole(.editor)
         }
         .modifier(PageTitle(page: page))
@@ -175,7 +185,14 @@ struct MainControlView: View {
 
     // MARK: - The sidebar
 
-    private var rightSide: Binding<Bool> { page == .stream ? RightSide.binding($showsChat, RightSide.chatKey) : RightSide.binding($showsOutput, RightSide.outputKey) }
+    /// As it is seen: with the chat in a narrow window the column has no room, and
+    /// whoever asks for it there gets it in place of the chat.
+    private var rightSide: Binding<Bool> {
+        Binding(get: { room.output > 0 }, set: { new in
+            RightSide.binding($showsOutput, RightSide.outputKey).wrappedValue = new
+            if new, room.output == 0 { live.turnChat(false) }
+        })
+    }
 
     private var columns: Binding<NavigationSplitViewVisibility> {
         Binding(get: { isWide && wantsSidebar ? .all : .detailOnly }, set: { if isWide { wantsSidebar = $0 != .detailOnly } })

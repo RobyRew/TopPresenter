@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import os
 import Security
 
 nonisolated enum StreamPlatform: String, Codable, CaseIterable, Sendable {
@@ -102,15 +103,44 @@ nonisolated struct StreamKeys: Sendable {
     func secret(_ id: UUID) async -> String { await wanted(id) ?? "" }
 
     /// nil: whoever waited was cancelled. The question of macOS cannot be taken
-    /// back, but nothing here hangs on it any more.
+    /// back, but nothing here hangs on it any more. Whoever wants the key again
+    /// while it stands gets the answer to it: "Allow" is good for one reading.
     func wanted(_ id: UUID) async -> String? {
-        let (answers, answer) = AsyncStream<String>.makeStream(), read = read
-        DispatchQueue.global(qos: .userInitiated).async {
-            answer.yield(read(id))
-            answer.finish()
+        let (answers, answer) = AsyncStream<String>.makeStream(), read = read, questions = questions
+        if let question = questions.join(id, answer) {
+            DispatchQueue.global(qos: .userInitiated).async { questions.close(question, of: id, with: read(id)) }
         }
         for await key in answers { return Task.isCancelled ? nil : key }
         return nil
+    }
+
+    let questions = Questions()
+
+    /// Those that stand, and who waits for the answer.
+    final class Questions: Sendable {
+        final class Question: Sendable { fileprivate let waiting = OSAllocatedUnfairLock<[AsyncStream<String>.Continuation]>(initialState: []) }
+        private let open = OSAllocatedUnfairLock<[UUID: Question]>(initialState: [:])
+
+        /// nil: it is asked already.
+        fileprivate func join(_ id: UUID, _ answer: AsyncStream<String>.Continuation) -> Question? {
+            open.withLock { open in
+                let old = open[id], question = old ?? Question()
+                open[id] = question
+                question.waiting.withLock { $0.append(answer) }
+                return old == nil ? question : nil
+            }
+        }
+
+        fileprivate func close(_ question: Question, of id: UUID, with key: String) {
+            open.withLock { if $0[id] === question { $0[id] = nil } }
+            for answer in question.waiting.withLock({ $0 }) {
+                answer.yield(key)
+                answer.finish()
+            }
+        }
+
+        /// The key is another one now: who asks from here on reads that.
+        func forget(_ id: UUID) { open.withLock { $0[id] = nil } }
     }
 }
 

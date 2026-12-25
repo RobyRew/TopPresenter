@@ -3,9 +3,10 @@
 //  TopPresenter
 //
 //  Studio ▸ Live: everything of the stream in one room. Its pictures over the
-//  whole page, the scenes and the destinations under them. Those who watch are
-//  the right side of the window, where a button of the toolbar closes them. It
-//  is the same in a window of its own, for a second display.
+//  whole page, the scenes and the destinations under them. Those who watch have
+//  a second sidebar of their own, before the output, and a button of
+//  the toolbar that closes it. It is the same in a window of its own, for a
+//  second display.
 //
 
 import SwiftUI
@@ -15,6 +16,12 @@ import SwiftUI
 final class LiveDesk {
     var focus: LiveFocus?
     var showsSettings = false
+    private(set) var showsChat = RightSide.wasOpen(RightSide.chatKey)
+
+    func turnChat(_ isOn: Bool) {
+        UserDefaults.standard.set(isOn, forKey: RightSide.chatKey)
+        withAnimation(Motion.standard) { showsChat = isOn }
+    }
 }
 
 struct LivePage: View {
@@ -59,42 +66,65 @@ struct LivePage: View {
     }
 }
 
-/// The chat, as the right side of a window.
+/// The chat, in a sidebar of its own beside the page.
 struct LiveSide: View {
-    /// Of the page and the chat together: the buttons under the page need theirs.
-    let room: CGFloat
+    static let key = "liveChatWidth", usual = 320.0
+    /// As much as there is room for: see `RightSide.Room`.
+    let width: CGFloat
     @Environment(LiveDesk.self) private var desk
-    @AppStorage("liveChatWidth") private var width = Double(Column.outputNarrow)
-
-    private var widest: CGFloat { min(max(room - 760, 300), 480) }
-    private var shown: CGFloat { min(max(width, 300), widest) }
+    @AppStorage(Self.key) private var wanted = Self.usual
 
     var body: some View {
         @Bindable var desk = desk
         HStack(spacing: 0) {
-            PaneDivider(value: { shown }) { start, moved in width = min(max(start - moved, 300), widest) }
-            LiveChat(focus: $desk.focus) { desk.showsSettings = true }.frame(width: shown)
+            PaneDivider(value: { width }) { start, moved in wanted = min(max(start - moved, RightSide.Room.chat), 480) }
+            LiveChat(focus: $desk.focus) { desk.showsSettings = true }.frame(width: width)
         }
     }
 }
 
-/// On a second display, with the same button for the chat in its bar.
-struct LiveWindow: View {
-    @State private var showsChat = RightSide.wasOpen(RightSide.chatKey)
-    @State private var desk = LiveDesk()
-    @State private var room: CGFloat = 1440
+/// In the toolbar, before the button of the output, as the two stand beside the
+/// page. Given its desk: the toolbar is outside of what the page is given.
+struct ChatButton: View {
+    let desk: LiveDesk
+    @Environment(StreamStudio.self) private var studio
 
     var body: some View {
-        let isOpen = RightSide.binding($showsChat, RightSide.chatKey)
+        let isOpen = desk.showsChat
+        Button { desk.turnChat(!isOpen) } label: {
+            Label {
+                Text(String(localized: "Chat", comment: "Tab, heading — messages of the viewers of a stream"))
+            } icon: {
+                Image(systemName: isOpen ? "bubble.left.and.bubble.right.fill" : "bubble.left.and.bubble.right")
+                    // Somebody wrote, and nobody sees it.
+                    .overlay(alignment: .topTrailing) { if !isOpen, studio.chat.unread > 0 { Circle().fill(appAccent).frame(width: 7, height: 7).offset(x: 3, y: -3) } }
+            }
+        }
+            .help(isOpen ? String(localized: "Hide the chat (⌃⌘C)", comment: "Tooltip") : String(localized: "Show the chat (⌃⌘C)", comment: "Tooltip"))
+            .accessibilityAddTraits(isOpen ? .isSelected : [])
+    }
+}
+
+/// On a second display.
+struct LiveWindow: View {
+    @State private var desk = LiveDesk()
+    @State private var inside: CGFloat = 1440
+    @AppStorage(LiveSide.key) private var chatWidth = LiveSide.usual
+
+    var body: some View {
+        let room = RightSide.Room(inside: inside, output: 0, chat: chatWidth, hasOutput: false, hasChat: desk.showsChat, hasBar: false)
+        let isOpen = Binding(get: { desk.showsChat }, set: { desk.turnChat($0) })
         HStack(spacing: 0) {
             LivePage(isWindow: true).frame(maxWidth: .infinity)
-            if showsChat { LiveSide(room: room).transition(.move(edge: .trailing)) }
+            if room.chat > 0 { LiveSide(width: room.chat).transition(.move(edge: .trailing)) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inside = $0 }
         .environment(desk)
-            .toolbar { ToolbarItem(placement: .primaryAction) { RightSideButton(side: RightSide(isChat: true, isOpen: isOpen)) } }
-            .focusedSceneValue(\.rightSide, isOpen)
-            .onKeyWindowNotification(.toggleRightSide) { _ in isOpen.wrappedValue.toggle() }
+        .toolbar { ToolbarItem(placement: .primaryAction) { ChatButton(desk: desk) } }
+        // Here the chat is all of the right side.
+        .focusedSceneValue(\.rightSide, isOpen)
+        .onKeyWindowNotification(.toggleRightSide) { _ in isOpen.wrappedValue.toggle() }
+        .onKeyWindowNotification(.toggleChat) { _ in isOpen.wrappedValue.toggle() }
     }
 }
 
@@ -164,9 +194,13 @@ private struct LiveFacts: View {
             if studio.silentSince != nil {
                 Label(String(localized: "Nothing is heard", comment: "Warning — the stream has no sound"), systemImage: "speaker.slash.fill").foregroundStyle(Palette.warning)
             }
-            if studio.lateLately > 30 {
+            let missing = [
+                studio.lateLately > 30 ? String(localized: "Pictures it did not draw in the last ten seconds: \(studio.lateLately). Close other programs, or choose a smaller picture.", comment: "Tooltip") : nil,
+                studio.silentLately > 0 ? String(localized: "Seconds without sound in the last ten: \(studio.silentLately.formatted(.number.precision(.fractionLength(1)))). Close other programs.", comment: "Tooltip — sound of the stream that was not mixed in time") : nil,
+            ].compactMap { $0 }
+            if !missing.isEmpty {
                 Label(String(localized: "This Mac is too busy", comment: "Warning — it cannot draw all pictures of the stream"), systemImage: "gauge.with.dots.needle.100percent").foregroundStyle(Palette.warning)
-                    .help(String(localized: "Pictures it did not draw in the last ten seconds: \(studio.lateLately). Close other programs, or choose a smaller picture.", comment: "Tooltip"))
+                    .help(missing.joined(separator: "\n"))
             }
         }
         .labelStyle(TightLabelStyle())

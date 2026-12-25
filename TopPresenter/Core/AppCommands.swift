@@ -138,10 +138,12 @@ struct ViewCommands: Commands {
 
     var body: some Commands {
         CommandGroup(after: .sidebar) {
-            Button(rightSide == false ? String(localized: "Show the right side", comment: "Menu item — the output or the chat") : String(localized: "Hide the right side", comment: "Menu item — the output or the chat")) {
+            Button(rightSide == false ? String(localized: "Show the right side", comment: "Menu item — the column of the output") : String(localized: "Hide the right side", comment: "Menu item — the column of the output")) {
                 NotificationCenter.default.post(name: .toggleRightSide, object: nil)
             }
             .keyboardShortcut("i", modifiers: [.command, .control])
+            Button(String(localized: "Chat of the stream", comment: "Menu item — shows it beside the page Live, or hides it")) { NotificationCenter.default.post(name: .toggleChat, object: nil) }
+                .keyboardShortcut("c", modifiers: [.command, .control])
 
             Divider()
 
@@ -250,6 +252,7 @@ nonisolated extension Notification.Name {
     static let clearOutput = Notification.Name("TopPresenter.clearOutput")
     static let hideOutput = Notification.Name("TopPresenter.hideOutput")
     static let toggleRightSide = Notification.Name("TopPresenter.toggleRightSide")
+    static let toggleChat = Notification.Name("TopPresenter.toggleChat")
     static let endService = Notification.Name("TopPresenter.endService")
     static let increaseFontSize = Notification.Name("TopPresenter.increaseFontSize")
     static let decreaseFontSize = Notification.Name("TopPresenter.decreaseFontSize")

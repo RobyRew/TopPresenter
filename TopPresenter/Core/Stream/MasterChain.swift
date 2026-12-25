@@ -20,7 +20,10 @@ nonisolated struct MasterSetting: Codable, Equatable, Sendable {
     /// The highest peak, decibels.
     var ceiling = -1.0
 
-    static let targets = -24.0 ... -12.0, ceilings = -6.0 ... -0.3, gains = -20.0...12.0
+    static let targets = -24.0 ... -12.0, ceilings = -6.0 ... -0.3
+    /// All the way down, as low as the fader of an input goes, is off.
+    static let least = -40.0
+    var factor: Double { gain <= Self.least ? 0 : pow(10, gain / 20) }
 }
 
 nonisolated extension MasterSetting {
@@ -34,15 +37,25 @@ nonisolated extension MasterSetting {
     }
 }
 
-/// LUFS: over the last 0.4 seconds, the last 3, and since the beginning without
-/// the pauses.
+/// LUFS: over the last 0.4 seconds, the last 3, the last 30 and since the
+/// beginning, these two without the pauses.
 nonisolated struct Loudness: Equatable, Sendable {
     static let silence = -70.0
     var now = Self.silence
     var short = Self.silence
+    var lately = Self.silence
     var whole = Self.silence
     /// The highest peak between the samples too, decibels.
     var peak = -70.0
+
+    /// Between two sentences it is quiet, and nothing is wrong. Not by the average
+    /// since the beginning: after an hour that was too quiet it went on saying so
+    /// for another one.
+    enum Verdict { case silent, low, good, high }
+    func verdict(_ target: Double) -> Verdict {
+        guard short > Self.silence, lately > Self.silence else { return .silent }
+        return lately < target - 3 ? .low : lately > target + 3 ? .high : .good
+    }
 }
 
 nonisolated final class LoudnessMeter {
@@ -55,6 +68,8 @@ nonisolated final class LoudnessMeter {
     /// Blocks of 0.4 seconds by their loudness, tenths of a decibel from -70
     /// up: hours of a service in 800 numbers.
     private var counts = [Int](repeating: 0, count: 800), powers = [Double](repeating: 0, count: 800)
+    /// The blocks of the last 30 seconds in which something was heard.
+    private var last: [Double] = []
     private(set) var value = Loudness()
 
     init(rate: Double) {
@@ -85,7 +100,7 @@ nonisolated final class LoudnessMeter {
     }
 
     func reset() {
-        (sum, counted, tenths, value) = (0, 0, [], Loudness())
+        (sum, counted, tenths, last, value) = (0, 0, [], [], Loudness())
         counts = [Int](repeating: 0, count: 800)
         powers = [Double](repeating: 0, count: 800)
     }
@@ -112,6 +127,10 @@ nonisolated final class LoudnessMeter {
         value.now = Self.loudness(power)
         value.short = Self.loudness(mean(30))
         guard value.now > Loudness.silence, value.now.isFinite else { return }
+        last.append(power)
+        if last.count > 300 { last.removeFirst() }
+        let least = last.reduce(0, +) / Double(last.count) / 10, loud = last.filter { $0 >= least }
+        value.lately = Self.loudness(loud.reduce(0, +) / Double(loud.count))
         let place = min(max(Int((value.now - Loudness.silence) * 10), 0), 799)
         counts[place] += 1
         powers[place] += power
@@ -201,7 +220,7 @@ nonisolated final class MasterChain {
 
     func run(_ left: UnsafeMutablePointer<Float>, _ right: UnsafeMutablePointer<Float>, _ count: Int) {
         if setting.keepsLoudness { follow(left, right, count) } else { ride = 0 }
-        let target = Float(pow(10, (setting.gain + ride) / 20)), length = vDSP_Length(count)
+        let target = Float(setting.factor * pow(10, ride / 20)), length = vDSP_Length(count)
         var step = (target - gain) / Float(count), first = gain, second = gain
         vDSP_vrampmul(left, 1, &first, &step, left, 1, length)
         vDSP_vrampmul(right, 1, &second, &step, right, 1, length)

@@ -86,6 +86,9 @@ private struct KeyWindowNotificationModifier: ViewModifier {
     /// and nobody heard them.
     private func comesForward() -> Bool {
         guard let window, NSApp.modalWindow == nil, MainWindows.key == nil, MainWindows.front === window else { return false }
+        // The window of the stream has a chat of its own, and no output beside it.
+        // Both turned, and this one jumped in front of it.
+        if name == .toggleRightSide || name == .toggleChat, MainWindows.live != nil { return false }
         window.makeKeyAndOrderFront(nil)
         // With a sheet on it, it comes to the front and that is all: ⌘I put an
         // empty import in place of the one whose files were chosen.
@@ -109,9 +112,13 @@ enum MainWindows {
     static func isOne(_ window: NSWindow?) -> Bool { window?.identifier?.rawValue.hasPrefix(WindowIdentifiers.main) == true }
 
     /// The one that is in front, itself or with a sheet or a popover on it.
-    static var key: NSWindow? {
+    static var key: NSWindow? { inFront(isOne) }
+    /// The window of the stream, if that is it.
+    static var live: NSWindow? { inFront { $0?.identifier?.rawValue.hasPrefix(WindowIdentifiers.live) == true } }
+
+    private static func inFront(_ isIt: (NSWindow?) -> Bool) -> NSWindow? {
         guard let key = NSApp.keyWindow else { return nil }
-        return [key, key.sheetParent, key.parent].compactMap { $0 }.first(where: isOne)
+        return [key, key.sheetParent, key.parent].compactMap { $0 }.first(where: isIt)
     }
 
     static var front: NSWindow? {
@@ -172,10 +179,12 @@ final class PresentationCommandRouter {
             pm.answer(.move)
         }
         // With the last main window closed there is none to come forward.
-        for name in [Notification.Name.importFiles, .openFiles, .exportBible, .showKeyboardShortcuts, .openModule, .libraryAction, .quickSearch, .focusSearch] {
+        for name in [Notification.Name.importFiles, .openFiles, .exportBible, .showKeyboardShortcuts, .openModule, .libraryAction, .quickSearch, .focusSearch, .toggleChat] {
             tokens.append(center.addObserver(forName: name, object: nil, queue: .main) { note in
                 nonisolated(unsafe) let note = note
                 MainActor.assumeIsolated {
+                    // It has a chat of its own.
+                    if name == .toggleChat, MainWindows.live != nil { return }
                     guard let window = MainWindows.key ?? MainWindows.front else {
                         if note.userInfo?["again"] == nil { OpenFileRouter.openWindow(for: note) }
                         return

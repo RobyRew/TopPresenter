@@ -262,7 +262,7 @@ A second run writes only what is new or has changed; `--new` goes on where a sto
 
 **Media** is referenced where it lives, never copied into a library folder, so nothing is twice on the disk. Photos, video and sound are on one page, with thumbnails, a player with speed, position and looping, and *Reveal in Finder*.
 
-**Presentations** hold your own slides and PDFs, a page at a time. Own slides are free text with places that fill themselves in: a verse, a song, the date, a countdown, or a value from the network, which falls back to the last one it had. Keynote and PowerPoint files are shown by exporting them as PDF.
+**Presentations** hold your own slides and PDFs, a page at a time. Own slides are free text with places that fill themselves in: a verse, a song, the date, a countdown, or a value from the network, which falls back to the last one it had. PowerPoint files are read by the app itself, without PowerPoint: shown as they are, made into slides of your own, or into a song. A Keynote file is exported as PDF first.
 
 **Services** are a running order of songs, passages, files, texts and black. Showing the first slide starts the service, the next one follows by itself, and an item added in the middle finds its place.
 
@@ -277,7 +277,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1778 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1792 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|
