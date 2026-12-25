@@ -238,7 +238,9 @@ actor RTMPSender {
         guard let last else { return (nil, 0, waiting) }
         let found = await withCheckedContinuation { (done: CheckedContinuation<NWConnection.DataTransferReport, Never>) in last.collect(queue: .global(qos: .utility)) { done.resume(returning: $0) } }
         guard let path = found.pathReports.first else { return (nil, 0, waiting) }
-        let sent = path.sentTransportByteCount, again = path.retransmittedTransportByteCount
+        // Inside one Mac nothing is lost. What is sent again there are the
+        // probes of macOS, when the answer of a busy Mac takes a moment.
+        let sent = path.sentTransportByteCount, again = connection.currentPath?.usesInterfaceType(.loopback) == true ? 0 : path.retransmittedTransportByteCount
         return (path.transportSmoothedRTT > 0 ? path.transportSmoothedRTT : nil, sent > 0 ? min(Double(again) / Double(sent), 1) : 0, waiting)
     }
 

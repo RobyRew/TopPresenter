@@ -1255,8 +1255,20 @@ A reader who saw only pictures of the running app, 30 points:
 - **"Shrink to fit" measured every typeface but the system's in its regular face**, also when
   it was drawn in bold: Georgia Bold is 16 % wider. The words above which chords stand were
   measured and drawn that way too. Drawing and measuring take the same font now.
-- A line on the same Mac "loses data" for a moment whenever something else needs the
-  processor. It is said when three of the last five measurements say so.
+- A line on the same Mac "loses data" whenever something else needs the processor. macOS
+  sends the last segment again when an answer is late, and nothing was lost: on such a line
+  it is not counted, and on others it is said when three of the last five measurements say so.
+- **The window of a screen could be dragged to two points**, and had that size again after a
+  start: an `NSHostingView` that is the content of a window takes its smallest size away. It
+  is one view deeper now, and macOS gives a window that was kept that small its smallest size.
+- "Cancel" in the sheet for a new destination left one behind, without a key.
+- **A film that is repeated stood for a moment at every round, and beside a camera for half
+  a second**, in the hall as well: it stopped at its end and was started anew, and macOS lets
+  go of the sound in between. It is not stopped any more, only set back. Standing still,
+  measured by the player's own clock: 80 to 100 ms before, 35 to 65 ms now.
+- The first look at the Cameras page held everything up for two seconds, and the film with
+  it: asking for the list of cameras starts services of macOS, and that was done on the main
+  thread.
 - A stream that began in the same moment as a recording ended could be left without an
   encoder: whether anybody still takes the pictures was asked before, and not when it was
   let go.

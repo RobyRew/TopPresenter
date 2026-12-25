@@ -89,8 +89,13 @@ final class Broadcast {
     @discardableResult
     func add(_ platform: StreamPlatform) -> StreamDestination {
         let new = StreamDestination(platform)
-        destinations.append(new)
+        keep(new)
         return new
+    }
+
+    /// Changed, or one more.
+    func keep(_ destination: StreamDestination) {
+        if let place = destinations.firstIndex(where: { $0.id == destination.id }) { destinations[place] = destination } else { destinations.append(destination) }
     }
 
     func change(_ id: UUID, _ change: (inout StreamDestination) -> Void) {

@@ -162,4 +162,26 @@ struct ScreenTests {
         #expect(open(screen) == nil)
         windows.arrange([], on: [], level: .normal)
     }
+
+    /// A hosting view takes the smallest size away from the window whose content
+    /// it is. One was dragged to two points, and that was kept for the next start.
+    @Test func aWindowIsNeverTooSmallToBeFound() async throws {
+        let screen = OutputScreen(name: "Foyer", place: .window), name = "NSWindow Frame screen-\(screen.id.uuidString)"
+        UserDefaults.standard.set("420 500 2 57 0 0 2048 1255 ", forKey: name)
+        defer { UserDefaults.standard.removeObject(forKey: name) }
+        let windows = ScreenWindows { _ in
+            let view = NSHostingView(rootView: Color.black)
+            view.sizingOptions = []
+            return view
+        } closed: { _ in }
+        windows.arrange([screen], on: [], level: .normal)
+        let window = try #require(NSApplication.shared.windows.first { $0.identifier?.rawValue == "screen-\(screen.id.uuidString)" })
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(window.contentMinSize == NSSize(width: 320, height: 180))
+        let size = try #require(window.contentView?.frame.size)
+        #expect(size.width >= 320 && size.height >= 180)
+        #expect(window.contentView?.subviews.first?.frame == window.contentView?.bounds, "the picture fills it")
+        windows.arrange([], on: [], level: .normal)
+    }
 }

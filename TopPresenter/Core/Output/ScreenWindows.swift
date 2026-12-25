@@ -68,7 +68,13 @@ final class ScreenWindows: NSObject, NSWindowDelegate {
         window.hidesOnDeactivate = false
         window.isFloatingPanel = false
         window.backgroundColor = .black
-        window.contentView = content(screen.id)
+        // One view deeper: as the window's own content an `NSHostingView` sets
+        // its smallest size to nothing, and it could be made two points wide.
+        let holder = NSView(frame: NSRect(x: 0, y: 0, width: 640, height: 360)), picture = content(screen.id)
+        picture.frame = holder.bounds
+        picture.autoresizingMask = [.width, .height]
+        holder.addSubview(picture)
+        window.contentView = holder
         window.isExcludedFromWindowsMenu = isOnDisplay
         if isOnDisplay {
             window.hasShadow = false
@@ -80,6 +86,7 @@ final class ScreenWindows: NSObject, NSWindowDelegate {
             window.contentMinSize = NSSize(width: 320, height: 180)
             window.delegate = self
             window.center()
+            // After the smallest size: one that was kept smaller gets that.
             window.setFrameAutosaveName("screen-\(screen.id.uuidString)")
         }
         made[screen.id] = Made(window: window, isOnDisplay: isOnDisplay)

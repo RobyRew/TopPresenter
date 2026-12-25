@@ -8,8 +8,9 @@
 
 import SwiftUI
 
+/// One that is not in the list yet is put there by "Save", and not before.
 struct DestinationEditor: View {
-    let id: StreamDestination.ID
+    let given: StreamDestination
     @Environment(StreamStudio.self) private var studio
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -17,47 +18,49 @@ struct DestinationEditor: View {
     @State private var key = ""
     @State private var isRefused = false
 
+    init(_ destination: StreamDestination) { given = destination }
+
+    private var id: StreamDestination.ID { given.id }
+
     var body: some View {
-        if let destination = draft ?? studio.broadcast.destinations.first(where: { $0.id == id }) {
-            let platform = destination.platform
-            VStack(spacing: 0) {
-                Form {
-                    Section {
-                        TextField(String(localized: "Name", comment: "Field"), text: value(\.name, destination))
-                        if platform.onlyShape == nil {
-                            Picker(String(localized: "Shape", comment: "Of the picture of a stream: wide or upright"), selection: value(\.shape, destination)) {
-                                ForEach(StreamShape.allCases, id: \.self) { Text($0.name).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
-                            // Platforms end a stream whose picture changes its shape.
-                            .disabled(studio.broadcast.state(id).isTrying)
+        let destination = draft ?? given, platform = destination.platform
+        VStack(spacing: 0) {
+            Form {
+                Section {
+                    TextField(String(localized: "Name", comment: "Field"), text: value(\.name, destination))
+                    if platform.onlyShape == nil {
+                        Picker(String(localized: "Shape", comment: "Of the picture of a stream: wide or upright"), selection: value(\.shape, destination)) {
+                            ForEach(StreamShape.allCases, id: \.self) { Text($0.name).tag($0) }
                         }
-                    } header: { Text(platform.name).font(.system(size: 17, weight: .bold)).foregroundStyle(.primary) }
-                    Section {
-                        TextField(String(localized: "Address", comment: "Field — of a streaming server"), text: value(\.address, destination), prompt: Text(verbatim: "rtmps://"))
-                        SecureField(String(localized: "Stream key", comment: "Field"), text: $key,
-                                    prompt: Text(studio.broadcast.hasKey(id) ? String(localized: "Saved in the keychain", comment: "In the field of a stream key that is there already") : String(localized: "Paste it here", comment: "In an empty field")))
-                        if let page = platform.keyPage {
-                            LabeledContent(String(localized: "Both are on its page", comment: "Address and key of a stream")) {
-                                Button(String(localized: "Open the page", comment: "Button")) { openURL(page) }
-                            }
-                        }
-                    } footer: {
-                        SettingsNote(platform.note, String(localized: "Whoever has the key can stream in your name. It stays in the keychain of this Mac.", comment: "Note under the field of a stream key"),
-                                     fault: isRefused ? String(localized: "macOS did not take the key into the keychain.", comment: "Error") : nil)
+                        .pickerStyle(.segmented)
+                        // Platforms end a stream whose picture changes its shape.
+                        .disabled(studio.broadcast.state(id).isTrying)
                     }
+                } header: { Text(platform.name).font(.system(size: 17, weight: .bold)).foregroundStyle(.primary) }
+                Section {
+                    TextField(String(localized: "Address", comment: "Field — of a streaming server"), text: value(\.address, destination), prompt: Text(verbatim: "rtmps://"))
+                    SecureField(String(localized: "Stream key", comment: "Field"), text: $key,
+                                prompt: Text(studio.broadcast.hasKey(id) ? String(localized: "Saved in the keychain", comment: "In the field of a stream key that is there already") : String(localized: "Paste it here", comment: "In an empty field")))
+                    if let page = platform.keyPage {
+                        LabeledContent(String(localized: "Both are on its page", comment: "Address and key of a stream")) {
+                            Button(String(localized: "Open the page", comment: "Button")) { openURL(page) }
+                        }
+                    }
+                } footer: {
+                    SettingsNote(platform.note, String(localized: "Whoever has the key can stream in your name. It stays in the keychain of this Mac.", comment: "Note under the field of a stream key"),
+                                 fault: isRefused ? String(localized: "macOS did not take the key into the keychain.", comment: "Error") : nil)
                 }
-                .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
-                HStack {
-                    Spacer()
-                    Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
-                    Button(String(localized: "Save", comment: "Button")) { save(destination) }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
-                }
-                .padding(16)
             }
-            .frame(width: 480)
-            .background(Palette.panel)
+            .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
+            HStack {
+                Spacer()
+                Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
+                Button(String(localized: "Save", comment: "Button")) { save(destination) }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            }
+            .padding(16)
         }
+        .frame(width: 480)
+        .background(Palette.panel)
     }
 
     private func value<T>(_ path: WritableKeyPath<StreamDestination, T>, _ destination: StreamDestination) -> Binding<T> {
@@ -85,11 +88,10 @@ struct DestinationEditor: View {
     }
 
     private func keep(_ destination: StreamDestination) {
-        studio.broadcast.change(id) { kept in
-            kept = destination
-            kept.address = destination.address.trimmingCharacters(in: .whitespacesAndNewlines)
-            if kept.name.isEmpty { kept.name = kept.platform.name }
-        }
+        var kept = destination
+        kept.address = destination.address.trimmingCharacters(in: .whitespacesAndNewlines)
+        if kept.name.isEmpty { kept.name = kept.platform.name }
+        studio.broadcast.keep(kept)
     }
 }
 

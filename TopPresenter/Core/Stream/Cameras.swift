@@ -75,13 +75,27 @@ final class CaptureDevices {
     /// runs.
     func read() {
         (cameraAccess, microphoneAccess) = (Self.access(.video), Self.access(.audio))
-        // Asking for the cameras wakes the phones near by, also those of a house
-        // that only uses microphones.
-        if cameraAccess == .granted { attached = Self.found(.video, [.builtInWideAngleCamera, .external, .continuityCamera]) }
-        microphones = Self.found(.audio, [.microphone, .external])
-        for (id, feed) in feeds where networks[id] == nil { feed.feed?.resume() }
-        for feed in microphoneFeeds.values { feed.feed?.resume() }
+        guard !isAsking else { return asksAgain = true }
+        isAsking = true
+        Task {
+            repeat {
+                asksAgain = false
+                // Asking for the cameras wakes the phones near by, also those of
+                // a house that only uses microphones.
+                if cameraAccess == .granted {
+                    let new = await Self.found(.video, [.builtInWideAngleCamera, .external, .continuityCamera])
+                    if new != attached { attached = new }
+                }
+                let new = await Self.found(.audio, [.microphone, .external])
+                if new != microphones { microphones = new }
+                for (id, feed) in feeds where networks[id] == nil { feed.feed?.resume() }
+                for feed in microphoneFeeds.values { feed.feed?.resume() }
+            } while asksAgain
+            isAsking = false
+        }
     }
+    @ObservationIgnored private var isAsking = false
+    @ObservationIgnored private var asksAgain = false
 
     /// Once it was refused only the operator can change it, there.
     static func openSettings(_ kind: AVMediaType) {
@@ -134,7 +148,9 @@ final class CaptureDevices {
         }
     }
 
-    private static func found(_ kind: AVMediaType, _ types: [AVCaptureDevice.DeviceType]) -> [CaptureDevice] {
+    /// Not on the main thread: the first time macOS starts its services for
+    /// cameras, which took two seconds.
+    @concurrent private nonisolated static func found(_ kind: AVMediaType, _ types: [AVCaptureDevice.DeviceType]) async -> [CaptureDevice] {
         AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: kind, position: .unspecified).devices
             .map { device in
                 let channels = kind == .audio ? device.formats.compactMap { $0.formatDescription.audioStreamBasicDescription.map { Int($0.mChannelsPerFrame) } }.max() ?? 1 : 1

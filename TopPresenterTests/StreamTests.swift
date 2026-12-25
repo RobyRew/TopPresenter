@@ -326,7 +326,7 @@ struct StreamTests {
         draw(LivePage())
         draw(LivePage(isWindow: true))
         draw(LiveSettings())
-        draw(DestinationEditor(id: youtube.id))
+        draw(DestinationEditor(youtube))
         draw(SoundPage())
         draw(CamerasPage())
         draw(CameraEditor(camera: studio.cameras.cameras[0]))

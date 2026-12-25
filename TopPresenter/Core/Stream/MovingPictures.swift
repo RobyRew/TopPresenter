@@ -48,7 +48,8 @@ nonisolated final class VideoPicture: PictureSource, @unchecked Sendable {
     }
 
     deinit {
-        nonisolated(unsafe) let (item, output) = (item, reader.withLock(\.output))
+        nonisolated(unsafe) let item = item
+        let output = reader.withLock(\.output)
         Task { @MainActor in item?.remove(output) }
     }
 

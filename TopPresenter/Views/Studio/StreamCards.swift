@@ -43,12 +43,12 @@ struct StreamCards: View {
                     .font(.system(size: 12)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             }
         }
-        .sheet(item: $edited) { DestinationEditor(id: $0.id) }
+        .sheet(item: $edited) { DestinationEditor($0) }
     }
 
     private var add: some View {
         Menu {
-            ForEach(StreamPlatform.allCases, id: \.self) { platform in Button(platform.name) { edited = studio.broadcast.add(platform) } }
+            ForEach(StreamPlatform.allCases, id: \.self) { platform in Button(platform.name) { edited = StreamDestination(platform) } }
         } label: { Label(String(localized: "Add a destination", comment: "Button"), systemImage: "plus") }
     }
 

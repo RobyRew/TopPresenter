@@ -18,8 +18,7 @@ final class VideoPlayerService {
     var isPlaying: Bool = false
     var isMuted: Bool = false
     var volume: Float = 1.0
-    var playbackSpeed: Float = 1.0
-    var isLooping: Bool = false
+    var isLooping: Bool = false { didSet { player?.actionAtItemEnd = atTheEnd } }
     var currentTime: TimeInterval = 0
     var duration: TimeInterval = 0
     var currentFileName: String = ""
@@ -50,6 +49,7 @@ final class VideoPlayerService {
         let playerItem = AVPlayerItem(url: url)
         player = AVPlayer(playerItem: playerItem)
         player?.volume = isMuted ? 0 : volume
+        player?.actionAtItemEnd = atTheEnd
         currentFileName = url.lastPathComponent
         loaded?(playerItem)
 
@@ -75,11 +75,10 @@ final class VideoPlayerService {
             object: playerItem,
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 guard let self else { return }
                 if self.isLooping {
-                    self.player?.seek(to: .zero)
-                    self.player?.play()
+                    self.player?.seek(to: .zero, toleranceBefore: .zero, toleranceAfter: .zero)
                 } else {
                     self.isPlaying = false
                     self.hasEnded = true
@@ -88,12 +87,16 @@ final class VideoPlayerService {
         }
     }
 
+    /// One that begins again never stops: macOS would let go of the sound, and
+    /// needs up to half a second to take it up again.
+    private var atTheEnd: AVPlayer.ActionAtItemEnd { isLooping ? .none : .pause }
+
     /// It stands on its last picture, where "play" did nothing.
     @ObservationIgnored private var hasEnded = false
 
     func play() {
         if hasEnded { seek(to: 0) }
-        player?.playImmediately(atRate: playbackSpeed)
+        player?.playImmediately(atRate: 1)
         isPlaying = true
     }
 
@@ -159,12 +162,5 @@ final class VideoPlayerService {
     func toggleMute() {
         isMuted.toggle()
         player?.volume = isMuted ? 0 : volume
-    }
-
-    func setPlaybackSpeed(_ speed: Float) {
-        playbackSpeed = max(0.25, min(2.0, speed))
-        if isPlaying {
-            player?.rate = playbackSpeed
-        }
     }
 }

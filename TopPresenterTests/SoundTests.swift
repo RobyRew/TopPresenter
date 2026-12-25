@@ -250,6 +250,39 @@ struct SoundTests {
         #expect(loudest > 0.05)
     }
 
+    /// It stopped at its end and was started anew. macOS had let go of the sound
+    /// by then, and beside a camera it took half a second to have it back.
+    @Test func whatIsRepeatedDoesNotStop() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let format = try #require(AVAudioFormat(standardFormatWithSampleRate: Self.rate, channels: 1))
+        let samples = tone(440, 0.3, 1), sound = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)))
+        sound.frameLength = sound.frameCapacity
+        samples.withUnsafeBufferPointer { sound.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        do { try AVAudioFile(forWriting: file, settings: format.settings).write(from: sound) }
+
+        let video = VideoPlayerService()
+        video.toggleMute()
+        video.isLooping = true
+        video.loadVideo(url: file)
+        video.play()
+        defer { video.stop() }
+        let player = try #require(video.player)
+        var rounds = 0, stops = 0, last = 0.0
+        for _ in 0 ..< 800 where rounds < 3 {
+            try await Task.sleep(for: .milliseconds(10))
+            let now = player.currentTime().seconds
+            if now < last - 0.3 { rounds += 1 }
+            if player.rate == 0 { stops += 1 }
+            last = now
+        }
+        #expect(rounds == 3)
+        #expect(stops == 0)
+        video.isLooping = false
+        for _ in 0 ..< 400 where video.isPlaying { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(!video.isPlaying, "and ends when it is not to be repeated any more")
+    }
+
     @Test func theSpectrumOfTheNextInputStays() {
         let mixer = SoundMixer(rate: 44_100), one = UUID(), two = UUID()
         mixer.set(.init(), for: two)

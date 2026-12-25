@@ -171,7 +171,8 @@ TopPresenter/
 - `pm.screens.shown(on:)` is the only answer to "what does this screen show": the slide, the look, black or not. `ScreenView` (window), `ScreenPicture` (small) and `StreamPainter`
   all draw from it. A linked screen changes with Show, like the Room; looks are taken over with the next slide (`dress()` at once, for a scene)
 - `ScreenWindows` makes the windows as `NSPanel`s that never take the keyboard. They are not SwiftUI scenes: SwiftUI opens those again after a start on any display. The hosting view has no
-  safe area and no size of its own: after a change of the content the title bar was taken off the picture a second time
+  safe area and no size of its own: after a change of the content the title bar was taken off the picture a second time. It is a subview of the content, never the content itself: there it
+  sets the smallest size of the window to nothing
 - A `Layer` is one box taken out of a look, with the letters it was made with, and lies over every slide until it is switched off. `Layers.on` says for each screen which ones are on;
   `Layers.room` is the id of the Room in it. Black covers layers
 - In a view builder never write `let slide = look.map { $0.withNext(slide) } ?? slide`: the closure reads the name that is being defined. In a function the compiler refuses it, in a view
@@ -183,6 +184,7 @@ TopPresenter/
 - `StreamEngine` has two clocks, one for pictures and one for sound, off the main thread. For every `StreamShape` (wide, tall) there is ONE encode, handed to all destinations and the recording
 - **A drawing may never end** (seen with a film that began again: `docs/AUDIT.md`). Everything that draws belongs to one `StreamEngine.Drawer` (queues, clock, what is under way). `startAnewIfStuck`, on a queue of its own, gives a drawing two seconds, then puts another `Drawer` in its place; `PictureComposer.startAnew` takes a new `CIContext` and pool, and `PictureSource.forget()` drops the pictures that were in it. Whatever the watch calls must not take a lock that is held during a drawing. Never wait for the graphics chip on the main actor, and take `PictureComposer.sharedContext` anew each time instead of keeping it
 - A panel that is needed during a service ("Open a file…", the folder for recordings) goes through `NSSavePanel.answered()`, never `runModal()`: that keeps "Show" from being pressed until it is answered
+- **What is repeated never stops** (`actionAtItemEnd = .none`, then a seek): macOS lets go of the sound of a player that stops, and takes up to half a second to have it back. **Lists of cameras and microphones are asked for off the main thread** (`CaptureDevices.read`): the first time took two seconds.
 - **Films are read in the decoder's own format** (`VideoPicture`, 420v; the only place with an `AVPlayerItemVideoOutput`). Asked for BGRA, macOS turns every picture on the thread that asks. What the pages show of the mixer (`levels()`, `masterState()`, `watchedSound()`) is a copy under a lock of its own; the mixer's lock is held for a whole block
 - `StreamPainter` (main actor) takes a screen apart into `PicturePiece`s: words are drawn once with `ImageRenderer` and kept until they change; cameras, videos and GIFs are handed on as
   `PictureSource`s that the composer asks for each frame. `ImageRenderer` asked to draw NOTHING gives the picture it drew before (macOS 15): there is always a colour under it that is too faint to be seen. It follows the model with `withObservationTracking`; a clock paints again on the full second or minute
