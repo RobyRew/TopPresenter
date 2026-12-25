@@ -242,18 +242,32 @@ private struct MixLine: View {
     }
 }
 
-/// The mix, or what is alone, on the headphones of this Mac.
+/// The mix, or what is alone, on the headphones of this Mac. Which ones is in the
+/// opened line: beside the arrow that opens it, a second arrow was mistaken for
+/// it.
 private struct Headphones: View {
     @Environment(StreamStudio.self) private var studio
 
     var body: some View {
-        @Bindable var desk = studio.sound
+        let desk = studio.sound
         Button { desk.isListening.toggle() } label: { Image(systemName: desk.isWaiting ? "exclamationmark.triangle" : "headphones") }
             .buttonStyle(TileButtonStyle(isOn: desk.isListening, height: 28))
             .help(String(localized: "Plays the mix, or what is on solo, on the headphones of this Mac. The stream does not change. With loudspeakers near a microphone it whistles.", comment: "Tooltip"))
             .accessibilityLabel(String(localized: "Listen", comment: "Button — the mix, on headphones"))
             .accessibilityAddTraits(desk.isListening ? .isSelected : [])
-        Menu {
+            .task { desk.watchOutputs() }
+        // Where the inputs have "Mute".
+        Color.clear.frame(height: 28)
+    }
+}
+
+private struct HeadphonesRow: View {
+    @Environment(StreamStudio.self) private var studio
+
+    var body: some View {
+        @Bindable var desk = studio.sound
+        HStack {
+            Text(String(localized: "Headphones on", comment: "Menu — an output of the sound")).foregroundStyle(Palette.secondary).fixedSize()
             Picker(String(localized: "Headphones on", comment: "Menu — an output of the sound"), selection: $desk.output) {
                 Text(String(localized: "The output of macOS", comment: "Menu — an output of the sound")).tag(String?.none)
                 ForEach(desk.outputs) { Text($0.name).tag(String?.some($0.id)) }
@@ -262,12 +276,10 @@ private struct Headphones: View {
                     Text(String(localized: "\(desk.outputName) (not connected)", comment: "Menu — an output of the sound that is not there")).tag(String?.some(output))
                 }
             }
-            .pickerStyle(.inline)
-        } label: { Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)) }
-            .menuStyle(.button).buttonStyle(TileButtonStyle(height: 28)).menuIndicator(.hidden)
-            .help(String(localized: "Headphones on", comment: "Menu — an output of the sound"))
-            .accessibilityLabel(String(localized: "Headphones on", comment: "Menu — an output of the sound"))
-            .task { desk.watchOutputs() }
+            .labelsHidden().inkMenu()
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12))
     }
 }
 
@@ -299,7 +311,7 @@ private struct MixDetail: View {
             let layout = width >= 560 ? AnyLayout(HStackLayout(alignment: .top, spacing: 24)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
             layout {
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle(isOn: $desk.master.keepsLoudness) { Text(String(localized: "Keep it even", comment: "Switch — the loudness of the stream")).font(.system(size: 12)) }.toggleStyle(.switch).controlSize(.mini)
+                    Toggle(isOn: $desk.master.keepsLoudness) { Text(String(localized: "Keep it even", comment: "Switch — the loudness of the stream")).font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading) }.toggleStyle(.switch).controlSize(.mini)
                     Text(String(localized: "Raises quiet parts and lowers loud ones slowly, up to 12 dB, so that nobody has to reach for the volume.", comment: "Tooltip"))
                         .font(.system(size: 11)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
                 }
@@ -310,6 +322,8 @@ private struct MixDetail: View {
                     HeldMeter(of: nil)
                 }
             }
+            // The whole width: the names of some devices are long.
+            HeadphonesRow()
         }
     }
 }

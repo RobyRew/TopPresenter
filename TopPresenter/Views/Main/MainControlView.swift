@@ -152,7 +152,7 @@ struct MainControlView: View {
                     .transition(.move(edge: .trailing))
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inside = $0 }
+            .onWidthGiven { inside = $0 }
             .environment(live)
             .background { LookFollowsPage(page: page) }
             .environment(\.stageInset, size.width < Column.narrowUnder ? 16 : 24)

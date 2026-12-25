@@ -367,6 +367,17 @@ struct StreamTests {
         #expect(RightSide.Room(inside: 1100, output: 0, chat: 480, hasOutput: false, hasChat: true, hasBar: false).chat == 480)
     }
 
+    /// What decides over the layout is the width a view is given. By the width its
+    /// content takes, page, chat and output changed places without an end.
+    @Test func aRowThatIsTooWideSaysTheWidthItWasGiven() {
+        var given: [CGFloat] = []
+        let view = NSHostingView(rootView: Color.clear.frame(width: 900, height: 20).onWidthGiven { given.append($0) }.frame(width: 500))
+        view.frame = CGRect(x: 0, y: 0, width: 500, height: 40)
+        view.layoutSubtreeIfNeeded()
+        view.display()
+        #expect(given == [500])
+    }
+
     /// The pages are drawn, not only their logic: with nothing set up, and with
     /// everything.
     @Test func thePagesOfTheStudioAreDrawn() throws {

@@ -91,7 +91,7 @@ struct InputDetail: View {
                 .onChange(of: studio.engine == nil) { studio.engine?.mixer.watch(input.id) }
                 .onDisappear { studio.engine?.mixer.unwatch(input.id) }
             VStack(alignment: .leading, spacing: 14) {
-                SoundPart(title: String(localized: "Tones", comment: "Heading — the equalizer"), isOn: strip.hasEqualizer, turn: { new in change { $0.hasEqualizer = new } }) {
+                SoundPart(title: String(localized: "Equalizer", comment: "Switch — of an input of the sound, over its four bands"), isOn: strip.hasEqualizer, turn: { new in change { $0.hasEqualizer = new } }) {
                     HStack(spacing: 6) {
                         ForEach(strip.bands.indices, id: \.self) { index in
                             Button("\(index + 1)") { self.band = index }.buttonStyle(TileButtonStyle(isOn: index == band, height: 28)).help(name(index))
@@ -99,7 +99,7 @@ struct InputDetail: View {
                         }
                         Button(String(localized: "Flat", comment: "Button — the equalizer changes nothing")) { change { strip in for index in strip.bands.indices { strip.bands[index].gain = 0 } } }.buttonStyle(.quiet).disabled(strip.bands.allSatisfy { $0.gain == 0 })
                     }
-                    DialRow(name: "\(name(band)) · \(String(localized: "Tone", comment: "Setting of the equalizer — a frequency"))", value: one.frequency, range: StripSetting.frequencies, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.bands[band].frequency = new } }
+                    DialRow(name: name(band), value: one.frequency, range: StripSetting.frequencies, isLogarithmic: true, words: Decibels.hertz) { new in change { $0.bands[band].frequency = new } }
                     DialRow(name: String(localized: "Louder or quieter", comment: "Setting of the equalizer"), value: one.gain, range: StripSetting.gains, standard: 0, words: Decibels.words) { new in change { $0.bands[band].gain = abs(new) < 0.4 ? 0 : (new * 10).rounded() / 10 } }
                     // A shelf has none: the space stays, so that nothing jumps.
                     DialRow(name: String(localized: "Narrowness", comment: "Setting of the equalizer"), value: one.width, range: StripSetting.widths, standard: 1, isLogarithmic: true, words: { $0.formatted(.number.precision(.fractionLength(1))) }) { new in change { $0.bands[band].width = new } }
@@ -156,8 +156,8 @@ struct InputDetail: View {
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             VStack(alignment: .leading, spacing: 12) {
-                Toggle(isOn: Binding(get: { input.leads }, set: { new in desk.change(input.id) { $0.leads = new; if new { $0.yields = false } } })) { Text(String(localized: "Others are lowered while somebody speaks here", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true) }
-                Toggle(isOn: Binding(get: { input.yields }, set: { new in desk.change(input.id) { $0.yields = new; if new { $0.leads = false } } })) { Text(String(localized: "Is lowered while somebody speaks", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true) }
+                Toggle(isOn: Binding(get: { input.leads }, set: { new in desk.change(input.id) { $0.leads = new; if new { $0.yields = false } } })) { Text(String(localized: "Others are lowered while somebody speaks here", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
+                Toggle(isOn: Binding(get: { input.yields }, set: { new in desk.change(input.id) { $0.yields = new; if new { $0.leads = false } } })) { Text(String(localized: "Is lowered while somebody speaks", comment: "Switch — of an input of the sound")).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading) }
                 if input.device != nil {
                     Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash", role: .destructive) { desk.remove(input.id) }.buttonStyle(.smallTile).padding(.top, 6)
                 }

@@ -13,9 +13,23 @@ import SwiftUI
 
 struct OutputBar: View {
     let page: AppState.SidebarItem
+    /// Narrow until it is known: too wide at first, it would stand over the edges.
+    @State private var width: CGFloat = 760
+
+    var body: some View {
+        OutputRow(page: page, width: width)
+            .onWidthGiven { width = $0 }
+            .background(Palette.panel)
+            .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+    }
+}
+
+/// What is in it, with as much of it as the width has room for.
+struct OutputRow: View {
+    let page: AppState.SidebarItem
+    let width: CGFloat
     @Environment(PresentationManager.self) private var pm
     @Environment(Cues.self) private var cues
-    @State private var width: CGFloat = 1100
 
     /// Signs in place of the words on the buttons.
     private var isTight: Bool { width < 1080 }
@@ -29,7 +43,7 @@ struct OutputBar: View {
             HStack(spacing: 16) {
                 HStack(spacing: 10) {
                     LivePlace { LivePicture(isSmall: true) }.frame(width: picture.width, height: picture.height)
-                    LiveWords()
+                    LiveWords(isNarrow: isNarrow)
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 10) {
@@ -55,9 +69,6 @@ struct OutputBar: View {
             .padding(.horizontal, 16)
             .frame(height: 72)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .background(Palette.panel)
-        .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 1) }
     }
 
     private var picture: CGSize {
@@ -71,6 +82,9 @@ struct OutputBar: View {
 struct LiveWords: View {
     /// Of a video. The bar has all of its player in a line of its own.
     var hasPlayButton = false
+    /// The state gives way too. In German it is up to 186 wide, and it pushed the
+    /// last button of the narrow bar under the chat.
+    var isNarrow = false
     @Environment(PresentationManager.self) private var pm
     @Environment(VideoPlayerService.self) private var video
     @Environment(Cues.self) private var cues
@@ -81,7 +95,7 @@ struct LiveWords: View {
             if state == .live {
                 Text(String(localized: "On screen", comment: "A slide is on the output now")).font(.system(size: 11, weight: .bold)).foregroundStyle(Palette.live)
             } else {
-                OutputStateMark(state: state).fixedSize()
+                OutputStateMark(state: state).minimumScaleFactor(0.8).fixedSize(horizontal: !isNarrow, vertical: true)
             }
             if state == .putAway {
                 ShowAgainButton().labelStyle(.titleOnly).buttonStyle(TileButtonStyle(height: 22, hugs: true))
@@ -96,7 +110,8 @@ struct LiveWords: View {
                             .labelStyle(.iconOnly).buttonStyle(.plain).contentTransition(.symbolEffect(.replace))
                     }
                     let (title, origin) = pm.liveNames(cue)
-                    Text([title, origin == title ? "" : origin].filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 13, weight: .semibold))
+                    let name = [title, origin == title ? "" : origin].filter { !$0.isEmpty }.joined(separator: " · ")
+                    Text(name).font(.system(size: 13, weight: .semibold)).help(name)
                 }
             }
         }
@@ -139,8 +154,8 @@ struct NextWords: View {
             if cue == nil, cues.canEndService {
                 EndServiceButton(height: 22)
             } else {
-                Text(cue.map { [$0.title, $0.origin].filter { !$0.isEmpty }.joined(separator: " · ") } ?? cues.wordsForNothing)
-                    .font(.system(size: 13, weight: .semibold)).foregroundStyle(cue == nil ? AnyShapeStyle(Palette.secondary) : AnyShapeStyle(.primary))
+                let name = cue.map { [$0.title, $0.origin].filter { !$0.isEmpty }.joined(separator: " · ") } ?? cues.wordsForNothing
+                Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(cue == nil ? AnyShapeStyle(Palette.secondary) : AnyShapeStyle(.primary)).help(name)
             }
         }
     }

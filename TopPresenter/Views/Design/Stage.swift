@@ -40,8 +40,18 @@ struct Stage<Head: View, Content: View>: View {
             head()
             content(max(width - inset * 2, 100)).frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onWidthGiven { width = $0 }
         .background(Palette.stage)
+    }
+}
+
+extension View {
+    /// The width it is GIVEN. `onGeometryChange` alone says the width it takes, and
+    /// that is more where the content does not fit: the page of the stream in a
+    /// narrow window took itself for wide, put the column in place of the bar, was
+    /// narrow again, and never came to rest.
+    func onWidthGiven(_ action: @escaping (CGFloat) -> Void) -> some View {
+        frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { action($0) }
     }
 }
 
@@ -66,7 +76,7 @@ struct StageHeader<Facts: View, Actions: View, Tile: View>: View {
             }
             .frame(height: 28)
             HStack(spacing: 12) {
-                HStack(spacing: 0) { facts() }.font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
+                HStack(spacing: 0) { facts() }.font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).layoutPriority(1)
                 Spacer(minLength: 0)
                 tile().fixedSize()
             }

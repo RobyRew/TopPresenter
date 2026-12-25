@@ -1355,6 +1355,18 @@ A reader who saw only pictures of the running app, 30 points:
   the sound of the stream stood at 138 seconds when its pictures were at 290. What is more than half a second
   late is silent now, and "This Mac is too busy" counts it (`SoundMixer.missed`)
 
+### From using Live and Sound in a narrow window
+
+- **The window stood still with the chat open at 1100 wide.** `MainControlView` measured the row of page, chat and output with `onGeometryChange`, which says the width the content takes. The bar at the foot needed more than the
+  page had, so the row was wider than the window, `RightSide.Room` found room for the column, the bar went, the row was narrow again, and so on. `Stage`, the song cards, Live's own window and the bar had the same measure. All five
+  take `onWidthGiven` now, and the bar begins narrow. `aRowThatIsTooWideSaysTheWidthItWasGiven`, `theBarFitsInTheLeastItIsLeft`.
+- The name under the upright picture was cut to "Up…" beside the chat. Where it does not fit beside its buttons, the button for the window goes: it is in the menu too.
+- The mix had two arrows side by side, one for the headphones and one that opens the line. Which headphones is a row in the opened line now.
+- In German the state in the narrow bar ("Vom Bildschirm genommen", 186 wide) pushed the button of the Room under the chat. The state gives way there. The names of the live and the next slide are in a tooltip.
+- With two warnings at once the line under the title of Live cut the time on the air. Where not all fits, the speed and the viewers go, which are on the cards too (`LiveFacts`).
+- On the page of an opened file the menu "Import" never came in place of the row of buttons: `fixedSize` around `ViewThatFits` tells it that everything fits. In French, with both sides wide, the page was wider than its place.
+- "Tones" stood three times in the opened input. The switch is "Equalizer", the bands have their own names.
+
 ### From the review of opened files and native slides
 
 Three readers and a second one for each list; 26 findings, each with its path through the

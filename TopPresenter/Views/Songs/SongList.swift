@@ -255,8 +255,8 @@ extension SongList {
             }
             found.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .onWidthGiven { wallWidth = $0 }
         .background(Palette.stage)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { wallWidth = $0 }
     }
 
     private func cards(in width: CGFloat) -> some View {

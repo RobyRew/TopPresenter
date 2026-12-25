@@ -113,7 +113,9 @@ private struct OpenedBar: View {
                 .lineLimit(1)
                 .layoutPriority(-1)
                 Spacer(minLength: 0)
-                if file.reading == .read { actions.disabled(tasks.isBusy).fixedSize() }
+                // Before the space, and given its width: with `fixedSize` here all
+                // buttons always fitted, and the menu in their place never came.
+                if file.reading == .read { actions.disabled(tasks.isBusy).layoutPriority(1) }
                 Button { opened.close(file) } label: { Image(systemName: "xmark") }
                     .buttonStyle(.quiet)
                     .help(String(localized: "Close the file", comment: "Button"))

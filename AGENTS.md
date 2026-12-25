@@ -221,6 +221,8 @@ TopPresenter/
 - The right side of every page is the output column; the button at the end of the toolbar (⌃⌘I) puts the bar at the foot (`OutputBar`) in its place. The output is never gone. The page Live has the chat as a SECOND
   sidebar before that column (`LiveSide`, `ChatButton` in the toolbar, ⌃⌘C). `RightSide.Room` shares the width: the page keeps 520 (760 with the bar under it: its buttons need them), the chat 280 to 480, and where three do not fit the output goes to the foot. Open or
   closed is kept per window; the stored value is only what a new window begins with
+- **What decides over a layout is measured with `onWidthGiven`**, not with `onGeometryChange` on the row itself. That says the width the content TAKES. With the bar at its foot the page of the stream was wider than a
+  narrow window, so it put the column in place of the bar, was narrow again, and changed without an end (2026-12-25, found by driving the app; no test had a window)
 - **The page Sound is a list of lines** (`SoundLine`): the mix first, then each input, with name, level, volume, headphones and off at the same places. A line opens under itself, one at a time (`MixDetail`, `InputDetail`):
   what it is (`StripStart`), then Tones / Noise and peaks / Input. The page Live has the same lines, shorter (`SoundSummary`). No upright strips: with two inputs they left most of the page empty
 - **What is put into the column is put into the bar too.** `RunningLine` over it has the player of a video, the sound and the stream while there is one; `DockButton` opens the lines of the dock; `LiveWords` has "Show again"

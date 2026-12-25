@@ -62,6 +62,33 @@ struct CuesTests {
         #expect(cues.next == nil, "looking around changes nothing while something is on the screen")
     }
 
+    /// The buttons at the foot of the page have as much room as `RightSide.Room`
+    /// leaves them, whatever stands there. In a narrower row they stood over the
+    /// edges of the window.
+    @Test func theBarFitsInTheLeastItIsLeft() throws {
+        let container = try memoryContainer(), context = container.mainContext
+        let song = try makeSong("Un nume lung care nu are loc nicăieri în rândul acesta", hymn, in: context), cues = makeCues(context), pm = cues.pm
+        let studio = StreamStudio(pm: pm, video: cues.video, audio: cues.audio, defaults: makeTestDefaults(), keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }, isThere: { _ in false }), folder: try libraryFolder("places"))
+        // The least it can be made.
+        func needed(_ width: CGFloat) -> CGFloat {
+            let row = OutputRow(page: .stream, width: width).environment(pm).environment(cues).environment(studio).environment(AppState())
+                .environment(cues.video).environment(cues.audio).environment(LibraryManager()).environment(SearchIndex())
+            return NSHostingController(rootView: row).sizeThatFits(in: CGSize(width: 1, height: 300)).width
+        }
+        // The widths at which it shows more.
+        let widths: [CGFloat] = [RightSide.Room.bar, 880, 1080, 1300]
+        for width in widths { #expect(needed(width) <= width, "nothing on the screen, \(width)") }
+        cues.show(.song(song.id, version: nil, slide: 0))
+        for width in widths { #expect(needed(width) <= width, "a slide, \(width)") }
+        pm.toggleBlack()
+        for width in widths { #expect(needed(width) <= width, "black, \(width)") }
+        pm.toggleBlack()
+        cues.toggleHidden()
+        for width in widths { #expect(needed(width) <= width, "the words are off, \(width)") }
+        pm.hideOutputNow()
+        for width in widths { #expect(needed(width) <= width, "off the screen, \(width)") }
+    }
+
     @Test func afterAChosenSlideItGoesOnFromThere() throws {
         let container = try memoryContainer(), context = container.mainContext
         let song = try makeSong("Unu", hymn, in: context), version = song.activeVersion?.id

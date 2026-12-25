@@ -184,7 +184,7 @@ The column on the right is the same on every page. Above, the slide people see; 
 - **Live.** One picture, wide and upright, sent to several platforms at once and recorded; the state, speed and viewers of each; the chat of YouTube and Twitch beside it, with answers and questions to the viewers.
 - **Small windows.** The hall, a screen or each picture of the stream can float over other programs, as large as you like.
 - **Cameras** on USB, on a capture card or in the network, with turning, zoom, focus, colours and saved places, where the camera lets a program do it.
-- **Sound** of the stream: a strip for each input with equalizer, compressor, gate, loudness and limiter.
+- **Sound** of the stream: a line for each input, which opens to equalizer, compressor, gate, loudness and limiter.
 
 </details>
 

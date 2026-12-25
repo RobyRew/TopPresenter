@@ -118,7 +118,7 @@ struct LiveWindow: View {
             LivePage(isWindow: true).frame(maxWidth: .infinity)
             if room.chat > 0 { LiveSide(width: room.chat).transition(.move(edge: .trailing)) }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { inside = $0 }
+        .onWidthGiven { inside = $0 }
         .environment(desk)
         .toolbar { ToolbarItem(placement: .primaryAction) { ChatButton(desk: desk) } }
         // Here the chat is all of the right side.
@@ -170,8 +170,17 @@ private struct LiveFacts: View {
     @Environment(StreamStudio.self) private var studio
 
     var body: some View {
+        // What is wrong and how long it has gone are never cut: the numbers are on
+        // the cards of the destinations too.
+        ViewThatFits(in: .horizontal) {
+            line(hasNumbers: true)
+            line(hasNumbers: false)
+        }
+    }
+
+    private func line(hasNumbers: Bool) -> some View {
         let broadcast = studio.broadcast
-        HStack(spacing: 14) {
+        return HStack(spacing: 14) {
             if let since = broadcast.since {
                 let live = broadcast.destinations.count { broadcast.state($0.id) == .live }, all = broadcast.destinations.count { broadcast.state($0.id).isTrying }
                 HStack(spacing: 5) {
@@ -180,11 +189,11 @@ private struct LiveFacts: View {
                     Text(since, style: .timer).monospacedDigit()
                 }
                 if live < all { Text(String(localized: "\(live) of \(all) connected", comment: "Of the destinations of a stream")).foregroundStyle(Palette.warning) }
-                if let viewers = studio.audience.viewers {
+                if hasNumbers, let viewers = studio.audience.viewers {
                     Label(viewers.formatted(), systemImage: "eye").monospacedDigit().help(String(localized: "Watching now, on all platforms that tell it", comment: "Tooltip — a number of viewers"))
                 }
                 let speed = broadcast.destinations.reduce(0) { $0 + (broadcast.state($1.id) == .live ? broadcast.lines[$1.id]?.speed ?? 0 : 0) }
-                if speed > 0 { Label(speed.megabits, systemImage: "arrow.up").monospacedDigit().help(String(localized: "What leaves this Mac, for all destinations together", comment: "Tooltip — a speed")) }
+                if hasNumbers, speed > 0 { Label(speed.megabits, systemImage: "arrow.up").monospacedDigit().help(String(localized: "What leaves this Mac, for all destinations together", comment: "Tooltip — a speed")) }
             } else if !studio.isReady {
                 Text(broadcast.destinations.isEmpty ? String(localized: "Add a destination to go live.", comment: "Under the title of the page of the stream")
                      : String(localized: "Switch on a destination that has its key.", comment: "Under the title of the page of the stream"))
@@ -193,6 +202,7 @@ private struct LiveFacts: View {
             }
             if studio.silentSince != nil {
                 Label(String(localized: "Nothing is heard", comment: "Warning — the stream has no sound"), systemImage: "speaker.slash.fill").foregroundStyle(Palette.warning)
+                    .help(String(localized: "Nothing is heard", comment: "Warning — the stream has no sound"))
             }
             let missing = [
                 studio.lateLately > 30 ? String(localized: "Pictures it did not draw in the last ten seconds: \(studio.lateLately). Close other programs, or choose a smaller picture.", comment: "Tooltip") : nil,
@@ -304,9 +314,19 @@ private struct StreamPictures: View {
             .clipShape(corner)
             .overlay { corner.strokeBorder(isOnAir ? Palette.live : Palette.hairline, lineWidth: isOnAir ? 3 : 1) }
             HStack(spacing: 6) {
-                Text(shape.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                Spacer(minLength: 0)
-                PictureWindowButton(id: screen.id)
+                // Beside the chat the upright picture is narrower than its name
+                // and two buttons. What the first one does is in the menu too.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        name(shape).fixedSize()
+                        Spacer(minLength: 0)
+                        PictureWindowButton(id: screen.id)
+                    }
+                    HStack(spacing: 6) {
+                        name(shape)
+                        Spacer(minLength: 0)
+                    }
+                }
                 Menu { ScreenMenu(screen: screen) } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize().padding(.trailing, -9)
                     .accessibilityLabel(String(localized: "Mai multe", comment: "Menu button"))
@@ -314,4 +334,6 @@ private struct StreamPictures: View {
             .frame(width: shape == .wide ? height * 16 / 9 : height * 9 / 16, height: 24)
         }
     }
+
+    private func name(_ shape: StreamShape) -> some View { Text(shape.name).font(.system(size: 13, weight: .semibold)).lineLimit(1) }
 }
