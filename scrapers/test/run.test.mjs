@@ -78,6 +78,16 @@ test('names a disk takes', () => {
   assert.ok(fileName('x'.repeat(400)).length <= 120);
 });
 
+test('a song completed from its PowerPoint file is kept until the page has more words', () => inFolder(async open => {
+  const full = song('1', 'Unu'), more = song('1', 'Unu');
+  full.song._extensions.x.addedFromPowerPoint = ['v2'];
+  full.song.versions[0].sections.push({ lines: [{ text: 'al doilea' }] });
+  more.song.versions[0].sections.push({ lines: [{ text: 'al doilea' }, { text: 'al treilea' }] });
+  await (await open()).save('1', full, '', 'Unu');
+  assert.equal(await (await open()).save('1', song('1', 'Unu', 'alt rând'), '', 'Unu'), 'same');
+  assert.equal(await (await open()).save('1', more, '', 'Unu'), 'updated');
+}));
+
 /** A site of so many songs, that says it has `total`. */
 const made = (count, { total = count, refusesAt = 0 } = {}) => ({
   name: 'example.org', asked: [],

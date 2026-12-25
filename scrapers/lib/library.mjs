@@ -18,6 +18,8 @@ export function lineCount(document) {
   return new Set(lines.map(line => plainKey(line.text ?? '')).filter(Boolean)).size;
 }
 export const chordCount = document => (document.song?.versions ?? []).flatMap(v => v.sections ?? []).flatMap(s => s.lines ?? []).reduce((n, line) => n + (line.chords?.length ?? 0), 0);
+/** Verses were added that the site's own PowerPoint file has and its page does not. */
+const isCompleted = document => Object.values(document.song?._extensions ?? {}).some(site => site?.addedFromPowerPoint?.length > 0);
 const plainKey = text => text.normalize('NFD').replace(/[^\p{L}]+/gu, '').toLowerCase();
 
 export class Library {
@@ -50,6 +52,8 @@ export class Library {
     const before = this.known.get(String(id)), entry = await this.#entry('', document), { hash, version } = entry;
     const wanted = this.#free(base, extension, id, before?.path), isSame = before?.hash === hash && before.path === wanted;
     if (isSame && before.version === version) { this.same += 1; return 'same'; }
+    // It has the verses of its PowerPoint file, which the page leaves out.
+    if (before?.isCompleted && entry.lines <= before.lines) { this.same += 1; return 'same'; }
     if (before && before.path !== wanted) { await this.disk.move(before.path, wanted); this.taken.delete(this.#key(before.path)); }
     await this.disk.write(wanted, JSON.stringify(document, null, 2));
     this.taken.add(this.#key(wanted));
@@ -62,7 +66,7 @@ export class Library {
   }
 
   async #entry(path, document) {
-    return { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document), chords: chordCount(document) };
+    return { path, hash: await content(document), version: document.exportInfo?.exporterVersion ?? '', lines: lineCount(document), chords: chordCount(document), isCompleted: isCompleted(document) };
   }
 
   /**

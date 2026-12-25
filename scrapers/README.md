@@ -60,6 +60,9 @@ node scrapers/tidy.mjs ExtraAssets/Songs/melodia.ro --dry
 The files go through the same reading of stanzas, chords and letters as a page of
 today, without asking the site. `--dry` only counts; leave it out to write.
 
+A song whose document names verses under `addedFromPowerPoint` was completed from the
+site's own PowerPoint file. A run leaves it as it is until the page has more lines.
+
 ## Letters
 
 Romanian text is written with ș and ț. Files get them in the place of ş and ţ,
