@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chart, chord, chordLine, key } from '../lib/chords.mjs';
+import { bars, chart, chord, chordLine, key } from '../lib/chords.mjs';
 import { attributes, byClass, elements, linkedData } from '../lib/html.mjs';
 import { credits, heading, nameChoruses, orderLine, outline, repeats, stanzas, textLines } from '../lib/song-text.mjs';
 import { entities, language, letters, plain, romanian, spelledAsIn } from '../lib/text.mjs';
@@ -72,6 +72,19 @@ test('chords in letters, in solfège, and what only looks like one', () => {
   for (const word of ['Domn', 'Bine', 'mare', 'Gata']) assert.equal(chord(word), null, word);
   assert.equal(chordLine('La mi se pare', ''), null);
   assert.equal(key('Re major'), 'D');
+});
+
+test('chords that players write in their own way, and words that look like chords', () => {
+  const symbols = line => chordLine(line, '')?.chords.map(c => c.sym).join(' ') ?? null;
+  assert.equal(symbols('F G C /B Am'), 'F G C C/B Am', 'a bass that goes on under the chord');
+  assert.equal(symbols('C \\ F C F'), 'C F C F');
+  assert.equal(symbols('[inter] G Bm7 | Bm7 Cadd9 | Cadd9 D |'), 'G Bm7 Bm7 Cadd9 Cadd9 D');
+  assert.equal(symbols('DSUS EAug Gma7 Cdom7 Gisdim E⁷ C*'), 'Dsus Eaug Gmaj7 C7 G#dim E7 C');
+  assert.equal(symbols('Bm7(b5) G(sus4) D(D7) (A)'), 'Bm7(b5) G(sus4) D D7 A', 'a bracket belongs to the chord or stands around it');
+  assert.equal(symbols('La, la, la'), null, 'sung');
+  assert.deepEqual(chart('C /G\nDoamne, Ție\nE /Am\nȚi-aducem').map(l => l.chords.map(c => c.sym).join(' ')), ['C G', 'E Am'], 'a chart whose slash is no bass');
+  assert.equal(chart('Inter: D Bm7\nUn rând').find(l => l.text)?.text, 'Interludiu:');
+  assert.deepEqual(bars('D, A, F#m, E').map(c => c.sym), ['D', 'A', 'F#m', 'E']);
 });
 
 test('chords stand over the letters they were written over', () => {
