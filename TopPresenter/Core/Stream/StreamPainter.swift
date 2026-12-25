@@ -111,7 +111,7 @@ final class StreamPainter {
         guard !shown.isBlack else { return picture }
 
         let layers = pm.layers.layers(on: screen.id), size = pm.screens.size(of: screen)
-        if slide != nil || look.backgroundStays { picture.pieces += behind(look.background, size) }
+        if slide != nil || look.backgroundStays { picture.pieces += behind(look.background(behind: slide), size) }
         picture.pieces += layers.filter(\.isBehind).flatMap { pieces(of: $0, slide, look.key, size, now, &picture.tick) }
         picture.pieces += pieces(of: look, look.tokens, slide, shown.player, size, now, name: "slide", &picture.tick)
         picture.pieces += layers.filter { !$0.isBehind }.flatMap { pieces(of: $0, slide, look.key, size, now, &picture.tick) }
@@ -284,7 +284,10 @@ final class StreamPainter {
     // MARK: - Drawing
 
     private func draw(_ size: CGSize, @ViewBuilder _ content: () -> some View) -> CIImage? {
-        let renderer = ImageRenderer(content: content().frame(width: size.width, height: size.height).environment(pm))
+        // Asked to draw nothing, as the words of a photo are, the renderer gives
+        // the picture it drew before: the background lay over the slide. The
+        // colour is less than one step of 255, and makes it begin anew.
+        let renderer = ImageRenderer(content: content().frame(width: size.width, height: size.height).background(Color.white.opacity(0.001)).environment(pm))
         renderer.scale = CGFloat(format.width) / pm.screens.size(of: shape).width
         return renderer.cgImage.flatMap { CIImage.copied($0) }
     }

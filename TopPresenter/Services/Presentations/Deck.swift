@@ -83,6 +83,24 @@ nonisolated struct DeckColor: Sendable, Equatable {
     func mixed(_ part: Double, with other: DeckColor) -> DeckColor {
         DeckColor(red: red * part + other.red * (1 - part), green: green * part + other.green * (1 - part), blue: blue * part + other.blue * (1 - part), alpha: alpha)
     }
+
+    /// The same as light mixes, and not as the numbers do: so PowerPoint makes the
+    /// tints and shades of a theme. By the numbers the rows of a table came out
+    /// too dark, and the edges of shapes nearly black.
+    func mixedAsLight(_ part: Double, with other: DeckColor) -> DeckColor {
+        func mix(_ one: Double, _ other: Double) -> Double { Self.shown(Self.light(one) * part + Self.light(other) * (1 - part)) }
+        return DeckColor(red: mix(red, other.red), green: mix(green, other.green), blue: mix(blue, other.blue), alpha: alpha)
+    }
+
+    static func light(_ value: Double) -> Double { value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4) }
+    static func shown(_ light: Double) -> Double { light <= 0.0031308 ? light * 12.92 : 1.055 * pow(light, 1 / 2.4) - 0.055 }
+
+    /// Each part from 0 to 1. Zero comes first: like this one that is no number
+    /// becomes zero.
+    var limited: DeckColor {
+        func part(_ value: Double) -> Double { min(max(0, value), 1) }
+        return DeckColor(red: part(red), green: part(green), blue: part(blue), alpha: part(alpha))
+    }
 }
 
 /// A picture as it is in the file, taken out when it is drawn: a hundred photos
@@ -116,6 +134,8 @@ nonisolated struct DeckPicture: Sendable, Equatable {
         /// Dots of this colour are not drawn.
         case without(DeckColor)
         case light(brighter: Double, contrast: Double)
+        /// Black below this brightness, white from it on.
+        case split(Double)
     }
 
     var bytes: DeckBytes
@@ -220,7 +240,12 @@ nonisolated struct DeckText: Sendable {
 nonisolated struct DeckParagraph: Sendable {
     enum Align: Sendable { case left, center, right, justified }
     enum Space: Sendable, Equatable { case lines(Double), points(Double) }
-    enum Bullet: Sendable, Equatable { case none, sign(String), number(style: String, start: Int) }
+    enum Bullet: Sendable, Equatable {
+        case none, sign(String), number(style: String, start: Int)
+
+        /// Written in the part of Unicode that is left to the fonts of signs.
+        var isSignOfAFont: Bool { if case .sign(let text) = self { text.unicodeScalars.first.map(DeckFonts.isSign) == true } else { false } }
+    }
 
     var runs: [DeckRun] = []
     var level = 0

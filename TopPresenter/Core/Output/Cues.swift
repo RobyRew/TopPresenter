@@ -569,5 +569,12 @@ extension LiveContent {
 }
 
 extension String {
-    var firstLine: String { split(separator: "\n").first.map(String.init) ?? "" }
+    /// The first with words, without the sign of a list before it.
+    nonisolated var firstLine: String {
+        for line in split(whereSeparator: \.isNewline) {
+            let words = line.drop { $0.isWhitespace || "•◦▪▫‣○●■□➢➤✓✔".contains($0) }
+            if !words.isEmpty { return String(words) }
+        }
+        return ""
+    }
 }

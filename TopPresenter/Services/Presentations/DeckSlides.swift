@@ -220,8 +220,9 @@ nonisolated enum DeckSlides {
         letters.size *= text.scale
         let font = DeckFonts.font(letters, 1), natural = font.ascender - font.descender + font.leading
 
+        let first = text.paragraphs.first { $0.runs.contains { !$0.text.allSatisfy(\.isWhitespace) } } ?? DeckParagraph()
         // Empty lines at the top and at the end are only distance.
-        var lines = lines(of: text)
+        var lines = lines(of: text, letters: letters.size, from: first)
         let above = lines.prefix { $0.isEmpty }.count
         lines.removeFirst(above)
         let below = lines.reversed().prefix { $0.isEmpty }.count
@@ -236,7 +237,6 @@ nonisolated enum DeckSlides {
         words.isUppercase = style.isUppercase
         words.hasShadow = style.hasShadow
         words.tracking = style.tracking * wall.points
-        let first = text.paragraphs.first { $0.runs.contains { !$0.text.allSatisfy(\.isWhitespace) } } ?? DeckParagraph()
         words.align = switch first.align {
         case .left, .justified: first.isRightToLeft ? "trailing" : "leading"
         case .center: "center"
@@ -294,8 +294,16 @@ nonisolated enum DeckSlides {
         return words.frame.width > 0 && words.frame.height > 0 ? words : nil
     }
 
-    /// As it stands there, with the signs and numbers before its paragraphs.
-    private static func lines(of text: DeckText) -> [String] {
+    /// As it stands there, with the signs and numbers before its paragraphs. A
+    /// box of ours has one edge: what stands further in than `first` gets wide
+    /// spaces, as wide as `letters` each, or the points under a point stood in
+    /// one row with it.
+    private static func lines(of text: DeckText, letters: Double, from first: DeckParagraph) -> [String] {
+        func edge(_ paragraph: DeckParagraph) -> Double { max(paragraph.margin + min(paragraph.indent, 0), 0) }
+        func further(_ paragraph: DeckParagraph) -> String {
+            guard letters > 0, !paragraph.isRightToLeft, paragraph.align == .left || paragraph.align == .justified else { return "" }
+            return String(repeating: "\u{2003}", count: Int(min(max((edge(paragraph) - edge(first)) / letters, 0), 12).rounded()))
+        }
         var counts: [Int: Int] = [:]
         return text.paragraphs.flatMap { paragraph -> [String] in
             var lines = paragraph.runs.map(\.words).joined().unicodeScalars.split(omittingEmptySubsequences: false) { [0x0A, 0x0B, 0x0D, 0x2028, 0x2029].contains($0.value) }.map { String(String.UnicodeScalarView($0)).trimmingCharacters(in: .whitespaces) }
@@ -310,7 +318,8 @@ nonisolated enum DeckSlides {
                 counts[paragraph.level] = number
                 lines[0] = DeckFonts.number(number, style) + " " + lines[0]
             }
-            return isEmpty ? [""] : lines
+            let space = further(paragraph)
+            return isEmpty ? [""] : lines.map { $0.isEmpty ? $0 : space + $0 }
         }
     }
 

@@ -96,9 +96,6 @@ struct SlidePage: View {
                     VStack(alignment: .leading, spacing: 6) {
                         label(String(localized: "Another text", comment: "Label — a text box of a slide besides the title and the main one"))
                         MultilineField(text: text(of: box.id), lines: 1...6)
-                            .padding(8)
-                            .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
                     }
                 }
             }
@@ -106,9 +103,6 @@ struct SlidePage: View {
                 VStack(alignment: .leading, spacing: 6) {
                     label(String(localized: "Notes", comment: "Form label"))
                     MultilineField(text: $slide.notes, lines: 2...8)
-                        .padding(8)
-                        .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
                         .help(String(localized: "Seen by you and on a screen for the stage, not by the room", comment: "Tooltip — the notes of a slide"))
                 }
             }

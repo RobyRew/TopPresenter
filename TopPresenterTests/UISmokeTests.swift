@@ -16,6 +16,8 @@
 
 import Testing
 import AppKit
+import AVFoundation
+import CoreImage
 import SwiftUI
 import SwiftData
 import Synchronization
@@ -138,7 +140,30 @@ enum UIRemote {
                 bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
         rep.size = size
         view.cacheDisplay(in: view.bounds, to: rep)
+        drawFilms(in: view, over: rep)
         return rep.representation(using: .png, properties: [:])
+    }
+
+    /// `cacheDisplay` leaves the layer black that shows a camera or the picture
+    /// of the stream: what it shows at this moment is drawn in its place.
+    private static func drawFilms(in root: NSView, over rep: NSBitmapImageRep) {
+        guard let context = NSGraphicsContext(bitmapImageRep: rep)?.cgContext else { return }
+        func look(_ view: NSView) {
+            guard !view.isHiddenOrHasHiddenAncestor else { return }
+            for layer in view.layer?.sublayers ?? [] {
+                guard let layer = layer as? AVSampleBufferDisplayLayer, let film = layer.sampleBufferRenderer.displayedPixelBuffer() else { continue }
+                let picture = CIImage(cvPixelBuffer: film), place = root.convert(view.bounds, from: view)
+                guard let image = CIContext().createCGImage(picture, from: picture.extent) else { continue }
+                let whole = CGRect(x: place.minX, y: root.isFlipped ? root.bounds.height - place.maxY : place.minY, width: place.width, height: place.height)
+                let scale = min(whole.width / picture.extent.width, whole.height / picture.extent.height), size = CGSize(width: picture.extent.width * scale, height: picture.extent.height * scale)
+                context.saveGState()
+                context.clip(to: whole.intersection(root.bounds))
+                context.draw(image, in: CGRect(x: whole.midX - size.width / 2, y: whole.midY - size.height / 2, width: size.width, height: size.height))
+                context.restoreGState()
+            }
+            view.subviews.forEach(look)
+        }
+        look(root)
     }
 
     // MARK: Events

@@ -60,19 +60,25 @@ nonisolated enum DeckPainter {
         context.saveGState()
         context.scaleBy(x: shape.flipsHorizontally ? -1 : 1, y: shape.flipsVertically ? -1 : 1)
         let own = CGRect(x: -frame.width / 2, y: -frame.height / 2, width: frame.width, height: frame.height)
-        let (path, isOpen) = DeckOutlines.path(shape.outline, in: own)
+        let drawing = DeckOutlines.path(shape.outline, in: own), path = drawing.path
         if let shadow = shape.shadow, shape.fill != .none || shape.picture != nil {
             // Shadows are measured in pixels, whatever the context is scaled to.
             context.setShadow(offset: CGSize(width: shadow.offset.width * scale, height: -shadow.offset.height * scale), blur: shadow.blur * scale, color: shadow.color.cgColor)
             context.beginTransparencyLayer(auxiliaryInfo: nil)
         }
-        if !isOpen { fill(path, own, shape.fill, context) }
+        if !drawing.isOpen {
+            fill(path, own, shape.fill, context)
+            shade(drawing.tones, shape.fill, context)
+        }
         if let picture = shape.picture { draw(picture, in: own, clippedTo: path, context) }
         if shape.shadow != nil, shape.fill != .none || shape.picture != nil {
             context.endTransparencyLayer()
             context.setShadow(offset: .zero, blur: 0, color: nil)
         }
-        if let line = shape.line { stroke(path, line, isOpen, context) }
+        if let line = shape.line {
+            if drawing.isFramed { stroke(path, line, drawing.isOpen, context) }
+            for (place, own) in drawing.lines.enumerated() { stroke(own, line, place == 0, context) }
+        }
         context.restoreGState()
         if let text = shape.text, !text.paragraphs.isEmpty {
             if shape.flipsVertically { context.rotate(by: .pi) }
@@ -119,6 +125,21 @@ nonisolated enum DeckPainter {
     }
 
     // MARK: - Filling
+
+    /// The sides of a cube: the same colour or picture, lighter or darker.
+    private static func shade(_ tones: [(path: CGPath, light: Double)], _ fill: DeckFill, _ context: CGContext) {
+        let opacity: Double
+        switch fill {
+        case .none: return
+        case .color(let color): opacity = color.alpha
+        case .gradient, .picture: opacity = 1
+        }
+        for tone in tones {
+            context.addPath(tone.path)
+            context.setFillColor(gray: tone.light > 0 ? 1 : 0, alpha: abs(tone.light) * opacity)
+            context.fillPath()
+        }
+    }
 
     private static func fill(_ path: CGPath, _ frame: CGRect, _ fill: DeckFill, _ context: CGContext) {
         switch fill {
@@ -211,6 +232,7 @@ nonisolated enum DeckImages {
             case .light(let brighter, let contrast):
                 isGray = false
                 tables = Array(repeating: table { ($0 - 0.5) * (contrast < 0 ? 1 + contrast : 1 / max(1 - contrast, 0.01)) + 0.5 + brighter }, count: 3)
+            case .split(let at): tables = Array(repeating: table { $0 >= at ? 1 : 0 }, count: 3)
             case .without(let color):
                 let own = [color.red, color.green, color.blue].map { Int(($0 * 255).rounded()) }
                 for at in stride(from: 0, to: width * height * 4, by: 4) where dots[at + 3] == 255 {

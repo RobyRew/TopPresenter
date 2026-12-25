@@ -182,7 +182,7 @@ TopPresenter/
   other with Core Image on Metal (`PictureComposer`)
 - `StreamEngine` has two clocks, one for pictures and one for sound, off the main thread. For every `StreamShape` (wide, tall) there is ONE encode, handed to all destinations and the recording
 - `StreamPainter` (main actor) takes a screen apart into `PicturePiece`s: words are drawn once with `ImageRenderer` and kept until they change; cameras, videos and GIFs are handed on as
-  `PictureSource`s that the composer asks for each frame. It follows the model with `withObservationTracking`; a clock paints again on the full second or minute
+  `PictureSource`s that the composer asks for each frame. `ImageRenderer` asked to draw NOTHING gives the picture it drew before (macOS 15): there is always a colour under it that is too faint to be seen. It follows the model with `withObservationTracking`; a clock paints again on the full second or minute
 - `Broadcast` holds destinations and one task for each: connect, send, connect again after 1, 2, 4 … 30 s. A refusal on the first attempt ends it with the platform's words; after it was live
   the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another
 - **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain
@@ -791,6 +791,9 @@ has the same rules, and a few more for what only pages hold (ṭ and ṣ, words 
   program. Not drawn, and said on the page: charts, films, sounds, drawings of Windows
   (EMF, WMF) made of lines, movement between slides. A slide's clicks are `DeckBuild`s,
   one step each. PowerPoint's own shapes are in `DeckOutlines` and `DeckShapes`.
+- **A page of a file stands on black** (`SlideLook.background(behind:)`): the common
+  background showed at the sides of a 4:3 slide. A background that the look has for media
+  alone is drawn. Everything that draws a slide asks there, not `look.background`.
 - **An `.emf` or `.wmf` that holds nothing but one bitmap** is a screenshot somebody
   pasted: `MetafilePicture` takes the bitmap out. As soon as another record draws, it
   gives nil, and the page says that a drawing is missing.
@@ -805,6 +808,16 @@ has the same rules, and a few more for what only pages hold (ṭ and ṣ, words 
   document's drawing group are for NEW shapes; a shape without a fill is white, without
   a line black and 0.75 pt. A colour with 0x10 in its last byte is made from another
   colour of the same shape.
+- **Tints and shades of a theme are mixed as light is** (`DeckColor.mixedAsLight`), and by
+  the numbers only between `gamma` and `invGamma`. No number of a colour change is taken
+  over without its limits: `limited`.
+- **An angle in a shape of the file is one of the box, stretched**: 45 degrees is not where
+  a circle has it (`seen` in `DeckShapes`). Stars and polygons are stretched until they
+  touch their box. What a shape draws without filling it (`DeckOutlines.Drawing.lines`),
+  and its lighter and darker sides (`tones`), are apart from its outline.
+- **Ids of shapes are read with `id(_:)`**, not `number(_:)`: they go up to four billion.
+- **In a `.ppt` a paragraph sign at the very end stands before one more paragraph**, an
+  empty one. It moves what is in the middle or at the bottom of its box.
 - **WordArt stretches the ink of its letters to the box**, not their line height.
 - **Lines that fitted in PowerPoint may be up to 1.024 of the box here** (`slack`):
   letters are measured a little differently, and one word on a line of its own changes

@@ -209,6 +209,24 @@ import SwiftData
         #expect(fired == false)
     }
 
+    /// Over the common background a 4:3 page of a PowerPoint file had blue sides.
+    @Test func aPageOfAFileStandsOnBlackUnlessMediaHaveABackgroundOfTheirOwn() {
+        let pm = makeTestManager(), file = URL(filePath: "/a.pptx")
+        let page = PresentationManager.SlideValues(mediaKind: .document, url: file), photo = PresentationManager.SlideValues(mediaKind: .image, url: file)
+        var blue = PresentationManager.BackgroundConfig()
+        (blue.showColor, blue.colorHex) = (true, "0000FF")
+        pm.setBackgroundConfig(blue, for: PresentationManager.commonBackground)
+        let look = pm.previewLook(in: "media")
+        #expect(look.background(behind: page).config.colorHex == "000000")
+        #expect(look.background(behind: page).isTransparent == false)
+        #expect(look.background(behind: photo).config.colorHex == "0000FF")
+        #expect(look.background(behind: nil).config.colorHex == "0000FF")
+
+        (blue.enabled, blue.colorHex) = (true, "00FF00")
+        pm.setBackgroundConfig(blue, for: "media")
+        #expect(look.background(behind: page).config.colorHex == "00FF00")
+    }
+
     @Test func aBoxStillHearsAboutItsOwnEdits() {
         let pm = makeTestManager()
 

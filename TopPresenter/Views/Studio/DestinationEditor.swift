@@ -53,7 +53,7 @@ struct DestinationEditor: View {
                         .font(.system(size: 11)).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
-                .formStyle(.grouped).scrollContentBackground(.hidden)
+                .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)
                 HStack {
                     Spacer()
                     Button(String(localized: "Cancel", comment: "Button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
@@ -61,7 +61,7 @@ struct DestinationEditor: View {
                 }
                 .padding(16)
             }
-            .frame(width: 480, height: 420)
+            .frame(width: 480)
             .background(Palette.panel)
         }
     }

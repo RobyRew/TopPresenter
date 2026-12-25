@@ -61,16 +61,20 @@ private struct OpenedTabs: View {
     @Environment(OpenedFiles.self) private var opened
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 4) {
-                ForEach(opened.files) { file in
-                    FilterChip(title: file.name, systemImage: file.form.systemImage, isOn: file.id == opened.current?.id) { opened.shown = file.id }
-                        .frame(maxWidth: 220).truncationMode(.middle).help(file.url.path(percentEncoded: false))
+        ScrollViewReader { scroll in
+            ScrollView(.horizontal) {
+                HStack(spacing: 4) {
+                    ForEach(opened.files) { file in
+                        FilterChip(title: file.name, systemImage: file.form.systemImage, isOn: file.id == opened.current?.id) { opened.shown = file.id }
+                            .frame(maxWidth: 220).truncationMode(.middle).help(file.url.path(percentEncoded: false))
+                    }
                 }
+                .padding(.horizontal, 12)
             }
-            .padding(.horizontal, 12)
+            .scrollIndicators(.never)
+            // The last one of many was cut off at the edge.
+            .onChange(of: opened.current?.id, initial: true) { _, id in scroll.scrollTo(id) }
         }
-        .scrollIndicators(.never)
         .frame(height: 40)
         .background(Palette.panel)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
@@ -101,8 +105,10 @@ private struct OpenedBar: View {
             HStack(spacing: 10) {
                 KindIcon(systemImage: file.form.systemImage, size: 32)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(file.name).font(.system(size: 13, weight: .semibold)).truncationMode(.middle).help(file.url.path(percentEncoded: false))
-                    Text(state).font(.system(size: 11)).foregroundStyle(isFailed ? Palette.warning : Palette.secondary).help(state)
+                    // Its name stands in the window's title and over the slides.
+                    Text(state).font(.system(size: 13, weight: .semibold)).foregroundStyle(isFailed ? Palette.warning : Palette.ink).help(state)
+                    Text(file.url.pathComponents.suffix(2).joined(separator: " ▸ ")).font(.system(size: 11)).foregroundStyle(Palette.secondary).truncationMode(.middle)
+                        .help(file.url.path(percentEncoded: false))
                 }
                 .lineLimit(1)
                 .layoutPriority(-1)

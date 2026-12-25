@@ -21,15 +21,15 @@ struct TextInspectorTab: View {
 // MARK: - Background
 
 struct BackgroundInspectorTab: View {
-    /// It has only its own background.
-    var isOfOneSlide = false
     @Environment(PresentationManager.self) private var pm
+    /// It has only its own background.
+    @Environment(\.editsOneSlide) private var editsOneSlide
 
     var body: some View {
         @Bindable var pm = pm
         let key = pm.activeProfileKey
         let common = PresentationManager.commonBackground, own = look(key)
-        if isOfOneSlide { Section { rows(key) } } else {
+        if editsOneSlide { Section { rows(key) } } else {
         Section(PresentationManager.contentKeyLabel(key)) {
             Toggle(String(localized: "Fundal personalizat", comment: "Setting label"), isOn: own.enabled)
                 .help(String(localized: "Înlocuiește fundalul comun doar pentru acest prezentator", comment: "Tooltip"))

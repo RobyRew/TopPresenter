@@ -28,6 +28,9 @@ nonisolated final class DeckNode {
     func number(_ name: String) -> Double? { attributes[name].flatMap(Self.number) }
     static func number(_ text: String) -> Double? { Double(text).flatMap { $0.isNaN ? nil : min(max($0, -1e9), 1e9) } }
     static func number(_ text: Substring) -> Double? { number(String(text)) }
+    /// Of a shape. They go up to four billion: cut at the limit above, all large
+    /// ones were the same shape for a click.
+    func id(_ name: String) -> Int? { attributes[name].flatMap { Int($0) } }
     func bool(_ name: String) -> Bool? { attributes[name].map { $0 == "1" || $0 == "true" || $0 == "on" } }
     /// 914,400 to the inch.
     func points(_ name: String) -> Double? { number(name).map { $0 / 12_700 } }
@@ -220,7 +223,8 @@ nonisolated struct OpenXMLDeck {
                 let chosen = node["Choice"].flatMap { $0.children.contains { ["sp", "pic", "grpSp", "cxnSp"].contains($0.name) } ? $0 : nil } ?? node["Fallback"]
                 for child in chosen?.children ?? [] { add(child, part, isOwn: isOwn, place, turned: turned, groupFill: groupFill, &out) }
             case "grpSp":
-                guard let form = node["grpSpPr", "xfrm"], let own = frame(form), node["nvGrpSpPr", "cNvPr"]?.bool("hidden") != true else {
+                guard node["nvGrpSpPr", "cNvPr"]?.bool("hidden") != true else { return }
+                guard let form = node["grpSpPr", "xfrm"], let own = frame(form) else {
                     for child in node.children { add(child, part, isOwn: isOwn, place, turned: turned, groupFill: groupFill, &out) }
                     return
                 }
@@ -233,7 +237,7 @@ nonisolated struct OpenXMLDeck {
                 step = step.scaledBy(x: form.bool("flipH") == true ? -1 : 1, y: form.bool("flipV") == true ? -1 : 1)
                 step = step.scaledBy(x: inner.width > 0 ? own.width / inner.width : 1, y: inner.height > 0 ? own.height / inner.height : 1).translatedBy(x: -inner.midX, y: -inner.midY)
                 let filling = node["grpSpPr"].flatMap { fill($0, part) }
-                let id = node["nvGrpSpPr", "cNvPr"]?.number("id").map(Int.init), first = out.count
+                let id = node["nvGrpSpPr", "cNvPr"]?.id("id"), first = out.count
                 for child in node.children { add(child, part, isOwn: isOwn, step.concatenating(place), turned: turned + angle, groupFill: filling ?? groupFill, &out) }
                 // Clicks are told of the group.
                 if let id { for index in first ..< out.count { out[index].id = id } }
@@ -243,8 +247,8 @@ nonisolated struct OpenXMLDeck {
                 guard isOwn || holder == nil, facts?["cNvPr"]?.bool("hidden") != true else { return }
                 if var shape = shape(node, part, holder, facts, place, turned, groupFill) { shape.isOwn = isOwn; out.append(shape) }
             case "graphicFrame":
-                guard let own = node["xfrm"].flatMap(frame) else { return }
-                let id = node["nvGraphicFramePr", "cNvPr"]?.number("id").map(Int.init) ?? 0, data = node["graphic", "graphicData"]
+                guard node["nvGraphicFramePr", "cNvPr"]?.bool("hidden") != true, let own = node["xfrm"].flatMap(frame) else { return }
+                let id = node["nvGraphicFramePr", "cNvPr"]?.id("id") ?? 0, data = node["graphic", "graphicData"]
                 if let table = data?["tbl"] { self.table(table, own.applying(place), id, part, &out) }
                 else if let picture = data?.every("pic").first { add(picture, part, isOwn: isOwn, place, turned: turned, groupFill: nil, &out) }
                 else if let drawing = part.relations.values.first(where: { $0.kind == "diagramDrawing" })?.target.isEmpty == false ? diagram(data, part) : nil {
@@ -302,7 +306,7 @@ nonisolated struct OpenXMLDeck {
         private func shape(_ node: DeckNode, _ part: Part, _ holder: DeckNode?, _ facts: DeckNode?, _ place: CGAffineTransform, _ turned: Double, _ groupFill: DeckFill?) -> DeckShape? {
             let forms = forms(holder), looks = ([node] + forms).compactMap { $0["spPr"] }
             var shape = DeckShape()
-            shape.id = facts?["cNvPr"]?.number("id").map(Int.init) ?? 0
+            shape.id = facts?["cNvPr"]?.id("id") ?? 0
             shape.role = role(holder)
             let form = looks.lazy.compactMap { $0["xfrm"] }.first { frame($0) != nil } ?? node["txXfrm"]
             // Words whose layout is missing are still words of the slide.
@@ -356,7 +360,7 @@ nonisolated struct OpenXMLDeck {
             case "sysClr": base = node.attributes["lastClr"].flatMap(DeckColor.init) ?? (node.attributes["val"] == "window" ? .white : .black)
             case "prstClr": base = node.attributes["val"].flatMap { Self.presets[$0] }.flatMap(DeckColor.init) ?? .black
             case "scrgbClr":
-                func part(_ name: String) -> Double { let linear = (node.number(name) ?? 0) / 100_000; return linear <= 0.0031308 ? linear * 12.92 : 1.055 * pow(linear, 1 / 2.4) - 0.055 }
+                func part(_ name: String) -> Double { DeckColor.shown((node.number(name) ?? 0) / 100_000) }
                 base = DeckColor(red: part("r"), green: part("g"), blue: part("b"))
             case "hslClr":
                 var new = DeckColor()
@@ -368,7 +372,11 @@ nonisolated struct OpenXMLDeck {
             default: return color(node.children.first { $0.name.hasSuffix("Clr") }, own: own)
             }
             guard var out = base else { return nil }
+            // What PowerPoint wrote of a colour of an old .ppt is meant by the
+            // numbers.
+            var isByNumbers = false
             for change in node.children {
+                if change.name == "gamma" || change.name == "invGamma" { isByNumbers = change.name == "gamma" }
                 guard let value = change.number("val").map({ $0 / 100_000 }) else { continue }
                 switch change.name {
                 case "alpha": out.alpha = value
@@ -380,12 +388,13 @@ nonisolated struct OpenXMLDeck {
                 case "lumOff": out.hsl.l += value
                 case "satMod": out.hsl.s *= value
                 case "satOff": out.hsl.s += value
-                case "tint": out = out.mixed(value, with: .white)
-                case "shade": out = out.mixed(value, with: .black)
+                case "tint", "shade":
+                    let part = min(max(0, value), 1), other = change.name == "tint" ? DeckColor.white : .black
+                    out = isByNumbers ? out.mixed(part, with: other) : out.mixedAsLight(part, with: other)
                 default: break
                 }
             }
-            return out
+            return out.limited
         }
 
         private func fill(_ node: DeckNode, _ part: Part?, own: DeckColor? = nil, group: DeckFill? = nil) -> DeckFill? {
@@ -418,6 +427,7 @@ nonisolated struct OpenXMLDeck {
                 case "clrChange": if let clear = color(change["clrFrom"]), color(change["clrTo"])?.alpha == 0 { picture.changes.append(.without(clear)) }
                 // Brightness counts half: 100 % makes black to white together
                 // with no contrast at all.
+                case "biLevel": picture.changes.append(.split((change.number("thresh") ?? 50_000) / 100_000))
                 case "lum": picture.changes.append(.light(brighter: (change.number("bright") ?? 0) / 200_000, contrast: (change.number("contrast") ?? 0) / 100_000))
                 default: break
                 }
@@ -629,6 +639,8 @@ nonisolated struct OpenXMLDeck {
             var heights = rows.map { $0.points("h") ?? 0 }
             let name = format?["tableStyleId"]?.text.trimmingCharacters(in: .whitespacesAndNewlines), style = name.flatMap { tables[$0] ?? Self.usual($0) }
             func has(_ name: String) -> Bool { format?.bool(name) == true }
+            // Of Arabic and Hebrew: the first column is at the right.
+            let isFromRight = has("rtl")
             let last = (row: rows.count - 1, column: widths.count - 1)
 
             /// From what counts most to what counts least.
@@ -647,7 +659,7 @@ nonisolated struct OpenXMLDeck {
                 return all
             }
 
-            var cells: [(shape: DeckShape, row: Int, column: Int, down: Int, sides: [DeckLine?])] = []
+            var cells: [(shape: DeckShape, row: Int, column: Int, down: Int, sides: [DeckLine?], across: [DeckLine?])] = []
             for (r, row) in rows.enumerated() {
                 for (c, cell) in row.all("tc").enumerated() where c < widths.count {
                     if cell.bool("hMerge") == true || cell.bool("vMerge") == true { continue }
@@ -655,15 +667,21 @@ nonisolated struct OpenXMLDeck {
                     let regions = regions(r, c, c + across - 1, r + down - 1), look = cell["tcPr"]
                     var shape = DeckShape()
                     shape.id = id
-                    shape.frame = CGRect(x: frame.minX + widths[..<c].reduce(0, +), y: 0, width: widths[c ..< c + across].reduce(0, +), height: 0)
+                    let before = isFromRight ? widths[(c + across)...] : widths[..<c]
+                    shape.frame = CGRect(x: frame.minX + before.reduce(0, +), y: 0, width: widths[c ..< c + across].reduce(0, +), height: 0)
                     shape.fill = look.flatMap { fill($0, part) } ?? regions.lazy.compactMap { region in
                         let style = region.look["tcStyle"]
                         return style?["fill"].flatMap { fill($0, theme) } ?? style?["fillRef"].flatMap { fillOfTheme($0, "fillStyleLst") }
                     }.first ?? .none
                     let sides = [("lnL", "left"), ("lnT", "top"), ("lnR", "right"), ("lnB", "bottom")].map { own, usual -> DeckLine? in
                         if let own = look?[own], own.children.contains(where: { $0.name.hasSuffix("Fill") }) { return line([own], nil, part) }
+                        let usual = !isFromRight ? usual : usual == "left" ? "right" : usual == "right" ? "left" : usual
                         guard let side = regions.lazy.compactMap({ $0.side(usual) }).first else { return nil }
                         return line([side["ln"]].compactMap { $0 }, side["lnRef"], part)
+                    }
+                    let corners = ["lnTlToBr", "lnBlToTr"].map { name -> DeckLine? in
+                        guard let own = look?[name], own.children.contains(where: { $0.name.hasSuffix("Fill") }) else { return nil }
+                        return line([own], nil, part)
                     }
                     if let body = cell["txBody"] {
                         var text = text(body, nil, [], nil, part) { letters in
@@ -675,18 +693,25 @@ nonisolated struct OpenXMLDeck {
                         }
                         text.insets = (look?.points("marL") ?? 7.2, look?.points("marT") ?? 3.6, look?.points("marR") ?? 7.2, look?.points("marB") ?? 3.6)
                         text.anchor = switch look?.attributes["anchor"] { case "ctr": .middle; case "b": .bottom; default: .top }
+                        if let turn = look?.attributes["vert"] { text.turn = switch turn { case "vert", "eaVert", "wordArtVert": .clockwise; case "vert270": .counterclockwise; default: .none } }
+                        // They name the sides of the cell, and are taken off the
+                        // turned words.
+                        let (left, top, right, bottom) = text.insets
+                        if text.turn == .clockwise { text.insets = (top, right, bottom, left) } else if text.turn == .counterclockwise { text.insets = (bottom, left, top, right) }
                         // A row is as high as what is written in it, and programs
                         // leave that to who draws it. A little more is only our
                         // letters.
-                        let high = DeckLettering.height(of: text, in: shape.frame.width)
+                        let high = text.turn == .none ? DeckLettering.height(of: text, in: shape.frame.width) : 0
                         if down == 1, high > heights[r] * 1.15 { heights[r] = high }
                         shape.text = text
                     }
-                    cells.append((shape, r, c, down, sides))
+                    cells.append((shape, r, c, down, sides, corners))
                 }
             }
 
-            if let ground = style?["tblBg"], let fill = ground["fill"].flatMap({ fill($0, theme) }) ?? ground["fillRef"].flatMap({ fillOfTheme($0, "fillStyleLst") }), fill != .none {
+            // The table's own ground, then that of its style.
+            let ground = style?["tblBg"], own = format.flatMap { fill($0, part) }
+            if let fill = own ?? ground?["fill"].flatMap({ fill($0, theme) }) ?? ground?["fillRef"].flatMap({ fillOfTheme($0, "fillStyleLst") }), fill != .none {
                 var shape = DeckShape()
                 (shape.id, shape.fill, shape.frame) = (id, fill, CGRect(x: frame.minX, y: frame.minY, width: widths.reduce(0, +), height: heights.reduce(0, +)))
                 out.append(shape)
@@ -704,6 +729,12 @@ nonisolated struct OpenXMLDeck {
                         lines.append(shape)
                     }
                 }
+                for (place, line) in cell.across.enumerated() {
+                    guard let line else { continue }
+                    var shape = DeckShape()
+                    (shape.id, shape.frame, shape.line, shape.outline, shape.flipsVertically) = (id, box, line, .preset("line", [:]), place == 1)
+                    lines.append(shape)
+                }
                 out.append(cell.shape)
             }
             out += lines
@@ -715,7 +746,7 @@ nonisolated struct OpenXMLDeck {
             var out: [[DeckBuild]] = []
             func walk(_ node: DeckNode) {
                 if node.name == "cTn", let kind = node.attributes["presetClass"], let when = node.attributes["nodeType"], let target = node.every("spTgt").first,
-                   let id = target.number("spid").map(Int.init) {
+                   let id = target.id("spid") {
                     if when == "clickEffect" { out.append([]) }
                     if kind == "entr" || kind == "exit" {
                         let range = target["txEl", "pRg"].flatMap { range in range.number("st").flatMap { start in range.number("end").map { end in let first = min(max(Int(start), 0), 10_000); return first ... min(max(Int(end), first), 10_000) } } }

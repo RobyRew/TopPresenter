@@ -21,7 +21,7 @@ nonisolated enum MetafilePicture {
     // MARK: - .emf
 
     /// They choose pens, places and how it is drawn, and draw nothing.
-    private static let quiet: Set<Int> = Set([1, 14, 57, 58, 59, 60, 61, 67, 68, 70, 75, 82, 98, 115]).union(9 ... 13).union(16 ... 40).union(93 ... 95)
+    private static let quiet: Set<Int> = Set([1, 14, 57, 58, 59, 60, 61, 67, 68, 70, 75, 82, 98, 115]).union(9 ... 13).union(16 ... 40).union(48 ... 52).union(93 ... 95).union(99 ... 101).union(121 ... 122)
 
     private static func enhanced(_ file: Bytes) -> Data? {
         var at = 0, found: Data?
@@ -37,6 +37,8 @@ nonisolated enum MetafilePicture {
             }
             if let places {
                 guard let head = file.u32(at + places.head), let headSize = file.u32(at + places.head + 4), let dots = file.u32(at + places.head + 8), let dotsSize = file.u32(at + places.head + 12) else { return nil }
+                // Its colours are numbers of the palette, which is not read.
+                if file.u32(at + (places.head == 48 ? 64 : 80)) == 1 { return nil }
                 // Without a bitmap it fills the ground.
                 if headSize > 0, dotsSize > 0 {
                     guard found == nil, head + headSize <= size, dots + dotsSize <= size,
@@ -52,7 +54,7 @@ nonisolated enum MetafilePicture {
 
     // MARK: - .wmf
 
-    private static let quietInWindows: Set<Int> = [0x0000, 0x001E, 0x0035, 0x00F7, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107, 0x0108, 0x0127, 0x012C, 0x012D, 0x012E, 0x0139, 0x0142, 0x0149, 0x01F0, 0x0201,
+    private static let quietInWindows: Set<Int> = [0x0000, 0x001E, 0x0035, 0x0037, 0x00F7, 0x0102, 0x0103, 0x0104, 0x0105, 0x0106, 0x0107, 0x0108, 0x0127, 0x012C, 0x012D, 0x012E, 0x0139, 0x0142, 0x0149, 0x01F0, 0x0201,
                                                    0x0209, 0x020A, 0x020B, 0x020C, 0x020D, 0x020E, 0x020F, 0x0211, 0x0214, 0x0220, 0x0231, 0x0234, 0x02FA, 0x02FB, 0x02FC, 0x0410, 0x0412, 0x0415, 0x0416, 0x0436, 0x0626, 0x06FF]
 
     private static func windows(_ file: Bytes) -> Data? {

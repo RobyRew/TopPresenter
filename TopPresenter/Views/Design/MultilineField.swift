@@ -26,8 +26,8 @@ struct MultilineField: View {
             }
             .overlay { TextEditor(text: $text).font(.system(size: 13)).scrollContentBackground(.hidden) }
             .padding(.vertical, 5)
-            .background(Color(nsColor: .textBackgroundColor), in: shape)
-            .overlay { shape.strokeBorder(.separator) }
+            .background(Palette.raised, in: shape)
+            .overlay { shape.strokeBorder(Palette.hairline) }
     }
 
     private var shape: RoundedRectangle { RoundedRectangle(cornerRadius: Corner.small, style: .continuous) }

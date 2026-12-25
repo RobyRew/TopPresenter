@@ -48,7 +48,7 @@ struct OutputPicture: View {
             Color.black.opacity(isBlack ? 1 : 0)
                 .animation(isShownFromBlack && !isBlack ? .easeOut(duration: 0.2).delay(look.duration(of: .appear)) : nil, value: isBlack)
             if slide != nil || look.backgroundStays {
-                SlideBackground(background: look.background).opacity(isUnseen ? 0 : 1).transition(.opacity)
+                SlideBackground(background: look.background(behind: slide)).opacity(isUnseen ? 0 : 1).transition(.opacity)
             }
             GeometryReader { geometry in
                 let canvas = BoxCanvas(size: geometry.size, screen: geometry.size)

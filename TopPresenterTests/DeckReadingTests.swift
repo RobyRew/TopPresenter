@@ -116,6 +116,11 @@ struct DeckReadingTests {
         #expect(DeckFonts.drawn("\u{F0B7}", in: "Symbol") == "•")
         #expect(DeckFonts.drawn("à", in: "Arial") == "à")
         #expect(DeckFonts.sign("§", in: "Wingdings") == "▪")
+        // The small dot is written as the letter Windows has at its place.
+        #expect(DeckFonts.drawn("Ÿ", in: "Wingdings") == "\u{F09F}")
+        #expect(DeckFonts.sign("Ÿ", in: "Wingdings") == "•")
+        #expect(DeckFonts.drawn("Ÿ", in: "Arial") == "Ÿ")
+        #expect(DeckFonts.sign("\u{F0E3}", in: "Symbol") == "©")
     }
 
     // MARK: Tables
@@ -159,6 +164,54 @@ struct DeckReadingTests {
         #expect(!lines.isEmpty && lines.allSatisfy { $0.frame.height == 0 && $0.line?.color == DeckColor(hex: "00FF00") && $0.frame.minY > 105 && $0.frame.minY < 185 })
     }
 
+    /// Tints of a theme are mixed as light is: by the numbers the rows were too
+    /// dark, and the edges of shapes nearly black.
+    @Test func tintsAreThoseOfPowerPoint() throws {
+        func colour(_ change: String) throws -> DeckColor {
+            let shape = "<p:sp><p:nvSpPr><p:cNvPr id=\"2\" name=\"b\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"2540000\" cy=\"1270000\"/></a:xfrm><a:solidFill><a:srgbClr val=\"4472C4\">\(change)</a:srgbClr></a:solidFill></p:spPr></p:sp>"
+            guard case .color(let colour) = try #require(deck(shape).slides[0].shapes.first).fill else { throw CocoaError(.featureUnsupported) }
+            return colour
+        }
+        func isNear(_ colour: DeckColor, _ hex: String) -> Bool { DeckColor(hex: hex).map { abs($0.red - colour.red) < 0.005 && abs($0.green - colour.green) < 0.005 && abs($0.blue - colour.blue) < 0.005 } == true }
+        #expect(isNear(try colour("<a:tint val=\"20000\"/>"), "E9EBF5"))
+        #expect(isNear(try colour("<a:tint val=\"40000\"/>"), "CFD5EA"))
+        #expect(isNear(try colour("<a:shade val=\"50000\"/>"), "2F528F"))
+        // Between these two it is meant by the numbers.
+        #expect(isNear(try colour("<a:gamma/><a:shade val=\"50000\"/><a:invGamma/>"), "223962"))
+        // Ten thousand times the difference, five times: the number of a dot was
+        // larger than a whole number holds.
+        let odd = try colour(String(repeating: "<a:tint val=\"1000000000\"/><a:lumOff val=\"900000\"/>", count: 5))
+        #expect((0 ... 1).contains(odd.red) && (0 ... 1).contains(odd.green) && (0 ... 1).contains(odd.blue))
+    }
+
+    @Test func aCellCanBeTurnedAndATableRunFromTheRight() throws {
+        let words = "Un cuvânt destul de lung pentru o coloană"
+        let plain = table([[words, "B"]], height: 381_000, facts: "", id: "{1}"), turned = plain.replacingOccurrences(of: "\(words)</a:t></a:r></a:p></a:txBody><a:tcPr/>", with: "\(words)</a:t></a:r></a:p></a:txBody><a:tcPr vert=\"vert270\" marL=\"127000\"/>")
+        let first = try #require(deck(turned).slides[0].shapes.first)
+        #expect(first.text?.turn == .counterclockwise)
+        #expect(first.text?.insets.top == 10, "the left side of the cell is above the turned words")
+        #expect(first.frame.height == 30, "turned words do not make their row higher")
+        #expect(try #require(deck(plain).slides[0].shapes.first).frame.height > 60)
+        let fromRight = try deck(table([["A", "B"]], height: 381_000, facts: "rtl=\"1\"", id: "{1}")).slides[0].shapes.filter { $0.text != nil }
+        #expect(fromRight.map(\.frame.minX) == [300, 100])
+    }
+
+    @Test func whatWasHiddenIsNotDrawn() throws {
+        let box = "<p:sp><p:nvSpPr><p:cNvPr id=\"3\" name=\"b\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"2540000\" cy=\"1270000\"/></a:xfrm></p:spPr></p:sp>"
+        let group = "<p:grpSp><p:nvGrpSpPr><p:cNvPr id=\"9\" name=\"g\"/></p:nvGrpSpPr><p:grpSpPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"100\" cy=\"100\"/></a:xfrm></p:grpSpPr>\(box)</p:grpSp>", own = table([["A", "B"]], height: 381_000, facts: "", id: "{1}")
+        #expect(try deck(group + own).slides[0].shapes.count == 3)
+        #expect(try deck((group + own).replacingOccurrences(of: "name=\"g\"", with: "name=\"g\" hidden=\"1\"").replacingOccurrences(of: "name=\"t\"", with: "name=\"t\" hidden=\"1\"")).slides[0].shapes.isEmpty)
+    }
+
+    /// Their ids go up to four billion, and above one billion all were the same.
+    @Test func shapesWithLargeIdsAreTold() throws {
+        func box(_ id: String) -> String { "<p:sp><p:nvSpPr><p:cNvPr id=\"\(id)\" name=\"b\"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x=\"0\" y=\"0\"/><a:ext cx=\"2540000\" cy=\"1270000\"/></a:xfrm></p:spPr></p:sp>" }
+        let clicks = "<p:timing><p:cTn nodeType=\"mainSeq\"><p:cTn presetClass=\"entr\" nodeType=\"clickEffect\"><p:spTgt spid=\"3817249213\"/></p:cTn></p:cTn></p:timing>"
+        let slide = try deck(box("1407936785") + box("3817249213"), more: clicks).slides[0]
+        #expect(slide.shapes.map(\.id) == [1_407_936_785, 3_817_249_213])
+        #expect(slide.builds.first?.first?.shape == 3_817_249_213)
+    }
+
     // MARK: Pictures
 
     /// Two by two dots: red, green, blue, white, from the bottom left.
@@ -180,6 +233,7 @@ struct DeckReadingTests {
         #expect(MetafilePicture.bitmap(in: enhanced(says: 40)) == nil, "a part of it only")
         #expect(MetafilePicture.bitmap(in: enhanced(and: bytes([3, 12, 0]))) == nil, "something is drawn over it")
         #expect(MetafilePicture.bitmap(in: enhanced(and: bytes([37, 12, 1]))) != nil)
+        #expect(MetafilePicture.bitmap(in: enhanced(and: bytes([48, 12, 1]))) != nil, "a palette draws nothing")
         // Every length a cut off file can have.
         let whole = enhanced()
         for length in 0 ..< whole.count { _ = MetafilePicture.bitmap(in: whole.prefix(length)) }
@@ -212,6 +266,7 @@ struct DeckReadingTests {
         #expect(try changed(.without(.white)) == [[0, 0, 0, 255], [0, 0, 0, 0]])
         // What PowerPoint calls washed out: 70 % brighter, 70 % less contrast.
         #expect(try changed(.light(brighter: 0.35, contrast: -0.7)) == [[179, 179, 179, 255], [255, 255, 255, 255]])
+        #expect(try changed(.split(0.5)) == [[0, 0, 0, 255], [255, 255, 255, 255]])
     }
 
     // MARK: Shapes
@@ -227,6 +282,9 @@ struct DeckReadingTests {
         ellipseRibbon ellipseRibbon2 flowChartPredefinedProcess flowChartInternalStorage flowChartDocument flowChartMultidocument flowChartPreparation flowChartManualInput flowChartManualOperation
         flowChartOffpageConnector flowChartMerge flowChartCollate flowChartSort flowChartSummingJunction flowChartOr flowChartDelay flowChartOnlineStorage flowChartDisplay flowChartMagneticDrum
         flowChartMagneticTape borderCallout1 borderCallout2 borderCallout3 callout1 callout2 callout3 accentCallout1 accentBorderCallout1
+        accentCallout2 accentCallout3 accentBorderCallout2 accentBorderCallout3 lineInv mathNotEqual pieWedge swooshArrow rightArrowCallout leftArrowCallout downArrowCallout upArrowCallout
+        leftRightArrowCallout upDownArrowCallout quadArrowCallout gear6 gear9 funnel chartPlus chartX chartStar cornerTabs squareTabs plaqueTabs horizontalScroll verticalScroll
+        flowChartPunchedTape flowChartOfflineStorage nonIsoscelesTrapezoid actionButtonForwardNext actionButtonHome actionButtonBlank
         """.split(whereSeparator: \.isWhitespace).map(String.init)
 
     /// A box without a height, and handles no program writes: Core Graphics ends
@@ -236,13 +294,36 @@ struct DeckReadingTests {
             for size in [CGSize(width: 200, height: 100), CGSize(width: 30, height: 400), CGSize(width: 0.5, height: 80), CGSize(width: 100, height: 0)] {
                 for value in [nil, 0, 0.5, 1, -3, 40, 1e12, -1e12] as [Double?] {
                     let handles = value.map { value in Dictionary(uniqueKeysWithValues: (1 ... 8).map { ("adj\($0)", value) }) } ?? [:]
-                    let (path, _) = DeckOutlines.path(.preset(name, handles), in: CGRect(origin: CGPoint(x: 10, y: 10), size: size)), box = path.boundingBox
+                    let frame = CGRect(origin: CGPoint(x: 10, y: 10), size: size), drawing = DeckOutlines.path(.preset(name, handles), in: frame), box = drawing.path.boundingBox
+                    let words = DeckOutlines.textArea(.preset(name, handles), in: frame)
+                    #expect(words.width >= 0 && words.height >= 0 && frame.insetBy(dx: -0.01, dy: -0.01).contains(words), "\(name) \(size) \(value ?? .nan)")
+                    #expect((drawing.lines + drawing.tones.map(\.path)).allSatisfy { $0.boundingBox.isNull || $0.boundingBox.width.isFinite })
                     #expect(box.isNull || (box.width.isFinite && box.height.isFinite && box.minX.isFinite && box.minY.isFinite), "\(name) \(size) \(value ?? .nan)")
                 }
             }
-            let usual = DeckOutlines.path(.preset(name, [:]), in: CGRect(x: 0, y: 0, width: 200, height: 100)).0.boundingBox
+            let usual = DeckOutlines.path(.preset(name, [:]), in: CGRect(x: 0, y: 0, width: 200, height: 100)).path.boundingBox
             #expect(usual.width > 30 && usual.height > 10, "\(name)")
         }
-        #expect(Self.shapes.count > 140)
+        #expect(Self.shapes.count > 170)
+    }
+
+    /// Points PowerPoint's own definitions give, in a box of 200 by 100.
+    @Test func shapesTouchTheSidesOfTheirBox() {
+        let box = CGRect(x: 0, y: 0, width: 200, height: 100)
+        for name in ["pentagon", "star5", "star6", "star7", "heptagon", "star10", "decagon", "dodecagon"] {
+            let own = DeckOutlines.path(.preset(name, [:]), in: box).path.boundingBox
+            #expect(abs(own.minX) < 0.2 && abs(own.minY) < 0.2 && abs(own.maxX - 200) < 0.2 && abs(own.maxY - 100) < 0.2, "\(name)")
+        }
+        // The tail of a speech bubble is as wide as a quarter of its side.
+        let bubble = DeckOutlines.path(.preset("wedgeRectCallout", [:]), in: box).path
+        #expect(bubble.contains(CGPoint(x: 40, y: 101)) && bubble.contains(CGPoint(x: 75, y: 101)) && !bubble.contains(CGPoint(x: 95, y: 101)))
+        // 45 degrees is a line from the middle of the box, and not of a circle.
+        #expect(DeckOutlines.path(.preset("chord", [:]), in: box).path.contains(CGPoint(x: 142, y: 93)))
+        // What leads to it is not filled.
+        let note = DeckOutlines.path(.preset("callout2", [:]), in: box)
+        #expect(note.path.boundingBox == box && !note.isFramed && note.lines.count == 1)
+        // A narrow connector that turns far beside its box.
+        let narrow = DeckOutlines.path(.preset("curvedConnector3", ["adj1": 143.95]), in: CGRect(x: 0, y: 0, width: 0.125, height: 100)).path
+        #expect(abs(narrow.boundingBoxOfPath.maxX - 18) < 0.1)
     }
 }

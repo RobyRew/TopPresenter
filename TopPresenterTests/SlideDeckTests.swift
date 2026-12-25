@@ -164,6 +164,25 @@ struct SlideDeckTests {
         #expect(made.slides[0].extras.design == nil)
     }
 
+    /// A box of ours has one edge: the points under a point stood in one row with it.
+    @Test func thePointsUnderAPointStandFurtherIn() {
+        func point(_ words: String, _ margin: Double) -> DeckParagraph {
+            var paragraph = DeckParagraph(), letters = DeckLetters()
+            letters.size = 20
+            (paragraph.margin, paragraph.indent, paragraph.bullet) = (margin, -20, .sign("•"))
+            paragraph.runs = [DeckRun(text: words, style: letters)]
+            return paragraph
+        }
+        var text = DeckText()
+        text.paragraphs = [point("Unu", 20), point("Doi", 60), point("Trei", 20)]
+        var shape = DeckShape()
+        (shape.frame, shape.text) = (CGRect(x: 100, y: 100, width: 600, height: 300), text)
+        let draft = DeckSlides.draft(of: DeckSlide(shapes: [shape]), in: CGSize(width: 960, height: 540)) { _, _ in "a" }
+        let words = draft.parts.compactMap { if case .words(let words) = $0 { words.text } else { nil } }
+        #expect(words == ["• Unu\n\u{2003}\u{2003}• Doi\n• Trei"])
+        #expect("\n  • Unu\n• Doi".firstLine == "Unu" && " \n".firstLine.isEmpty && "- Cine e?".firstLine == "- Cine e?")
+    }
+
     @Test func theSameFileComesInOnceAndAnotherOneTakesItsPlaceWhenAsked() async throws {
         let context = try context(), first = try await SlideDecks.importPowerPoint(try file(slides: 3), context: context)
         #expect(try await SlideDecks.importPowerPoint(try file(slides: 3), context: context).outcome == .skipped)

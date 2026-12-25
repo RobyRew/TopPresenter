@@ -181,6 +181,18 @@ struct SlideLook {
         return .init(config: held?.payload.background ?? pm.background, media: media(PresentationManager.commonBackground))
     }
 
+    /// What is behind this slide. A page of a file brings its own ground, and
+    /// what it leaves free is black, as where the file was made: over the common
+    /// background a 4:3 slide had blue sides, and without one the desktop showed.
+    /// A background that the look has for media alone was chosen for pages too.
+    func background(behind slide: PresentationManager.SlideValues?) -> PresentationManager.ActiveBackground {
+        let usual = background
+        guard slide?.mediaKind == MediaKind.document.rawValue, !(heldLayout.map(\.background) ?? pm.readBackground(in: key)).enabled else { return usual }
+        var black = PresentationManager.BackgroundConfig()
+        black.showColor = true
+        return .init(config: black)
+    }
+
     /// Clearing the output leaves the background there.
     var backgroundStays: Bool { held?.payload.backgroundStaysOnHide ?? pm.backgroundStaysOnHide }
 

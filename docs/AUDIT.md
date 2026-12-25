@@ -1222,6 +1222,13 @@ A reader who saw only pictures of the running app, 30 points:
   laid out before it knows of the bar, 80 points too high. Its place is set when it opens;
   `defaultScrollAnchor` does not change it.
 
+### From sending a stream to a server on the same Mac
+
+- **A photo, a page of a file or a video that stood on the screen when the stream began was
+  not in it**, only the background was, until something else was painted. Such a slide has
+  no words, and `ImageRenderer`, asked to draw nothing, gives the picture it drew before:
+  that was the background, and it lay over the slide.
+
 ### From the review of opened files and native slides
 
 Three readers and a second one for each list; 26 findings, each with its path through the
@@ -1287,6 +1294,29 @@ shapes. 13 presentations full of both were drawn beside what Quick Look makes of
   now passes `DeckNode.number`, which limits it; no `.ppt` did (about 330 were tried).
 - All pictures of a file were held in memory from the moment it was opened; they are read
   when a slide with them is drawn.
+
+Two readers compared the drawing code with the definitions of the format, a third one the
+reader of old files; 24 findings, one refuted.
+
+- **Tints and shades were mixed by their numbers**, and PowerPoint mixes them as light is:
+  the rows of its usual table were too dark, the edges of its usual shapes nearly black.
+- **Angles were those of a circle** in arcs, pies, chords and curved arrows of a box that is
+  no square; stars and polygons did not reach the sides of their box; about 35 shapes had a
+  part in another place, or were a box. Lines that lead to a note were filled. Cubes, cans
+  and ribbons had no lighter and darker sides.
+- **Words stood outside of shapes** such as arrows, stars and clouds: their own area for
+  words was that of the box.
+- **Tables**: turned cells were read as plain ones, a table that runs from the right began
+  at the left, the ground of a table and the lines from corner to corner were left out.
+- **Tables and groups that were hidden were drawn.**
+- **Shapes with an id above one billion were all the same one for a click.**
+- **The small round dot of Wingdings came out as a letter** (it is written as "Ÿ"), and 18
+  signs of Symbol, © and ® among them, as other ones.
+- **An empty line had the height of the next letters**, and one at the end none.
+- **The empty paragraph at the end of 105 texts of old files was left out**: what stands in
+  the middle or at the bottom of its box was too low.
+- **Old bitmaps with a longer head or a table of colours were shifted**, and drawings that
+  only set a palette before their one bitmap were called drawings.
 
 ### Removed in pass 8
 

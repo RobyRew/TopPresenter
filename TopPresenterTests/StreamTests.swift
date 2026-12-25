@@ -4,7 +4,9 @@
 //
 
 import AVFoundation
+import CoreGraphics
 import CoreImage
+import CoreVideo
 import Foundation
 import SwiftData
 import SwiftUI
@@ -206,6 +208,45 @@ struct StreamTests {
         #expect(pixel(picture.pieces, 4, 4)[0] > 220)
         let all = pixels(picture.pieces)
         #expect(stride(from: 0, to: all.count, by: 4).lazy.map { all[$0] }.min()! < 120, "the words are in it")
+    }
+
+    /// The stream began with the background alone when a page of a file stood
+    /// there already: it has no words, and in place of an empty picture came the
+    /// one drawn before.
+    @Test func whatStandsThereAlreadyIsInTheFirstPicture() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID()).pdf")
+        var box = CGRect(x: 0, y: 0, width: 1600, height: 900)
+        let pdf = try #require(CGContext(file as CFURL, mediaBox: &box, nil))
+        pdf.beginPDFPage(nil)
+        pdf.setFillColor(CGColor(red: 1, green: 1, blue: 1, alpha: 1))
+        pdf.fill(box)
+        pdf.endPDFPage()
+        pdf.closePDF()
+        defer { try? FileManager.default.removeItem(at: file) }
+
+        let pm = makeTestManager(), engine = try StreamEngine()
+        #expect(pm.showDocument(url: file, page: 0))
+        pm.screens.addStream(.wide)
+        let painter = StreamPainter(.wide, small, pm, engine), pieces = painter.paint().pieces
+        #expect(pieces.contains { $0.id.hasPrefix("slide") })
+        #expect(pixel(pieces, 160, 90)[0] > 220, "\(pieces.map { piece in "\(piece.id.prefix(40)) \(pixel([piece], 160, 90)) \(piece.frame) \(piece.opacity)" })")
+
+        // And as the app begins it: a painter that starts beside a clock that
+        // runs already.
+        engine.run([.wide: small])
+        let other = StreamPainter(.wide, small, pm, engine)
+        other.start()
+        defer { other.stop(); engine.run([:]) }
+        var light = 0
+        for _ in 0..<40 where light < 200 {
+            try await Task.sleep(for: .milliseconds(50))
+            guard let picture = engine.picture(.wide) else { continue }
+            CVPixelBufferLockBaseAddress(picture, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(picture, .readOnly) }
+            let row = CVPixelBufferGetBytesPerRowOfPlane(picture, 0)
+            light = Int(CVPixelBufferGetBaseAddressOfPlane(picture, 0)!.load(fromByteOffset: 90 * row + 160, as: UInt8.self))
+        }
+        #expect(light > 200)
     }
 
     @Test func theSamePictureIsNotDrawnTwice() throws {

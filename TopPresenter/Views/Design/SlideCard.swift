@@ -145,8 +145,8 @@ struct SlidePicture: View {
         GeometryReader { geometry in
             let canvas = BoxCanvas(size: geometry.size, screen: screen)
             ZStack(alignment: .topLeading) {
-                if !look.background.isTransparent { Color.black } else if slide == nil { Color(white: 0.09) } else { SeeThrough() }
-                SlideBackground(background: look.background, plays: false)
+                if !look.background(behind: slide).isTransparent { Color.black } else if slide == nil { Color(white: 0.09) } else { SeeThrough() }
+                SlideBackground(background: look.background(behind: slide), plays: false)
                 if layers.contains(where: \.isBehind) { LayerStack(layers: layers.filter(\.isBehind), key: look.key, slide: slide, canvas: canvas, surface: .preview) }
                 ForEach(look.tokens, id: \.self) { token in
                     LayoutBox(look: look, token: token, slide: slide, canvas: canvas, surface: .preview, player: player)

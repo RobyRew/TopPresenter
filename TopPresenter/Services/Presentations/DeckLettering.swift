@@ -142,13 +142,10 @@ nonisolated enum DeckLettering {
         func points(_ space: DeckParagraph.Space) -> Double { switch space { case .lines(let part): part * largest * 1.2; case .points(let points): points * scale } }
         (laid.before, laid.after) = (points(paragraph.before), points(paragraph.after))
 
-        func add(_ line: CTLine, _ x: Double, empty style: DeckLetters? = nil) {
+        func add(_ line: CTLine, _ x: Double, empty font: NSFont? = nil) {
             var ascent: CGFloat = 0, descent: CGFloat = 0, leading: CGFloat = 0
             CTLineGetTypographicBounds(line, &ascent, &descent, &leading)
-            if let style {
-                let font = DeckFonts.font(style, scale)
-                (ascent, descent, leading) = (font.ascender, -font.descender, font.leading)
-            }
+            if let font { (ascent, descent, leading) = (font.ascender, -font.descender, font.leading) }
             let natural = ascent + descent + leading
             switch paragraph.lineSpacing {
             case .lines(let part):
@@ -162,7 +159,7 @@ nonisolated enum DeckLettering {
         guard string.length > 0 else {
             var style = first ?? DeckLetters()
             style.size = paragraph.endSize
-            add(CTLineCreateWithAttributedString(NSAttributedString(string: "")), 0, empty: style)
+            add(CTLineCreateWithAttributedString(NSAttributedString(string: "")), 0, empty: DeckFonts.font(style, scale))
             return laid
         }
 
@@ -182,19 +179,30 @@ nonisolated enum DeckLettering {
             let isLast = start + count >= string.length || (rest.location != NSNotFound && start + count > rest.location)
             let free = (width.isFinite ? width : area) - length
             let align = paragraph.isRightToLeft && paragraph.align == .left ? .right : paragraph.align
+            // An empty line is as high as the letters of its own break.
+            let blank = shown == 0 ? string.attribute(.font, at: start, effectiveRange: nil) as? NSFont : nil
             switch align {
-            case .left: add(line, left, empty: shown == 0 ? first : nil)
-            case .center: add(line, left / 2 + free / 2, empty: shown == 0 ? first : nil)
-            case .right: add(line, free, empty: shown == 0 ? first : nil)
-            case .justified: add(isLast || !width.isFinite ? line : CTLineCreateJustifiedLine(line, 1, room) ?? line, left, empty: shown == 0 ? first : nil)
+            case .left: add(line, left, empty: blank)
+            case .center: add(line, left / 2 + free / 2, empty: blank)
+            case .right: add(line, free, empty: blank)
+            case .justified: add(isLast || !width.isFinite ? line : CTLineCreateJustifiedLine(line, 1, room) ?? line, left, empty: blank)
             }
             start += count
             isFirst = false
+        }
+        // After a break at the end there is one more.
+        if text.character(at: string.length - 1) == 0x2028 {
+            var end = paragraph.runs.last?.style ?? DeckLetters()
+            (end.size, end.baseline) = (paragraph.endSize, 0)
+            add(CTLineCreateWithAttributedString(NSAttributedString(string: "")), paragraph.margin, empty: DeckFonts.font(end, scale))
         }
 
         if paragraph.bullet != .none, var style = first {
             style.isUnderlined = false
             (style.color, style.size) = (paragraph.bulletColor ?? style.color, style.size * paragraph.bulletSize)
+            // A paragraph that begins with a sign: a dash in front of it is one in
+            // the font of the words, and a mailbox in Wingdings.
+            if DeckFonts.isOfSigns(style.font), !paragraph.bullet.isSignOfAFont { style.font = paragraph.runs.first { !DeckFonts.isOfSigns($0.style.font) }?.style.font ?? "Arial" }
             var sign = ""
             switch paragraph.bullet {
             case .sign(let text):

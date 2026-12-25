@@ -20,12 +20,13 @@ struct SceneCards: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text(String(localized: "Scenes", comment: "Heading")).font(.system(size: 15, weight: .semibold))
-                Text(String(localized: "Cameras, layers and looks, changed with one click.", comment: "Beside the heading of the scenes"))
-                    .font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1)
                 Spacer(minLength: 8)
                 AddSceneMenu().buttonStyle(.smallTile)
             }
-            if !pm.scenes.all.isEmpty {
+            if pm.scenes.all.isEmpty {
+                Text(String(localized: "Cameras, layers and looks, changed with one click.", comment: "Beside the heading of the scenes"))
+                    .font(.system(size: 12)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
+            } else {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 150, maximum: 210), spacing: 12, alignment: .top)], alignment: .leading, spacing: 12) {
                     ForEach(pm.scenes.all) { card($0) }
                 }

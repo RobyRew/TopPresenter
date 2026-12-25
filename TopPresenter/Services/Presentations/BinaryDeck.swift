@@ -159,9 +159,16 @@ nonisolated struct BinaryDeck {
         case 0xF01F:
             // A bitmap without the head a file has.
             guard data.count > 40 else { return nil }
-            let bits = Int(data[14]) | Int(data[15]) << 8, colors = Int(data[32]) | Int(data[33]) << 8, table = bits <= 8 ? (colors == 0 ? 1 << bits : colors) * 4 : 0
+            func number(_ at: Int) -> Int { (0 ..< 4).reduce(0) { $0 | Int(data[at + $1]) << ($1 * 8) } }
+            // Between the head and the dots are the colours, and in some the
+            // places of the three parts of a colour.
+            let head = number(0), bits = Int(data[14]) | Int(data[15]) << 8, used = number(32)
+            guard head >= 40, head < data.count, bits > 8 || used <= 256 else { return nil }
+            let colors = bits <= 8 && used == 0 ? 1 << bits : bits > 8 && (used > 256 || head + used * 4 >= data.count) ? 0 : used
+            let start = head + colors * 4 + (number(16) == 3 && head == 40 ? 12 : 0)
+            guard start < data.count else { return nil }
             var file = Data([0x42, 0x4D])
-            for value in [data.count + 14, 0, 14 + 40 + table] { for shift in [0, 8, 16, 24] { file.append(UInt8(value >> shift & 255)) } }
+            for value in [data.count + 14, 0, 14 + start] { for shift in [0, 8, 16, 24] { file.append(UInt8(value >> shift & 255)) } }
             return file + data
         default: return nil
         }
@@ -640,8 +647,8 @@ nonisolated struct BinaryDeck {
             var out: [DeckParagraph] = [], start = 0
             while start <= count {
                 let end = text[start...].firstIndex(of: 13) ?? count
-                // The sign at the very end is not a paragraph more.
-                if start == count, start > 0 { break }
+                // The last paragraph has no sign of its own: one at the very end
+                // stands before one more, that is empty.
                 let own = ofParagraphs.first { start < $0.end }, level = own?.level ?? 0
                 var style = ParagraphStyle(), letters = LetterStyle()
                 for base in bases { for step in base.indices.prefix(level + 1).suffix(1) { merge(base[step], &style, &letters) } }

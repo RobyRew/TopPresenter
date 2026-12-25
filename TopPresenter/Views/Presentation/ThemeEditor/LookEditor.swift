@@ -9,6 +9,11 @@
 
 import SwiftUI
 
+extension EnvironmentValues {
+    /// The look of one slide is edited, and not that of all of them.
+    @Entry var editsOneSlide = false
+}
+
 struct LookEditor: View {
     /// The one slide whose look is edited; nil: the look of the app.
     struct OneSlide {
@@ -52,6 +57,7 @@ struct LookEditor: View {
             inspector.frame(width: 320)
         }
         .frame(minWidth: 1040, minHeight: 660)
+        .environment(\.editsOneSlide, slide != nil)
         .navigationTitle(name)
         .navigationSubtitle(subtitle)
         .toolbar { toolbar }
@@ -66,6 +72,9 @@ struct LookEditor: View {
     /// the editor opened on those.
     private var first: BoxIdentity? {
         let boxes = pm.orderedBoxTokens().reversed().compactMap(boxIdentity(fromToken:))
+        // On a slide made from a file pictures often lie over the words.
+        let words = BoxIdentity.section(.verseContent)
+        if slide != nil, boxes.contains(words), pm.isBoxVisible(words) { return words }
         return boxes.first { pm.isBoxVisible($0) } ?? boxes.first
     }
 
@@ -200,7 +209,7 @@ struct LookEditor: View {
                 switch part {
                 case .box: if let selection { BoxInspectorTab(identity: selection, play: play) }
                 case .text: TextInspectorTab()
-                case .background: BackgroundInspectorTab(isOfOneSlide: slide != nil)
+                case .background: BackgroundInspectorTab()
                 case .transitions: TransitionsInspectorTab(play: play)
                 }
             }

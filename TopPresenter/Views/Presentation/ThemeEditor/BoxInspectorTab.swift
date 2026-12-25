@@ -123,12 +123,17 @@ private struct BoxContentRows: View {
     }
 }
 
-/// On which slides a box is there.
+/// On which slides a box is there. Not asked when it lies on one slide only.
 private struct ScopeRow: View {
     @Environment(PresentationManager.self) private var pm
+    @Environment(\.editsOneSlide) private var editsOneSlide
     @Binding var scope: String
 
     var body: some View {
+        if !editsOneSlide { row }
+    }
+
+    private var row: some View {
         InspectorRow(String(localized: "Pe slide-urile", comment: "Setting label — on which slides a box shows")) {
             Picker("", selection: $scope) {
                 ForEach(PresentationManager.displayScopeOptions(for: pm.activeProfileKey), id: \.raw) { Text($0.label).tag($0.raw) }
@@ -197,6 +202,7 @@ private struct ClockRows: View {
 
 private struct MediaBoxRows: View {
     @Environment(PresentationManager.self) private var pm
+    @Environment(\.editsOneSlide) private var editsOneSlide
     let id: UUID
 
     var body: some View {
@@ -205,16 +211,19 @@ private struct MediaBoxRows: View {
             InspectorRow(String(localized: "Nume", comment: "Rename field")) {
                 TextField("", text: box.name, prompt: Text(boxLabel(for: .media(id), pm: pm)))
             }
-            InspectorRow(String(localized: "Sursă", comment: "Box source")) {
-                Picker("", selection: box.sourceRaw) {
-                    Text(String(localized: "Media în direct", comment: "Media box source")).tag("live")
-                    Text(String(localized: "Fișier propriu", comment: "Media box source")).tag("file")
+            if !editsOneSlide {
+                InspectorRow(String(localized: "Sursă", comment: "Box source")) {
+                    Picker("", selection: box.sourceRaw) {
+                        Text(String(localized: "Media în direct", comment: "Media box source")).tag("live")
+                        Text(String(localized: "Fișier propriu", comment: "Media box source")).tag("file")
+                    }
                 }
+                .help(String(localized: "„În direct” urmărește modulul Media; „fișier propriu” rămâne fix", comment: "Tooltip"))
             }
-            .help(String(localized: "„În direct” urmărește modulul Media; „fișier propriu” rămâne fix", comment: "Tooltip"))
             if box.wrappedValue.sourceRaw != "live" {
                 InspectorRow(String(localized: "Fișier", comment: "Inspector group")) {
-                    Text(box.wrappedValue.fileName).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
+                    // Of a slide it is a copy with a name made of figures.
+                    Text(editsOneSlide ? "" : box.wrappedValue.fileName).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.middle)
                     Button(String(localized: "Înlocuiește…", comment: "Replace media button")) { replaceFile() }
                 }
                 if box.wrappedValue.mediaTypeRaw == "video" {
@@ -224,8 +233,10 @@ private struct MediaBoxRows: View {
             ScopeRow(scope: box.displayOnRaw)
             // A box belongs to one presenter's layout, so what is left to
             // choose is whether it stays up between two slides.
-            Toggle(isOn: Binding(get: { box.wrappedValue.showOnRaw == "always" }, set: { box.wrappedValue.showOnRaw = $0 ? "always" : pm.activeProfileKey })) {
-                Text(String(localized: "Rămâne și când nu proiectezi nimic", comment: "Setting label — media box"))
+            if !editsOneSlide {
+                Toggle(isOn: Binding(get: { box.wrappedValue.showOnRaw == "always" }, set: { box.wrappedValue.showOnRaw = $0 ? "always" : pm.activeProfileKey })) {
+                    Text(String(localized: "Rămâne și când nu proiectezi nimic", comment: "Setting label — media box"))
+                }
             }
         }
         Section(String(localized: "Aspect", comment: "Inspector group")) {
