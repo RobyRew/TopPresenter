@@ -90,9 +90,15 @@ nonisolated struct StreamKeys: Sendable {
     var read: @Sendable (UUID) -> String
     /// False: it was not taken.
     var write: @Sendable (String, UUID) -> Bool
+    var isThere: @Sendable (UUID) -> Bool
 
     /// The passwords of this Mac.
-    static let keychain = StreamKeys(read: Keychain.read, write: Keychain.write)
+    static let keychain = StreamKeys(read: Keychain.read, write: Keychain.write, isThere: Keychain.isThere)
+
+    /// The only way to read one. macOS asks the person whether this app may, after
+    /// every update anew, and `read` waits for the answer: at the start of the app
+    /// it stood on the main thread, and no window came up.
+    @concurrent func secret(_ id: UUID) async -> String { read(id) }
 }
 
 private nonisolated enum Keychain {
@@ -109,18 +115,23 @@ private nonisolated enum Keychain {
         return String(decoding: data, as: UTF8.self)
     }
 
-    /// An empty one is taken out.
+    /// Without what is in it: for that alone macOS does not ask.
+    @Sendable static func isThere(_ id: UUID) -> Bool {
+        var query = query(id), found: CFTypeRef?
+        query[kSecReturnAttributes] = true
+        return SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess
+    }
+
+    /// An empty one is taken out. One that is there is not changed but made anew:
+    /// it belongs to the version of the app that wrote it, and a change would be
+    /// asked about.
     @Sendable static func write(_ key: String, for id: UUID) -> Bool {
         let key = key.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !key.isEmpty else {
-            let status = SecItemDelete(query(id) as CFDictionary)
-            return status == errSecSuccess || status == errSecItemNotFound
-        }
-        let data = Data(key.utf8)
-        let status = SecItemUpdate(query(id) as CFDictionary, [kSecValueData: data] as CFDictionary)
-        guard status == errSecItemNotFound else { return status == errSecSuccess }
+        let status = SecItemDelete(query(id) as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else { return false }
+        guard !key.isEmpty else { return true }
         var new = query(id)
-        new[kSecValueData] = data
+        new[kSecValueData] = Data(key.utf8)
         new[kSecAttrLabel] = service
         return SecItemAdd(new as CFDictionary, nil) == errSecSuccess
     }

@@ -24,7 +24,8 @@ struct MainCommandHandlers: ViewModifier {
                                    kinds: Set((note.userInfo?["kinds"] as? [String] ?? []).compactMap(ImportKind.init)))
             }
             .onKeyWindowNotification(.openFiles) { note in
-                if let files = note.userInfo?["urls"] as? [URL] { open(files) } else if let files = OpenPanel.files() { open(files) }
+                if let files = note.userInfo?["urls"] as? [URL] { return open(files) }
+                Task { if let files = await OpenPanel.files() { open(files) } }
             }
             .onKeyWindowNotification(.exportBible) { _ in sheet = .exportBible }
             .onKeyWindowNotification(.showKeyboardShortcuts) { _ in sheet = .shortcuts }

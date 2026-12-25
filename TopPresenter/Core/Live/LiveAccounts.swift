@@ -67,7 +67,9 @@ final class LiveAccounts {
     private(set) var googleName: String
     private(set) var twitchName: String
 
-    @ObservationIgnored private var keepers: [StreamPlatform: PassKeeper] = [:]
+    /// One for each platform, also for two that ask at the same time: a pass can
+    /// be renewed only once.
+    @ObservationIgnored private var keepers: [StreamPlatform: Task<PassKeeper, any Error>] = [:]
     @ObservationIgnored private var kickPass: String?
     @ObservationIgnored private var show: (show: YouTubeLive.Show, time: Date)?
 
@@ -139,22 +141,29 @@ final class LiveAccounts {
         return keys.write(text, platform == .twitch ? Secret.twitch : Secret.google)
     }
 
-    private func keeper(_ platform: StreamPlatform) throws -> PassKeeper {
-        if let known = keepers[platform] { return known }
-        guard let pass = try? JSONDecoder().decode(LivePass.self, from: Data(keys.read(platform == .twitch ? Secret.twitch : Secret.google).utf8)) else {
+    private func keeper(_ platform: StreamPlatform) async throws -> PassKeeper {
+        let asked = keepers[platform] ?? Task { try await openKeeper(platform) }
+        keepers[platform] = asked
+        do { return try await asked.value } catch {
+            if keepers[platform] == asked { keepers[platform] = nil }
+            throw error
+        }
+    }
+
+    private func openKeeper(_ platform: StreamPlatform) async throws -> PassKeeper {
+        let kept = await keys.secret(platform == .twitch ? Secret.twitch : Secret.google)
+        guard let pass = try? JSONDecoder().decode(LivePass.self, from: Data(kept.utf8)) else {
             throw ChatFault(text: platform == .twitch ? String(localized: "Twitch asks for a new sign-in.", comment: "Error — chat of a stream") : String(localized: "YouTube asks for a new sign-in.", comment: "Error — chat of a stream"))
         }
         let entry = LiveSignIn(service: platform == .twitch ? .twitch : .google, client: pass.client, secret: pass.secret, load: load)
-        let new = PassKeeper(pass, renew: { try await entry.renew($0) }, kept: { [weak self] pass in _ = await self?.keep(pass, for: platform) })
-        keepers[platform] = new
-        return new
+        return PassKeeper(pass, renew: { try await entry.renew($0) }, kept: { [weak self] pass in _ = await self?.keep(pass, for: platform) })
     }
 
     // MARK: - The platforms
 
     /// Signed in, or else with the key.
-    func youtube() throws -> YouTubeLive { try YouTubeLive(way: googleName.isEmpty ? .key(keys.read(Secret.youtube)) : .pass(keeper(.youtube)), load: load) }
-    func twitch() throws -> TwitchLive { try TwitchLive(keeper: keeper(.twitch), load: load) }
+    func youtube() async throws -> YouTubeLive { try await YouTubeLive(way: googleName.isEmpty ? .key(keys.secret(Secret.youtube)) : .pass(keeper(.youtube)), load: load) }
+    func twitch() async throws -> TwitchLive { try await TwitchLive(keeper: keeper(.twitch), load: load) }
 
     /// The broadcast on YouTube: that of the channel, or without a sign-in the
     /// one of the link. A link is not looked at beside a sign-in: it would be the
@@ -162,7 +171,7 @@ final class LiveAccounts {
     /// has another; sooner while it has not begun.
     func youtubeShow() async throws -> YouTubeLive.Show {
         if let show, show.time.timeIntervalSinceNow > (show.show.isRunning ? -300 : -45) { return show.show }
-        let live = try youtube(), video = googleName.isEmpty ? YouTubeChat.video(in: youtubeLink) : nil
+        let live = try await youtube(), video = googleName.isEmpty ? YouTubeChat.video(in: youtubeLink) : nil
         let known = googleName.isEmpty ? video.map { YouTubeLive.Show(video: $0) } : try await live.mine()
         guard var found = known else { throw ChatNotYet(text: String(localized: "There is no broadcast on this channel yet.", comment: "Error — chat of a stream")) }
         if found.chat == nil { found.chat = try? await YouTubeChat(live: live, video: found.video).liveChat() }
@@ -181,14 +190,14 @@ final class LiveAccounts {
     func numbers(_ platform: StreamPlatform) async throws -> (LiveNumbers, LiveHealth?) {
         switch platform {
         case .youtube:
-            let live = try youtube(), show = try await youtubeShow(), numbers = try await live.numbers(of: show.video)
+            let live = try await youtube(), show = try await youtubeShow(), numbers = try await live.numbers(of: show.video)
             // Told only to the owner.
             guard let stream = show.stream else { return (numbers, nil) }
             return (numbers, try? await live.health(of: stream))
         case .twitch: return (try await twitch().numbers(), nil)
         case .kick:
             guard let channel = KickLive.channel(in: kickChannel) else { throw ChatFault(text: String(localized: "Kick does not know this channel.", comment: "Error — viewers of a stream")) }
-            let kick = KickLive(channel: channel, client: kickClient.trimmingCharacters(in: .whitespacesAndNewlines), secret: keys.read(Secret.kick), load: load)
+            let kick = KickLive(channel: channel, client: kickClient.trimmingCharacters(in: .whitespacesAndNewlines), secret: await keys.secret(Secret.kick), load: load)
             if let kickPass, let found = try await kick.numbers(kickPass) { return (found, nil) }
             let new = try await kick.pass()
             kickPass = new

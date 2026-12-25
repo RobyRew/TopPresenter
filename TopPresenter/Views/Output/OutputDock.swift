@@ -35,7 +35,7 @@ struct OutputDock: View {
     private func looks(_ key: String) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                Players()
+                SoundPlayer()
                 LayerSwitches().padding(.bottom, pm.layers.all.isEmpty ? 0 : 12)
                 LookPicker(key: key)
                 SlideOptions(key: key)
@@ -362,39 +362,35 @@ struct MediaSlideOptions: View {
 
 // MARK: - What is playing
 
-/// The sound and the video that are loaded, wherever they were started from.
-private struct Players: View {
+/// The sound that is loaded, wherever it was started from. A video has its
+/// controls under its picture: it stops when it leaves the screen.
+private struct SoundPlayer: View {
     @Environment(AudioPlayerManager.self) private var audio
-    @Environment(VideoPlayerService.self) private var video
-    @Environment(PresentationManager.self) private var pm
 
     var body: some View {
         if !audio.currentFileName.isEmpty {
-            PlayerRow(name: audio.currentFileName, systemImage: "waveform",
-                      time: "\(audio.formattedCurrentTime) / \(audio.formattedDuration)",
-                      progress: Binding(get: { audio.progress }, set: { audio.seekToProgress($0) }),
-                      isPlaying: audio.isPlaying, playPause: audio.togglePlayPause,
-                      stopHelp: String(localized: "Stop", comment: "Button"), stop: audio.stop,
-                      isMuted: audio.isMuted, mute: audio.toggleMute,
-                      volume: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) })) {
-                Button(String(localized: "Back 10 seconds", comment: "Player tooltip"), systemImage: "gobackward.10") { audio.skipBackward() }
-                Button(String(localized: "Forward 10 seconds", comment: "Player tooltip"), systemImage: "goforward.10") { audio.skipForward() }
-                speed
-            }
-            DockDivider()
-        }
-        if video.player != nil {
-            PlayerRow(name: video.currentFileName, systemImage: "film",
-                      time: "\(video.formattedCurrentTime) / \(video.formattedDuration)",
-                      progress: Binding(get: { video.progress }, set: { video.seek(to: $0 * video.duration) }),
-                      isPlaying: video.isPlaying, playPause: video.togglePlayPause,
-                      stopHelp: String(localized: "Stop and clear output", comment: "Video control tooltip"), stop: { pm.clearOutput() },
-                      isMuted: video.isMuted, mute: video.toggleMute,
-                      volume: Binding(get: { Double(video.volume) }, set: { video.setVolume(Float($0)) })) {
-                Button(String(localized: "Start again at the end", comment: "Player tooltip — this video only"), systemImage: "repeat") { video.isLooping.toggle() }
-                    .buttonStyle(QuietButtonStyle(isOn: video.isLooping))
-                    .help(String(localized: "Start again at the end", comment: "Player tooltip — this video only"))
-                    .accessibilityAddTraits(video.isLooping ? .isSelected : [])
+            VStack(spacing: 4) {
+                HStack(spacing: 7) {
+                    Image(systemName: "waveform").foregroundStyle(Palette.secondary)
+                    Text(audio.currentFileName).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Spacer(minLength: 8)
+                    Text(verbatim: "\(audio.formattedCurrentTime) / \(audio.formattedDuration)").font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
+                }
+                Slider(value: Binding(get: { audio.progress }, set: { audio.seekToProgress($0) }), in: 0...1).controlSize(.small)
+                HStack(spacing: 2) {
+                    Button(audio.isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
+                           systemImage: audio.isPlaying ? "pause.fill" : "play.fill", action: audio.togglePlayPause)
+                        .contentTransition(.symbolEffect(.replace))
+                    Button(String(localized: "Stop", comment: "Button"), systemImage: "stop.fill", action: audio.stop).help(String(localized: "Stop", comment: "Button"))
+                    Button(String(localized: "Back 10 seconds", comment: "Player tooltip"), systemImage: "gobackward.10") { audio.skipBackward() }
+                    Button(String(localized: "Forward 10 seconds", comment: "Player tooltip"), systemImage: "goforward.10") { audio.skipForward() }
+                    speed
+                    Spacer(minLength: 4)
+                    VolumeControls(isMuted: audio.isMuted, mute: audio.toggleMute, volume: Binding(get: { Double(audio.volume) }, set: { audio.setVolume(Float($0)) }))
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(.quiet)
+                .padding(.leading, -9)
             }
             DockDivider()
         }
@@ -412,42 +408,5 @@ private struct Players: View {
         }
         .menuStyle(.button).menuIndicator(.hidden).fixedSize()
         .help(String(localized: "Speed", comment: "Player menu"))
-    }
-}
-
-private struct PlayerRow<Extras: View>: View {
-    let name: String, systemImage: String, time: String
-    @Binding var progress: Double
-    let isPlaying: Bool, playPause: () -> Void
-    let stopHelp: String, stop: () -> Void
-    let isMuted: Bool, mute: () -> Void
-    @Binding var volume: Double
-    @ViewBuilder let extras: () -> Extras
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 7) {
-                Image(systemName: systemImage).foregroundStyle(Palette.secondary)
-                Text(name).font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 8)
-                Text(time).font(.system(size: 11).monospacedDigit()).foregroundStyle(Palette.secondary)
-            }
-            Slider(value: $progress, in: 0...1).controlSize(.small)
-            HStack(spacing: 2) {
-                Button(isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
-                       systemImage: isPlaying ? "pause.fill" : "play.fill", action: playPause)
-                    .contentTransition(.symbolEffect(.replace))
-                Button(stopHelp, systemImage: "stop.fill", action: stop).help(stopHelp)
-                extras()
-                Spacer(minLength: 4)
-                Button(String(localized: "Mute", comment: "Video control tooltip"),
-                       systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", action: mute)
-                Slider(value: $volume, in: 0...1).controlSize(.small).frame(width: 84)
-                    .accessibilityLabel(String(localized: "Volume", comment: "Accessibility label"))
-            }
-            .labelStyle(.iconOnly)
-            .buttonStyle(.quiet)
-            .padding(.leading, -9)
-        }
     }
 }

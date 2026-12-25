@@ -202,13 +202,13 @@ extension PresentationManager {
             PresentationManager.transformText(text, raw: transformRaw)
         }
 
-        func font(at scaledSize: CGFloat) -> Font {
-            // .weight on the custom font too — otherwise Greutate is a no-op
-            // for every non-System font.
-            (fontName.isEmpty || fontName == "System")
-                ? .system(size: scaledSize, weight: weight)
-                : .custom(fontName, size: scaledSize).weight(weight)
+        /// `size` on the canvas. `share`: of the size of this style, for what
+        /// stands smaller beside its text.
+        func nsFont(at size: CGFloat, share: Double = 1) -> NSFont {
+            SlideFont.make(fontName, size: size, cut: fontSize * share, weight: PresentationManager.nsWeight(weight))
         }
+
+        func font(at size: CGFloat, share: Double = 1) -> Font { Font(nsFont(at: size, share: share)) }
 
         var frameAlignment: Alignment {
             PresentationManager.boxAlignment(horizontal: hAlign, verticalRaw: vAlignRaw)

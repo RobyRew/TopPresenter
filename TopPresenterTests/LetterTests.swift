@@ -171,6 +171,65 @@ struct LetterCorrectionTests {
         #expect(try read(others).versions.first?.sortedSections.map { "\($0.label): \($0.plainText)" } == ["Verse 1: Holy.\nAl treilea nivel"])
     }
 
+    /// "1. …", "2. …" below each other in one part, as earlier versions read
+    /// many PowerPoint files.
+    @Test func stanzasThatStandInOnePartAreSeparated() async throws {
+        let folder = try libraryFolder("stanzas")
+        let schema = Schema(versionedSchema: SchemaV2.self)
+        let container = try ModelContainer(for: schema, configurations: ModelConfiguration(schema: schema, url: folder.appending(path: "library.store")))
+        let context = container.mainContext
+        func song(_ title: String, _ parts: [String]) -> UUID {
+            let song = Song(title: title), version = SongVersion(name: "Original", order: 0, language: "ro")
+            context.insert(song)
+            version.song = song
+            for (index, part) in parts.enumerated() {
+                SongSection(sectionKey: "v\(index + 1)", type: "verse", label: "Verse \(index + 1)", order: index,
+                            lines: part.split(separator: "\n").map { SongLine(text: String($0)) }).version = version
+            }
+            song.originalVersionID = version.id.uuidString
+            song.rebuildFlattenedCache(in: context)
+            return song.id
+        }
+        let end = "\nDoamne, ce mult dorim\nCa acasă să fim\nLângă Domnul Isus"
+        let sung = song("Casa noastră", ["1. Casa noastră e sus\nPregătită de Domnul" + end + "\n2. Sus e loc minunat\nPentru cei iertați" + end])
+        let plain = song("Lucrarea", ["1. Lucrarea e a Ta\nTu ne-ai adus\n2. Tu mers-ai cel dintâi\nPrin suferinți"])
+        let year = song("Psalm", ["⁶ Domnului cântați\n7. El este-mpăratul"]), two = song("Două", ["1. Una\n2. Alta", "Refren aici"])
+        try context.save()
+
+        let actor = LibraryMaintenanceActor(modelContainer: container)
+        func correct() async throws -> LetterCorrection.Outcome {
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        }
+        #expect(try await correct().songs == 2)
+        #expect(try await correct() == .init(), "nothing is left to do")
+
+        let after = ModelContext(container)
+        func read(_ id: UUID) throws -> Song { try #require(try after.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first) }
+        let one = try read(sung), version = try #require(one.versions.first)
+        #expect(version.sortedSections.map(\.sectionKey) == ["v1", "c", "v2"] && version.arrangement == ["v1", "c", "v2", "c"])
+        #expect(version.sortedSections.map(\.plainText) == ["Casa noastră e sus\nPregătită de Domnul", String(end.dropFirst()), "Sus e loc minunat\nPentru cei iertați"])
+        #expect(one.sortedVerses.map(\.text) == version.sortedSections.map(\.plainText) && one.sortedVerses.map(\.verseType) == ["verse", "chorus", "verse"])
+        #expect(try read(plain).versions.first?.sortedSections.map(\.plainText) == ["Lucrarea e a Ta\nTu ne-ai adus", "Tu mers-ai cel dintâi\nPrin suferinți"])
+        #expect(try read(year).versions.first?.sections.count == 1 && read(two).versions.first?.sections.count == 2, "left as they are")
+    }
+
+    @Test func onlyStanzasNumberedInTheirOrderAreSeparated() throws {
+        func parts(_ text: String) -> [String]? {
+            StanzaSplit.read(text.split(separator: "\n").map { SongLine(text: String($0)) }).map { outline in
+                outline.sections.map { "\($0.sectionKey)×\($0.repeatCount): " + $0.lines.map(\.text).joined(separator: " | ") }
+            }
+        }
+        #expect(parts("Una\nDoi\n2. Alta\nTrei") == ["v1×1: Una | Doi", "v2×1: Alta | Trei"], "the first without its number")
+        #expect(parts("Una\nCor: Slavă\n2. Alta\nCor: Slavă") == ["v1×1: Una", "c×1: Slavă", "v2×1: Alta"])
+        #expect(parts("Israel!\n1. Una\n2. Alta") == ["c×1: Israel!", "v1×1: Una", "v2×1: Alta"], "what stands above the first is the chorus")
+        #expect(parts("1. Una\nR: Slavă\n2. Alta\nR:") == ["v1×1: Una", "c×1: Slavă", "v2×1: Alta"])
+        #expect(parts("1. //: Una\nDoi ://\n2. Alta") == ["v1×2: Una | Doi", "v2×1: Alta"], "sung twice")
+        #expect(parts("1. Una\n3. Alta") == nil && parts("1. Una\nDoi") == nil && parts("Una\n7. Alta") == nil && parts("10.000 de motive\nUna") == nil)
+        #expect(parts("1. A\nB\nO, vino\nIar\n2. C\nD\nO, vino\nIar")?.count == 2, "two lines that come back are a rhyme")
+        let chords = try #require(StanzaSplit.read([SongLine(text: "1. Una", chords: [SongChord(sym: "G", pos: 3)]), SongLine(text: "2. Alta")]))
+        #expect(chords.sections.first?.lines.first?.chords.map(\.pos) == [0], "the chord stays over its word")
+    }
+
     @Test func theLibraryIsCorrectedOnce() async throws {
         let folder = try libraryFolder("letters")
         let schema = Schema(versionedSchema: SchemaV2.self)

@@ -12,12 +12,18 @@ import CoreImage
 import CoreVideo
 import Foundation
 import Metal
+import os
 
 /// Something that moves: a camera, a video.
 nonisolated protocol PictureSource: AnyObject, Sendable {
     /// The one that is to be seen now, nil while there is none.
     func picture() -> CIImage?
+    /// The graphics chip did not come to an end with the last ones: they are
+    /// not given again.
+    func forget()
 }
+
+nonisolated extension PictureSource { func forget() {} }
 
 nonisolated struct PicturePiece: Sendable {
     enum Content: Sendable {
@@ -73,8 +79,8 @@ nonisolated extension CIImage {
 
 nonisolated final class PictureComposer: @unchecked Sendable {
     let format: PictureFormat
-    private let context: CIContext
     private let lock = NSLock()
+    private var context: CIContext
     private var pieces: [PicturePiece] = []
     /// What was there before, while the new pieces come.
     private var old: [PicturePiece] = []
@@ -83,23 +89,46 @@ nonisolated final class PictureComposer: @unchecked Sendable {
     private let size: CGSize
 
     /// One for all formats: each opens its own way to the graphics chip.
-    static let sharedContext: CIContext = {
+    static var sharedContext: CIContext { shared.withLock { $0 } }
+    private static let shared = OSAllocatedUnfairLock(initialState: makeContext())
+
+    private static func makeContext() -> CIContext {
         // Without colour management, as the views of the app are blended: with
         // it, a half transparent white came out lighter on the stream than in
         // the hall.
         let options: [CIContextOption: Any] = [.workingColorSpace: NSNull(), .cacheIntermediates: false, .name: "stream"]
         return MTLCreateSystemDefaultDevice().map { CIContext(mtlDevice: $0, options: options) } ?? CIContext(options: options)
-    }()
+    }
 
     init(_ format: PictureFormat, context: CIContext = PictureComposer.sharedContext) {
         (self.format, self.context) = (format, context)
         size = CGSize(width: format.width, height: format.height)
+        pool = Self.pool(format)
+    }
+
+    private static func pool(_ format: PictureFormat) -> CVPixelBufferPool? {
         // The kind the encoder takes: it would have to turn any other into it.
         let picture: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange, kCVPixelBufferWidthKey: format.width,
             kCVPixelBufferHeightKey: format.height, kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary, kCVPixelBufferMetalCompatibilityKey: true,
         ]
+        var pool: CVPixelBufferPool?
         CVPixelBufferPoolCreate(nil, [kCVPixelBufferPoolMinimumBufferCountKey: 4] as CFDictionary, picture as CFDictionary, &pool)
+        return pool
+    }
+
+    /// Another way to the graphics chip, and other memory. A context waits for
+    /// its drawings one after the other: behind one that never ends, no other
+    /// ends either.
+    func startAnew() {
+        let (stuck, moving) = lock.withLock { (context, (pieces + old).compactMap { if case .moving(let source) = $0.content { source } else { nil } }) }
+        // The first of two shapes makes it, and the second takes the same.
+        let new = Self.shared.withLock { shared in
+            if shared === stuck { shared = Self.makeContext() }
+            return shared
+        }
+        lock.withLock { (context, pool) = (new, Self.pool(format)) }
+        for source in moving { source.forget() }
     }
 
     /// `length`: seconds until the new ones are there. Pieces that are in both
@@ -133,6 +162,7 @@ nonisolated final class PictureComposer: @unchecked Sendable {
     }
 
     func draw(at time: Double) -> Drawing? {
+        let (context, pool) = lock.withLock { (self.context, self.pool) }
         guard let pool else { return nil }
         var made: CVPixelBuffer?
         // A limit: with a Mac that cannot follow, pictures are left out and do

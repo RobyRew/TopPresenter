@@ -349,11 +349,11 @@ private struct OpenedSlides: View {
 
 /// The panel of "Open a file…".
 enum OpenPanel {
-    static func files() -> [URL]? {
+    static func files() async -> [URL]? {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = ImportCatalog.contentTypes()
         panel.message = String(localized: "What you open is next at once. It is added to your library only if you import it.", comment: "Open panel message")
-        return panel.runModal() == .OK ? panel.urls : nil
+        return await panel.answered() ? panel.urls : nil
     }
 }

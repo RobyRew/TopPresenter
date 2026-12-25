@@ -84,9 +84,9 @@ enum WindowTitle {
             if let song = libraryManager.selectedSong { return titled(song.title) }
             return titled(collections.first { $0.id == libraryManager.songCollectionFilter }?.name)
         case .media:
-            return titled(file.map { "\((MediaKind(rawValue: $0.mediaType) ?? .image).filterLabel) · \($0.name)" })
+            return titled(file.map { "\((MediaKind(rawValue: $0.mediaType) ?? .image).filterLabel) · \($0.title)" })
         case .customSlides:
-            return titled(file?.name ?? slides)
+            return titled(file?.title ?? slides)
         case .opened: return opened ?? section
         case .schedule:
             guard let s = libraryManager.selectedSchedule else { return section }

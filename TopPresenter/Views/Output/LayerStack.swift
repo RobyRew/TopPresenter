@@ -46,7 +46,7 @@ struct PollBoard: View {
     var body: some View {
         let scale = canvas.fontScale, isTall = canvas.size.height > canvas.size.width, most = card.options.map(\.votes).max() ?? 0
         VStack(alignment: .leading, spacing: 14 * scale) {
-            Text(card.question).font(.system(size: 36 * scale, weight: .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+            Text(card.question).font(.onSlide(36, scale: scale, weight: .bold)).lineLimit(2).fixedSize(horizontal: false, vertical: true)
             ForEach(Array(card.options.enumerated()), id: \.offset) { index, option in
                 let shape = RoundedRectangle(cornerRadius: 10 * scale, style: .continuous), isFirst = option.votes == most && most > 0
                 HStack(spacing: 14 * scale) {
@@ -55,7 +55,7 @@ struct PollBoard: View {
                     Spacer(minLength: 12 * scale)
                     Text(card.share(option), format: .percent.precision(.fractionLength(0))).fontWeight(.bold).monospacedDigit()
                 }
-                .font(.system(size: 30 * scale, weight: isFirst ? .semibold : .medium))
+                .font(.onSlide(30, scale: scale, weight: isFirst ? .semibold : .medium))
                 .padding(.horizontal, 20 * scale).frame(height: 56 * scale)
                 .background(alignment: .leading) {
                     GeometryReader { place in Rectangle().fill(.white.opacity(isFirst ? 0.34 : 0.2)).frame(width: place.size.width * card.share(option)) }
@@ -65,7 +65,7 @@ struct PollBoard: View {
             }
             Text(card.isOpen && card.isByNumber ? String(localized: "Write the number into the chat", comment: "On the picture of a stream, under a question to the viewers")
                  : String(localized: "Votes: \(card.total)", comment: "How many have answered a question"))
-                .font(.system(size: 24 * scale)).opacity(0.8)
+                .font(.onSlide(24, scale: scale)).opacity(0.8)
         }
         .foregroundStyle(.white)
         .padding(32 * scale)
@@ -88,10 +88,10 @@ struct MessageCard: View {
         let scale = canvas.fontScale, isTall = canvas.size.height > canvas.size.width
         VStack(alignment: .leading, spacing: 8 * scale) {
             HStack(spacing: 12 * scale) {
-                Text(card.author).font(.system(size: 28 * scale, weight: .bold)).lineLimit(1)
-                Text(card.source).font(.system(size: 24 * scale)).opacity(0.75).lineLimit(1).fixedSize()
+                Text(card.author).font(.onSlide(28, scale: scale, weight: .bold)).lineLimit(1)
+                Text(card.source).font(.onSlide(24, scale: scale)).opacity(0.75).lineLimit(1).fixedSize()
             }
-            Text(card.text).font(.system(size: 40 * scale, weight: .medium)).lineLimit(5).fixedSize(horizontal: false, vertical: true)
+            Text(card.text).font(.onSlide(40, scale: scale, weight: .medium)).lineLimit(5).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(.white)
         .padding(.horizontal, 32 * scale)

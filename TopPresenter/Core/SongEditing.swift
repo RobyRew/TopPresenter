@@ -28,16 +28,16 @@ nonisolated enum SongEditing {
     @MainActor static func refusesDeletion(of ids: [UUID]? = nil) -> Bool {
         let open = open
         guard !open.isEmpty, ids.map({ !open.isDisjoint(with: $0) }) ?? true else { return false }
-        AppNotices.shared.failed(String(localized: "Close the song editor first", comment: "Refusal title"),
-                                 String(localized: "A song that would be deleted is being edited.", comment: "Refusal message"))
+        AppNotices.shared.refused(String(localized: "Close the song editor first", comment: "Refusal title"),
+                                  String(localized: "A song that would be deleted is being edited.", comment: "Refusal message"))
         return true
     }
 
     /// True, after saying so, when another window has the song in its editor.
     @MainActor static func refusesChange(of song: UUID) -> Bool {
         guard open.contains(song) else { return false }
-        AppNotices.shared.failed(String(localized: "Close the song editor first", comment: "Refusal title"),
-                                 String(localized: "The song is being edited in another window.", comment: "Refusal message"))
+        AppNotices.shared.refused(String(localized: "Close the song editor first", comment: "Refusal title"),
+                                  String(localized: "The song is being edited in another window.", comment: "Refusal message"))
         return true
     }
 }

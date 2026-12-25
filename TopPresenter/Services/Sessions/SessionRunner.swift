@@ -187,7 +187,7 @@ final class SessionRunner {
         let items = schedule.sortedItems
         guard let index = items.firstIndex(where: { $0.id == place.item }) else { return false }
         if case .missing(let reason) = SessionService.resolve(items[index], context: context) {
-            AppNotices.shared.failed(reason, items[index].title)
+            AppNotices.shared.refused(reason, items[index].title)
             return false
         }
         activeScheduleID = schedule.id

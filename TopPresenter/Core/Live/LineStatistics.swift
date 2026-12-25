@@ -68,7 +68,9 @@ nonisolated struct LineStatistics: Equatable, Sendable {
         // A slide that does not move takes little: only together with pictures
         // that wait is it the line that is slow.
         if now.waiting > 1 { out.append(speed < goal * 0.8 ? .slow : .waiting) }
-        if samples.suffix(5).reduce(0, { $0 + $1.resent }) / Double(min(samples.count, 5)) > 0.03 { out.append(.resent) }
+        // Again and again: a single lump comes from a Mac that is busy as well,
+        // and a cable does not help there.
+        if samples.suffix(5).count(where: { $0.resent > 0.03 }) >= 3 { out.append(.resent) }
         if (now.trip ?? 0) > 0.3 { out.append(.far) }
         return out
     }

@@ -68,8 +68,8 @@ extension Cue {
     /// `contents`: of a file with pages.
     init(_ source: CueSource, _ item: MediaItem, page: Int = 0, contents: DocumentPages.Contents = .init()) {
         let hasPages = contents.pageCount > 1
-        self.init(source: source, key: "media", values: .init(item, picture: item.picture(page: page)), title: hasPages ? contents.title(of: page) : item.name,
-                  position: hasPages ? contents.position(of: page) : item.durationBadge ?? "", origin: hasPages ? item.name : item.kindName,
+        self.init(source: source, key: "media", values: .init(item, picture: item.picture(page: page)), title: hasPages ? contents.title(of: page) : item.title,
+                  position: hasPages ? contents.position(of: page) : item.durationBadge ?? "", origin: hasPages ? item.title : item.kindName,
                   kind: item.mediaType == MediaKind.audio.rawValue ? .sound : .slide)
     }
 }

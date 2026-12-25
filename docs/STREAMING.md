@@ -44,6 +44,7 @@ Bitrates are for H.264 video unless noted. Wide = 16:9, tall = 9:16.
 - While Google lists a project as "Testing", its sign-in ends after seven days
 - A question has up to 60 letters and two to four answers of 25: the smaller limits of both platforms. YouTube's poll has no end of its own, the app closes it. Twitch's lasts 15 s to 30 min
 - Accounts are the operator's own: the app brings no id, because this repository is public
+- Keys, passwords and sign-ins lie in the keychain of the Mac. Without a Developer ID every version of the app is another program to macOS, and after an update it asks once for each of them, when it is used for the first time: "Always Allow"
 
 ## What this means for TopPresenter
 

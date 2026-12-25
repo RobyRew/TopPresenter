@@ -144,13 +144,13 @@ struct InterlinearText: View {
                         .font(style.font(at: size))
                         .foregroundColor((col.kind == "woc" ? wocColor : style.color).opacity(style.opacity))
                     if showGloss, let g = col.gloss, !g.isEmpty {
-                        Text(g).font(style.font(at: size * CGFloat(options.interlinearGlossScale))).foregroundColor(glossColor)
+                        Text(g).font(style.font(at: size * CGFloat(options.interlinearGlossScale), share: options.interlinearGlossScale)).foregroundColor(glossColor)
                     }
                     if showStrong, let s = col.strong, !s.isEmpty {
-                        Text(s).font(style.font(at: size * CGFloat(options.interlinearStrongScale))).foregroundColor(strongColor)
+                        Text(s).font(style.font(at: size * CGFloat(options.interlinearStrongScale), share: options.interlinearStrongScale)).foregroundColor(strongColor)
                     }
                     if showMorph, let m = col.morph, !m.isEmpty {
-                        Text(m).font(style.font(at: size * CGFloat(options.interlinearMorphScale))).foregroundColor(morphColor)
+                        Text(m).font(style.font(at: size * CGFloat(options.interlinearMorphScale), share: options.interlinearMorphScale)).foregroundColor(morphColor)
                     }
                 }
                 .fixedSize()

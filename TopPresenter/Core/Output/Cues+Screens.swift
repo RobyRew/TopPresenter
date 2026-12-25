@@ -13,7 +13,7 @@ extension Cues {
     func show(_ source: CueSource, on screen: OutputScreen.ID, among row: [UUID] = []) {
         guard let cue = cue(source) else { return }
         guard cue.kind != .sound else {
-            AppNotices.shared.failed(String(localized: "A sound cannot be shown on a screen", comment: "Notice"), cue.title)
+            AppNotices.shared.refused(String(localized: "A sound cannot be shown on a screen", comment: "Notice"), cue.title)
             return
         }
         pm.screens.show(cue, among: row, on: screen)

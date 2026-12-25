@@ -43,14 +43,8 @@ struct DestinationEditor: View {
                             }
                         }
                     } footer: {
-                        VStack(alignment: .leading, spacing: 4) {
-                            if let note = platform.note { Text(note) }
-                            Text(String(localized: "Whoever has the key can stream in your name. It stays in the keychain of this Mac.", comment: "Note under the field of a stream key"))
-                            if isRefused {
-                                Text(String(localized: "macOS did not take the key into the keychain.", comment: "Error")).foregroundStyle(Palette.warning)
-                            }
-                        }
-                        .font(.system(size: 11)).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                        SettingsNote(platform.note, String(localized: "Whoever has the key can stream in your name. It stays in the keychain of this Mac.", comment: "Note under the field of a stream key"),
+                                     fault: isRefused ? String(localized: "macOS did not take the key into the keychain.", comment: "Error") : nil)
                     }
                 }
                 .formStyle(.grouped).scrollContentBackground(.hidden).fixedSize(horizontal: false, vertical: true)

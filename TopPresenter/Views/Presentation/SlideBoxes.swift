@@ -215,7 +215,7 @@ struct BoxTextView: View {
         return pm.fitter.size(
             text: style.display(text), boxSize: frame.rect(in: canvas.screen).size,
             maxSize: CGFloat(style.fontSize) * scale, padding: CGFloat(style.padding) * scale,
-            fontName: style.fontName, lineSpacing: style.lineSpacing,
+            fontName: style.fontName, cut: style.fontSize, lineSpacing: style.lineSpacing,
             weight: style.weight, tracking: CGFloat(style.tracking) * scale
         ) * canvas.scale
     }

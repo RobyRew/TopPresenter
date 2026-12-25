@@ -90,25 +90,11 @@ final class MirrorView: NSView {
 final class VideoPictures {
     static let shared = VideoPictures()
     private weak var item: AVPlayerItem?
-    private var output: AVPlayerItemVideoOutput?
-    private var last: CVPixelBuffer?
+    private var source: VideoPicture?
 
-    func buffer(of player: AVPlayer) -> CVPixelBuffer? {
+    func picture(of player: AVPlayer) -> IOSurface? {
         guard let item = player.currentItem else { return nil }
-        if item !== self.item || output == nil {
-            if let output { self.item?.remove(output) }
-            let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [
-                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
-                kCVPixelBufferIOSurfacePropertiesKey as String: [String: String](),
-            ])
-            item.add(output)
-            (self.item, self.output, last) = (item, output, nil)
-        }
-        guard let output else { return nil }
-        let time = output.itemTime(forHostTime: CACurrentMediaTime())
-        if output.hasNewPixelBuffer(forItemTime: time), let new = output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) { last = new }
-        return last
+        if item !== self.item || source == nil { (self.item, source) = (item, VideoPicture(player)) }
+        return source?.buffer().flatMap { CVPixelBufferGetIOSurface($0)?.takeUnretainedValue() }
     }
-
-    func picture(of player: AVPlayer) -> IOSurface? { buffer(of: player).flatMap { CVPixelBufferGetIOSurface($0)?.takeUnretainedValue() } }
 }

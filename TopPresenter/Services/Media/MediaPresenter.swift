@@ -64,7 +64,7 @@ enum MediaPresenter {
     static func reportUnavailable(_ item: MediaItem) { reportUnavailable(item.name) }
 
     static func reportUnavailable(_ name: String) {
-        AppNotices.shared.failed(
+        AppNotices.shared.refused(
             String(localized: "Media file not available", comment: "Alert title"),
             String(localized: "“\(name)” could not be opened. The file may have been moved or deleted.", comment: "Alert message"))
     }

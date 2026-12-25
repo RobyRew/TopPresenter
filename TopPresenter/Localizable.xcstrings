@@ -18785,6 +18785,47 @@
         }
       }
     },
+    "macOS did not give the key out of the keychain. Enter it once more." : {
+      "comment" : "Error — why a stream could not begin",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS hat den Schlüssel nicht aus dem Schlüsselbund herausgegeben. Bitte noch einmal eingeben."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS did not give the key out of the keychain. Enter it once more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS no ha entregado la clave del llavero. Introdúcela de nuevo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS n’a pas donné la clé du trousseau. Saisissez-la à nouveau."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS nu a dat cheia din portchei. Introdu-o din nou."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "macOS не выдала ключ из связки ключей. Введите его ещё раз."
+          }
+        }
+      }
+    },
     "macOS did not take the key into the keychain." : {
       "comment" : "Error",
       "localizations" : {
@@ -40392,43 +40433,43 @@
         }
       }
     },
-    "Writes ș and ț where older files have ş and ţ, separates the lines of PowerPoint songs that an earlier version ran together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported." : {
+    "Writes ș and ț where older files have ş and ţ. In PowerPoint songs that an earlier version imported, it separates lines and stanzas that run together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported." : {
       "comment" : "Settings info",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schreibt ș und ț, wo ältere Dateien ş und ţ haben, trennt die Zeilen von PowerPoint-Liedern, die eine frühere Version zusammengezogen hat, und entfernt, was PowerPoint in ein leeres Feld schreibt („Click to edit Master title style“). Neue Dateien werden beim Import korrigiert."
+            "value" : "Schreibt ș und ț, wo ältere Dateien ş und ţ haben. In PowerPoint-Liedern, die eine frühere Version importiert hat, trennt es zusammengezogene Zeilen und Strophen und entfernt, was PowerPoint in ein leeres Feld schreibt („Click to edit Master title style“). Neue Dateien werden beim Import korrigiert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Writes ș and ț where older files have ş and ţ, separates the lines of PowerPoint songs that an earlier version ran together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported."
+            "value" : "Writes ș and ț where older files have ş and ţ. In PowerPoint songs that an earlier version imported, it separates lines and stanzas that run together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe ș y ț donde los archivos antiguos tienen ş y ţ, separa las líneas de las canciones de PowerPoint que una versión anterior juntó y quita lo que PowerPoint escribe en un cuadro vacío («Click to edit Master title style»). Los archivos nuevos se corrigen al importarlos."
+            "value" : "Escribe ș y ț donde los archivos antiguos tienen ş y ţ. En las canciones de PowerPoint que importó una versión anterior, separa las líneas y las estrofas que quedaron juntas y quita lo que PowerPoint escribe en un cuadro vacío («Click to edit Master title style»). Los archivos nuevos se corrigen al importarlos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Écrit ș et ț là où d’anciens fichiers ont ş et ţ, sépare les lignes des chants PowerPoint qu’une version antérieure avait collées et retire ce que PowerPoint écrit dans une zone vide (« Click to edit Master title style »). Les nouveaux fichiers sont corrigés à l’importation."
+            "value" : "Écrit ș et ț là où d’anciens fichiers ont ş et ţ. Dans les chants PowerPoint importés par une version antérieure, sépare les lignes et les strophes collées et retire ce que PowerPoint écrit dans une zone vide (« Click to edit Master title style »). Les nouveaux fichiers sont corrigés à l’importation."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrie ș și ț unde fișierele mai vechi au ş și ţ, desparte rândurile cântecelor din PowerPoint pe care o versiune anterioară le-a lipit și scoate ce scrie PowerPoint într-o casetă goală („Click to edit Master title style”). Fișierele noi sunt corectate la import."
+            "value" : "Scrie ș și ț unde fișierele mai vechi au ş și ţ. În cântecele din PowerPoint importate de o versiune anterioară, desparte rândurile și strofele lipite între ele și scoate ce scrie PowerPoint într-o casetă goală („Click to edit Master title style”). Fișierele noi sunt corectate la import."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пишет ș и ț там, где в старых файлах ş и ţ, разделяет строки песен PowerPoint, которые прежняя версия соединила, и убирает то, что PowerPoint пишет в пустом поле («Click to edit Master title style»). Новые файлы исправляются при импорте."
+            "value" : "Пишет ș и ț там, где в старых файлах ş и ţ. В песнях PowerPoint, которые импортировала прежняя версия, разделяет слитые строки и строфы и убирает то, что PowerPoint пишет в пустом поле («Click to edit Master title style»). Новые файлы исправляются при импорте."
           }
         }
       }
@@ -64876,47 +64917,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Стоп"
-          }
-        }
-      }
-    },
-    "Stop and clear output" : {
-      "comment" : "Video control tooltip",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stop and take off the screen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Detener y quitar de la pantalla"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Oprește și scoate de pe ecran"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Arrêter et retirer de l’écran"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Stoppen und vom Bildschirm nehmen"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Остановить и убрать с экрана"
           }
         }
       }

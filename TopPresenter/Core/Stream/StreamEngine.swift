@@ -8,6 +8,7 @@
 //
 
 import AVFoundation
+import os
 
 nonisolated enum StreamShape: String, Codable, CaseIterable, Sendable { case wide, tall }
 
@@ -31,8 +32,8 @@ nonisolated struct StreamOrder {
 }
 
 nonisolated final class StreamEngine: @unchecked Sendable {
-    /// What one shape is made with. All of it belongs to `queue`, but for the
-    /// composer, which has a lock of its own.
+    /// What one shape is made with. The encoder is read and set under `lock`; who
+    /// takes the packets belongs to `handing`.
     private final class Line: @unchecked Sendable {
         let composer: PictureComposer
         var encoder: PictureEncoder?
@@ -45,15 +46,30 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     let mixer: SoundMixer
     private let sound: SoundFormat
     private let voice: SoundEncoder
-    private let queue = DispatchQueue(label: "stream.pictures", qos: .userInteractive)
-    /// Waits for the graphics chip, so that the next picture can be begun.
-    private let finishing = DispatchQueue(label: "stream.finishing", qos: .userInteractive)
+    /// Everything that draws. A drawing that never ends holds up what waits for
+    /// it: then all of this is left behind, and another one goes on.
+    private final class Drawer: @unchecked Sendable {
+        let drawing = DispatchQueue(label: "stream.pictures", qos: .userInteractive)
+        /// Waits for the graphics chip, so that the next picture can be begun.
+        let finishing = DispatchQueue(label: "stream.finishing", qos: .userInteractive)
+        var clock: (any DispatchSourceTimer)?
+        /// When those began that have not ended yet, in their order.
+        var underway: [Double] = []
+    }
+    /// Under `lock`, as is everything about the time.
+    private var drawer: Drawer?
+    /// How often a drawing did not end since the last one that did.
+    private var stands = 0
+    private var watcher: (any DispatchSourceTimer)?
+    private let watching = DispatchQueue(label: "stream.watch", qos: .userInitiated)
+    /// Where encoders are made and let go: neither may hold a picture up.
+    private let opening = DispatchQueue(label: "stream.encoders", qos: .userInitiated)
     private let soundQueue = DispatchQueue(label: "stream.sound", qos: .userInteractive)
     /// Where packets are put in order and handed on.
     private let handing = DispatchQueue(label: "stream.packets", qos: .userInitiated)
     private let lock = NSLock()
     private var lines: [StreamShape: Line] = [:]
-    private var clock: (any DispatchSourceTimer)?, soundClock: (any DispatchSourceTimer)?
+    private var soundClock: (any DispatchSourceTimer)?
     private var begin = 0.0, last = -1, rate = 30
     private var block: Int?
     private var level = SoundMixer.Level.silence
@@ -70,7 +86,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     }
 
     deinit {
-        clock?.cancel()
+        drawer?.clock?.cancel()
+        watcher?.cancel()
         soundClock?.cancel()
     }
 
@@ -98,16 +115,37 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     private func settleSound() { lock.withLock { isListening || !lines.isEmpty } ? startSound() : stopSound() }
 
     private func startDrawing() {
-        queue.async { [self] in
-            clock?.cancel()
-            begin = CACurrentMediaTime()
-            last = -1
-            let clock = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-            clock.schedule(deadline: .now(), repeating: 1 / Double(rate), leeway: .milliseconds(1))
-            clock.setEventHandler { [weak self] in self?.draw() }
-            clock.resume()
-            self.clock = clock
+        let clocks = lock.withLock {
+            (begin, last) = (CACurrentMediaTime(), -1)
+            let drawer = drawer ?? Drawer()
+            self.drawer = drawer
+            let clocks = [clock(for: drawer), watch()]
+            return clocks.compactMap(\.self)
         }
+        for clock in clocks { clock.resume() }
+    }
+
+    /// Under `lock`.
+    private func clock(for drawer: Drawer) -> any DispatchSourceTimer {
+        drawer.clock?.cancel()
+        let clock = DispatchSource.makeTimerSource(flags: .strict, queue: drawer.drawing)
+        clock.schedule(deadline: .now(), repeating: 1 / Double(rate), leeway: .milliseconds(1))
+        clock.setEventHandler { [weak self, weak drawer] in
+            guard let drawer else { return }
+            self?.draw(drawer)
+        }
+        drawer.clock = clock
+        return clock
+    }
+
+    /// Under `lock`.
+    private func watch() -> (any DispatchSourceTimer)? {
+        guard watcher == nil else { return nil }
+        let clock = DispatchSource.makeTimerSource(queue: watching)
+        clock.schedule(deadline: .now() + 0.5, repeating: 0.5)
+        clock.setEventHandler { [weak self] in self?.startAnewIfStuck() }
+        watcher = clock
+        return clock
     }
 
     private func startSound() {
@@ -123,9 +161,10 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     }
 
     private func stopDrawing() {
-        queue.async { [self] in
-            clock?.cancel()
-            clock = nil
+        lock.withLock {
+            drawer?.clock?.cancel()
+            watcher?.cancel()
+            (drawer, watcher) = (nil, nil)
         }
     }
 
@@ -150,29 +189,69 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     /// Pictures that were not drawn because the Mac was busy.
     var late: Int { lock.withLock { lateCount } }
 
-    private func draw() {
-        // By the clock and not by counting: a timer that comes late now and then
-        // would leave the pictures behind the sound for the rest of the service.
-        let number = Int(((CACurrentMediaTime() - begin) * Double(rate)).rounded(.down))
-        guard number > last else { return }
-        if last >= 0, number > last + 1 { lock.withLock { lateCount += number - last - 1 } }
-        let time = begin + Double(number) / Double(rate)
-        for (shape, line) in lock.withLock({ lines }) {
+    private func draw(_ drawer: Drawer) {
+        let now = CACurrentMediaTime()
+        let turn = lock.withLock { () -> (number: Int, before: Int, time: Double, rate: Int, lines: [StreamShape: Line])? in
+            // By the clock and not by counting: a timer that comes late now and
+            // then would leave the pictures behind the sound for the rest of the
+            // service.
+            let number = Int(((now - begin) * Double(rate)).rounded(.down)), before = last
+            guard self.drawer === drawer, number > before else { return nil }
+            if before >= 0 { lateCount += number - before - 1 }
+            last = number
+            return (number, before, begin + Double(number) / Double(rate), rate, lines)
+        }
+        guard let turn else { return }
+        for (shape, line) in turn.lines {
             // A shape with fewer pictures a second takes every second one.
-            let every = max(rate / line.composer.format.rate, 1)
-            guard last < 0 || number / every != last / every else { continue }
-            guard let drawing = line.composer.draw(at: time) else {
-                lock.withLock { lateCount += 1 }
+            let every = max(turn.rate / line.composer.format.rate, 1)
+            guard turn.before < 0 || turn.number / every != turn.before / every else { continue }
+            lock.withLock { drawer.underway.append(CACurrentMediaTime()) }
+            guard let drawing = line.composer.draw(at: turn.time) else {
+                lock.withLock {
+                    drawer.underway.removeLast()
+                    lateCount += 1
+                }
                 continue
             }
-            let encoder = line.encoder
-            finishing.async { [weak self] in
-                guard let picture = drawing.finished() else { return }
-                self?.lock.withLock { self?.pictures[shape] = picture }
-                encoder?.encode(picture, at: time)
+            let encoder = lock.withLock { line.encoder }
+            drawer.finishing.async { [weak self] in
+                let picture = drawing.finished()
+                guard self?.ended(picture, shape, drawer) == true, let picture else { return }
+                encoder?.encode(picture, at: turn.time)
             }
         }
-        last = number
+    }
+
+    /// False: it ended after all, long after others took its place. Sent now, it
+    /// would turn the time back.
+    private func ended(_ picture: CVPixelBuffer?, _ shape: StreamShape, _ drawer: Drawer) -> Bool {
+        lock.withLock {
+            guard self.drawer === drawer else { return false }
+            drawer.underway.removeFirst()
+            guard let picture else { return true }
+            (pictures[shape], stands) = (picture, 0)
+            return true
+        }
+    }
+
+    /// A drawing is a matter of milliseconds. Core Image was seen to wait for
+    /// one that did not come to an end, when a film began again: the stream
+    /// stood still from then on. Each time in a row it is given twice as long:
+    /// with a graphics chip that is gone, nothing is won by piling up threads.
+    private func startAnewIfStuck() {
+        let composers = lock.withLock { () -> [PictureComposer]? in
+            guard let first = drawer?.underway.first, CACurrentMediaTime() - first > 2 * Double(1 << min(stands, 5)) else { return nil }
+            stands += 1
+            drawer?.clock?.cancel()
+            drawer = Drawer()
+            return lines.values.map(\.composer)
+        }
+        guard let composers else { return }
+        Logger(subsystem: Bundle.main.bundleIdentifier ?? "", category: "Stream").error("A drawing did not end; the pictures go on without it")
+        for composer in composers { composer.startAnew() }
+        // Unless it was ended meanwhile.
+        lock.withLock { drawer.map(clock) }?.resume()
     }
 
     private func hear() {
@@ -189,7 +268,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
             guard !made.isEmpty else { continue }
             nonisolated(unsafe) let packets = made
             handing.async { [self] in
-                for line in lock.withLock({ Array(lines.values) }) where line.encoder != nil {
+                for line in lock.withLock({ lines.values.filter { $0.encoder != nil } }) {
                     for (sample, packet) in packets {
                         line.recorder?.addSound(sample)
                         hand(packet, line)
@@ -209,21 +288,30 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     /// Everything a shape is, encoded, from the next whole picture on. The
     /// encoder runs while somebody takes it.
     func packets(_ shape: StreamShape) throws -> AsyncStream<StreamPacket> {
-        let line = try encoding(shape), id = UUID()
+        let line = try line(shape), id = UUID()
         let (stream, pour) = AsyncStream.makeStream(of: StreamPacket.self, bufferingPolicy: .bufferingNewest(1200))
-        handing.async { line.takers[id] = pour }
+        // First who takes it, then the encoder: see `rest`.
+        handing.sync { line.takers[id] = pour }
         pour.onTermination = { [weak self] _ in
             self?.handing.async { [weak self] in
                 line.takers[id] = nil
                 self?.rest(line)
             }
         }
+        do { try encode(line) } catch {
+            pour.finish()
+            throw error
+        }
         return stream
     }
 
     func record(_ shape: StreamShape, into file: URL) throws {
-        let line = try encoding(shape), recorder = try StreamRecorder(file, sound: voice.description)
-        handing.async { line.recorder = recorder }
+        let line = try line(shape), recorder = try StreamRecorder(file, sound: voice.description)
+        handing.sync { line.recorder = recorder }
+        do { try encode(line) } catch {
+            handing.sync { line.recorder = nil }
+            throw error
+        }
     }
 
     /// The disk is full, or was pulled out: nothing is written any more.
@@ -247,11 +335,15 @@ nonisolated final class StreamEngine: @unchecked Sendable {
         return nil
     }
 
-    private func encoding(_ shape: StreamShape) throws -> Line {
+    private func line(_ shape: StreamShape) throws -> Line {
         guard let line = lock.withLock({ lines[shape] }) else { throw PictureEncoder.Fault.unavailable(0) }
-        try queue.sync {
-            guard line.encoder == nil else { return }
-            line.encoder = try PictureEncoder(line.composer.format) { [weak self, weak line] sample, packet in
+        return line
+    }
+
+    private func encode(_ line: Line) throws {
+        try opening.sync {
+            guard lock.withLock({ line.encoder }) == nil else { return }
+            let new = try PictureEncoder(line.composer.format) { [weak self, weak line] sample, packet in
                 nonisolated(unsafe) let sample = sample
                 self?.handing.async { [weak self, weak line] in
                     guard let self, let line, case .picture(_, _, _, let isKey) = packet else { return }
@@ -259,13 +351,21 @@ nonisolated final class StreamEngine: @unchecked Sendable {
                     self.hand(packet, line)
                 }
             }
+            lock.withLock { line.encoder = new }
         }
-        return line
     }
 
     /// Nobody takes it any more.
     private func rest(_ line: Line) {
         guard line.takers.isEmpty, line.recorder == nil else { return }
-        queue.async { line.encoder = nil }
+        opening.async { [self] in
+            // A recording that began meanwhile found this encoder and made none.
+            guard handing.sync(execute: { line.takers.isEmpty && line.recorder == nil }) else { return }
+            let old = lock.withLock {
+                defer { line.encoder = nil }
+                return line.encoder
+            }
+            withExtendedLifetime(old) {}
+        }
     }
 }

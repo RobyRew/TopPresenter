@@ -531,6 +531,12 @@ enum UIRemote {
             // Read when the app starts: `quit` and start again.
             if arg(1).isEmpty { UserDefaults.standard.removeObject(forKey: AppLanguage.overrideKey) } else { UserDefaults.standard.set([arg(1)], forKey: AppLanguage.overrideKey) }
             return "from the next start: \(arg(1).isEmpty ? "the language of macOS" : arg(1))"
+        case "recordings":
+            // A folder of the test copy, in place of the panel that asks for it.
+            let folder = URL.documentsDirectory.appending(path: "Recordings")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            UserDefaults.standard.set(PresentationManager.makeBookmark(for: folder), forKey: "stream_folder")
+            return "recordings in \(folder.path)"
         case "toolbar":
             guard let bar = window(arg(1))?.toolbar else { return "no toolbar" }
             return bar.items.map { item in

@@ -23,7 +23,7 @@ struct StreamTests {
         var reads = 0
         func read(_ id: UUID) -> String { lock.withLock { reads += 1; return keys[id] ?? "" } }
         func write(_ key: String, _ id: UUID) -> Bool { lock.withLock { keys[id] = key.isEmpty ? nil : key; return true } }
-        var all: StreamKeys { StreamKeys(read: { self.read($0) }, write: { self.write($0, $1) }) }
+        var all: StreamKeys { StreamKeys(read: { self.read($0) }, write: { self.write($0, $1) }, isThere: { id in self.lock.withLock { self.keys[id] != nil } }) }
     }
 
     // MARK: - Destinations
@@ -53,6 +53,9 @@ struct StreamTests {
         let again = Broadcast(defaults: store, keys: drawer.all)
         #expect(again.destinations.map(\.id) == [twitch.id])
         #expect(again.hasKey(twitch.id))
+        // macOS may ask the person about every key that is read, and the start of
+        // the app waited for the answer without a window.
+        #expect(drawer.reads == 0)
         again.remove(twitch.id)
         #expect(drawer.read(twitch.id).isEmpty, "a destination that is gone leaves no key behind")
     }
@@ -329,6 +332,33 @@ struct StreamTests {
         draw(CameraEditor(camera: studio.cameras.cameras[0]))
     }
 
+    /// The second line found no picture: when the first had begun, every shape
+    /// that nobody was sent yet had been put away.
+    @Test func aWideAndAnUprightPictureGoOutTogether() async throws {
+        let drawer = Drawer()
+        let studio = StreamStudio(pm: makeTestManager(), video: VideoPlayerService(), audio: AudioPlayerManager(), defaults: makeTestDefaults(), keys: drawer.all, folder: try libraryFolder("places"))
+        for shape in StreamShape.allCases {
+            let new = studio.broadcast.add(.own)
+            // Nobody answers there: it is tried again and again.
+            studio.broadcast.change(new.id) { ($0.address, $0.shape) = ("rtmp://127.0.0.1:9/live", shape) }
+            studio.broadcast.setKey("a", for: new.id)
+        }
+        studio.goLive()
+        let engine = try #require(studio.engine)
+        #expect(studio.broadcast.shapesOnAir == [.wide, .tall])
+        #expect(Set(studio.formats.keys) == [.wide, .tall])
+        for shape in StreamShape.allCases {
+            var isPicture = false
+            for await packet in try engine.packets(shape) {
+                if case .picture = packet { isPicture = true; break }
+            }
+            #expect(isPicture)
+        }
+        studio.broadcast.end()
+        while studio.broadcast.destinations.contains(where: { studio.broadcast.state($0.id).isTrying }) { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(studio.formats.isEmpty, "what nobody takes is not drawn")
+    }
+
     /// A second of a slide into a file, with the engine as it runs in the app.
     @Test func aRecordingIsAFilmOfThePicture() async throws {
         let pm = makeTestManager(), engine = try StreamEngine()
@@ -352,5 +382,103 @@ struct StreamTests {
         #expect(length < ran + 1)
         #expect(try await film.loadTracks(withMediaType: .video).first?.load(.naturalSize) == CGSize(width: 320, height: 180))
         #expect(try await film.loadTracks(withMediaType: .audio).count == 1)
+    }
+}
+
+// MARK: - A drawing that does not end
+
+/// The graphics chip is made to wait for something that does not come, as it was
+/// seen to do when a film began again.
+private final class StandingFilter: CIImageProcessorKernel {
+    nonisolated(unsafe) static var never: (any MTLEvent)?
+    override class func process(with inputs: [any CIImageProcessorInput]?, arguments: [String: Any]?, output: any CIImageProcessorOutput) throws {
+        guard let commands = output.metalCommandBuffer else { return }
+        if never == nil { never = commands.device.makeSharedEvent() }
+        if let never { commands.encodeWaitForEvent(never, value: 1) }
+    }
+}
+
+private final class StandingFilm: PictureSource, @unchecked Sendable {
+    private let lock = NSLock()
+    private var stands = false, forgotten = 0
+    var timesForgotten: Int { lock.withLock { forgotten } }
+    func stand() { lock.withLock { stands = true } }
+    func forget() { lock.withLock { (stands, forgotten) = (false, forgotten + 1) } }
+    func picture() -> CIImage? {
+        let whole = CGRect(x: 0, y: 0, width: 320, height: 180), plain = CIImage(color: .green).cropped(to: whole)
+        return lock.withLock { stands } ? (try? StandingFilter.apply(withExtent: whole, inputs: [plain], arguments: nil)) ?? plain : plain
+    }
+}
+
+@Suite(.serialized) struct StandingStreamTests {
+    @Test func theStreamGoesOnWhenADrawingDoesNotEnd() async throws {
+        let engine = try StreamEngine(), film = StandingFilm()
+        engine.run([.wide: PictureFormat(width: 320, height: 180, rate: 30, bits: 400_000)])
+        engine.show([PicturePiece(id: "film", content: .moving(film))], as: .wide, over: 0)
+        let stream = try engine.packets(.wide)
+        let times = Task {
+            var times: [Double] = []
+            for await packet in stream { if case .picture = packet { times.append(packet.time) } }
+            return times
+        }
+        try await Task.sleep(for: .seconds(1))
+        film.stand()
+        try await Task.sleep(for: .seconds(4))
+        engine.run([:])
+        times.cancel()
+        let all = await times.value, gaps = zip(all, all.dropFirst()).map { $1 - $0 }
+        #expect(film.timesForgotten >= 1)
+        #expect(all == all.sorted(), "the time does not go back")
+        let longest = try #require(gaps.max())
+        #expect(longest > 1.5, "the drawing stood")
+        // macOS gives such a drawing up by itself after five seconds.
+        #expect(longest < 4.5, "and did not hold the others up for longer")
+        #expect((all.last ?? 0) - (all.first ?? 0) > 3.4)
+    }
+
+    /// Its pictures are read by another output then, and a paused film gives an
+    /// output no new ones by itself.
+    @MainActor
+    @Test func aPausedFilmIsSeenAgainAfterItsPicturesWereDropped() async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).mp4")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try await film(to: file)
+        let player = AVPlayer(url: file), picture = try #require(VideoPicture(player))
+        player.pause()
+        await player.seek(to: CMTime(value: 10, timescale: 30), toleranceBefore: .zero, toleranceAfter: .zero)
+        #expect(await isSeen(picture))
+        picture.forget()
+        #expect(await isSeen(picture))
+    }
+
+    @MainActor
+    private func isSeen(_ picture: VideoPicture) async -> Bool {
+        for _ in 0..<100 {
+            if picture.buffer() != nil { return true }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return false
+    }
+
+    private func film(to file: URL) async throws {
+        let writer = try AVAssetWriter(outputURL: file, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 180])
+        let taker = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+            kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA, kCVPixelBufferWidthKey as String: 320, kCVPixelBufferHeightKey as String: 180])
+        writer.add(input)
+        try #require(writer.startWriting())
+        writer.startSession(atSourceTime: .zero)
+        for number in 0..<30 {
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            var made: CVPixelBuffer?
+            CVPixelBufferPoolCreatePixelBuffer(nil, try #require(taker.pixelBufferPool), &made)
+            let picture = try #require(made)
+            CVPixelBufferLockBaseAddress(picture, [])
+            memset(CVPixelBufferGetBaseAddress(picture)!, Int32(number * 8), CVPixelBufferGetDataSize(picture))
+            CVPixelBufferUnlockBaseAddress(picture, [])
+            taker.append(picture, withPresentationTime: CMTime(value: Int64(number), timescale: 30))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
     }
 }

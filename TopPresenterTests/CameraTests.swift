@@ -337,7 +337,7 @@ struct CameraTests {
     // MARK: - The desk
 
     private func desk(_ camera: PretendCamera, _ store: UserDefaults? = nil) throws -> CameraDesk {
-        let store = store ?? makeTestDefaults(), desk = CameraDesk(CaptureDevices(), defaults: store, keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }), folder: try libraryFolder("places"))
+        let store = store ?? makeTestDefaults(), desk = CameraDesk(CaptureDevices(), defaults: store, keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }, isThere: { _ in false }), folder: try libraryFolder("places"))
         desk.reach = { _, _ in camera }
         return desk
     }
@@ -376,7 +376,7 @@ struct CameraTests {
         await desk.adopt(id)
         #expect(desk[id]?.presets.map(\.name) == ["Amvon", "Amvon"], "one that is there already is not taken twice")
 
-        let again = CameraDesk(CaptureDevices(), defaults: store, keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }), folder: try libraryFolder("places"))
+        let again = CameraDesk(CaptureDevices(), defaults: store, keys: StreamKeys(read: { _ in "" }, write: { _, _ in true }, isThere: { _ in false }), folder: try libraryFolder("places"))
         #expect(again.cameras == desk.cameras)
     }
 

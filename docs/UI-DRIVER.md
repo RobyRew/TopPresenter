@@ -59,6 +59,7 @@ Coordinates are points from the top-left of the window's picture.
 | `type\twindow\ttext` | Inserts text where the cursor is (`\\n` for a line break) |
 | `key\twindow\tcombo` | `return`, `escape`, `down`, `cmd+a`, `cmd+shift+s` … |
 | `language\tde` | The language of the next start; without one, that of macOS again |
+| `recordings` | Gives the copy a folder of its own for recordings, in place of the panel that asks for one |
 | `toolbar\tmain` | The items of a window's toolbar, whether each is seen and how wide it is |
 | `menu\tFile>Export Bibles…` | Presses a menu bar item, by its title in the language the copy runs in; `menus` lists them |
 | `drop\tpath1\|path2` | What a drop on the window posts: the import sheet opens with these files |

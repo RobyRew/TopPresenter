@@ -267,10 +267,11 @@ struct CameraEditor: View {
         let host = host.trimmingCharacters(in: .whitespaces)
         guard !host.isEmpty else { return }
         (isAsking, fault, found) = (true, nil, nil)
-        // What stands in the keychain is meant as long as nothing is typed.
-        let login = DeviceLogin(name: user, password: password ?? (isNew ? "" : studio.cameras.password(of: camera.id)))
         asking?.cancel()
         asking = Task {
+            // What stands in the keychain is meant as long as nothing is typed.
+            let typed = isNew ? password ?? "" : password
+            let login = DeviceLogin(name: user, password: typed != nil ? typed! : await studio.cameras.password(of: camera.id))
             do {
                 let answer = try await CameraFinder.ask(host, port: UInt16(port), login)
                 guard !Task.isCancelled else { return }

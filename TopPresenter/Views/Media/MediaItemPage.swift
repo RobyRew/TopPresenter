@@ -67,7 +67,7 @@ struct MediaItemPage: View {
     }
 
     private var header: some View {
-        StageHeader(title: item.name) {
+        StageHeader(title: item.title) {
             BackButton(title: String(localized: "All files", comment: "Title — pictures, videos and sounds")) { library.openMedia = nil }
             FactLine([kind.filterLabel, item.durationBadge ?? ""]).padding(.leading, 8)
         } actions: {

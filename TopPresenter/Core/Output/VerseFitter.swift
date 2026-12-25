@@ -29,6 +29,7 @@ final class VerseFitter {
         let boxHeight: Int
         let maxSize: Int
         let fontName: String
+        let cut: Int
         let lineSpacing: Int
         let padding: Int
         let weight: Int
@@ -48,7 +49,7 @@ final class VerseFitter {
 
     private static func fitKey(
         text: String, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat,
-        fontName: String, lineSpacing: Double, weight: Font.Weight = .regular, tracking: CGFloat = 0
+        fontName: String, cut: CGFloat, lineSpacing: Double, weight: Font.Weight = .regular, tracking: CGFloat = 0
     ) -> (key: FitCacheKey, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat, lineSpacing: Double,
           tracking: CGFloat) {
         let q = fitQuantum
@@ -63,7 +64,7 @@ final class VerseFitter {
         let t = (Double(tracking) / q).rounded(.up)
         return (
             FitCacheKey(text: text, boxWidth: Int(w), boxHeight: Int(h),
-                        maxSize: Int(m), fontName: fontName,
+                        maxSize: Int(m), fontName: fontName, cut: Int(cut.rounded()),
                         lineSpacing: Int(ls), padding: Int(p),
                         weight: Int((PresentationManager.nsWeight(weight).rawValue * 100).rounded()), tracking: Int(t)),
             CGSize(width: w * bq, height: h * bq),
@@ -96,21 +97,22 @@ final class VerseFitter {
     /// spacing, everything in the points of the same screen.
     func size(
         text: String, boxSize: CGSize, maxSize: CGFloat, padding: CGFloat,
-        fontName: String, lineSpacing: Double,
+        fontName: String, cut: CGFloat? = nil, lineSpacing: Double,
         weight: Font.Weight = .regular, tracking: CGFloat = 0
     ) -> CGFloat {
         guard !text.isEmpty else { return maxSize }
+        let cut = cut ?? maxSize
 
         // Quantise, then measure against the QUANTISED geometry, so one key always
         // yields one answer regardless of which real size asked for it first.
         let q = Self.fitKey(text: text, boxSize: boxSize, maxSize: maxSize,
-                            padding: padding, fontName: fontName, lineSpacing: lineSpacing,
+                            padding: padding, fontName: fontName, cut: cut, lineSpacing: lineSpacing,
                             weight: weight, tracking: tracking)
         if let hit = fitCache[q.key] { return hit }
 
         let measure = { (size: CGFloat) in
             Self.fits(text, size: size, boxSize: q.boxSize, padding: q.padding,
-                      fontName: fontName, lineSpacing: q.lineSpacing,
+                      fontName: fontName, cut: cut, lineSpacing: q.lineSpacing,
                       weight: PresentationManager.nsWeight(weight), tracking: q.tracking)
         }
         let minSize: CGFloat = 10.0
@@ -145,16 +147,10 @@ final class VerseFitter {
         return result
     }
 
-    /// Whether the text, set at this size, is inside the box.
-    static func fits(_ text: String, size: CGFloat, boxSize: CGSize, padding: CGFloat, fontName: String, lineSpacing: Double,
+    /// Whether the text, set at this size, is inside the box. `cut`: see `SlideFont`.
+    static func fits(_ text: String, size: CGFloat, boxSize: CGSize, padding: CGFloat, fontName: String, cut: CGFloat, lineSpacing: Double,
                      weight: NSFont.Weight, tracking: CGFloat) -> Bool {
-        let system = NSFont.systemFont(ofSize: size, weight: weight)
-        var font = system
-        if fontName != "System", !fontName.isEmpty, let base = NSFont(name: fontName, size: size) {
-            // The same face SwiftUI picks for `.custom(name).weight(w)`.
-            let descriptor = base.fontDescriptor.addingAttributes([.traits: [NSFontDescriptor.TraitKey.weight: weight.rawValue]])
-            font = NSFont(descriptor: descriptor, size: size) ?? base
-        }
+        let font = SlideFont.make(fontName, size: size, cut: cut, weight: weight)
         let paragraph = NSMutableParagraphStyle()
         paragraph.lineSpacing = CGFloat(lineSpacing) * size * 0.1
         let height = (text as NSString).boundingRect(
@@ -171,7 +167,7 @@ final class VerseFitter {
 /// output draws: the last verse ran out of the box.
 struct VerseBoxMeasure: Hashable {
     var width: Double, height: Double
-    var fontName: String, fontSize: Double, weight: Double
+    var fontName: String, fontSize: Double, cut: Double, weight: Double
     var lineSpacing: Double, tracking: Double, padding: Double
     var transform: String
     var layout: BiblePassage.Layout
@@ -181,6 +177,7 @@ struct VerseBoxMeasure: Hashable {
         height = box.height
         fontName = style.fontName
         fontSize = style.fontSize * scale
+        cut = style.fontSize
         weight = PresentationManager.nsWeight(style.weight).rawValue
         lineSpacing = style.lineSpacing
         tracking = style.tracking * scale
@@ -192,7 +189,7 @@ struct VerseBoxMeasure: Hashable {
     /// With a little to spare: SwiftUI can break a line where this does not.
     func fits(_ words: BiblePassage.Words) -> Bool {
         VerseFitter.fits(PresentationManager.transformText(words.text(layout), raw: transform), size: fontSize,
-                         boxSize: CGSize(width: width, height: height / 1.05), padding: padding, fontName: fontName, lineSpacing: lineSpacing,
+                         boxSize: CGSize(width: width, height: height / 1.05), padding: padding, fontName: fontName, cut: cut, lineSpacing: lineSpacing,
                          weight: NSFont.Weight(rawValue: weight), tracking: tracking)
     }
 }

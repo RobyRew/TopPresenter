@@ -108,7 +108,7 @@ nonisolated final class SoundMixer: @unchecked Sendable {
 
     /// How loud each was in the last block, before its fader: a microphone that
     /// is muted still shows that somebody speaks into it.
-    func levels() -> [UUID: Level] { lock.withLock { lines.mapValues(\.level) } }
+    func levels() -> [UUID: Level] { showing.withLock { shown.levels } }
 
     /// Of the whole mix.
     var masterSetting: MasterSetting {
@@ -123,7 +123,7 @@ nonisolated final class SoundMixer: @unchecked Sendable {
         var held = 0.0
         var ride = 0.0
     }
-    func masterState() -> Master { lock.withLock { Master(loudness: master.meter.value, held: master.reduction, ride: master.ride) } }
+    func masterState() -> Master { showing.withLock { shown.master } }
     /// The loudness since now.
     func measureAnew() { lock.withLock { master.meter.reset() } }
 
@@ -140,7 +140,14 @@ nonisolated final class SoundMixer: @unchecked Sendable {
     func unwatch(_ id: UUID) { lock.withLock { if watched == id { watched = nil } } }
     func isWatched(_ id: UUID) -> Bool { lock.withLock { watched == id } }
     /// The last 2048 samples of it.
-    func watchedSound() -> [Float] { lock.withLock { seen } }
+    func watchedSound() -> [Float] { showing.withLock { shown.seen } }
+
+    /// What the pages read, as it was after the last block. Under a lock of its
+    /// own, held for as long as it is copied: the other one is held while a block
+    /// is computed, and thirty times a second the interface stood in line for it.
+    private struct Shown { var levels: [UUID: Level] = [:], master = Master(), seen = [Float](repeating: 0, count: 2048) }
+    private let showing = NSLock()
+    private var shown = Shown()
 
     /// For the headphones: these inputs, before their faders; none: the mix.
     func listen(to ids: Set<UUID>?) { lock.withLock { listened = ids } }
@@ -273,6 +280,8 @@ nonisolated final class SoundMixer: @unchecked Sendable {
             }
             master.run(samples[0], samples[1], Self.block)
             let level = Self.level(UnsafeBufferPointer(start: samples[0], count: Self.block), UnsafeBufferPointer(start: samples[1], count: Self.block))
+            let now = Shown(levels: lines.mapValues(\.level), master: Master(loudness: master.meter.value, held: master.reduction, ride: master.ride), seen: seen)
+            showing.withLock { shown = now }
             return Mixed(sound: out, level: level, heard: listened == nil ? nil : alone ?? out)
         }
     }

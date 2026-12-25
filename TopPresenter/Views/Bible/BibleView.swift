@@ -92,8 +92,8 @@ struct BibleView: View {
         // not come.
         guard !library.selectedVerses.isEmpty else {
             let name = "\(chapter.book?.displayName ?? "") \(chapter.chapterNumber)"
-            return AppNotices.shared.failed(String(localized: "Verse \(numbers.text) is not there", comment: "Notice — a number that was typed"),
-                                            String(localized: "\(name) ends at verse \(library.cachedSortedVerses.last?.lastNumber ?? 0).", comment: "Notice — \"Luke 2 ends at verse 52.\""))
+            return AppNotices.shared.refused(String(localized: "Verse \(numbers.text) is not there", comment: "Notice — a number that was typed"),
+                                             String(localized: "\(name) ends at verse \(library.cachedSortedVerses.last?.lastNumber ?? 0).", comment: "Notice — \"Luke 2 ends at verse 52.\""))
         }
         if numbers.hasGap { chooseSelection() } else { choose(from: numbers.first, until: numbers.last > numbers.first ? numbers.last : nil, in: chapter) }
     }

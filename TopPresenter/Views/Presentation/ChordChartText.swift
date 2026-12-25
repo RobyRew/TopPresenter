@@ -31,9 +31,9 @@ struct ChordChartText: View {
 
     var body: some View {
         let fit = fitScale
-        let lyricSize = max(lyricBase * fit, 5)
-        let chordSize = max(chordBase * fit, 4)
-        let lyricFont = nsFont(lyricStyle, size: lyricSize)
+        let lyricSize = max(lyricBase * fit, 5 * fontScale)
+        let chordSize = max(chordBase * fit, 4 * fontScale)
+        let lyricFont = lyricStyle.nsFont(at: lyricSize)
 
         VStack(alignment: .leading, spacing: lyricSize * groupSpacingFactor) {
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
@@ -60,7 +60,7 @@ struct ChordChartText: View {
                     .clipped()
                     .overlay(alignment: .topLeading) {
                         let placed = placedChords(line, lyricFont: lyricFont,
-                                                  chordFont: nsFont(chordStyle, size: chordSize), tracking: tracking)
+                                                  chordFont: chordStyle.nsFont(at: chordSize), tracking: tracking)
                         ZStack(alignment: .topLeading) {
                             ForEach(Array(placed.enumerated()), id: \.offset) { _, chord in
                                 Text(chord.sym)
@@ -90,8 +90,8 @@ struct ChordChartText: View {
     /// measured at the base lyric size, so they scale linearly with `fit`.
     private var fitScale: CGFloat {
         guard !lines.isEmpty else { return 1 }
-        let lyricFont = nsFont(lyricStyle, size: lyricBase)
-        let chordFont = nsFont(chordStyle, size: chordBase)
+        let lyricFont = lyricStyle.nsFont(at: lyricBase)
+        let chordFont = chordStyle.nsFont(at: chordBase)
         var widest: CGFloat = 1
         for line in lines {
             var w = width(lyricStyle.display(line.text), font: lyricFont, tracking: tracking)
@@ -140,13 +140,5 @@ struct ChordChartText: View {
 
     private func width(_ text: String, font: NSFont, tracking: CGFloat) -> CGFloat {
         (text as NSString).size(withAttributes: [.font: font, .kern: tracking]).width
-    }
-
-    private func nsFont(_ style: PresentationManager.ResolvedBoxStyle, size: CGFloat) -> NSFont {
-        if style.fontName.isEmpty || style.fontName == "System" {
-            return NSFont.systemFont(ofSize: size, weight: PresentationManager.nsWeight(style.weight))
-        }
-        return NSFont(name: style.fontName, size: size)
-            ?? NSFont.systemFont(ofSize: size, weight: PresentationManager.nsWeight(style.weight))
     }
 }

@@ -336,7 +336,7 @@ final class Cues {
             guard let song = song(id) else { return false }
             let arrangement = arrangement(of: song, version), slides = SongSlideCache.slides(for: song, version: arrangement)
             guard !slides.isEmpty else {
-                AppNotices.shared.failed(String(localized: "Acest cântec nu are versuri.", comment: "Empty"), song.title)
+                AppNotices.shared.refused(String(localized: "Acest cântec nu are versuri.", comment: "Empty"), song.title)
                 return false
             }
             pm.show(slides[min(max(slide, 0), slides.count - 1)], of: song, version: arrangement)

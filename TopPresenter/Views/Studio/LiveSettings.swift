@@ -20,8 +20,7 @@ struct LiveSettings: View {
                 TwitchAccount()
                 KickAccount()
                 Section {} footer: {
-                    Text(String(localized: "Facebook, Instagram, TikTok and Telegram do not let other programs read chat or viewers without an approval of their own: the picture goes there all the same.", comment: "Note — settings of the stream"))
-                        .font(.system(size: 11)).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading)
+                    SettingsNote(String(localized: "Facebook, Instagram, TikTok and Telegram do not let other programs read chat or viewers without an approval of their own: the picture goes there all the same.", comment: "Note — settings of the stream"))
                 }
             }
             .formStyle(.grouped).scrollContentBackground(.hidden)
@@ -49,7 +48,7 @@ private struct PictureSettings: View {
             LabeledContent(String(localized: "Recordings", comment: "Setting — the folder they are kept in")) {
                 HStack(spacing: 10) {
                     if let folder = studio.folder { Button(folder.lastPathComponent) { NSWorkspace.shared.activateFileViewerSelecting([folder]) }.buttonStyle(.link) }
-                    Button(String(localized: "Choose a folder…", comment: "Button")) { studio.chooseFolder() }.disabled(broadcast.isRecording)
+                    Button(String(localized: "Choose a folder…", comment: "Button")) { Task { await studio.chooseFolder() } }.disabled(broadcast.isRecording)
                 }
             }
         }
@@ -70,19 +69,6 @@ private struct AccountHeader: View {
             Spacer(minLength: 8)
             if isReady { Label(String(localized: "Connected", comment: "State of a platform"), systemImage: "checkmark.circle.fill").labelStyle(TightLabelStyle()).font(.system(size: 12)).foregroundStyle(Palette.meter) }
         }
-    }
-}
-
-private struct AccountNote: View {
-    let text: String
-    var fault: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(text)
-            if let fault { Text(fault).foregroundStyle(Palette.warning) }
-        }
-        .font(.system(size: 11)).foregroundStyle(Palette.secondary).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -191,7 +177,7 @@ private struct YouTubeAccount: View {
             }
         } header: { AccountHeader(platform: .youtube) } footer: {
             if accounts.googleName.isEmpty {
-                AccountNote(text: onlyReads ? String(localized: "The link is another one for each service, the key stays. Switch on the “YouTube Data API v3” there and make an API key: it is free, and enough for two to five hours of chat a day.", comment: "Note in the settings of the chat")
+                SettingsNote(onlyReads ? String(localized: "The link is another one for each service, the key stays. Switch on the “YouTube Data API v3” there and make an API key: it is free, and enough for two to five hours of chat a day.", comment: "Note in the settings of the chat")
                     : String(localized: "Once: switch on the “YouTube Data API v3” there and make an OAuth client of the type “TVs and limited input devices”. While Google lists the app as “Testing”, it asks for the sign-in again every seven days.", comment: "Note in the settings of the stream"), fault: fault)
             }
         }
@@ -229,7 +215,7 @@ private struct TwitchAccount: View {
             }
         } header: { AccountHeader(platform: .twitch) } footer: {
             if accounts.twitchName.isEmpty {
-                AccountNote(text: String(localized: "Register an app there once, of the type “Public”. You sign in on Twitch's own page: TopPresenter never sees your password.", comment: "Note in the settings of the stream"), fault: fault)
+                SettingsNote(String(localized: "Register an app there once, of the type “Public”. You sign in on Twitch's own page: TopPresenter never sees your password.", comment: "Note in the settings of the stream"), fault: fault)
             }
         }
     }
@@ -253,7 +239,7 @@ private struct KickAccount: View {
                 Button(String(localized: "Open the page", comment: "Button")) { openURL(URL(string: "https://kick.com/settings/developer")!) }
             }
         } header: { AccountHeader(platform: .kick) } footer: {
-            AccountNote(text: String(localized: "Kick tells viewers and title. Its chat is only sent to servers on the internet, not to a program on a Mac.", comment: "Note in the settings of the stream"), fault: fault)
+            SettingsNote(String(localized: "Kick tells viewers and title. Its chat is only sent to servers on the internet, not to a program on a Mac.", comment: "Note in the settings of the stream"), fault: fault)
         }
     }
 

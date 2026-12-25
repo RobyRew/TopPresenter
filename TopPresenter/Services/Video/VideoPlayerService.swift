@@ -37,14 +37,6 @@ final class VideoPlayerService {
         return currentTime / duration
     }
 
-    var formattedCurrentTime: String {
-        formatTime(currentTime)
-    }
-
-    var formattedDuration: String {
-        formatTime(duration)
-    }
-
     // MARK: - Controls
 
     func loadVideo(url: URL) {
@@ -174,14 +166,5 @@ final class VideoPlayerService {
         if isPlaying {
             player?.rate = playbackSpeed
         }
-    }
-
-    // MARK: - Private
-
-    private func formatTime(_ time: TimeInterval) -> String {
-        guard !time.isNaN && !time.isInfinite else { return "0:00" }
-        let minutes = Int(time) / 60
-        let seconds = Int(time) % 60
-        return String(format: "%d:%02d", minutes, seconds)
     }
 }

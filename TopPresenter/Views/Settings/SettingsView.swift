@@ -77,12 +77,18 @@ enum SettingsPage: String, Identifiable, CaseIterable {
 
 /// Under a section, what is to be said about all of it.
 struct SettingsNote: View {
-    let text: String
+    let texts: [String]
+    var fault: String?
 
-    init(_ text: String) { self.text = text }
+    init(_ texts: String?..., fault: String? = nil) { (self.texts, self.fault) = (texts.compactMap(\.self), fault) }
 
     var body: some View {
-        Text(text).font(.system(size: 11)).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(texts, id: \.self) { Text($0) }
+            if let fault { Text(fault).foregroundStyle(Palette.warning) }
+        }
+        // A form sets what stands under a section to the right.
+        .font(.system(size: 11)).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 

@@ -318,28 +318,9 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             var made: [UUID: NSManagedObject] = [:]
             func song(_ id: UUID) throws -> NSManagedObject? { try made[id] ?? one("Song", "id", id as NSUUID) }
 
-            func ordered(_ relation: String, of owner: NSManagedObject) -> [NSManagedObject] {
-                // Of two with one number the older first, as `songs(_:)` reads them.
-                func number(_ row: NSManagedObject) -> Int { Int(row.objectID.uriRepresentation().lastPathComponent.dropFirst()) ?? .max }
-                return (owner.value(forKey: relation) as? Set<NSManagedObject> ?? []).map { (row: $0, order: $0.value(forKey: "order") as? Int ?? 0) }
-                    .sorted { $0.order == $1.order ? number($0.row) < number($1.row) : $0.order < $1.order }.map(\.row)
-            }
-            /// `relation` holds these rows afterwards; the ones it has are
-            /// written over in order.
-            @discardableResult
-            func set(_ relation: String, of owner: NSManagedObject, to entity: String, _ columns: [[String: Any]]) -> [NSManagedObject] {
-                let old = ordered(relation, of: owner)
-                for extra in old.dropFirst(columns.count) { context.delete(extra) }
-                let rows = columns.enumerated().map { index, columns in
-                    guard old.indices.contains(index) else { return new(entity, columns) }
-                    old[index].setValuesForKeys(columns)
-                    return old[index]
-                }
-                owner.setValue(NSSet(array: rows), forKey: relation)
-                return rows
-            }
+            func ordered(_ relation: String, of owner: NSManagedObject) -> [NSManagedObject] { owner.ordered(relation) }
             func setSections(of version: NSManagedObject, _ sections: [SongRecord.Section]) {
-                set("sections", of: version, to: "SongSection", sections.enumerated().map { $1.columns(order: $0) })
+                version.setRows("sections", of: "SongSection", sections.enumerated().map { $1.columns(order: $0) })
             }
             func setFacts(of song: NSManagedObject, _ record: SongRecord) throws {
                 song.setValuesForKeys(record.columns())
@@ -348,7 +329,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             /// The flattened copy of the original, which the projector,
             /// sessions and the index read.
             func setVerses(of song: NSManagedObject, _ sections: [(label: String, type: String, text: String)]) {
-                set("verses", of: song, to: "SongVerse", sections.enumerated().map { order, section in
+                song.setRows("verses", of: "SongVerse", sections.enumerated().map { order, section in
                     ["label": section.label, "verseType": section.type, "text": section.text, "order": order]
                 })
             }
@@ -729,5 +710,34 @@ nonisolated extension Song {
         if songNumber.isEmpty { songNumber = songbookNumber }
         rebuildFlattenedCache(in: context)
         modifiedDate = .now
+    }
+}
+
+// MARK: - Rows that have an order
+
+nonisolated extension NSManagedObject {
+    func ordered(_ relation: String) -> [NSManagedObject] {
+        // Of two with one number the older first, as `songs(_:)` reads them.
+        func number(_ row: NSManagedObject) -> Int { Int(row.objectID.uriRepresentation().lastPathComponent.dropFirst()) ?? .max }
+        return (value(forKey: relation) as? Set<NSManagedObject> ?? []).map { (row: $0, order: $0.value(forKey: "order") as? Int ?? 0) }
+            .sorted { $0.order == $1.order ? number($0.row) < number($1.row) : $0.order < $1.order }.map(\.row)
+    }
+
+    /// `relation` holds these rows afterwards; the ones it has are written over
+    /// in order.
+    @discardableResult
+    func setRows(_ relation: String, of entity: String, _ columns: [[String: Any]]) -> [NSManagedObject] {
+        guard let context = managedObjectContext else { return [] }
+        let old = ordered(relation)
+        for extra in old.dropFirst(columns.count) { context.delete(extra) }
+        let rows = columns.enumerated().map { index, columns in
+            if old.indices.contains(index) { old[index].setValuesForKeys(columns); return old[index] }
+            let row = NSEntityDescription.insertNewObject(forEntityName: entity, into: context)
+            row.setValuesForKeys(columns)
+            row.setValue(UUID(), forKey: "id")
+            return row
+        }
+        setValue(NSSet(array: rows), forKey: relation)
+        return rows
     }
 }

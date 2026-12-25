@@ -114,6 +114,12 @@ enum MediaLibrary {
 }
 
 extension MediaItem {
+    /// Its name without the ending of its file, as on the screen.
+    var title: String {
+        let whole = name as NSString
+        return !whole.pathExtension.isEmpty && whole.pathExtension.lowercased() == (filePath as NSString).pathExtension.lowercased() ? whole.deletingPathExtension : name
+    }
+
     /// What it is, by its file: "PDF", "PowerPoint", "Video".
     var kindName: String {
         let ending = (filePath as NSString).pathExtension.lowercased()

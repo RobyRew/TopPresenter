@@ -1224,6 +1224,64 @@ A reader who saw only pictures of the running app, 30 points:
 
 ### From sending a stream to a server on the same Mac
 
+- **The app ended when a film or a song with sound was played while a stream ran, or with
+  the Live or Sound page open.** The functions `SoundTap` gives to the player stood in a
+  function of the main actor and belonged to it as well. The player calls them on a thread
+  of its own, which Swift ends the app for. They are made apart from it now, and
+  `whatAPlayerPlaysReachesTheMixer` plays a file through a real player, with two channels
+  and with six. Released with 1.0.1-beta.5.
+- **The stream stood still, and the app with it, 80 seconds into a film that began again and
+  again.** Samples of the threads: Core Image waited for a drawing that did not end, and the
+  main thread for the part of the Mac that turned the same film into another kind of picture
+  for the small views. It came once in eight rounds in the app and not in 66 outside of it,
+  so what macOS does there is not known. Changed: films are read as the decoder makes them
+  and nothing is turned (`VideoPicture`, also for the small views); and a watch beside the
+  stream gives a drawing two seconds, then leaves everything that waits for it behind and
+  goes on with other queues, another context, other memory and new pictures of the film
+  (`StreamEngine.startAnewIfStuck`). In `theStreamGoesOnWhenADrawingDoesNotEnd` the
+  graphics chip is made to wait for something that does not come. The viewers see one
+  picture for those two seconds. Released with 1.0.1-beta.5.
+- **Of a wide and an upright destination that went on the air together, only one did.** Each
+  line said so when it began, and what nobody was sent was put away at once: the picture of
+  the line that was still to begin. It connected, had nothing to send, closed, and tried
+  again for ever, without a reason on its card. `Broadcast` says it once now, when all of
+  them have begun; the studio works out from who is there which pictures are drawn; and a
+  line that gets no picture says why. Released with 1.0.1-beta.5.
+- **Small pictures of a slide broke their lines where the screen did not.** Apple's typefaces
+  are wider in small sizes (at 7 points a quarter wider than at 72), and each picture
+  was set in its own size. `SlideFont` keeps the cut of the size that is set for a screen of
+  1080 points. Compared pixel by pixel in five typefaces and three sizes, the picture on a
+  screen of that height is the one it was.
+- **"Shrink to fit" measured every typeface but the system's in its regular face**, also when
+  it was drawn in bold: Georgia Bold is 16 % wider. The words above which chords stand were
+  measured and drawn that way too. Drawing and measuring take the same font now.
+- A line on the same Mac "loses data" for a moment whenever something else needs the
+  processor. It is said when three of the last five measurements say so.
+- A stream that began in the same moment as a recording ended could be left without an
+  encoder: whether anybody still takes the pictures was asked before, and not when it was
+  let go.
+- "Record", when it asked for a folder, and "Open a file…" ran their panel as a dialog: until
+  it was answered, nothing could be put on the screen. Both panels stand beside the app now
+  (`NSSavePanel.answered`).
+- The levels on the Live and Sound pages were read under the lock the mixer holds while it
+  computes: opening the Live page beside a film took 2.8 seconds in a Debug build. The mixer
+  leaves a copy of them after every block.
+- A film on the screen had two sets of controls in the output column, under its picture and
+  further down. The second one is there for a sound, or for a video that is not on the
+  screen; "Start again at the end" and the volume went to the first.
+- A click that could not be followed ("Media file not available") left a notice that stood
+  until it was closed. Two of them covered the numbers of the stream. They leave after eight
+  seconds; what was lost, a save for one, stays.
+- **All the stanzas of a song in one part**: 2,198 songs of the library that was looked at,
+  most of them read from PowerPoint by earlier versions. The slides began in one stanza and
+  ended in the next. "Correct" separates them where their numbers go 1, 2, 3 without a gap
+  (`StanzaSplit`: 2,172 of them), and makes lines that end every stanza the chorus. The
+  other 26 are outlines of sermons, sheets of chords, and songs whose numbers have a gap.
+- **After an update the app could stand still at its start, without a window.** It read the
+  key of every stream, and the password of every network camera, on the main thread. macOS
+  asks the person whether a new version of an app may read what an old one wrote, and
+  the app waited for the answer. Now it only looks whether they are there, for which
+  macOS does not ask, and reads them off the main thread when they are used.
 - **A photo, a page of a file or a video that stood on the screen when the stream began was
   not in it**, only the background was, until something else was painted. Such a slide has
   no words, and `ImageRenderer`, asked to draw nothing, gives the picture it drew before:

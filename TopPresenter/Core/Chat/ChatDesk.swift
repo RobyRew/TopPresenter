@@ -185,7 +185,7 @@ final class ChatDesk {
         let tell: @Sendable (ChatEvent) async -> Void = { [weak self] event in await self?.take(event, from: platform) }
         switch platform {
         case .youtube:
-            let video = try await accounts.youtubeShow().video, reader = try YouTubeChat(live: accounts.youtube(), video: video)
+            let video = try await accounts.youtubeShow().video, reader = try await YouTubeChat(live: accounts.youtube(), video: video)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 defer { group.cancelAll() }
                 group.addTask { try await reader.read(tell) }

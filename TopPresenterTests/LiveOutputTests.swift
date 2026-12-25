@@ -7,6 +7,7 @@
 //  choice.
 //
 
+import AppKit
 import Testing
 import Foundation
 import SwiftData
@@ -747,11 +748,27 @@ struct AutoFitMeasurementTests {
 
     @Test func boldAndLetterSpacedTextIsMeasuredAsDrawn() {
         let fitter = VerseFitter()
-        func size(weight: Font.Weight = .regular, tracking: CGFloat = 0) -> CGFloat {
-            fitter.size(text: text, boxSize: box, maxSize: 96, padding: 10, fontName: "", lineSpacing: 1, weight: weight, tracking: tracking)
+        func size(_ font: String = "", weight: Font.Weight = .regular, tracking: CGFloat = 0) -> CGFloat {
+            fitter.size(text: text, boxSize: box, maxSize: 96, padding: 10, fontName: font, lineSpacing: 1, weight: weight, tracking: tracking)
         }
         #expect(size(weight: .heavy) < size(), "bold text was measured at regular weight and overflowed")
+        #expect(size("Georgia", weight: .bold) < size("Georgia"), "of another typeface the regular face was measured")
         #expect(size(tracking: 6) < size(), "letter spacing was not measured")
+    }
+
+    /// Apple's typefaces are wider in small sizes: a small picture of a slide
+    /// broke its lines where the screen did not.
+    @Test func aSmallPictureIsAsWideAsTheScreenForItsSize() {
+        for name in ["", "New York", "Georgia"] {
+            for weight in [NSFont.Weight.regular, .bold] {
+                func width(_ size: CGFloat) -> CGFloat {
+                    (text as NSString).size(withAttributes: [.font: SlideFont.make(name, size: size, cut: 72, weight: weight)]).width / size
+                }
+                #expect(abs(width(7.2) / width(72) - 1) < 0.002, "\(name)")
+            }
+        }
+        let own = NSFont.systemFont(ofSize: 72, weight: .bold), slide = SlideFont.make("", size: 72, cut: 72, weight: .bold)
+        #expect((text as NSString).size(withAttributes: [.font: own]).width == (text as NSString).size(withAttributes: [.font: slide]).width, "the screen shows what it did")
     }
 
     @Test func aDeletedChordBoxNoLongerHidesTheLyrics() {

@@ -37,7 +37,23 @@ nonisolated final class SoundTap: @unchecked Sendable {
         var size = 0
         let layout = (try? await track.load(.formatDescriptions).first).flatMap { CMAudioFormatDescriptionGetChannelLayout($0, sizeOut: &size) }.map { AVAudioChannelLayout(layout: $0) }
         let own = SoundTap(mixer, line, source, item.timebase, layout)
-        var callbacks = MTAudioProcessingTapCallbacks(
+        var callbacks = callbacks(for: own)
+        var tap: MTAudioProcessingTap?
+        guard MTAudioProcessingTapCreate(nil, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) == noErr, let tap else {
+            return Unmanaged.passUnretained(own).release()
+        }
+        let settings = AVMutableAudioMixInputParameters(track: track)
+        settings.audioTapProcessor = tap
+        let mix = AVMutableAudioMix()
+        mix.inputParameters = [settings]
+        item.audioMix = mix
+    }
+
+    /// Apart from `attach`: written there, they belong to the main actor as it
+    /// does, and the player calls them on a thread of its own. Swift ends the app
+    /// for that, at the first sound of a film.
+    private static func callbacks(for own: SoundTap) -> MTAudioProcessingTapCallbacks {
+        MTAudioProcessingTapCallbacks(
             version: kMTAudioProcessingTapCallbacksVersion_0, clientInfo: Unmanaged.passRetained(own).toOpaque(),
             init: { _, info, storage in storage.pointee = info },
             finalize: { tap in Unmanaged<SoundTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).release() },
@@ -48,15 +64,6 @@ nonisolated final class SoundTap: @unchecked Sendable {
                 guard MTAudioProcessingTapGetSourceAudio(tap, count, buffers, flagsOut, &range, countOut) == noErr else { return }
                 SoundTap.of(tap).hear(buffers, Int(countOut.pointee), range)
             })
-        var tap: MTAudioProcessingTap?
-        guard MTAudioProcessingTapCreate(nil, &callbacks, kMTAudioProcessingTapCreationFlag_PreEffects, &tap) == noErr, let tap else {
-            return Unmanaged.passUnretained(own).release()
-        }
-        let settings = AVMutableAudioMixInputParameters(track: track)
-        settings.audioTapProcessor = tap
-        let mix = AVMutableAudioMix()
-        mix.inputParameters = [settings]
-        item.audioMix = mix
     }
 
     private static func of(_ tap: MTAudioProcessingTap) -> SoundTap { Unmanaged<SoundTap>.fromOpaque(MTAudioProcessingTapGetStorage(tap)).takeUnretainedValue() }

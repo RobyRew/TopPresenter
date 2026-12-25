@@ -3,8 +3,9 @@
 //  TopPresenter
 //
 //  What the app has to tell the operator without stopping them: a line at the
-//  foot of the window. Something done goes by itself; something that failed,
-//  and the end of a long task, stays until it is closed.
+//  foot of the window. Something done goes by itself, and so does a click that
+//  could not be followed: who made it was looking. Something that failed, and
+//  the end of a long task, stays until it is closed.
 //
 
 import Foundation
@@ -41,25 +42,45 @@ final class AppNotices {
         // one is not ten lines to read.
         notices.removeAll { !$0.isFailure && (stays || !$0.stays) }
         notices.append(notice)
-        guard !stays else { return }
+        if !stays { dismiss(notice.id, after: .seconds(4)) }
+    }
+
+    /// The click just made could not be followed, and nothing was lost. Left
+    /// standing, two of these covered the numbers of a stream for as long as it
+    /// ran.
+    func refused(_ title: String, _ detail: String = "") {
+        let notice = Notice(title: title, detail: detail, isFailure: true)
+        notices.removeAll { $0.isFailure && $0.title == title && $0.detail == detail }
+        add(failure: notice)
+        dismiss(notice.id, after: patience)
+    }
+
+    /// How long a refusal can be read.
+    var patience = Duration.seconds(8)
+
+    private func dismiss(_ id: UUID, after time: Duration) {
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(4))
-            self?.dismiss(notice.id)
+            try? await Task.sleep(for: time)
+            self?.dismiss(id)
         }
+    }
+
+    private func add(failure notice: Notice) {
+        notices.append(notice)
+        // What does not fit on screen is not read.
+        while notices.count > 4 { notices.removeFirst() }
     }
 
     /// Said once: a full disk fails every save, and each slide makes one.
     func failed(_ title: String, _ detail: String = "", action: Notice.Action? = nil) {
         guard !notices.contains(where: { $0.isFailure && $0.title == title && $0.detail == detail }) else { return }
-        notices.append(Notice(title: title, detail: detail, isFailure: true, action: action))
-        // What does not fit on screen is not read.
-        while notices.count > 4 { notices.removeFirst() }
+        add(failure: Notice(title: title, detail: detail, isFailure: true, action: action))
     }
 
     /// The library does one long job at a time.
     func busy() {
-        failed(String(localized: "Another library task is still running", comment: "Notice"),
-               String(localized: "Try again when it finishes.", comment: "Notice"))
+        refused(String(localized: "Another library task is still running", comment: "Notice"),
+                String(localized: "Try again when it finishes.", comment: "Notice"))
     }
 
     func dismiss(_ id: UUID) { notices.removeAll { $0.id == id } }

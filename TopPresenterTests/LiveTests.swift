@@ -42,7 +42,7 @@ struct LiveTests {
     nonisolated private final class Drawer: @unchecked Sendable {
         private let lock = NSLock()
         private var kept: [UUID: String] = [:]
-        var all: StreamKeys { StreamKeys(read: { id in self.lock.withLock { self.kept[id] ?? "" } }, write: { key, id in self.lock.withLock { self.kept[id] = key }; return true }) }
+        var all: StreamKeys { StreamKeys(read: { id in self.lock.withLock { self.kept[id] ?? "" } }, write: { key, id in self.lock.withLock { self.kept[id] = key }; return true }, isThere: { id in self.lock.withLock { self.kept[id]?.isEmpty == false } }) }
     }
 
     private static func message(_ id: String, _ platform: ChatPlatform = .youtube, at seconds: Double = 0, by author: String = "Ana", _ text: String = "Amin") -> ChatMessage {
@@ -344,5 +344,13 @@ struct LiveTests {
         #expect(line.grade == .fair && line.reasons == [.far] && line.dropped == 12)
         line.isBroken = true
         #expect(line.grade == .poor && line.reasons == [.broken])
+    }
+
+    @Test func aLineLosesDataOnlyWhenItLasts() {
+        var line = LineStatistics(goal: 6_000_000)
+        for resent in [0, 0.4, 0, 0.1, 0] { line.add(.init(speed: 6_000_000, resent: resent)) }
+        #expect(line.reasons.isEmpty)
+        for _ in 0 ..< 3 { line.add(.init(speed: 6_000_000, resent: 0.05)) }
+        #expect(line.reasons == [.resent])
     }
 }

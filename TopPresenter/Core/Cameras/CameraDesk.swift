@@ -198,12 +198,19 @@ final class CameraDesk {
     /// keychain, and a stick changes the camera sixty times a second.
     private func reachPicture(_ camera: StudioCamera) {
         guard camera.device == nil else { return }
-        devices.networks[camera.source] = RtspCamera.address(camera.address).map { NetworkPicture(name: camera.name, url: $0.url, login: login(camera)) }
+        let url = RtspCamera.address(camera.address)?.url
+        func show(_ login: DeviceLogin) { devices.networks[camera.source] = url.map { NetworkPicture(name: camera.name, url: $0, login: login) } }
+        guard url != nil, !camera.user.isEmpty else { return show(DeviceLogin(name: camera.user, password: "")) }
+        Task {
+            let login = await login(camera)
+            guard let now = self[camera.id], (now.address, now.user, now.name) == (camera.address, camera.user, camera.name) else { return }
+            show(login)
+        }
     }
 
-    private func login(_ camera: StudioCamera) -> DeviceLogin { DeviceLogin(name: camera.user, password: camera.user.isEmpty ? "" : keys.read(camera.id)) }
+    private func login(_ camera: StudioCamera) async -> DeviceLogin { DeviceLogin(name: camera.user, password: camera.user.isEmpty ? "" : await password(of: camera.id)) }
 
-    func password(of id: UUID) -> String { keys.read(id) }
+    func password(of id: UUID) async -> String { await keys.secret(id) }
 
     // MARK: - Control
 
@@ -226,7 +233,7 @@ final class CameraDesk {
         opening[id] = Task { [weak self] in
             guard let self else { return }
             do {
-                guard let control = try reach(camera, login(camera)) else { throw CameraFault(kind: .unsuitable) }
+                guard let control = try reach(camera, await login(camera)) else { throw CameraFault(kind: .unsuitable) }
                 let powers = try await control.open(), status = (try? await control.status()) ?? CameraStatus()
                 guard !Task.isCancelled else { return await control.close() }
                 (controls[id], links[id], statuses[id]) = (control, .ready(powers), status)

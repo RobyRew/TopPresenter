@@ -73,7 +73,7 @@ final class Broadcast {
         (self.defaults, self.keys) = (defaults, keys)
         destinations = defaults.data(forKey: Self.key).flatMap { try? JSONDecoder().decode([StreamDestination].self, from: $0) } ?? []
         quality = defaults.string(forKey: Self.qualityKey).flatMap(Quality.init) ?? .full
-        withKey = Set(destinations.map(\.id).filter { !keys.read($0).isEmpty })
+        withKey = Set(destinations.map(\.id).filter(keys.isThere))
     }
 
     var isOnAir: Bool { since != nil }
@@ -137,25 +137,36 @@ final class Broadcast {
     func begin(with engine: StreamEngine) {
         let ready = ready
         guard !ready.isEmpty else { return }
-        since = since ?? .now
-        for destination in ready { begin(destination, with: engine) }
+        for destination in ready { open(destination, with: engine) }
+        // Once, when all of them are there: said after the first, the picture of
+        // another shape was cleared away before its line had begun.
+        changed?()
     }
 
     /// One more while the others are on the air already.
     func begin(_ destination: StreamDestination, with engine: StreamEngine) {
-        guard running[destination.id] == nil, let address = RTMPAddress(destination.address, key: keys.read(destination.id)) else { return }
+        open(destination, with: engine)
+        changed?()
+    }
+
+    private func open(_ destination: StreamDestination, with engine: StreamEngine) {
+        guard running[destination.id] == nil, missing(destination) == nil else { return }
         since = since ?? .now
         let format = quality.format(destination.shape), sound = sound, id = destination.id, shape = destination.shape
         states[id] = .connecting
         lines[id] = LineStatistics(goal: Double(format.bits + sound.bits))
         running[id] = shape
-        tasks[id] = Task { [weak self] in
-            await Self.run(address, format, sound, packets: { try engine.packets(shape) }) { [weak self] state, sample, bytes in
-                await self?.tell(id, state, sample, bytes)
+        tasks[id] = Task { [weak self, keys] in
+            let key = await keys.secret(id)
+            if key.isEmpty {
+                self?.tell(id, .refused(String(localized: "macOS did not give the key out of the keychain. Enter it once more.", comment: "Error — why a stream could not begin")), nil, 0)
+            } else if !Task.isCancelled, let address = RTMPAddress(destination.address, key: key) {
+                await Self.run(address, format, sound, packets: { try engine.packets(shape) }) { [weak self] state, sample, bytes in
+                    await self?.tell(id, state, sample, bytes)
+                }
             }
             self?.ended(id)
         }
-        changed?()
     }
 
     func end(_ id: UUID) { tasks[id]?.cancel() }
@@ -212,6 +223,10 @@ final class Broadcast {
                 // After a break a platform can still hold the old connection and
                 // refuse the new one for a while: only the first no is a no.
                 return await tell(.refused(reason), nil, 0)
+            } catch let fault as PictureEncoder.Fault where !wasLive {
+                // Nothing on the line is at fault, and the next try has no picture either.
+                await sender.close()
+                return await tell(.refused(fault.localizedDescription), nil, 0)
             } catch {}
             await sender.close()
             guard !Task.isCancelled else { return }

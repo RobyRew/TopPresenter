@@ -179,7 +179,7 @@ private struct DeckRow: View {
 
     var body: some View {
         let live: Int? = if case .media(deck.id, let page)? = cues.live { page } else { nil }
-        ListRow(systemImage: contents.isPresentation ? "rectangle.on.rectangle" : "doc.richtext", title: deck.name, detail: [deck.kindName, contents.count].filter { !$0.isEmpty }.joined(separator: " · "), isOpen: isOpen,
+        ListRow(systemImage: contents.isPresentation ? "rectangle.on.rectangle" : "doc.richtext", title: deck.title, detail: [deck.kindName, contents.count].filter { !$0.isEmpty }.joined(separator: " · "), isOpen: isOpen,
                 livePlace: live.map(contents.title))
             // The end of a name is what tells the files of two Sundays apart.
             .truncationMode(.middle)
@@ -248,7 +248,7 @@ struct DeckStage: View {
     }
 
     private var header: some View {
-        StageHeader(title: deck.name) {
+        StageHeader(title: deck.title) {
             FactLine(deck.kindName, contents.count)
             if let gaps = contents.gaps { Label(gaps, systemImage: "exclamationmark.triangle").foregroundStyle(Palette.warning).help(gaps) }
         } actions: {

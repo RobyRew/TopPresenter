@@ -244,6 +244,7 @@ private struct PlaceOfSlide: View {
 private struct VideoLine: View {
     let video: VideoPlayerService
     let name: String
+    @State private var choosesVolume = false
 
     var body: some View {
         Button(video.isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
@@ -253,9 +254,43 @@ private struct VideoLine: View {
             .accessibilityLabel(name)
         Text(verbatim: "-" + Duration.seconds(max(video.duration - video.currentTime, 0)).formatted(.time(pattern: .minuteSecond)))
             .font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary)
-        Button(String(localized: "Mute", comment: "Video control tooltip"),
-               systemImage: video.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", action: video.toggleMute)
+        LoopButton(video: video)
+        Button(String(localized: "Volume", comment: "Accessibility label"),
+               systemImage: video.isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill") { choosesVolume.toggle() }
             .labelStyle(.iconOnly).buttonStyle(.quiet)
+            .help(String(localized: "Volume", comment: "Accessibility label"))
+            .popover(isPresented: $choosesVolume, arrowEdge: .bottom) {
+                HStack(spacing: 6) {
+                    VolumeControls(isMuted: video.isMuted, mute: video.toggleMute, volume: Binding(get: { Double(video.volume) }, set: { video.setVolume(Float($0)) }), width: 140)
+                }
+                .padding(12)
+            }
+    }
+}
+
+/// This film only: how it is for all of them is said in the options of the slide.
+struct LoopButton: View {
+    let video: VideoPlayerService
+
+    var body: some View {
+        Button(String(localized: "Start again at the end", comment: "Player tooltip — this video only"), systemImage: "repeat") { video.isLooping.toggle() }
+            .labelStyle(.iconOnly).buttonStyle(QuietButtonStyle(isOn: video.isLooping))
+            .help(String(localized: "Start again at the end", comment: "Player tooltip — this video only"))
+            .accessibilityAddTraits(video.isLooping ? .isSelected : [])
+    }
+}
+
+struct VolumeControls: View {
+    let isMuted: Bool, mute: () -> Void
+    @Binding var volume: Double
+    var width = 84.0
+
+    var body: some View {
+        Button(String(localized: "Mute", comment: "Video control tooltip"),
+               systemImage: isMuted ? "speaker.slash.fill" : "speaker.wave.2.fill", action: mute)
+            .labelStyle(.iconOnly).buttonStyle(.quiet)
+        Slider(value: $volume, in: 0...1).controlSize(.small).frame(width: width)
+            .accessibilityLabel(String(localized: "Volume", comment: "Accessibility label"))
     }
 }
 

@@ -35,7 +35,7 @@ TopPresenter/
 │   ├── Song*                SongFacts, SongVersionEditing, SongEditSession (the editor's logic),
 │   │                        SongSections (kinds + labels), SongSlides (a song cut into slides),
 │   │                        SongLineMarkup (chords and repeats as text)
-│   ├── Layout/              LayoutModels (LayoutProfile, boxes, backgrounds), TextStyles, BoxSources
+│   ├── Layout/              LayoutModels (LayoutProfile, boxes, backgrounds), TextStyles, SlideFont, BoxSources
 │   │                        (SlideValues: all that a box can show), SlideLook (reading a look),
 │   │                        PresentationManager+Layout (changing it, undo), LayoutObservation
 │   ├── Themes/              Theme + ThemePayload, wearing and combining, ThemePackage (.tptheme)
@@ -181,14 +181,18 @@ TopPresenter/
 - No library: RTMP(S) over `Network.framework` (`RTMPSender`, `RTMPMessages`), H.264 with VideoToolbox (`PictureEncoder`), AAC with `AVAudioConverter` (`SoundEncoder`), pictures laid over each
   other with Core Image on Metal (`PictureComposer`)
 - `StreamEngine` has two clocks, one for pictures and one for sound, off the main thread. For every `StreamShape` (wide, tall) there is ONE encode, handed to all destinations and the recording
+- **A drawing may never end** (seen with a film that began again: `docs/AUDIT.md`). Everything that draws belongs to one `StreamEngine.Drawer` (queues, clock, what is under way). `startAnewIfStuck`, on a queue of its own, gives a drawing two seconds, then puts another `Drawer` in its place; `PictureComposer.startAnew` takes a new `CIContext` and pool, and `PictureSource.forget()` drops the pictures that were in it. Whatever the watch calls must not take a lock that is held during a drawing. Never wait for the graphics chip on the main actor, and take `PictureComposer.sharedContext` anew each time instead of keeping it
+- A panel that is needed during a service ("Open a file…", the folder for recordings) goes through `NSSavePanel.answered()`, never `runModal()`: that keeps "Show" from being pressed until it is answered
+- **Films are read in the decoder's own format** (`VideoPicture`, 420v; the only place with an `AVPlayerItemVideoOutput`). Asked for BGRA, macOS turns every picture on the thread that asks. What the pages show of the mixer (`levels()`, `masterState()`, `watchedSound()`) is a copy under a lock of its own; the mixer's lock is held for a whole block
 - `StreamPainter` (main actor) takes a screen apart into `PicturePiece`s: words are drawn once with `ImageRenderer` and kept until they change; cameras, videos and GIFs are handed on as
   `PictureSource`s that the composer asks for each frame. `ImageRenderer` asked to draw NOTHING gives the picture it drew before (macOS 15): there is always a colour under it that is too faint to be seen. It follows the model with `withObservationTracking`; a clock paints again on the full second or minute
+- Secrets (`StreamKeys`): `isThere(_:)` for "has it one", `await secret(_:)` to read. Never `read` on the main thread: after every update macOS asks the person first, and it waits
 - `Broadcast` holds destinations and one task for each: connect, send, connect again after 1, 2, 4 … 30 s. A refusal on the first attempt ends it with the platform's words; after it was live
-  the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another
+  the same refusal is tried again, because platforms hold an old connection for a while. One destination never waits for another. `changed` is said once for all lines that begin together: the studio stops drawing the shapes nobody is sent.
 - **Stream keys are only in the keychain** (`StreamKeys`), never in the settings, never in a log. `Broadcast.hasKey` remembers which exist: every drawing of the page would ask the keychain
 - `StreamStudio` joins them: it starts drawing when something is sent or recorded and ends it afterwards, keeps the Mac awake, says when nothing was heard for 20 s, and is asked before the app
   quits. The size of a shape that is on the air does not change: platforms end a stream when it does
-- `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones. **Microphones go only into the stream**, never to the loudspeakers: in the hall they whistle.
+- `SoundDesk`: the app's own players (`SoundTap` on each `AVPlayerItem`) and microphones. The C callbacks of the tap are written in a function that belongs to no actor: inside a `@MainActor` one they belong to it too, the player calls them on its own thread, and Swift ends the app. **Microphones go only into the stream**, never to the loudspeakers: in the hall they whistle.
   They are heard on this Mac only while "Listen" is on (`SoundMonitor`, meant for headphones). `AudioPlayerManager` plays with `AVPlayer`, because `AVAudioPlayer` cannot be tapped
 - The way of a sound: channels and trim → low cut → gate → equalizer → softener → compressor (`ChannelStrip`, one for each input) → pan, fader, lowering while somebody speaks (`SoundMixer`)
   → loudness (LUFS, up to 12 dB slowly), limiter (`MasterChain`). The limiter looks ahead: what comes out is `mixer.delay` older than what went in, and the engine writes that time on it
@@ -448,7 +452,7 @@ TopPresenter/
 - **Sheets with a list** are a `SheetFrame`: title, a line about it, the list, the buttons at the foot. Editors (song, look) and Settings are windows, so that a service can go on beside them
 - **Deleting** goes through `confirmDestructive`, which names the thing
 - **Text of several lines** is a `MultilineField`. `TextField(axis: .vertical)` takes Return as "done" on the Mac
-- **A failure the operator can do something about** says so in the notice itself (`AppNotices.failed(_:_:action:)`): with the media box hidden, "Show the Box"
+- **A failure the operator can do something about** says so in the notice itself (`AppNotices.failed(_:_:action:)`): with the media box hidden, "Show the Box". It stays until it is closed; a click that could not be followed is `refused(_:_:)`, which leaves by itself
 - **Looks**: `ThemeActions.swift` has the one menu for a look and the one for all of them, for the dock and the editor
 - **⌘K**: a result and a recent item lead to the same `PaletteTarget`; making it next, showing, opening and adding are asked of the target. A recent verse belongs to the translation it was found in
 - **Import** has one sheet (`UniversalImportSheet`) and one plan; the choices appear when there is something to decide
@@ -762,6 +766,8 @@ code page. `RomanianLetters(language:sample:)` is the one place with the rules:
 
 It is called where a song or a Bible becomes a record (`SongRecord.init`, `BibleImport.importBible`), when the
 editor saves, and by `LetterCorrection` for a library that is there already (`LibraryTaskRunner.correctLetters`).
+The same run repairs the songs earlier versions read from PowerPoint: lines run together, the text of a
+template (`TemplateText`), all stanzas in one part (`StanzaSplit`, only for numbers without a gap).
 That one finds its rows with GLOB in SQL, joins a songbook that exists under both spellings, and sets a changed
 Bible's `importDate`, which is what its verse index goes by. `scrapers/lib/text.mjs` (`romanian`, `letters`)
 has the same rules, and a few more for what only pages hold (ṭ and ṣ, words a page lost letters of). Change both.
@@ -1105,7 +1111,8 @@ Rules that came out of the second audit; each one replaced a way the projector s
 - **A panel follows live only for ITS content.** Bible panel: `bibleLiveAnchor != nil`. Songs panel: `pm.liveSongID == song.id` (and version). Custom Slides panel: `pm.liveCustomSlideID` is one of its slides. `liveContent.isLive` alone is never the test.
 - **The anchor names its module by id** (`BibleLiveAnchor.moduleID`, `BibleNavigator.module(id:)`); the abbreviation is the fallback for anchors without one. It also carries `block` (verses per step), kept apart from the range so a short last block does not shrink later steps. Backward steps clamp to the chapter's first verse before crossing.
 - **Transpose and capo are per song** (`chordSetting(for: songKey)`), not one slot.
-- **Auto-fit: the caller decides, the measurement matches the drawing.** `VerseFitter` knows no switch (callers pass through `style.autoFit`), and it takes `style.display(text)`, `weight` and `tracking`.
+- **Letters on a slide come from `SlideFont`**, for drawing (`style.font(at:)`, `Font.onSlide(_:scale:weight:)`) and for measuring (`style.nsFont(at:)`): never `.system(size: x * scale)` or `NSFont(name:size:)`. Apple's typefaces change their width with the size, so a font has the size it is drawn in and the size it is cut for (`cut`: what is set for 1080 points). A named font takes the face of its family for the weight, as SwiftUI does.
+- **Auto-fit: the caller decides, the measurement matches the drawing.** `VerseFitter` knows no switch (callers pass through `style.autoFit`), and it takes `style.display(text)`, `weight`, `tracking` and `cut` (`style.fontSize`).
 - **`chordsReplaceVerse`** also requires the chord box to exist and its display scope to match the slide.
 - **⌘K verses belong to one module.** `SearchIndex.publishedVerseModuleID` lags `activeVerseModuleID` during a switch; `snapshot(verseModule:)` returns nothing for another module. Return searches synchronously when the results lag the query.
 

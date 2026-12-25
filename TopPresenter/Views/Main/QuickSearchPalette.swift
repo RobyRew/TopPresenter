@@ -550,8 +550,8 @@ struct QuickSearchPalette: View {
     }
 
     private func sayMissing(_ result: PaletteResult) {
-        AppNotices.shared.failed(String(localized: "Pasajul nu este în această traducere", comment: "Notice"),
-                                 [result.titleText, library.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
+        AppNotices.shared.refused(String(localized: "Pasajul nu este în această traducere", comment: "Notice"),
+                                  [result.titleText, library.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
     }
 
     /// Whether the library still has it. A passage is looked for in the open

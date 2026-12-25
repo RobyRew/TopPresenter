@@ -222,6 +222,34 @@ struct SoundTests {
         #expect(heard[55] > heard[5] * 0.95)
     }
 
+    /// Through a real player, whose own thread asks for the sound: the calls it
+    /// makes were tied to the main one, and the app ended with the first film.
+    @Test(arguments: [2, 6]) func whatAPlayerPlaysReachesTheMixer(channels: Int) async throws {
+        let file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).caf")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let layout = try #require(AVAudioChannelLayout(layoutTag: channels == 2 ? kAudioChannelLayoutTag_Stereo : kAudioChannelLayoutTag_AAC_5_1))
+        let format = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: Self.rate, interleaved: false, channelLayout: layout)
+        let samples = tone(440, 0.3, 8), sound = try #require(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)))
+        sound.frameLength = sound.frameCapacity
+        for channel in 0 ..< channels { samples.withUnsafeBufferPointer { sound.floatChannelData![channel].update(from: $0.baseAddress!, count: samples.count) } }
+        do { try AVAudioFile(forWriting: file, settings: format.settings).write(from: sound) }
+
+        let mixer = SoundMixer(rate: 44_100), line = UUID(), item = AVPlayerItem(url: file), player = AVPlayer(playerItem: item)
+        mixer.set(.init(), for: line)
+        await SoundTap.attach(to: item, mixer, as: line, from: 1)
+        #expect(item.audioMix != nil)
+        // The tap hears it before the player makes it quiet.
+        player.volume = 0
+        player.play()
+        defer { player.pause() }
+        var loudest: Float = 0, next = mixer.block(at: CACurrentMediaTime())
+        for _ in 0 ..< 400 where loudest < 0.05 {
+            try await Task.sleep(for: .milliseconds(20))
+            while next < mixer.block(at: CACurrentMediaTime()) { loudest = max(loudest, mixer.mix(next)?.level.peak ?? 0); next += 1 }
+        }
+        #expect(loudest > 0.05)
+    }
+
     @Test func theSpectrumOfTheNextInputStays() {
         let mixer = SoundMixer(rate: 44_100), one = UUID(), two = UUID()
         mixer.set(.init(), for: two)

@@ -5,7 +5,9 @@
 //  `RomanianLetters` for what is in the library already: songs, their books
 //  and collections, and Bibles. The rows that have an old letter are found with
 //  SQL, and only those are read and written, so a second run finds nothing to
-//  do and one that was stopped goes on where it was.
+//  do and one that was stopped goes on where it was. Of the songs earlier
+//  versions read from PowerPoint, also the lines, the text of the template and
+//  the stanzas (`TemplateText`, `StanzaSplit`).
 //
 
 import CoreData
@@ -155,7 +157,10 @@ nonisolated struct LetterCorrection {
         let found = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'")
             + " union select v.ZSONG from ZSONGVERSION v where v.ZSONG is not null and v.ZLANGUAGE like 'ro%' and \(ofVersion(Self.all))"
             + " union select ZSONG from ZSONGVERSE where ZSONG is not null and \(TemplateText.isIn("ZTEXT"))"
-            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and \(TemplateText.isIn("p.ZPLAINTEXT"))")
+            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and \(TemplateText.isIn("p.ZPLAINTEXT"))"
+            // Those that may have all their stanzas in one part.
+            + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and p.ZTYPE = 'verse'"
+            + " and instr(p.ZPLAINTEXT, char(10) || '2') > 0 group by p.ZVERSION having (select count(*) from ZSONGSECTION q where q.ZVERSION = p.ZVERSION) = 1")
         var count = 0, renamed: [String: String] = [:]
         for start in stride(from: 0, to: found.count, by: 200) {
             guard await next(Double(start) / Double(found.count)) else { return (count, renamed, false) }
@@ -165,8 +170,10 @@ nonisolated struct LetterCorrection {
                 for song in try rows("Song", found[start..<min(start + 200, found.count)], in: context) {
                     if let id = song.value(forKey: "id") as? UUID, edited.contains(id) { continue }
                     let before = Self.historyKey(song)
-                    let hasNewLetters = Self.correct(song: song)
-                    guard Self.removeTemplates(from: song, in: context) || hasNewLetters else { continue }
+                    var isChanged = Self.correct(song: song)
+                    if Self.removeTemplates(from: song, in: context) { isChanged = true }
+                    if Self.separateStanzas(of: song) { isChanged = true }
+                    guard isChanged else { continue }
                     count += 1
                     let after = Self.historyKey(song)
                     if before != after { renamed[before] = after }
@@ -249,6 +256,27 @@ nonisolated struct LetterCorrection {
         }
         guard isChanged else { return false }
         song.setValue(words, forKey: "searchText")
+        return true
+    }
+
+    /// The stanzas of an arrangement that stand in one part, each into its own.
+    private static func separateStanzas(of song: NSManagedObject) -> Bool {
+        let versions = song.ordered("versions")
+        var isChanged = false
+        for version in versions {
+            let sections = version.ordered("sections")
+            guard sections.count == 1, text(sections[0], "type") == "verse",
+                  let outline = StanzaSplit.read(SongLine.separated(tpDecodeJSON(text(sections[0], "linesJSON"), as: [SongLine].self, fallback: []))) else { continue }
+            version.setRows("sections", of: "SongSection", outline.sections.enumerated().map {
+                SongRecord.Section(key: $1.sectionKey, type: $1.type, label: $1.label, repeatCount: $1.repeatCount, lines: $1.lines).columns(order: $0)
+            })
+            version.setValue(tpEncodeJSON(outline.arrangement, fallback: "[]"), forKey: "arrangementJSON")
+            isChanged = true
+        }
+        guard isChanged, let original = versions.first(where: { ($0.value(forKey: "id") as? UUID)?.uuidString == text(song, "originalVersionID") }) ?? versions.first else { return false }
+        song.setRows("verses", of: "SongVerse", original.ordered("sections").enumerated().map {
+            ["label": text($1, "label"), "verseType": text($1, "type"), "text": text($1, "plainText"), "order": $0]
+        })
         return true
     }
 

@@ -190,18 +190,22 @@ final class StreamStudio {
     }
 
     @discardableResult
-    func chooseFolder() -> Bool {
+    func chooseFolder() async -> Bool {
         let panel = NSOpenPanel()
         (panel.canChooseFiles, panel.canChooseDirectories, panel.canCreateDirectories) = (false, true, true)
         panel.message = String(localized: "Recordings are kept in this folder.", comment: "Message in a file panel")
         panel.prompt = String(localized: "Choose", comment: "Button in a file panel")
-        guard panel.runModal() == .OK, let new = panel.url else { return false }
+        guard await panel.answered(), let new = panel.url else { return false }
         folder = new
         return true
     }
 
     func record() {
-        guard !broadcast.isRecording, folder != nil || chooseFolder(), let folder, let engine = draw(recordsTall ? [.wide, .tall] : [.wide]) else { return }
+        guard folder != nil else {
+            Task { if await chooseFolder(), folder != nil { record() } }
+            return
+        }
+        guard !broadcast.isRecording, let folder, let engine = draw(recordsTall ? [.wide, .tall] : [.wide]) else { return }
         let name = "TopPresenter \(Date.now.formatted(.iso8601.year().month().day().timeZoneSeparator(.omitted))) \(Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)).replacing(":", with: "."))"
         opened = folder.startAccessingSecurityScopedResource() ? folder : nil
         broadcast.record(recordsTall ? [.wide, .tall] : [.wide], into: folder, named: name, with: engine)
@@ -230,12 +234,15 @@ final class StreamStudio {
     private func draw(_ shapes: Set<StreamShape>) -> StreamEngine? {
         fault = nil
         guard let engine = ready() else { return nil }
-        let all = shapes.union(broadcast.shapesInUse)
-        // A shape that is sent keeps its size: platforms end the stream when it
-        // changes.
-        let new = Dictionary(uniqueKeysWithValues: all.map { ($0, broadcast.shapesInUse.contains($0) ? formats[$0] ?? broadcast.quality.format($0) : broadcast.quality.format($0)) })
-        run(new, engine)
+        run(sizes(shapes.union(broadcast.shapesInUse)), engine)
         return engine
+    }
+
+    /// A shape that is sent keeps its size: platforms end the stream when it
+    /// changes.
+    private func sizes(_ shapes: Set<StreamShape>) -> [StreamShape: PictureFormat] {
+        let inUse = broadcast.shapesInUse
+        return Dictionary(uniqueKeysWithValues: shapes.map { ($0, (inUse.contains($0) ? formats[$0] : nil) ?? broadcast.quality.format($0)) })
     }
 
     private func ready() -> StreamEngine? {
@@ -279,7 +286,7 @@ final class StreamStudio {
         if let onPicture { put(onPicture) } else { showPoll() }
         audience.watch(broadcast.isOnAir, because: "stream")
         guard let engine else { return }
-        run(formats.filter { broadcast.shapesInUse.contains($0.key) }, engine)
+        run(sizes(broadcast.shapesInUse), engine)
         let isBusy = !broadcast.shapesInUse.isEmpty
         if isBusy, awake == nil {
             awake = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical, .idleDisplaySleepDisabled], reason: "Streaming")
