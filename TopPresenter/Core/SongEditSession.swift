@@ -169,15 +169,15 @@ final class SongEditSession {
     /// A copy of the arrangement that is shown.
     func addVersion() {
         let copy = SongVersion(name: SongVersion.freeName(in: song), order: (song.versions.map(\.order).max() ?? -1) + 1)
-        copy.song = song
+        song.versions.append(copy)
         if let source = version {
             // Its facts as well, if they are its own. Those of the original are
             // read from there: a copy of them stayed behind when it changed.
             if source.overridesMetadata, !isOriginal { SongFacts.copy(source, to: copy) } else { copy.repeatStyle = source.repeatStyle }
             copy.arrangement = source.arrangement
             for section in source.sortedSections {
-                SongSection(sectionKey: section.sectionKey, type: section.type, label: section.label, order: section.order,
-                            repeatCount: section.repeatCount, lines: section.lines).version = copy
+                copy.sections.append(SongSection(sectionKey: section.sectionKey, type: section.type, label: section.label, order: section.order,
+                                                 repeatCount: section.repeatCount, lines: section.lines))
             }
         } else {
             copy.addSection(.verse)

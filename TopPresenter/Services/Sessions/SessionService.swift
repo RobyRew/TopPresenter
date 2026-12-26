@@ -200,12 +200,9 @@ enum SessionService {
         }
 
         item.payloadJSON = payload.encodedJSON()
-        item.schedule = schedule
-        context.insert(item)
+        schedule.add(item, in: context)
         guard context.saveOrReport() else {
-            // A deleted object stays in the relationship until a save.
-            schedule.items.removeAll { $0.id == item.id }
-            context.delete(item)
+            schedule.remove([item], in: context)
             return nil
         }
         return item

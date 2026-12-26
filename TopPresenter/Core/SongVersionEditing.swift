@@ -47,7 +47,8 @@ extension SongVersion {
         let key = freeKey("\(kind.rawValue.prefix(1))\(kind == .verse || number > 1 ? "\(number)" : "")")
         let section = SongSection(sectionKey: key, type: kind.rawValue, label: Self.label(kind, number),
                                   order: (sections.map(\.order).max() ?? -1) + 1, lines: [SongLine(text: "")])
-        section.version = self
+        // Not `section.version = self`: whoever reads the list is not told of it.
+        sections.append(section)
         // A version with an arrangement plays THAT, not its sections in order,
         // so a section missing from it never reached a slide.
         arrangement = SongArrangementEditing.appending(key, to: arrangement)
@@ -83,7 +84,7 @@ extension SongVersion {
         for later in sections where later.order > section.order { later.order += 1 }
         let copy = SongSection(sectionKey: freeKey("\(section.sectionKey)2"), type: section.type, label: section.label,
                                order: section.order + 1, repeatCount: section.repeatCount, lines: section.lines)
-        copy.version = self
+        sections.append(copy)
         arrangement = SongArrangementEditing.inserting(copy.sectionKey, after: section.sectionKey, in: arrangement)
         return copy
     }

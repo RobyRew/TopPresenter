@@ -252,7 +252,7 @@ final class SessionRunner {
     /// Out of the running order, which stays where it was.
     func remove(_ item: ScheduleItem, from schedule: ServiceSchedule, context: ModelContext) {
         reorder(schedule, moving: [item.id], context: context) {
-            context.delete(item)
+            schedule.remove([item], in: context)
             context.saveOrReport()
         }
     }

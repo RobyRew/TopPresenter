@@ -290,11 +290,9 @@ enum SessionArchiveService {
 
             item.payloadJSON = payload.encodedJSON()
             guard kept == nil else { continue }
-            item.schedule = schedule
-            context.insert(item)
+            schedule.add(item, in: context)
         }
-        if !old.isEmpty { schedule.items.removeAll { item in old.contains { $0.id == item.id } } }
-        for item in old { context.delete(item) }
+        if !old.isEmpty { schedule.remove(old, in: context) }
 
         // Maintain the cache, or the next file in the batch compares against a
         // library that predates this session and imports it a second time. The

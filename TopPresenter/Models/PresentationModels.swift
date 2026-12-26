@@ -240,6 +240,20 @@ final class ServiceSchedule {
     var sortedItems: [ScheduleItem] {
         items.sorted { $0.order != $1.order ? $0.order < $1.order : $0.id.uuidString < $1.id.uuidString }
     }
+
+    /// Through the list, never by `item.schedule = self` or `context.delete`
+    /// alone: SwiftData tells nobody who reads `items` of those, and the page of
+    /// the service went on without the new item, or with the deleted one.
+    func add(_ item: ScheduleItem, in context: ModelContext) {
+        context.insert(item)
+        items.append(item)
+    }
+
+    func remove(_ gone: [ScheduleItem], in context: ModelContext) {
+        let ids = Set(gone.map(\.id))
+        items.removeAll { ids.contains($0.id) }
+        for item in gone { context.delete(item) }
+    }
 }
 
 // MARK: - Schedule Item

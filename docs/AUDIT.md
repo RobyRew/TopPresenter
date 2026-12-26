@@ -1420,6 +1420,13 @@ Two more looked at the corrections, and found three in them, confirmed too:
 - ⌘→ and a click on a slide counted the pages of the next presentation on the main thread, to know whether it has any.
 - A screen that turns by itself read a file that had been written again on the main thread, with nobody waiting for it.
 
+### From adding songs to an open service (2026-12-26)
+
+- **A song that was added to a service with ⌘K did not appear on its open page, and a deleted one stayed on it**, until the page
+  was opened again. Both were stored. The item was attached with `item.schedule = …` and removed with `context.delete`, and
+  SwiftData tells nobody who reads the list of either. The same goes for a service that is imported over one that is open. In
+  beta.6 too. Found by using the app: the tests read the list anew and saw it right.
+
 ### From the review of opened files and native slides
 
 Three readers and a second one for each list; 26 findings, each with its path through the

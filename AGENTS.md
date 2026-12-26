@@ -968,6 +968,12 @@ Traps, all of which cost a day each:
   write on another coordinator posts nothing it listens to. The import therefore
   ends with a real SwiftData save (stamping `importDate`), or the Bible lands in
   the store and never appears in the sidebar until relaunch.
+* **A list is told only of what is done to the list.** `child.parent = x` and
+  `context.delete(child)` change `parent.children`, and no view that reads it is
+  drawn again (tried in a small program, macOS 15.8). Append to the list, and take
+  out of the list before deleting: `ServiceSchedule.add` and `.remove`,
+  `SongVersion.addSection`. What another context saves is not told either:
+  `LibraryManager.songRevision`.
 * **A materialised object keeps its stale relationship.** `rollback()` does not
   clear it and neither does re-fetching on the same context — only a different
   `ModelContext` does. That is why the module row is written by the bulk writer
