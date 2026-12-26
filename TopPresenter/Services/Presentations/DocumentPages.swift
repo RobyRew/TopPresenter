@@ -83,7 +83,7 @@ nonisolated enum DocumentPages {
 
     private static func withDocument<T>(at url: URL, _ body: (Document) -> T?) -> T? {
         lock.lock(); defer { lock.unlock() }
-        let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let modified = url.lastWritten
         if let hit = open.firstIndex(where: { $0.url == url }) {
             let entry = open.remove(at: hit)
             if entry.modified == modified {
@@ -110,7 +110,30 @@ nonisolated enum DocumentPages {
     }
 
     /// Without pages if the file will not open.
-    static func contents(of url: URL) -> Contents { withDocument(at: url) { $0.contents } ?? Contents() }
+    static func contents(of url: URL) -> Contents {
+        if let known = known(url), known.isCurrent { return known.contents }
+        let modified = url.lastWritten, found = withDocument(at: url) { $0.contents } ?? Contents()
+        // Not of a file that could not be read: it may be back in a moment.
+        if found.pageCount > 0 {
+            knownLock.withLock {
+                if contentsRead.count > 600 { contentsRead.removeAll() }
+                contentsRead[url] = (modified, found)
+            }
+        }
+        return found
+    }
+
+    /// What was read of the files, under a lock of its own: the one of the open
+    /// documents is held while a page is drawn, and a window that only asked for
+    /// the number of pages waited for that.
+    nonisolated(unsafe) private static var contentsRead: [URL: (modified: Date?, contents: Contents)] = [:]
+    private static let knownLock = NSLock()
+
+    /// nil: it was not read yet. `isCurrent`: not written again since.
+    static func known(_ url: URL) -> (contents: Contents, isCurrent: Bool)? {
+        let modified = url.lastWritten
+        return knownLock.withLock { contentsRead[url].map { ($0.contents, $0.modified == modified) } }
+    }
 
     /// The same, away from the main thread: a list asks for every file it has.
     @concurrent static func contents(ofFileAt url: URL) async -> Contents {
@@ -124,30 +147,33 @@ nonisolated enum DocumentPages {
     nonisolated(unsafe) private static var drawn: [Drawn] = []
     private static let drawnLock = NSLock()
 
-    private static func written(_ url: URL) -> Date? { (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
-
     /// The page as it was drawn before, or drawn now. A slide with pictures takes
-    /// a moment, and Show waited for it.
-    static func picture(url: URL, page: Int, maxPixels: CGFloat = 2400) -> NSImage? {
-        let modified = written(url)
+    /// a moment, and Show waited for it. `isWanted` is asked when it is its turn.
+    static func picture(url: URL, page: Int, maxPixels: CGFloat = 2400, isWanted: () -> Bool = { true }) -> NSImage? {
+        let modified = url.lastWritten
         func isIt(_ item: Drawn) -> Bool { item.url == url && item.page == page && item.pixels == maxPixels && item.modified == modified }
-        if let known = drawnLock.withLock({ drawn.first(where: isIt) }) { return NSImage(cgImage: known.image, size: known.size) }
-        guard let image = render(url: url, page: page, maxPixels: maxPixels), let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        drawnLock.withLock {
-            drawn.removeAll(where: isIt)
-            drawn.append(Drawn(url: url, modified: modified, page: page, pixels: maxPixels, image: bitmap, size: image.size))
-            if drawn.count > 4 { drawn.removeFirst() }
+        func known() -> NSImage? { drawnLock.withLock { drawn.first(where: isIt) }.map { NSImage(cgImage: $0.image, size: $0.size) } }
+        return known() ?? withDocument(at: url) { document in
+            // Show came while it was being drawn: that picture, and not a second one.
+            if let known = known() { return known }
+            guard isWanted() else { return nil }
+            guard let image = render(document, page: page, maxPixels: maxPixels), let bitmap = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            drawnLock.withLock {
+                drawn.append(Drawn(url: url, modified: modified, page: page, pixels: maxPixels, image: bitmap, size: image.size))
+                if drawn.count > 4 { drawn.removeFirst() }
+            }
+            return image
         }
-        return image
     }
 
     /// Draws a page before it is asked for.
-    static func prepare(url: URL, page: Int) {
-        Task.detached(priority: .userInitiated) {
-            let opened = url.startAccessingSecurityScopedResource()
-            defer { if opened { url.stopAccessingSecurityScopedResource() } }
-            _ = picture(url: url, page: page)
-        }
+    static func prepare(url: URL, page: Int) { Task.detached(priority: .userInitiated) { await prepared(url: url, page: page) } }
+
+    /// The same, for as long as whoever asks is not cancelled.
+    @concurrent static func prepared(url: URL, page: Int) async {
+        let opened = url.startAccessingSecurityScopedResource()
+        defer { if opened { url.stopAccessingSecurityScopedResource() } }
+        _ = picture(url: url, page: page) { !Task.isCancelled }
     }
 
     /// Render one page, scaled so its LONG edge is `maxPixels`.
@@ -155,16 +181,18 @@ nonisolated enum DocumentPages {
     /// - Parameter page: zero-based.
     /// - Returns: nil when the file cannot be read, the page does not exist, or
     ///   the bitmap could not be allocated.
-    static func render(url: URL, page index: Int, maxPixels: CGFloat = 2400) -> NSImage? {
-        withDocument(at: url) { document in
-            switch document {
-            case .pdf(let document):
-                guard index >= 0, index < document.pageCount else { return nil }
-                return document.page(at: index).flatMap { render(page: $0, maxPixels: maxPixels) }
-            case .deck(let deck, let contents):
-                guard let slide = contents.sheet(of: index) else { return nil }
-                return render(deck, slide, step: index - contents.sheets[slide].pages.lowerBound, maxPixels: maxPixels)
-            }
+    static func render(url: URL, page: Int, maxPixels: CGFloat = 2400) -> NSImage? {
+        withDocument(at: url) { render($0, page: page, maxPixels: maxPixels) }
+    }
+
+    private static func render(_ document: Document, page index: Int, maxPixels: CGFloat) -> NSImage? {
+        switch document {
+        case .pdf(let document):
+            guard index >= 0, index < document.pageCount else { return nil }
+            return document.page(at: index).flatMap { render(page: $0, maxPixels: maxPixels) }
+        case .deck(let deck, let contents):
+            guard let slide = contents.sheet(of: index) else { return nil }
+            return render(deck, slide, step: index - contents.sheets[slide].pages.lowerBound, maxPixels: maxPixels)
         }
     }
 

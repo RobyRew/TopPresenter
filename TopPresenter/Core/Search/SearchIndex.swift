@@ -486,26 +486,28 @@ final class SearchIndex {
 
     // MARK: Queries (fast, MainActor, no SwiftData)
 
-    /// Ranked song search: title-prefix hits first, then title contains, then
-    /// blob (lyrics/author) matches. `limit: 0` = unlimited (library browser).
-    func searchSongs(_ query: String, limit: Int = 0) -> [SongIndexEntry] {
+    /// Songs for the live data of a slide: those whose title begins with it, then
+    /// those that have it in their title, then those found by their words, each by
+    /// title. `limit: 0`: all of them.
+    func searchSongs(_ query: String, limit: Int = 0) async -> [SongIndexEntry] {
         let toks = searchTokens(query)
         guard !toks.isEmpty else { return limit > 0 ? Array(songs.prefix(limit)) : songs }
-        guard let hits = songTokens.match(queryTokens: toks) else { return [] }
+        return await Self.find(toks, among: songs, songTokens, limit: limit)
+    }
+
+    /// One letter finds most of 50,000 songs. They were sorted whole, all of them
+    /// and on the main thread, for the seven that are shown.
+    @concurrent private nonisolated static func find(_ toks: [String], among songs: [SongIndexEntry], _ tokens: any TokenLookup, limit: Int) async -> [SongIndexEntry] {
+        guard let hits = tokens.match(queryTokens: toks) else { return [] }
         let folded = toks.joined(separator: " ")
-        var prefix: [SongIndexEntry] = [], titleHit: [SongIndexEntry] = [], rest: [SongIndexEntry] = []
-        for i in hits {
-            let e = songs[Int(i)]
-            let t = e.foldedTitle
-            if t.hasPrefix(folded) { prefix.append(e) }
-            else if toks.allSatisfy({ t.contains($0) }) { titleHit.append(e) }
-            else { rest.append(e) }
+        var ranks: [[(title: String, index: Int)]] = [[], [], []]
+        for hit in hits {
+            let song = songs[Int(hit)], title = song.foldedTitle
+            ranks[title.hasPrefix(folded) ? 0 : toks.allSatisfy(title.contains) ? 1 : 2].append((song.title, Int(hit)))
         }
-        prefix.sort { $0.title < $1.title }
-        titleHit.sort { $0.title < $1.title }
-        rest.sort { $0.title < $1.title }
-        let ranked = prefix + titleHit + rest
-        return limit > 0 ? Array(ranked.prefix(limit)) : ranked
+        var found: [Int] = []
+        for rank in ranks where limit == 0 || found.count < limit { found += rank.sorted { ($0.title, $0.index) < ($1.title, $1.index) }.map(\.index) }
+        return (limit > 0 ? Array(found.prefix(limit)) : found).map { songs[$0] }
     }
 
     func searchMedia(_ query: String, limit: Int = 6) -> [MediaIndexEntry] {

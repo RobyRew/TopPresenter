@@ -23,6 +23,9 @@ scripts/ui/send.sh 'windows' 'shot'
 cat "$TP_UI_WORK/ui/stalls.log"                  # every freeze of the window so far
 ```
 
+The Release copy takes only the tests it needs with it (`UISmokeTests`, `RealLibraryPerformanceTests`,
+`RealLibraryScaleTests`): optimised as one module, all of them took an hour.
+
 ## The freeze recorder
 
 The session writes one line to `$TP_UI_WORK/ui/stalls.log` for every stretch of 250 ms

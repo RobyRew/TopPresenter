@@ -283,7 +283,7 @@ struct SongTokenProvider: SlideDataProvider {
     let scheme = "song"
 
     func resolve(_ token: SlideToken, context: SlideTokenContext) async -> String? {
-        guard let entry = context.index.searchSongs(token.argument, limit: 1).first else { return nil }
+        guard let entry = await context.index.searchSongs(token.argument, limit: 1).first else { return nil }
         // Projection-backed fields — no SwiftData.
         if let value = Self.projectionField(token.field, entry: entry) { return value }
         // ccli / slide1 need the real model — one predicate fetch, on demand.

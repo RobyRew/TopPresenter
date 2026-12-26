@@ -64,7 +64,7 @@ struct ChapterStage: View {
                     .padding(.leading, 6)
             }
         } actions: {
-            if !isOpenedFile { CompareButton(compared: $compared) }
+            if !isOpenedFile { CompareButton(compared: $compared, edition: edition) }
             Button(String(localized: "Previous chapter", comment: "Button"), systemImage: "chevron.left") { library.openChapter(-1) }
                 .labelStyle(.iconOnly).disabled(!library.hasChapterBefore)
                 .help(String(localized: "Previous chapter", comment: "Button") + " (⌥←)")
@@ -311,12 +311,14 @@ private struct ComparedChapter {
 
 private struct CompareButton: View {
     @Binding var compared: String
-    @Query(sort: \BibleModule.name) private var modules: [BibleModule]
+    /// Asked again when the library changes: the translation may be gone.
+    let edition: Int
     @Environment(LibraryManager.self) private var library
+    @Environment(\.modelContext) private var context
     @State private var isOpen = false
 
     var body: some View {
-        let other = modules.first { $0.id.uuidString == compared && $0.id != library.selectedBibleModule?.id }
+        let other = UUID(uuidString: compared).flatMap { $0 == library.selectedBibleModule?.id ? nil : context.model(BibleModule.self, id: $0) }
         Button { isOpen = true } label: {
             Label(other?.shortName ?? String(localized: "Compare", comment: "Button — another translation beside this one"), systemImage: "rectangle.split.2x1").frame(maxWidth: 150)
         }
@@ -328,9 +330,9 @@ private struct CompareButton: View {
                     Button(String(localized: "Stop comparing", comment: "Button")) { compared = ""; isOpen = false }
                         .buttonStyle(.smallTile).frame(maxWidth: .infinity, alignment: .leading).padding([.horizontal, .top], 12)
                 }
-                TranslationList(modules: modules.filter { $0.id != library.selectedBibleModule?.id }, open: other?.id) { compared = $0.id.uuidString; isOpen = false }
+                TranslationList(open: other?.id, without: library.selectedBibleModule?.id, most: 440) { compared = $0.id.uuidString; isOpen = false }
             }
-            .frame(width: 330, height: min(480, CGFloat(modules.count) * 44 + 130))
+            .frame(width: 330)
         }
     }
 }

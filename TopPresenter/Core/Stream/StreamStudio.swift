@@ -37,8 +37,6 @@ final class StreamStudio {
     private(set) var engine: StreamEngine?
     /// What is drawn now.
     private(set) var formats: [StreamShape: PictureFormat] = [:]
-    /// Why it cannot begin.
-    private(set) var fault: String?
     @ObservationIgnored private var painters: [StreamShape: StreamPainter] = [:]
     /// The Mac stays awake and gives the app its time.
     @ObservationIgnored private var awake: (any NSObjectProtocol)?
@@ -97,7 +95,7 @@ final class StreamStudio {
     var isReady: Bool { !broadcast.ready.isEmpty }
 
     func goLive() {
-        guard let engine = draw(broadcast.shapes) else { return }
+        let engine = draw(broadcast.shapes)
         farewell?.cancel()
         // Those of the last stream still read its chat.
         withStream.forEach(chat.stop)
@@ -125,8 +123,7 @@ final class StreamStudio {
 
     /// One more, while the others are on the air.
     func begin(_ destination: StreamDestination) {
-        guard let engine = draw([destination.shape]) else { return }
-        broadcast.begin(destination, with: engine)
+        broadcast.begin(destination, with: draw([destination.shape]))
     }
 
     // MARK: - A message on the picture
@@ -203,15 +200,13 @@ final class StreamStudio {
         return true
     }
 
-    func record() {
-        guard folder != nil else {
-            Task { if await chooseFolder(), folder != nil { record() } }
-            return
-        }
-        guard !broadcast.isRecording, let folder, let engine = draw(recordsTall ? [.wide, .tall] : [.wide]) else { return }
+    func record() async {
+        if folder == nil { guard await chooseFolder() else { return } }
+        guard !broadcast.isRecording, broadcast.beginning.isEmpty, let folder else { return }
+        let engine = draw(recordsTall ? [.wide, .tall] : [.wide])
         let name = "TopPresenter \(Date.now.formatted(.iso8601.year().month().day().timeZoneSeparator(.omitted))) \(Date.now.formatted(.dateTime.hour(.twoDigits(amPM: .omitted)).minute(.twoDigits)).replacing(":", with: "."))"
         opened = folder.startAccessingSecurityScopedResource() ? folder : nil
-        broadcast.record(recordsTall ? [.wide, .tall] : [.wide], into: folder, named: name, with: engine)
+        await broadcast.record(recordsTall ? [.wide, .tall] : [.wide], into: folder, named: name, with: engine)
         guard !broadcast.isRecording else { return }
         AppNotices.shared.failed(String(localized: "The recording cannot begin", comment: "Notice"), broadcast.recordingFault ?? "")
         opened?.stopAccessingSecurityScopedResource()
@@ -234,9 +229,8 @@ final class StreamStudio {
     // MARK: - Drawing
 
     /// The engine, with these shapes besides those it draws already.
-    private func draw(_ shapes: Set<StreamShape>) -> StreamEngine? {
-        fault = nil
-        guard let engine = ready() else { return nil }
+    private func draw(_ shapes: Set<StreamShape>) -> StreamEngine {
+        let engine = ready()
         run(sizes(shapes.union(broadcast.shapesInUse)), engine)
         return engine
     }
@@ -248,19 +242,13 @@ final class StreamStudio {
         return Dictionary(uniqueKeysWithValues: shapes.map { ($0, (inUse.contains($0) ? formats[$0] : nil) ?? broadcast.quality.format($0)) })
     }
 
-    private func ready() -> StreamEngine? {
+    @discardableResult private func ready() -> StreamEngine {
         if let engine { return engine }
-        do {
-            let new = try StreamEngine()
-            engine = new
-            new.monitor.stopped = { [weak self] in Task { @MainActor in self?.sound.monitorStopped() } }
-            sound.monitor = new.monitor
-            return new
-        } catch {
-            fault = error.localizedDescription
-            AppNotices.shared.failed(String(localized: "The stream cannot begin", comment: "Notice"), error.localizedDescription)
-            return nil
-        }
+        let new = StreamEngine()
+        engine = new
+        new.monitor.stopped = { [weak self] in Task { @MainActor in self?.sound.monitorStopped() } }
+        sound.monitor = new.monitor
+        return new
     }
 
     private func run(_ new: [StreamShape: PictureFormat], _ engine: StreamEngine) {
@@ -305,7 +293,7 @@ final class StreamStudio {
     /// While a page shows the levels, the microphones are open too.
     func look(_ isLooking: Bool) {
         lookers += isLooking ? 1 : -1
-        guard ready() != nil else { return }
+        ready()
         openSound()
     }
 
@@ -361,12 +349,14 @@ final class StreamStudio {
     // MARK: - The end of the app
 
     /// Also while the platforms are being told that it is over.
-    var isWorking: Bool { !broadcast.shapesOnAir.isEmpty || broadcast.isRecording }
+    var isWorking: Bool { !broadcast.shapesOnAir.isEmpty || broadcast.isRecording || !broadcast.beginning.isEmpty }
 
     /// The platforms are told, or they wait for more and show the last picture;
     /// the file is closed, or its last seconds are missing.
     func close() async {
         await broadcast.end(within: .seconds(3))
+        // One that is just being made has a file too.
+        for _ in 0..<150 where !broadcast.beginning.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
         if broadcast.isRecording { await endRecording() }
     }
 

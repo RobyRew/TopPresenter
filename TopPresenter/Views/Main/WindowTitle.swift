@@ -14,13 +14,12 @@ struct PageTitle: ViewModifier {
     let page: AppState.SidebarItem
     @Environment(LibraryManager.self) private var library
     @Environment(OpenedFiles.self) private var opened
-    @Query(sort: \SongCollection.name) private var collections: [SongCollection]
     @Environment(\.modelContext) private var context
     @State private var window: NSWindow?
     @State private var detail = ""
 
     func body(content: Content) -> some View {
-        let tab = WindowTitle.title(of: page, in: library, collections: collections, file: file, slides: file == nil ? slides : nil, opened: opened.current?.name)
+        let tab = WindowTitle.title(of: page, in: library, collection: collection, file: file, slides: file == nil ? slides : nil, opened: opened.current?.name)
         content
             .navigationTitle(page == .schedule ? library.selectedSchedule?.name ?? String(localized: "Services", comment: "Sidebar section") : page == .opened ? opened.current?.name ?? page.localizedName : page.localizedName)
             .navigationSubtitle(detail)
@@ -32,6 +31,14 @@ struct PageTitle: ViewModifier {
 }
 
 extension PageTitle {
+    /// The name of the collection the songs are filtered by. Asked for by
+    /// itself: a query for all of them ran on each change of page, whichever it
+    /// was.
+    private var collection: String? {
+        guard page == .songs, library.selectedSong == nil, let id = library.songCollectionFilter else { return nil }
+        return context.model(SongCollection.self, id: id)?.name
+    }
+
     /// The picture, video, sound or presentation that is open.
     private var file: MediaItem? {
         let open = page == .media ? library.openMedia : page == .customSlides ? library.openDeck : nil
@@ -59,7 +66,7 @@ enum WindowTitle {
     /// Automatic tab title: the section type plus the active selection, e.g.
     /// "Bible - (EDC100) Ediția Dumitru Cornilescu Centenară",
     /// "Songs - Înaintea Ta venim", "Media - Image · banner.jpg".
-    static func title(of module: AppState.SidebarItem, in libraryManager: LibraryManager, collections: [SongCollection], file: MediaItem? = nil, slides: String? = nil, opened: String? = nil) -> String {
+    static func title(of module: AppState.SidebarItem, in libraryManager: LibraryManager, collection: String? = nil, file: MediaItem? = nil, slides: String? = nil, opened: String? = nil) -> String {
         let section = module.localizedName
         func titled(_ detail: String?) -> String {
             guard let detail, !detail.isEmpty else { return section }
@@ -82,7 +89,7 @@ enum WindowTitle {
             return titled(detail)
         case .songs:
             if let song = libraryManager.selectedSong { return titled(song.title) }
-            return titled(collections.first { $0.id == libraryManager.songCollectionFilter }?.name)
+            return titled(collection)
         case .media:
             return titled(file.map { "\((MediaKind(rawValue: $0.mediaType) ?? .image).filterLabel) · \($0.title)" })
         case .customSlides:

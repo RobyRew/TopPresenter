@@ -33,15 +33,33 @@ struct Stage<Head: View, Content: View>: View {
     /// Given the width inside its edges.
     @ViewBuilder let content: (CGFloat) -> Content
     @Environment(\.stageInset) private var inset
-    @State private var width: CGFloat = 600
+    @State private var width = StageWidth.last
 
     var body: some View {
         VStack(spacing: 0) {
             head()
-            content(max(width - inset * 2, 100)).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Filling { content(max(width - inset * 2, 100)) }
         }
-        .onWidthGiven { width = $0 }
+        .onWidthGiven { width = $0; StageWidth.last = $0 }
         .background(Palette.stage)
+    }
+}
+
+/// The width of the stage that was laid out last, which the next page begins
+/// with. With a fixed guess every page was built for that first and then again
+/// for its own.
+@MainActor private enum StageWidth {
+    static var last: CGFloat = 600
+}
+
+/// As large as the room it is given, without asking what is in it. A stack asks
+/// each part for its least and its largest size before it hands out the room,
+/// and a list builds rows to answer.
+struct Filling: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { proposal.replacingUnspecifiedDimensions(by: .zero) }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for view in subviews { view.place(at: CGPoint(x: bounds.midX, y: bounds.midY), anchor: .center, proposal: ProposedViewSize(bounds.size)) }
     }
 }
 
@@ -111,7 +129,7 @@ struct ListColumn<Tools: View, Rows: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             VStack(spacing: 8) { tools() }.padding(12)
-            rows().frame(maxWidth: .infinity, maxHeight: .infinity)
+            Filling { rows() }
         }
         .background(Palette.panel)
     }

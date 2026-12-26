@@ -210,13 +210,13 @@ struct SessionWhileRunningTests {
         let schedule = ServiceSchedule(name: "Duminică")
         context.insert(schedule)
         let item = try #require(SessionService.append(.media(media), to: schedule, context: context)), runner = SessionRunner()
-        #expect(runner.slideCount(of: item, context: context) == 1)
+        #expect(runner.answering { runner.slideCount(of: item, context: context) } == 1)
 
         var box = CGRect(x: 0, y: 0, width: 200, height: 150)
         let pdf = try #require(CGContext(file as CFURL, mediaBox: &box, nil))
         for _ in 0..<3 { pdf.beginPDFPage(nil); pdf.endPDFPage() }
         pdf.closePDF()
-        #expect(runner.slideCount(of: item, context: context) == 3)
+        #expect(runner.answering { runner.slideCount(of: item, context: context) } == 3)
     }
 }
 

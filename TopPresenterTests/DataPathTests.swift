@@ -206,7 +206,7 @@ struct SearchIndexPublishTests {
         index.scheduleRebuild(after: .zero, changed: [ImportKind.song.rawValue], songIDs: [song.id])
         await index.flushPendingChanges()
         #expect(index.songs.first { $0.id == song.id }?.title == "Nou titlu")
-        #expect(index.searchSongs("titlu").contains { $0.id == song.id })
+        #expect(await index.searchSongs("titlu").contains { $0.id == song.id })
         // And again: the second edit of the same song must not read stale values.
         song.title = "Al treilea"
         song.rebuildFlattenedCache(in: ctx)

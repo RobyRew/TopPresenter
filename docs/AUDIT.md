@@ -1367,6 +1367,59 @@ A reader who saw only pictures of the running app, 30 points:
 - On the page of an opened file the menu "Import" never came in place of the row of buttons: `fixedSize` around `ViewThatFits` tells it that everything fits. In French, with both sides wide, the page was wider than its place.
 - "Tones" stood three times in the opened input. The switch is "Equalizer", the bands have their own names.
 
+### From the Release build at the size of the real library (2026-12-26)
+
+53,715 songs, 70 Bibles; every page opened several times with the freeze recorder running. Then four readers looked for
+the same kinds of mistake elsewhere, and a second reader checked each of their 25 findings.
+
+- **The page of the Bible held the window for 1.3 to 2.6 seconds each time it was opened**, on a busy Mac; 0.4 to 0.7 on a
+  calm one. All 70 translations with their forewords were read four times (title of the window, the page, the list of
+  translations in a closed popover, the button for comparing). Every page was also laid out twice, because its stage
+  began with a width of 600.
+- **The first opening of Live stood still for 3.3 seconds** beside a build. The encoder for the sound was made with the page,
+  on the main thread, and macOS lists its parts for sound first. It is made on a queue, and only used while something is sent.
+- **When the sound could not be encoded the stream tried again without an end** and never said why. That fault fell into
+  the branch for a broken line. It is told like a fault of the picture, and the encoder is made anew at the next try.
+- **Show read the file while everybody waited**: a photo at its full size, or a page of a PDF or PowerPoint file that was
+  not the one after the live one. What comes next is read as soon as it is next.
+- **A service with PowerPoint files read all of them before its page was drawn**, and a list asked for the number of pages
+  waited while another page was being drawn, because both used one lock.
+- Presentations and Media read the rows of all files, each with its small picture, and threw away those of the other page.
+  Each presentation in the list read all its slides to count them, from a table without an index. The look editor read
+  every file for a menu of twenty.
+- Recording made its file and its encoders on the main thread.
+- The song for the live data of a slide was looked for on the main thread, and all songs found were sorted whole for the
+  seven that are shown.
+- A photo on the stream was copied again with every change of a layer and every second of a clock.
+- The pictures of a file of slides (`.tpslides`) were unpacked on the main thread.
+- The button for the next item said "Photo" or "Video" where the name of the file belongs.
+- Not changed: opening a sound file on the main thread, which a reader thought slow. It took 13 ms the first time and 2
+  after that. Return in ⌘K before the results are there searches on the main
+  thread: 0.12 s for "isus", which 26,080 of 53,715 songs have.
+
+Four other readers then looked at these changes for what they had broken. 13 findings, all confirmed by a second reader, and
+none of it had been released:
+
+- Return in ⌘K had been made to wait for the search under way. The next letter ended that search, and the song was not added
+  to the service; or it was shown after the search had been closed. Taken back.
+- "Next slide here" on a screen of its own passed over a presentation that had not been read, and "Slide before here" showed
+  its first page. A slide that was clicked while the file on the screen had been exported again was forgotten.
+- A photo exported again under the same name while it was next was shown as it had been: the date of the file stays in a URL
+  that was asked away from the main thread. The pages of documents had that before too.
+- Each page the arrows passed was drawn, one after the other, and Show waited for all of them.
+- The photos behind the slides were unpacked for all five kinds of slides when a look was put on, on the main thread.
+- The pictures of cards stayed in memory, up to 140 of them, however large.
+- Photos were made smaller than a zoom on a 4K screen needs.
+- Where the second of two recordings could not begin, the reason was lost: "No picture came" was said. Quitting while a
+  recording was beginning did not wait for its file.
+
+Two more looked at the corrections, and found three in them, confirmed too:
+
+- The limit for the pictures of cards let go of those that were still waiting to be made. They free nothing, and their
+  cards stayed empty on a wall with some 40 different pictures.
+- ⌘→ and a click on a slide counted the pages of the next presentation on the main thread, to know whether it has any.
+- A screen that turns by itself read a file that had been written again on the main thread, with nobody waiting for it.
+
 ### From the review of opened files and native slides
 
 Three readers and a second one for each list; 26 findings, each with its path through the

@@ -24,7 +24,9 @@ extension PresentationManager {
         static func open(_ config: BackgroundConfig) -> (media: BackgroundMedia, renewed: Data?)? {
             guard let bookmark = config.imageBookmark, let file = resolveBookmarkRefreshing(bookmark) else { return nil }
             let type = PresentationManager.mediaType(forExtension: file.url.pathExtension)
-            let image = type == "image" ? NSImage(contentsOf: file.url) : nil
+            // Five are opened together, seen or not. Unpacked is what was read
+            // ahead; the others are when they are drawn.
+            let image = type != "image" ? nil : Photos.isPrepared(file.url) ? Photos.picture(at: file.url) : NSImage(contentsOf: file.url)
             return (BackgroundMedia(bookmark: file.refreshed ?? bookmark, url: file.url, mediaType: type, image: image), file.refreshed)
         }
     }

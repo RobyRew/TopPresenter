@@ -12,7 +12,6 @@ import SwiftUI
 /// The open translation, as a button under the title of the chapter.
 struct TranslationButton: View {
     @Environment(LibraryManager.self) private var library
-    @Query(sort: \BibleModule.name) private var modules: [BibleModule]
     @State private var isOpen = false
 
     var body: some View {
@@ -27,22 +26,26 @@ struct TranslationButton: View {
         .buttonStyle(.quiet)
         .help([library.selectedBibleModule?.name ?? "", String(localized: "Another translation", comment: "Tooltip")].joined(separator: "\n"))
         .popover(isPresented: $isOpen, arrowEdge: .bottom) {
-            TranslationList(modules: modules, open: library.selectedBibleModule?.id, isEditable: true) {
+            TranslationList(open: library.selectedBibleModule?.id, isEditable: true, most: 520) {
                 library.selectModule($0)
                 isOpen = false
             }
-            .frame(width: 360, height: min(520, CGFloat(modules.count) * 44 + 110))
+            .frame(width: 360)
         }
     }
 }
 
 struct TranslationList: View {
-    let modules: [BibleModule]
     var open: UUID?
+    /// One that is not among them: the one that is compared.
+    var without: UUID?
     /// With export and delete on each row.
     var isEditable = false
+    /// As high as its rows, up to this; nil: as high as there is room.
+    var most: CGFloat?
     let choose: (BibleModule) -> Void
 
+    @Query(sort: \BibleModule.name) private var all: [BibleModule]
     @Environment(LibraryTaskRunner.self) private var tasks
     @Environment(SearchIndex.self) private var index
     @State private var filter = ""
@@ -66,11 +69,14 @@ struct TranslationList: View {
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
         }
+        .frame(height: most.map { min($0, CGFloat(modules.count) * 44 + 110) })
         .confirmDestructive(String(localized: "Delete Bible Module", comment: "Alert title"), item: $toDelete, name: \.name) { module in
             // As SQL and off the main thread: a translation has 31 000 verses.
             tasks.deleteBibleModules([module], searchIndex: index)
         }
     }
+
+    private var modules: [BibleModule] { without == nil ? all : all.filter { $0.id != without } }
 
     private var groups: [(code: String, name: String, modules: [BibleModule])] {
         let words = searchTokens(filter)

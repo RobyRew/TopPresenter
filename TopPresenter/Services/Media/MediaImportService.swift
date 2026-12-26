@@ -93,7 +93,10 @@ enum MediaImportService {
         // one lookup; when it might match, the real scan below still decides.
         let batch = run ?? ImportRun()
         if batch.mediaIdentities == nil {
-            let known = ((try? modelContext.fetch(FetchDescriptor<MediaItem>())) ?? []).map { ($0.filePath, $0.name) }
+            // Without their small pictures, which are most of a row.
+            var all = FetchDescriptor<MediaItem>()
+            all.propertiesToFetch = [\.filePath, \.name]
+            let known = ((try? modelContext.fetch(all)) ?? []).map { ($0.filePath, $0.name) }
             let library = await Task.detached(priority: .userInitiated) { known.map { identity(path: $0.0, name: $0.1) } }.value
             batch.mediaIdentities = []
             for item in library { batch.noteMedia(item) }

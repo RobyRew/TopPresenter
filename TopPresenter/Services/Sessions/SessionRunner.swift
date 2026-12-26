@@ -158,7 +158,7 @@ final class SessionRunner {
             }
             from = stand.isBetween ? stand.index : stand.index + 1
         }
-        return items.dropFirst(from).first { slideCount(of: $0, context: context) > 0 }.map { .init(item: $0.id) }
+        return items.dropFirst(from).first { hasSlides($0, context) }.map { .init(item: $0.id) }
     }
 
     /// The slide before it; of the item before, its last one.
@@ -169,7 +169,7 @@ final class SessionRunner {
             let slide = slidePosition(in: schedule, context)
             if slide > 0 { return .init(item: items[stand.index].id, slide: slide - 1) }
         }
-        guard let before = items.prefix(stand.index).last(where: { slideCount(of: $0, context: context) > 0 }) else { return nil }
+        guard let before = items.prefix(stand.index).last(where: { hasSlides($0, context) }) else { return nil }
         return .init(item: before.id, slide: slideCount(of: before, context: context) - 1)
     }
 
@@ -208,7 +208,7 @@ final class SessionRunner {
         guard let index = items.firstIndex(where: { $0.id == place.item }) else { return nil }
         if (0..<slideCount(of: items[index], context: context)).contains(place.slide + step) { return .init(item: place.item, slide: place.slide + step) }
         if step > 0 { return firstPlace(after: place.item, in: schedule, context: context) }
-        return items.prefix(index).last { slideCount(of: $0, context: context) > 0 }
+        return items.prefix(index).last { hasSlides($0, context) }
             .map { .init(item: $0.id, slide: slideCount(of: $0, context: context) - 1) }
     }
 
@@ -216,7 +216,7 @@ final class SessionRunner {
     func firstPlace(after item: UUID, in schedule: ServiceSchedule, context: ModelContext) -> ServicePlace? {
         let items = schedule.sortedItems
         guard let index = items.firstIndex(where: { $0.id == item }) else { return nil }
-        return items.dropFirst(index + 1).first { slideCount(of: $0, context: context) > 0 }.map { .init(item: $0.id) }
+        return items.dropFirst(index + 1).first { hasSlides($0, context) }.map { .init(item: $0.id) }
     }
 
     /// The item the runner is on, by id. Positions shift when the running order
@@ -268,6 +268,16 @@ final class SessionRunner {
                              context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
     }
 
+    /// Whether there is anything of it to show. Not how much: a key that goes on
+    /// to a presentation waited until all its pages were counted.
+    private func hasSlides(_ item: ScheduleItem, _ context: ModelContext) -> Bool {
+        switch SessionService.resolve(item, context: context) {
+        case .bible, .slides: slideCount(of: item, context: context) > 0
+        case .missing: false
+        case .song, .media, .savedPassage, .text, .blank: true
+        }
+    }
+
     /// How many slides an item expands to right now (0 = missing/unpresentable).
     func slideCount(of item: ScheduleItem, context: ModelContext) -> Int {
         switch SessionService.resolve(item, context: context) {
@@ -284,24 +294,53 @@ final class SessionRunner {
 
     // MARK: - Internals
 
-    /// The pages of documents by media id, so counting slides does not open the
-    /// file on every render. Of the file as it was then: written again, it may
-    /// have more pages.
-    @ObservationIgnored private var contents: [UUID: (written: Date?, contents: DocumentPages.Contents)] = [:]
-
     /// 1 for what has no pages.
     func pageCount(of media: MediaItem) -> Int { max(contents(of: media).pageCount, 1) }
 
+    /// Empty for a file that was not read yet, and whoever draws it is told when
+    /// it was: a service with five presentations read all five while its page
+    /// stood still.
     func contents(of media: MediaItem) -> DocumentPages.Contents {
         guard media.mediaType == MediaKind.document.rawValue, let url = media.resolvedURL else { return .init() }
-        let written = PagePictures.written(url)
-        if let known = contents[media.id], known.written == written { return known.contents }
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        let found = DocumentPages.contents(of: url)
-        // Not a file that could not be read: it may be back in a moment.
-        if found.pageCount > 0 { contents[media.id] = (written, found) }
-        return found
+        _ = filesRead
+        let known = DocumentPages.known(url)
+        if let known, known.isCurrent { return known.contents }
+        guard !isAnswering else {
+            let accessing = url.startAccessingSecurityScopedResource()
+            defer { if accessing { url.stopAccessingSecurityScopedResource() } }
+            return DocumentPages.contents(of: url)
+        }
+        read(url)
+        // Written again: as it was, until it is read.
+        return known?.contents ?? .init()
+    }
+
+    /// Goes up with every document that was read.
+    private var filesRead = 0
+    @ObservationIgnored private var reading: Set<URL> = []
+    /// Those that could not be read, as they were then: a view that is drawn
+    /// again does not try them again.
+    @ObservationIgnored private var unreadable: [URL: Date?] = [:]
+    @ObservationIgnored private var isAnswering = false
+
+    private func read(_ url: URL) {
+        let written = url.lastWritten
+        if let tried = unreadable[url], tried == written { return }
+        guard reading.insert(url).inserted else { return }
+        Task {
+            let found = await DocumentPages.contents(ofFileAt: url)
+            reading.remove(url)
+            if found.pageCount > 0 { filesRead += 1 } else { unreadable.updateValue(written, forKey: url) }
+        }
+    }
+
+    /// For a key or a click: which slide follows, or stands before, has to be
+    /// right at once, also when that needs a file that was not read yet.
+    func answering<T>(_ question: () -> T) -> T {
+        let was = isAnswering
+        isAnswering = true
+        defer { isAnswering = was }
+        return question()
     }
 
     private func activeSchedule(_ context: ModelContext) -> ServiceSchedule? {

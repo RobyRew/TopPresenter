@@ -54,7 +54,10 @@ final class Cues {
         self.audio = audio
         self.context = context
         pm.wordsOfNext = { [weak self] in self?.wordsOfNext ?? "" }
-        pm.screens.following = { [weak self] source, step, row in self?.cue(from: source, by: step, in: row) }
+        pm.screens.following = { [weak self] source, step, row, isPressed in
+            guard let self else { return nil }
+            return isPressed ? self.runner.answering { self.cue(from: source, by: step, in: row) } : self.cue(from: source, by: step, in: row)
+        }
     }
 
     // MARK: - What is on the screen
@@ -222,7 +225,7 @@ final class Cues {
         if let source, let lastShown, lastShown.source == source, lastShown.at.duration(to: .now) < .seconds(NSEvent.doubleClickInterval) { return }
         // One that was found by a step from the one before is of the same row.
         let among = row ?? (source?.ownID.map { chosenRow.contains($0) } == true ? chosenRow : self.row)
-        chosen = source == following ? nil : source
+        chosen = source == runner.answering { following } ? nil : source
         chosenRow = among
         remember(source, slide: slide)
         isOffered = false
@@ -261,8 +264,8 @@ final class Cues {
     /// Back or on with the keys while nothing is on the screen: whoever
     /// prepares does not put it on the projector.
     func moveChoice(by step: Int) {
-        guard let next else { return }
-        if let beside = slide(beside: next, by: step) { choose(beside) }
+        guard let beside = runner.answering({ next.flatMap { slide(beside: $0, by: step) } }) else { return }
+        choose(beside)
     }
 
     /// A page with nothing on the screen and nothing chosen offers its first
@@ -286,7 +289,7 @@ final class Cues {
 
     /// Space, Return, → and the button.
     func showNext() {
-        guard let next else { return }
+        guard let next = runner.answering({ next }) else { return }
         // The chosen one may be gone from the library: what follows is shown
         // then, and that stands in the row of the one on the screen.
         show(next, among: chosen.flatMap(exists) == nil ? nil : chosenRow)
@@ -294,7 +297,7 @@ final class Cues {
 
     /// ← and the button.
     func showPreceding() {
-        guard canGoBack, let preceding else { return }
+        guard let preceding = runner.answering({ canGoBack ? preceding : nil }) else { return }
         show(preceding, among: nil)
     }
 
@@ -513,6 +516,7 @@ final class Cues {
     private func song(_ id: UUID) -> Song? { row(id) }
     private func media(_ id: UUID) -> MediaItem? { row(id) }
     private func customSlide(_ id: UUID) -> PresentationSlide? { row(id) }
+    func deck(ofSlide id: UUID) -> UUID? { customSlide(id)?.deckID }
     private func schedule(_ id: UUID) -> ServiceSchedule? { row(id) }
 
     /// What was read last. The next slide is asked for many times while a window
@@ -546,10 +550,49 @@ final class Cues {
 
     @ObservationIgnored private var watching: [any NSObjectProtocol] = []
 
+    // MARK: - Before it is asked for
+
+    /// The picture that comes next: a photo, or a page of a document.
+    private var pictureOfNext: (url: URL, kind: String, page: Int)? {
+        let file: MediaItem?, page: Int
+        switch next {
+        case .media(let id, let place)?: (file, page) = (media(id), place)
+        case .service(let id, let place)?:
+            guard let item = schedule(id)?.items.first(where: { $0.id == place.item }), item.itemType == "media",
+                  case .media(let found) = SessionService.resolve(item, context: context) else { return nil }
+            (file, page) = (found, place.slide)
+        default: return nil
+        }
+        guard let file, let url = file.resolvedURL else { return nil }
+        return (url, file.mediaType, page)
+    }
+
+    /// Read and drawn away from the main thread as soon as it is next. Show read
+    /// the photo, or drew the page, while everybody waited for it.
+    private func prepareNext() {
+        let picture = withObservationTracking { pictureOfNext } onChange: { [weak self] in
+            Task { @MainActor in self?.prepareNext() }
+        }
+        preparing?.cancel()
+        guard let picture else { return }
+        preparing = Task {
+            // Not each page the arrows pass: Show waited for all of them.
+            try? await Task.sleep(for: .milliseconds(80))
+            guard !Task.isCancelled else { return }
+            switch MediaKind(rawValue: picture.kind) {
+            case .image?: await Photos.prepared(picture.url)
+            case .document?: await DocumentPages.prepared(url: picture.url, page: picture.page)
+            default: break
+            }
+        }
+    }
+    @ObservationIgnored private var preparing: Task<Void, Never>?
+
     /// Once, for the one of the app. Rows are let go of before they are deleted
     /// or written again.
     func startWatching() {
         guard watching.isEmpty else { return }
+        prepareNext()
         watching.append(NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
                 let now = VerseCut.storedBlock

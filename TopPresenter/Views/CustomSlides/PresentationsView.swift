@@ -20,15 +20,13 @@ struct PresentationsView: View {
     /// The first slide of each presentation made of slides: there can be
     /// thousands of them, and a list needs no more than that.
     @Query(filter: #Predicate<PresentationSlide> { $0.deckID != nil && $0.order == 0 }, sort: \.deckName) private var made: [PresentationSlide]
-    @Query(sort: \MediaItem.importDate, order: .reverse) private var media: [MediaItem]
+    @Query(filter: #Predicate<MediaItem> { $0.mediaType == "document" }, sort: \.importDate, order: .reverse) private var files: [MediaItem]
 
     @State private var filter = ""
     @State private var fileToDelete: MediaItem?
 
-    private var files: [MediaItem] { media.filter { $0.mediaType == MediaKind.document.rawValue } }
-
     var body: some View {
-        let files = files, count = files.count + made.count + (own.isEmpty ? 0 : 1)
+        let count = files.count + made.count + (own.isEmpty ? 0 : 1)
         Group {
             if count == 0 {
                 EmptyStage(title: String(localized: "No presentations yet", comment: "Empty state title"),
@@ -39,7 +37,7 @@ struct PresentationsView: View {
                 }
                 .background(Palette.stage)
             } else {
-                ListAndStage { list(files) } stage: { stage(files) }
+                ListAndStage { list } stage: { stage }
             }
         }
         // One was moved, or added: what comes next is in the order seen here. A
@@ -60,7 +58,7 @@ struct PresentationsView: View {
 
     // MARK: - The list
 
-    private func list(_ files: [MediaItem]) -> some View {
+    private var list: some View {
         let shown = MediaLibrary.filter(files, kindRaw: "all", query: filter), words = searchTokens(filter)
         let shownMade = words.isEmpty ? made : made.filter { slide in let name = searchFold(slide.deckName); return words.allSatisfy(name.contains) }
         return ListColumn {
@@ -109,7 +107,7 @@ struct PresentationsView: View {
 
     // MARK: - The stage
 
-    @ViewBuilder private func stage(_ files: [MediaItem]) -> some View {
+    @ViewBuilder private var stage: some View {
         if let file = files.first(where: { $0.id == library.openDeck }) {
             DeckStage(deck: file) { fileToDelete = file }.id(file.id)
         } else if let deck = library.openDeck, made.contains(where: { $0.deckID == deck }) {
@@ -156,19 +154,25 @@ private struct MadeDeckRow: View {
     let isOpen: Bool
     @Environment(Cues.self) private var cues
     @Environment(\.modelContext) private var context
-    @State private var slides: [UUID] = []
+    @State private var count = 0
+
+    /// Its slides are read for the one that is on the screen, and the others are
+    /// only counted: a list of thousands read all slides of every row it showed.
+    private var live: Int? {
+        guard case .slide(let id)? = cues.live, cues.deck(ofSlide: id) == deck else { return nil }
+        return SlideDecks.slides(of: deck, in: context).firstIndex { $0.id == id }
+    }
 
     var body: some View {
-        let live: Int? = if case .slide(let id)? = cues.live { slides.firstIndex(of: id) } else { nil }
-        ListRow(systemImage: "rectangle.stack", title: name, detail: slides.isEmpty ? "" : String(localized: "\(slides.count) slides", comment: "Slide count"), isOpen: isOpen,
-                livePlace: live.map { Cue.position($0, of: slides.count) })
+        ListRow(systemImage: "rectangle.stack", title: name, detail: count == 0 ? "" : String(localized: "\(count) slides", comment: "Slide count"), isOpen: isOpen,
+                livePlace: live.map { Cue.position($0, of: count) })
             .truncationMode(.middle)
             .help(name)
             .task(id: deck) { read() }
             .onReceive(NotificationCenter.default.publisher(for: .libraryDidChange)) { _ in read() }
     }
 
-    private func read() { slides = SlideDecks.slides(of: deck, in: context).map(\.id) }
+    private func read() { count = SlideDecks.count(of: deck, in: context) }
 }
 
 private struct DeckRow: View {

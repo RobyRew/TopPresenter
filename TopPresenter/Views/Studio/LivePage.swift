@@ -267,7 +267,8 @@ struct RecordButton: View {
             .help(String(localized: "End the recording", comment: "Tooltip"))
             .accessibilityLabel(String(localized: "End the recording", comment: "Tooltip"))
         } else {
-            Button(String(localized: "Record", comment: "Button"), systemImage: "record.circle") { studio.record() }
+            Button(String(localized: "Record", comment: "Button"), systemImage: "record.circle") { Task { await studio.record() } }
+                .disabled(!studio.broadcast.beginning.isEmpty)
                 .buttonStyle(.tile)
                 .help(String(localized: "Records the picture and the sound of the stream, also without a stream.", comment: "Tooltip"))
         }

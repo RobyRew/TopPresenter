@@ -37038,47 +37038,6 @@
         }
       }
     },
-    "The stream cannot begin" : {
-      "comment" : "Notice",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Der Stream kann nicht beginnen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The stream cannot begin"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La emisión no puede empezar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La diffusion ne peut pas commencer"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Transmisia nu poate începe"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Трансляция не может начаться"
-          }
-        }
-      }
-    },
     "The stream is on the air" : {
       "comment" : "Alert title — on quitting",
       "localizations" : {

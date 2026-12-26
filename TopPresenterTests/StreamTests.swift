@@ -50,7 +50,7 @@ struct StreamTests {
         let answered = DispatchSemaphore(value: 0), drawer = Drawer()
         defer { for _ in 0..<3 { answered.signal() } }
         let keys = StreamKeys(read: { id in answered.wait(); return drawer.read(id) }, write: { drawer.write($0, $1) }, isThere: { _ in true })
-        let broadcast = Broadcast(defaults: makeTestDefaults(), keys: keys), engine = try StreamEngine()
+        let broadcast = Broadcast(defaults: makeTestDefaults(), keys: keys), engine = StreamEngine()
         let own = broadcast.add(.own)
         broadcast.change(own.id) { $0.address = "rtmp://127.0.0.1:1/live" }
         broadcast.setKey("abcd", for: own.id)
@@ -230,7 +230,7 @@ struct StreamTests {
 
     private func painter(_ pm: PresentationManager) throws -> StreamPainter {
         pm.screens.addStream(.wide)
-        return StreamPainter(.wide, small, pm, try StreamEngine())
+        return StreamPainter(.wide, small, pm, StreamEngine())
     }
 
     /// The whole picture, from the top left.
@@ -274,7 +274,7 @@ struct StreamTests {
         pdf.closePDF()
         defer { try? FileManager.default.removeItem(at: file) }
 
-        let pm = makeTestManager(), engine = try StreamEngine()
+        let pm = makeTestManager(), engine = StreamEngine()
         #expect(pm.showDocument(url: file, page: 0))
         pm.screens.addStream(.wide)
         let painter = StreamPainter(.wide, small, pm, engine), pieces = painter.paint().pieces
@@ -494,7 +494,7 @@ struct StreamTests {
 
     /// A second of a slide into a file, with the engine as it runs in the app.
     @Test func aRecordingIsAFilmOfThePicture() async throws {
-        let pm = makeTestManager(), engine = try StreamEngine()
+        let pm = makeTestManager(), engine = StreamEngine()
         pm.screens.addStream(.wide)
         pm.presentCustomSlide(title: "", content: "Slavă", context: nil)
         engine.run([.wide: small])
@@ -545,7 +545,7 @@ private final class StandingFilm: PictureSource, @unchecked Sendable {
 
 @Suite(.serialized) struct StandingStreamTests {
     @Test func theStreamGoesOnWhenADrawingDoesNotEnd() async throws {
-        let engine = try StreamEngine(), film = StandingFilm()
+        let engine = StreamEngine(), film = StandingFilm()
         engine.run([.wide: PictureFormat(width: 320, height: 180, rate: 30, bits: 400_000)])
         engine.show([PicturePiece(id: "film", content: .moving(film))], as: .wide, over: 0)
         let stream = try engine.packets(.wide)

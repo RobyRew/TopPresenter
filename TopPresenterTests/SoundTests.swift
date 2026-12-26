@@ -244,6 +244,24 @@ struct SoundTests {
         #expect(zip(times, times.dropFirst()).allSatisfy { abs($1 - $0 - Double(SoundMixer.block) / 44_100) < 0.0001 })
     }
 
+    /// The encoder rests while nobody takes the sound, and holds back a moment
+    /// of what it was given last: that is not heard in the next stream.
+    @Test func aStreamBeginsWithoutTheEndOfTheOneBefore() throws {
+        let mixer = SoundMixer(rate: 44_100), first = mixer.block(at: 100), sound = tone(500, 0.5, 10)
+        func packets(_ voice: SoundEncoder) throws -> [Data] {
+            try (0 ..< 8).flatMap { step in
+                voice.encode(try #require(mixer.silence()).sound, at: mixer.time(of: first + 500 + step)).compactMap { if case .sound(let data, _, _) = $0.1 { data } else { nil } }
+            }
+        }
+        let used = try SoundEncoder(SoundFormat(), from: mixer.format)
+        for step in 0 ..< 10 {
+            let piece = Array(sound[step * SoundMixer.block ..< (step + 1) * SoundMixer.block])
+            _ = used.encode(try buffer(piece, mixer.format), at: mixer.time(of: first + step))
+        }
+        let after = try packets(used), fresh = try packets(SoundEncoder(SoundFormat(), from: mixer.format))
+        #expect(!fresh.isEmpty && after == fresh)
+    }
+
     /// What came after its time was thrown away, and a film that had fallen
     /// behind once was not heard on the stream any more.
     @Test func whatComesTooLateIsHeardLate() throws {

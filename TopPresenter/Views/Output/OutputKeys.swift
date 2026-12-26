@@ -22,7 +22,7 @@ struct OutputKeys: ViewModifier {
 
     private func handle(_ event: NSEvent) -> Bool {
         let modifiers = event.modifierFlags.intersection([.command, .option, .control, .shift])
-        if modifiers == .command, event.keyCode == 124, let jump = cues.jump {
+        if modifiers == .command, event.keyCode == 124, let jump = cues.runner.answering({ cues.jump }) {
             cues.choose(jump.source)
             return true
         }

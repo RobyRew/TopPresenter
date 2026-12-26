@@ -139,12 +139,15 @@ final class BibleNavigator {
     ///
     /// Abbreviations are matched in Swift rather than in a `#Predicate` because
     /// the comparison is case-insensitive and predicate-side case folding is not
-    /// portable across stores. The fetch itself is ~30 rows of scalars and the
-    /// result is cached, so it runs once per abbreviation per library change.
+    /// portable across stores. What is found is cached. What is not is asked for
+    /// again with every slide of a service, so only the names are read: each of
+    /// 70 translations has a foreword in its row.
     func module(abbreviation: String, in context: ModelContext) -> BibleModule? {
         let wanted = abbreviation.lowercased()
         if let hit = modulesByAbbreviation[wanted] { return hit }
-        let all = (try? context.fetch(FetchDescriptor<BibleModule>())) ?? []
+        var names = FetchDescriptor<BibleModule>()
+        names.propertiesToFetch = [\.abbreviation]
+        let all = (try? context.fetch(names)) ?? []
         guard let found = all.first(where: { $0.abbreviation.lowercased() == wanted }) else { return nil }
         modulesByAbbreviation[wanted] = found
         return found

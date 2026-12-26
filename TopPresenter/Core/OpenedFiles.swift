@@ -121,8 +121,7 @@ final class OpenedFile: Identifiable {
         if DocumentPages.isPresentation(url) {
             slides = try await SlideDecks.importPowerPoint(url, context: context, policy: .keepBoth).slides
         } else {
-            let file = url, data = try await Task.detached(priority: .userInitiated) { try Data(contentsOf: file) }.value
-            let made = try SlideDeckArchiveService.importDeck(data, context: context, policy: .keepBoth, isNew: true)
+            let made = try SlideDeckArchiveService.importDeck(await SlideDeckArchiveService.read(fileAt: url), context: context, policy: .keepBoth, isNew: true)
             (slides, origin) = (made.deck?.slides ?? made.imported, made.deck?.origin)
         }
         guard !slides.isEmpty else { throw OpenedFileError.empty }
@@ -211,7 +210,8 @@ nonisolated enum OpenedFileError: LocalizedError {
 }
 
 /// All of them: there is one output, so they are the same in every window.
-@Observable
+// Written out for its `isolated deinit`: see `PresentationManager`.
+@MainActor @Observable
 final class OpenedFiles {
     private(set) var files: [OpenedFile] = []
     /// The one the page shows.

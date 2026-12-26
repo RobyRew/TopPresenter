@@ -385,7 +385,10 @@ struct LookCard: View {
             resting?.cancel()
             guard isPointed else { return pm.endThemeHoverPreview() }
             resting = Task {
-                try? await Task.sleep(for: .milliseconds(350))
+                try? await Task.sleep(for: .milliseconds(100))
+                guard !Task.isCancelled else { return }
+                pm.prepareTheme(id: theme.id, for: key)
+                try? await Task.sleep(for: .milliseconds(250))
                 if !Task.isCancelled { pm.beginThemeHoverPreview(id: theme.id, for: key) }
             }
         }

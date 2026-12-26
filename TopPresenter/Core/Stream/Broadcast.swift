@@ -62,6 +62,8 @@ final class Broadcast {
     private(set) var since: Date?
     private(set) var recordingSince: Date?
     private(set) var recordings: [StreamShape: URL] = [:]
+    /// Those whose files and encoders are being made.
+    private(set) var beginning: Set<StreamShape> = []
     /// Those that wait until macOS has been told that this app may read the key.
     private(set) var askedForKey: Set<UUID> = []
     /// The file could not be written, or not to its end.
@@ -83,7 +85,7 @@ final class Broadcast {
     /// The shapes somebody is sent.
     var shapesOnAir: Set<StreamShape> { Set(running.values) }
     /// Those that have to be drawn.
-    var shapesInUse: Set<StreamShape> { isRecording ? shapesOnAir.union(recordings.keys) : shapesOnAir }
+    var shapesInUse: Set<StreamShape> { shapesOnAir.union(beginning).union(isRecording ? Set(recordings.keys) : []) }
     func state(_ id: UUID) -> State { states[id] ?? .off }
 
     // MARK: - Which there are
@@ -255,6 +257,9 @@ final class Broadcast {
                 // Nothing on the line is at fault, and the next try has no picture either.
                 await sender.close()
                 return await tell(.refused(fault.localizedDescription), nil, 0)
+            } catch let fault as SoundEncoder.Fault where !wasLive {
+                await sender.close()
+                return await tell(.refused(fault.localizedDescription), nil, 0)
             } catch {}
             await sender.close()
             guard !Task.isCancelled else { return }
@@ -280,23 +285,28 @@ final class Broadcast {
     // MARK: - Recording
 
     /// A file for each shape, in the folder.
-    func record(_ shapes: Set<StreamShape>, into folder: URL, named name: String, with engine: StreamEngine) {
-        guard !isRecording else { return }
+    func record(_ shapes: Set<StreamShape>, into folder: URL, named name: String, with engine: StreamEngine) async {
+        guard !isRecording, beginning.isEmpty else { return }
         // The upright one of last time is not drawn again.
-        (recordingFault, recordings) = (nil, [:])
+        (recordingFault, recordings, beginning) = (nil, [:], shapes)
         do {
             for shape in shapes {
                 let file = Self.unused(folder, shapes.count > 1 ? "\(name) \(shape == .wide ? "16-9" : "9-16")" : name)
-                try engine.record(shape, into: file)
+                try await Self.begin(shape, into: file, with: engine)
                 recordings[shape] = file
             }
-            recordingSince = .now
+            (recordingSince, beginning) = (.now, [])
+            changed?()
         } catch {
+            beginning = []
+            await endRecording(with: engine)
+            // After it: the file that had begun is empty, and that was said.
             recordingFault = error.localizedDescription
-            Task { await endRecording(with: engine) }
         }
-        changed?()
     }
+
+    /// A file and an encoder take a moment, and the page stood still for it.
+    @concurrent private nonisolated static func begin(_ shape: StreamShape, into file: URL, with engine: StreamEngine) async throws { try engine.record(shape, into: file) }
 
     func endRecording(with engine: StreamEngine) async {
         // Quit in this moment, the app was gone before the end was written.

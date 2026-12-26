@@ -20,10 +20,10 @@ struct ListAndStage<Rows: View, Middle: View>: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            list().frame(width: isListOnly ? nil : min(max(width, 200), 420)).frame(maxWidth: isListOnly ? .infinity : nil)
+            Filling { list() }.frame(width: isListOnly ? nil : min(max(width, 200), 420))
             if !isListOnly {
                 PaneDivider(value: { width }) { start, moved in width = min(max(start + moved, 200), 420) }
-                stage().frame(maxWidth: .infinity, maxHeight: .infinity)
+                Filling { stage() }
             }
         }
         .background(Palette.stage)

@@ -62,6 +62,24 @@ struct CuesTests {
         #expect(cues.next == nil, "looking around changes nothing while something is on the screen")
     }
 
+    /// The button to the next item, and the one back.
+    @Test func theJumpSaysTheNameOfAFile() {
+        let film = MediaItem(name: "Valuri.mov", filePath: "/nowhere/Valuri.mov", mediaType: MediaKind.video.rawValue)
+        let cue = Cue(CueSource.media(film.id, page: 0), film)
+        func said(_ cue: Cue, isBack: Bool, next: Cue? = nil) -> String {
+            let name = JumpButton.name(cue, isBack: isBack, next: next)
+            return name.whole + "|" + name.part
+        }
+        #expect(cue.title == "Valuri" && cue.origin == film.kindName)
+        #expect(said(cue, isBack: false) == "Valuri|")
+        #expect(said(cue, isBack: true) == "Valuri|")
+        var part = cue
+        (part.isWhole, part.origin) = (false, "Un cântec")
+        #expect(said(part, isBack: false) == "Un cântec|")
+        #expect(said(part, isBack: true) == "Un cântec|Valuri")
+        #expect(said(part, isBack: true, next: part) == "Valuri|", "the song stands over it already")
+    }
+
     /// The buttons at the foot of the page have as much room as `RightSide.Room`
     /// leaves them, whatever stands there. In a narrower row they stood over the
     /// edges of the window.

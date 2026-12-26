@@ -420,7 +420,7 @@ struct JumpButton: View {
 
     var body: some View {
         if let jump = cues.jump, let cue = cues.cue(jump.source) {
-            let (whole, part) = name(cue, of: jump)
+            let (whole, part) = Self.name(cue, isBack: isBack(jump), next: cues.nextCue)
             Button { cues.choose(jump.source) } label: {
                 HStack(spacing: 5) {
                     Image(systemName: isBack(jump) ? "arrow.uturn.backward" : "forward.end.fill").imageScale(.small).foregroundStyle(Palette.secondary)
@@ -443,11 +443,11 @@ struct JumpButton: View {
     private func isBack(_ jump: Cues.Jump) -> Bool { if case .back = jump { true } else { false } }
 
     /// Where it goes: the item that follows, or the slide to come back to, with
-    /// its song when that is another one.
-    private func name(_ cue: Cue, of jump: Cues.Jump) -> (whole: String, part: String) {
-        if cue.origin.isEmpty || cue.key == "bible" { return (cue.title, "") }
-        guard isBack(jump) else { return (cue.origin, "") }
-        return cue.origin == cues.nextCue?.origin ? (cue.title, "") : (cue.origin, cue.title)
+    /// its song when that is another one. The next film was called "Video" here.
+    static func name(_ cue: Cue, isBack: Bool, next: Cue?) -> (whole: String, part: String) {
+        if cue.origin.isEmpty || cue.key == "bible" || cue.isWhole { return (cue.title, "") }
+        guard isBack else { return (cue.origin, "") }
+        return cue.origin == next?.origin ? (cue.title, "") : (cue.origin, cue.title)
     }
 }
 

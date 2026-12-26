@@ -45,6 +45,20 @@ enum SlideDecks {
         return found.sorted { ($0.order, $0.id.uuidString) < ($1.order, $1.id.uuidString) }
     }
 
+    static func count(of deck: UUID, in context: ModelContext) -> Int {
+        let wanted: UUID? = deck
+        return (try? context.fetchCount(FetchDescriptor<PresentationSlide>(predicate: #Predicate { $0.deckID == wanted }))) ?? 0
+    }
+
+    /// An index is not a change of the schema to SwiftData: a library of before
+    /// these were declared never got them, and every question for the slides of
+    /// one presentation read the slides of all. By the names SwiftData gives.
+    nonisolated static func addIndexes(to store: URL) {
+        guard let store = try? SQLiteDatabase(url: store, readOnly: false) else { return }
+        try? store.execute("create index if not exists Z_PresentationSlide_SwiftDataIndexOnBinarydeckIDorder on ZPRESENTATIONSLIDE (ZDECKID collate binary asc, ZORDER collate binary asc)")
+        try? store.execute("create index if not exists Z_PresentationSlide_SwiftDataIndexOnBinarydeckSource on ZPRESENTATIONSLIDE (ZDECKSOURCE collate binary asc)")
+    }
+
     private static var known: [UUID: (context: ObjectIdentifier, rows: [PersistentIdentifier])] = [:]
     private static let reset: NSObjectProtocol = NotificationCenter.default.addObserver(forName: .libraryDidChange, object: nil, queue: .main) { note in
         let kinds = note.userInfo?[Notification.Name.changedKindsKey] as? [String]

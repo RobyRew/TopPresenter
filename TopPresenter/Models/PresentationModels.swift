@@ -18,6 +18,9 @@ nonisolated private let resolvedMediaURLs = Mutex<[Data: URL]>([:])
 // MARK: - Presentation Slide
 @Model
 final class PresentationSlide {
+    /// Presentations are read by it. A library that is there already gets these
+    /// from `SlideDecks.addIndexes(to:)`.
+    #Index<PresentationSlide>([\.deckID, \.order], [\.deckSource])
     @Attribute(.unique) var id: UUID
     var title: String
     var content: String

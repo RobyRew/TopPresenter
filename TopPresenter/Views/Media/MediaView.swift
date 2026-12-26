@@ -13,7 +13,8 @@ import SwiftUI
 struct MediaView: View {
     @Environment(LibraryManager.self) private var library
     @Environment(Cues.self) private var cues
-    @Query(sort: \MediaItem.importDate, order: .reverse) private var items: [MediaItem]
+    /// PDFs and PowerPoint files are among the presentations.
+    @Query(filter: #Predicate<MediaItem> { $0.mediaType != "document" }, sort: \.importDate, order: .reverse) private var files: [MediaItem]
 
     /// "all", or the raw value of a `MediaKind`.
     @AppStorage("mediaTypeFilter") private var kind = "all"
@@ -21,8 +22,6 @@ struct MediaView: View {
     @State private var toDelete: MediaItem?
 
     var body: some View {
-        // PDFs and PowerPoint files are among the presentations.
-        let files = items.filter { $0.mediaType != MediaKind.document.rawValue }
         let shown = MediaLibrary.filter(files, kindRaw: kind, query: library.mediaLibraryQuery)
         Group {
             if files.isEmpty {

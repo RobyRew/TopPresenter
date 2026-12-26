@@ -170,6 +170,14 @@ extension PresentationManager {
         themePreview = held(look)
     }
 
+    /// The pointer is on its card: its photo is read while it comes to rest.
+    func prepareTheme(id: UUID, for key: String? = nil) {
+        guard let payload = theme(id)?.payload else { return }
+        for config in [payload.background, payload.profiles[resolvedKey(key)]?.background].compactMap(\.self) where config.useImage {
+            if let file = config.imageBookmark.flatMap(Self.resolveBookmark), Self.mediaType(forExtension: file.pathExtension) == "image" { Photos.prepare(file) }
+        }
+    }
+
     func endThemeHoverPreview() {
         if themePreview != nil { themePreview = nil }
     }
@@ -182,7 +190,8 @@ extension PresentationManager {
             let config = slot == Self.commonBackground ? look.background : (look.profiles[slot]?.background ?? BackgroundConfig())
             // Of the slide before, too: slides of a presentation share theirs,
             // and read anew it faded into itself.
-            media[slot] = (Array(backgroundMedia.values) + Array(shownLook?.media.values ?? [:].values)).first { $0.bookmark == config.imageBookmark } ?? BackgroundMedia.open(config)?.media
+            let open = Array(media.values) + Array(backgroundMedia.values) + Array(shownLook?.media.values ?? [:].values)
+            media[slot] = open.first { $0.bookmark == config.imageBookmark } ?? BackgroundMedia.open(config)?.media
         }
         return HeldLook(payload: look, media: media, chords: chordSettings, showsInterlinear: showsInterlinear)
     }

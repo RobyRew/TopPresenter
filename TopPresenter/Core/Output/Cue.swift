@@ -45,6 +45,9 @@ struct Cue {
     var tint: Color?
     /// It is heard and not seen, or is black on purpose.
     var kind = Kind.slide
+    /// A picture, a film, a sound: `origin` says what it is, not what it is a part
+    /// of.
+    var isWhole = false
 
     enum Kind { case slide, sound, black }
 
@@ -70,6 +73,6 @@ extension Cue {
         let hasPages = contents.pageCount > 1
         self.init(source: source, key: "media", values: .init(item, picture: item.picture(page: page)), title: hasPages ? contents.title(of: page) : item.title,
                   position: hasPages ? contents.position(of: page) : item.durationBadge ?? "", origin: hasPages ? item.title : item.kindName,
-                  kind: item.mediaType == MediaKind.audio.rawValue ? .sound : .slide)
+                  kind: item.mediaType == MediaKind.audio.rawValue ? .sound : .slide, isWhole: !hasPages)
     }
 }

@@ -23,7 +23,7 @@
 import Foundation
 import SwiftData
 
-struct SlideDeckArchive: Codable {
+nonisolated struct SlideDeckArchive: Codable, Sendable {
     var schemaVersion = TopPresenterHeader.schemaVersion
     var format = TopPresenterFormat.slides.marker
     var appVersion = ""
@@ -34,7 +34,7 @@ struct SlideDeckArchive: Codable {
     /// By their names in the slides' designs.
     var pictures: [String: Data] = [:]
 
-    struct Deck: Codable {
+    struct Deck: Codable, Sendable {
         var id = "", name = "", source = ""
 
         init() {}
@@ -47,7 +47,7 @@ struct SlideDeckArchive: Codable {
         }
     }
 
-    struct Slide: Codable {
+    struct Slide: Codable, Sendable {
         /// Where it comes from. Services name a slide by it.
         var id = ""
         var title = ""
@@ -62,7 +62,7 @@ struct SlideDeckArchive: Codable {
 
         init() {}
 
-        init(_ slide: PresentationSlide) {
+        @MainActor init(_ slide: PresentationSlide) {
             id = slide.id.uuidString
             notes = slide.notes
             design = slide.designData.map { String(decoding: $0, as: UTF8.self) }
@@ -158,6 +158,14 @@ enum SlideDeckArchiveService {
     @discardableResult
     static func importDeck(_ data: Data, context: ModelContext,
                            run: ImportRun? = nil, policy: DuplicatePolicy = .skip, isNew: Bool = false) throws -> ImportResult {
+        try importDeck(read(data), context: context, run: run, policy: policy, isNew: isNew)
+    }
+
+    /// The pictures of a presentation are in it, as text: 50 MB of that were
+    /// unpacked while the window stood still.
+    @concurrent static func read(fileAt url: URL) async throws -> SlideDeckArchive { try read(Data(contentsOf: url)) }
+
+    private nonisolated static func read(_ data: Data) throws -> SlideDeckArchive {
         // Identity check FIRST and strictly: the resilient decoder defaults
         // every missing key, so it would happily "decode" a stranger's JSON
         // into an empty deck and report success.
@@ -169,7 +177,12 @@ enum SlideDeckArchiveService {
                                                   comment: "Import error"),
             ])
         }
-        let archive = try JSONDecoder().decode(SlideDeckArchive.self, from: data)
+        return try JSONDecoder().decode(SlideDeckArchive.self, from: data)
+    }
+
+    @discardableResult
+    static func importDeck(_ archive: SlideDeckArchive, context: ModelContext,
+                           run: ImportRun? = nil, policy: DuplicatePolicy = .skip, isNew: Bool = false) throws -> ImportResult {
         if let deck = archive.deck, !archive.slides.isEmpty {
             let made = try SlideDecks.importDeck(deck, slides: archive.slides.sorted { $0.order < $1.order }, pictures: archive.pictures, context: context, policy: policy, isNew: isNew)
             return ImportResult(imported: made.outcome == .skipped ? [] : made.slides, skipped: made.outcome == .skipped ? [made.name] : [], deck: made)

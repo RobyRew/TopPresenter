@@ -11,7 +11,13 @@ import SwiftUI
 struct BoxList<Last: View>: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(\.modelContext) private var modelContext
-    @Query(sort: \MediaItem.importDate, order: .reverse) private var library: [MediaItem]
+    /// The pictures and films that came last, for the menu.
+    @Query(Self.latest) private var library: [MediaItem]
+    private static var latest: FetchDescriptor<MediaItem> {
+        var latest = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.mediaType == "image" || $0.mediaType == "video" }, sortBy: [SortDescriptor(\.importDate, order: .reverse)])
+        latest.fetchLimit = 20
+        return latest
+    }
 
     @Binding var selection: BoxIdentity?
     /// Not while something other than a box is chosen.
@@ -59,10 +65,9 @@ struct BoxList<Last: View>: View {
                     if let box = pm.addLiveMediaBox() { selection = .media(box.id) }
                 }
             }
-            let visual = library.filter { $0.mediaType == MediaKind.image.rawValue || $0.mediaType == MediaKind.video.rawValue }
-            if !visual.isEmpty {
+            if !library.isEmpty {
                 Menu(String(localized: "Din biblioteca Media", comment: "Add media menu section"), systemImage: "photo.on.rectangle") {
-                    ForEach(visual.prefix(20)) { item in Button(item.name) { addFile(item.resolvedURL) } }
+                    ForEach(library) { item in Button(item.name) { addFile(item.resolvedURL) } }
                 }
             }
             Button(String(localized: "Din fișier…", comment: "Add media menu — from disk"), systemImage: "folder") {

@@ -113,7 +113,9 @@ struct MediaBoxContent: View {
 
     private struct OwnFile {
         var url: URL
+        /// Of a picture, where it is drawn large.
         var image: NSImage?
+        var isRead = false
     }
     @State private var own: OwnFile?
     /// The first frame of a video that does not play here.
@@ -137,7 +139,10 @@ struct MediaBoxContent: View {
             .opacity(box.opacity)
             .position(x: rect.midX, y: rect.midY)
             .task(id: box.bookmarkData) {
-                own = box.isLive ? nil : box.resolvedURL().map { OwnFile(url: $0, image: box.mediaTypeRaw == "image" ? NSImage(contentsOf: $0) : nil) }
+                own = box.isLive ? nil : box.resolvedURL().map { OwnFile(url: $0) }
+                guard let file = own?.url, box.mediaTypeRaw == "image", surface != .preview else { return }
+                await Photos.prepared(file)
+                if !Task.isCancelled { own = OwnFile(url: file, image: Photos.picture(at: file), isRead: true) }
             }
             .task(id: posterSource) {
                 poster = nil
@@ -178,11 +183,23 @@ struct MediaBoxContent: View {
             AnimatedGIFView(url: own.url, fills: fills)
         } else if let own, box.mediaTypeRaw == "video", surface == .output {
             MediaBoxVideoView(url: own.url, fills: fills)
-        } else if let image = own?.image ?? poster {
+        } else if let image = ownPicture ?? poster {
             picture(image)
-        } else {
+        } else if !isWaiting {
             placeholder(own == nil ? "photo.badge.exclamationmark" : "film", box.fileName)
         }
+    }
+
+    /// A card takes the small one, read once for all of them: a wall of slides
+    /// read and unpacked the whole file for each card.
+    private var ownPicture: NSImage? {
+        guard let own, box.mediaTypeRaw == "image", surface == .preview else { return own?.image }
+        return PagePictures.shared.picture(ofFile: own.url)
+    }
+
+    private var isWaiting: Bool {
+        guard let own, box.mediaTypeRaw == "image" else { return false }
+        return surface == .preview ? !PagePictures.shared.isUnreadable(file: own.url) : !own.isRead
     }
 
     private func picture(_ image: NSImage) -> some View {

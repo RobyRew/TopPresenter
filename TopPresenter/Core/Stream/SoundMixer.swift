@@ -391,6 +391,8 @@ nonisolated final class SoundEncoder {
     /// The encoder looks ahead: what comes out belongs to samples that went in
     /// this much earlier.
     private let ahead: Double
+    /// When the block that is due begins.
+    private var due: Double?
 
     init(_ format: SoundFormat, from source: AVAudioFormat) throws {
         var stream = AudioStreamBasicDescription(mSampleRate: Double(format.rate), mFormatID: kAudioFormatMPEG4AAC, mFormatFlags: 0, mBytesPerPacket: 0,
@@ -417,6 +419,9 @@ nonisolated final class SoundEncoder {
 
     /// `time`: of the first sample of the block.
     func encode(_ block: AVAudioPCMBuffer, at time: Double) -> [(CMSampleBuffer, StreamPacket)] {
+        // Nobody took it for a while: what it still holds belongs to back then.
+        if let due, abs(time - due) > 0.5 * Double(SoundMixer.block) / rate { converter.reset() }
+        due = time + Double(block.frameLength) / rate
         let into = AVAudioCompressedBuffer(format: out, packetCapacity: 4, maximumPacketSize: converter.maximumOutputPacketSize)
         nonisolated(unsafe) var given: AVAudioPCMBuffer? = block
         var fault: NSError?

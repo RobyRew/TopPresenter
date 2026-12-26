@@ -147,7 +147,7 @@ struct FilmTests {
     /// The film is there a moment after its player: the stream had drawn its
     /// picture without it by then, and drew no other until the next slide.
     @Test func aFilmShownDuringAStreamIsSeenThere() async throws {
-        let context = ModelContext(try memoryContainer()), cues = makeCues(context), pm = cues.pm, engine = try StreamEngine()
+        let context = ModelContext(try memoryContainer()), cues = makeCues(context), pm = cues.pm, engine = StreamEngine()
         try await film { file in
             let film = item(file, in: context)
             pm.videoService = cues.video

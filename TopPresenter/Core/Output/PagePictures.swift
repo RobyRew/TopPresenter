@@ -17,7 +17,11 @@ final class PagePictures {
     /// One page. Observed on its own: a page that arrives draws its card again
     /// and not the other forty.
     @Observable
-    final class Page { fileprivate(set) var picture: NSImage? }
+    final class Page {
+        fileprivate(set) var picture: NSImage?
+        fileprivate(set) var isMade = false
+        @ObservationIgnored fileprivate var bytes = 0
+    }
 
     private struct Key: Hashable { let url: URL, written: Date?, page: Int }
     private var pages: [Key: Page] = [:]
@@ -26,26 +30,39 @@ final class PagePictures {
     private var waiting: [Key] = []
     private var isWorking = false
     private static let cap = 140
+    /// They stay after their page was closed.
+    static let mostBytes = 240 << 20
+    var bytes: Int { pages.values.reduce(0) { $0 + $1.bytes } }
 
-    /// Of a picture behind a slide.
+    /// Of a picture behind a slide, or in a box of it.
     func picture(ofFile url: URL) -> NSImage? { picture(of: url, page: Self.whole) }
+    /// It was tried, and is no picture.
+    func isUnreadable(file url: URL) -> Bool { pages[Key(url: url, written: url.lastWritten, page: Self.whole)].map { $0.isMade && $0.picture == nil } ?? false }
     nonisolated private static let whole = -1
 
     func picture(of url: URL, page: Int) -> NSImage? {
-        let key = Key(url: url, written: Self.written(url), page: page)
-        if let known = pages[key] { return known.picture }
+        let key = Key(url: url, written: url.lastWritten, page: page)
+        if let known = pages[key] {
+            // The one looked at longest ago goes first.
+            if order.last != key, let place = order.firstIndex(of: key) { order.append(order.remove(at: place)) }
+            return known.picture
+        }
         let new = Page()
         pages[key] = new
         order.append(key)
-        if order.count > Self.cap { pages[order.removeFirst()] = nil }
+        if order.count > Self.cap { forgetOldest(but: key) }
         waiting.append(key)
         work()
         return new.picture
     }
 
-    /// When the file was changed last: exported again under the same name, its
-    /// pages are others.
-    static func written(_ url: URL) -> Date? { try? FileManager.default.attributesOfItem(atPath: url.path)[.modificationDate] as? Date }
+    /// Only one that is made. One that waits for its picture frees nothing, and
+    /// its card, which looks at it, stayed empty.
+    @discardableResult private func forgetOldest(but key: Key) -> Bool {
+        guard let place = order.firstIndex(where: { $0 != key && pages[$0]?.picture != nil }) else { return false }
+        pages[order.remove(at: place)] = nil
+        return true
+    }
 
     private func work() {
         guard !isWorking, let key = waiting.popLast() else { return }
@@ -58,7 +75,11 @@ final class PagePictures {
                 if key.page == Self.whole { return MediaThumbnailFactory.image(at: key.url, maxPixels: 1280) }
                 return DocumentPages.render(url: key.url, page: key.page, maxPixels: 900)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
             }.value
-            pages[key]?.picture = bitmap.map { NSImage(cgImage: $0, size: .zero) }
+            // What ImageIO does not read (SVG) is drawn by AppKit.
+            pages[key]?.picture = bitmap.map { NSImage(cgImage: $0, size: .zero) } ?? (key.page == Self.whole ? NSImage(contentsOf: key.url) : nil)
+            pages[key]?.isMade = true
+            pages[key]?.bytes = bitmap.map { $0.bytesPerRow * $0.height } ?? 0
+            while bytes > Self.mostBytes, forgetOldest(but: key) {}
             isWorking = false
             work()
         }

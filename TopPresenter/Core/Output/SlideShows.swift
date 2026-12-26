@@ -10,6 +10,8 @@
 
 import AppKit
 
+// Written out for its `isolated deinit`: see `PresentationManager`.
+@MainActor
 final class SlideShows {
     /// What covers a display just now, among the windows of all programs.
     nonisolated struct Show: Equatable {

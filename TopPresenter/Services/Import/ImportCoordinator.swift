@@ -368,7 +368,7 @@ final class ImportCoordinator {
                             let made = try await SlideDecks.importPowerPoint(file.url, context: modelContext, run: run, policy: policy)
                             result = .init(imported: made.outcome == .skipped ? [] : made.slides, deck: made)
                         } else {
-                            result = try SlideDeckArchiveService.importDeck(try Data(contentsOf: file.url), context: modelContext, run: run, policy: policy)
+                            result = try SlideDeckArchiveService.importDeck(await SlideDeckArchiveService.read(fileAt: file.url), context: modelContext, run: run, policy: policy)
                         }
                         if let deck = result.deck {
                             let told: Result = switch deck.outcome {

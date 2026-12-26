@@ -873,7 +873,7 @@ extension PresentationManager {
     @discardableResult
     func showMedia(_ kind: MediaKind, url: URL) -> Bool {
         guard !isFrozen else { return true }
-        let image = kind == .image ? NSImage(contentsOf: url) : nil
+        let image = kind == .image ? Photos.picture(at: url) : nil
         if kind == .image, image == nil { return false }
         put(LiveContent(kind == .video ? .video : .image, SlideValues(mediaKind: kind, url: url, image: image)), history: nil)
         return true

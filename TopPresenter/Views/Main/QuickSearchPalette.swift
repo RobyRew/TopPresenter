@@ -238,7 +238,8 @@ struct QuickSearchPalette: View {
     /// What a key acts on. The results may still belong to an earlier query (the
     /// debounce or the detached search has not caught up): what was typed is
     /// searched now. A quick ⌘↩ after „ioan 3:16" projected 3:1, the previous
-    /// query's top row.
+    /// query's top row. Not left to the search that is under way: the next letter
+    /// ends that one, and the song was not added.
     private func chosenNow() -> PaletteResult? {
         if isSearching {
             show(PaletteSearch.run(query.trimmingCharacters(in: .whitespacesAndNewlines), in: index.snapshot(verseModule: library.selectedBibleModule?.id)))
@@ -684,7 +685,7 @@ struct QuickSearchPalette: View {
         let chosen = selectedResult?.id
         remember(result)
         if isQueryEmpty { choose(chosen) }
-        let count = cues.runner.slideCount(of: item, context: modelContext)
+        let count = cues.runner.answering { cues.runner.slideCount(of: item, context: modelContext) }
         added = Added(service: target, item: item.id, words: [item.displayTitle, count > 1 ? String(localized: "\(count) slides", comment: "Of an item of a service") : ""].filter { !$0.isEmpty }.joined(separator: ", "))
         NSApp.sendAction(#selector(NSResponder.selectAll(_:)), to: nil, from: nil)
     }

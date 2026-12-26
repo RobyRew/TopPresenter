@@ -81,7 +81,9 @@ final class OutputScreens {
     /// The windows they are drawn in. Tests have none.
     @ObservationIgnored var windows: ScreenWindows?
     /// The slide after this one, in the same row; nil: that was the last.
-    @ObservationIgnored var following: ((CueSource, Int, [UUID]) -> Cue?)?
+    /// The last one: whether somebody pressed for it and it has to be right at
+    /// once, also when a file has to be read for that.
+    @ObservationIgnored var following: ((CueSource, Int, [UUID], Bool) -> Cue?)?
     @ObservationIgnored private let defaults: UserDefaults
     private static let key = "pm_screens"
 
@@ -364,7 +366,7 @@ final class OutputScreens {
     /// After the last one it begins again.
     func turn(_ id: ID, by step: Int = 1, isByItself: Bool = false) {
         guard let own = own[id] else { return }
-        guard let cue = cue(after: own, by: step) else { return }
+        guard let cue = cue(after: own, by: step, isPressed: !isByItself) else { return }
         // One picture alone stays: shown again and again, it faded every ten
         // seconds. So does a film alone, which is repeated.
         guard cue.source != own.cue.source else {
@@ -377,8 +379,8 @@ final class OutputScreens {
         show(cue, among: own.row, on: id, first: own.first, isByItself: isByItself)
     }
 
-    private func cue(after own: Own, by step: Int = 1) -> Cue? {
-        following?(own.cue.source, step, own.row) ?? (step > 0 ? following?(own.first, 0, own.row) : nil)
+    private func cue(after own: Own, by step: Int = 1, isPressed: Bool = false) -> Cue? {
+        following?(own.cue.source, step, own.row, isPressed) ?? (step > 0 ? following?(own.first, 0, own.row, isPressed) : nil)
     }
 
     /// Films macOS does not know, that this was said of.
@@ -400,6 +402,10 @@ final class OutputScreens {
             await own.video?.loaded()
             let length = own.video?.length ?? 0
             try? await Task.sleep(for: .seconds(max(pace, length)))
+            guard !Task.isCancelled else { return }
+            // It may have been written again. Nobody waits for this one, so its
+            // pages are counted away from the main thread.
+            if own.slide.mediaKind == MediaKind.document.rawValue, let file = own.slide.mediaURL { _ = await DocumentPages.contents(ofFileAt: file) }
             if !Task.isCancelled { self?.turn(id, isByItself: true) }
         }
     }

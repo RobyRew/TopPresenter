@@ -13,12 +13,16 @@ mkdir -p "$WORK/ui"
 cd "$REPO"
 EXTRA=()
 # The tests import the app with @testable; a release build needs to be told.
-[ "$CONFIG" = "Release" ] && EXTRA=(ENABLE_TESTABILITY=YES)
+# Of the tests only the driver and the suites of the real library are compiled
+# there: all of them, optimised as one module, took as long as the app.
+[ "$CONFIG" = "Release" ] && EXTRA=(ENABLE_TESTABILITY=YES
+  'EXCLUDED_SOURCE_FILE_NAMES=$(TP_LEFT_OUT_$(TARGET_NAME))' 'TP_LEFT_OUT_TopPresenterTests=*Tests.swift'
+  'INCLUDED_SOURCE_FILE_NAMES=$(TP_KEPT_$(TARGET_NAME))' 'TP_KEPT_TopPresenterTests=UISmokeTests.swift RealLibraryPerformanceTests.swift RealLibraryScaleTests.swift')
 xcodebuild -scheme TopPresenter -project TopPresenter.xcodeproj -destination 'platform=macOS' \
   -configuration "$CONFIG" -derivedDataPath "$WORK/dd-$CONFIG" CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual \
   CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=YES DEVELOPMENT_TEAM="" "${EXTRA[@]}" \
   build-for-testing > "$WORK/build-$CONFIG.log" 2>&1 || true
-grep -E '\.swift:[0-9]+:[0-9]+: error:|TEST BUILD (SUCCEEDED|FAILED)|BUILD FAILED' "$WORK/build-$CONFIG.log" | cut -c1-260 | sort -u | head -20
+grep -E '(\.swift:[0-9]+:[0-9]+|<unknown>:0): error:|TEST BUILD (SUCCEEDED|FAILED)|BUILD FAILED' "$WORK/build-$CONFIG.log" | cut -c1-260 | sort -u | head -20
 grep -q 'TEST BUILD SUCCEEDED' "$WORK/build-$CONFIG.log"
 APP="$WORK/dd-$CONFIG/Build/Products/$CONFIG/TopPresenter.app"
 codesign -d --entitlements :- "$APP" 2>/dev/null > "$WORK/ent-built.plist"

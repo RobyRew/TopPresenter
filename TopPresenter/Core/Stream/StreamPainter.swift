@@ -39,6 +39,7 @@ final class StreamPainter {
     private var files: [Data: PicturePiece.Content] = [:]
     private var live: (player: AVPlayer, item: AVPlayerItem?, picture: VideoPicture)?
     private var gif: (image: NSImage, picture: GIFPicture?)?
+    private var photo: (image: NSImage, content: PicturePiece.Content?)?
     private var chat: (content: Layer.Content, layer: Layer.ID, id: String, image: CIImage)?
     private var masks: [Mask: CIImage] = [:]
     private struct Mask: Hashable { var size: CGSize; var corner: Double; var feather: Double }
@@ -62,7 +63,7 @@ final class StreamPainter {
     func stop() {
         isRunning = false
         ticking?.cancel()
-        (drawn, files, background, live, gif, chat) = ([:], [:], nil, nil, nil, nil)
+        (drawn, files, background, live, gif, photo, chat) = ([:], [:], nil, nil, nil, nil, nil)
     }
 
     /// Paints, and paints again when something it asked for has changed.
@@ -252,7 +253,9 @@ final class StreamPainter {
             if gif?.image !== image { gif = (image, GIFPicture(image)) }
             if let picture = gif?.picture { return .moving(picture) }
         }
-        return Self.still(image)
+        // Every change of a layer and every second of a clock copied it anew.
+        if photo?.image !== image { photo = (image, Self.still(image)) }
+        return photo?.content
     }
 
     private func content(_ file: URL, _ kind: String, _ image: NSImage?) -> PicturePiece.Content? {

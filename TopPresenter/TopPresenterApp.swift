@@ -114,8 +114,10 @@ struct TopPresenterApp: App {
         // inference handles adding entities/relationships, which the staged
         // `.lightweight`/`.custom` APIs reject at stage construction.
         let modelConfiguration = ModelConfiguration(schema: schema, isStoredInMemoryOnly: false)
-        return StoreRecovery.open(schema: schema, configuration: modelConfiguration,
-                                  label: "library")
+        let outcome = StoreRecovery.open(schema: schema, configuration: modelConfiguration,
+                                         label: "library")
+        if outcome.result == .opened { SlideDecks.addIndexes(to: modelConfiguration.url) }
+        return outcome
     }()
 
     var body: some Scene {

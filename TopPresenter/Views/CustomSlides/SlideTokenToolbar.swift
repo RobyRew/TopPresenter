@@ -138,7 +138,8 @@ private struct SongTokenForm: View {
         .task(id: query) {
             try? await Task.sleep(for: .milliseconds(150))
             guard !Task.isCancelled else { return }
-            found = query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : index.searchSongs(query, limit: 7)
+            let new = query.trimmingCharacters(in: .whitespaces).isEmpty ? [] : await index.searchSongs(query, limit: 7)
+            if !Task.isCancelled { found = new }
         }
     }
 }

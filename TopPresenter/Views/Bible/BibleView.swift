@@ -13,22 +13,14 @@ struct BibleView: View {
     @Environment(Cues.self) private var cues
     @Environment(PresentationManager.self) private var pm
     @Environment(\.modelContext) private var context
-    @Query(sort: \BibleModule.name) private var modules: [BibleModule]
     @AppStorage("rememberLastModule") private var remembersModule = true
     @AppStorage("defaultBibleModuleName") private var rememberedModule = ""
     @AppStorage(VerseCut.blockKey) private var block = 1
 
     var body: some View {
         Group {
-            if modules.isEmpty {
-                EmptyStage(title: String(localized: "No Bible yet", comment: "Empty state title"),
-                           text: String(localized: "Import a translation of TopPresenter, OSIS, Zefania, MySword, USFM or Unbound Bible. You can also drop the file on this window.", comment: "Empty state message"),
-                           systemImage: "book.closed") {
-                    Button(String(localized: "Import a Bible…", comment: "Button")) { Notification.Name.postImport(.bible) }.buttonStyle(.primary)
-                }
-                .background(Palette.stage)
-            } else if library.selectedBibleModule == nil {
-                TranslationChoice(modules: modules)
+            if library.selectedBibleModule == nil {
+                TranslationChoice()
             } else {
                 ListAndStage { BibleBooks(choose: choose) } stage: { ChapterStage(click: click, show: show, showMarked: { if let marked { cues.show(marked) } }) }
             }
@@ -123,18 +115,31 @@ struct BibleView: View {
     }
 }
 
-/// Before the first translation is opened: all of them.
+/// Before the first translation is opened: all of them. Read only here and where
+/// a list of them opens, since each brings its foreword along: the page and its
+/// buttons read the 70 of a library four times whenever the page was opened.
 private struct TranslationChoice: View {
-    let modules: [BibleModule]
+    @Query(sort: \BibleModule.name) private var modules: [BibleModule]
     @Environment(LibraryManager.self) private var library
 
     var body: some View {
+        if modules.isEmpty {
+            EmptyStage(title: String(localized: "No Bible yet", comment: "Empty state title"),
+                       text: String(localized: "Import a translation of TopPresenter, OSIS, Zefania, MySword, USFM or Unbound Bible. You can also drop the file on this window.", comment: "Empty state message"),
+                       systemImage: "book.closed") {
+                Button(String(localized: "Import a Bible…", comment: "Button")) { Notification.Name.postImport(.bible) }.buttonStyle(.primary)
+            }
+            .background(Palette.stage)
+        } else { choice }
+    }
+
+    private var choice: some View {
         VStack(spacing: 20) {
             VStack(spacing: 6) {
                 Text(String(localized: "Choose a translation", comment: "No-selection splash title")).font(.system(size: 22, weight: .bold))
                 Text(String(localized: "You can change it at any time under the title of the chapter.", comment: "No-selection splash message")).font(.system(size: 14)).foregroundStyle(Palette.secondary)
             }
-            TranslationList(modules: modules) { library.selectModule($0) }
+            TranslationList { library.selectModule($0) }
                 .frame(maxWidth: 460, maxHeight: 520)
                 .background(Palette.panel, in: .rect(cornerRadius: Corner.card, style: .continuous))
                 .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }

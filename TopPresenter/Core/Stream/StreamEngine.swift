@@ -45,7 +45,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
 
     let mixer: SoundMixer
     private let sound: SoundFormat
-    private let voice: SoundEncoder
+    /// Read and set under `lock`; nil until `opening` has made it.
+    private var voice: Result<SoundEncoder, any Error>?
     /// Everything that draws. A drawing that never ends holds up what waits for
     /// it: then all of this is left behind, and another one goes on.
     private final class Drawer: @unchecked Sendable {
@@ -80,11 +81,27 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     private var isListening = false
     let monitor: SoundMonitor
 
-    init(sound: SoundFormat = SoundFormat()) throws {
+    init(sound: SoundFormat = SoundFormat()) {
         self.sound = sound
         mixer = SoundMixer(rate: sound.rate)
         monitor = SoundMonitor(mixer.format)
-        voice = try SoundEncoder(sound, from: mixer.format)
+        // The first one of a process waits while macOS lists its parts for sound.
+        // Made here, the page of the stream stood still for that.
+        opening.async { [weak self, format = mixer.format] in
+            let made = Result { try SoundEncoder(sound, from: format) }
+            self?.lock.withLock { self?.voice = made }
+        }
+    }
+
+    /// Not from `opening` itself: it waits for it.
+    private func soundEncoder() throws -> SoundEncoder {
+        try opening.sync {
+            if case .success(let known)? = lock.withLock({ voice }) { return known }
+            // What failed once was the answer to every stream until the next start.
+            let made = Result { try SoundEncoder(sound, from: mixer.format) }
+            lock.withLock { voice = made }
+            return try made.get()
+        }
     }
 
     deinit {
@@ -270,6 +287,8 @@ nonisolated final class StreamEngine: @unchecked Sendable {
             guard let mixed = missed.contains(next - 1) ? mixer.silence() : mixer.mix(next - 1) else { continue }
             lock.withLock { level = mixed.level }
             if let heard = mixed.heard { monitor.play(heard) }
+            // Only for somebody who takes it; the page of the sound shows levels.
+            guard let voice = lock.withLock({ lines.values.contains { $0.encoder != nil } ? try? voice?.get() : nil }) else { continue }
             // The limiter looks ahead: what it gives was heard that much earlier.
             let made = voice.encode(mixed.sound, at: time - mixer.delay)
             guard !made.isEmpty else { continue }
@@ -296,6 +315,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     /// encoder runs while somebody takes it.
     func packets(_ shape: StreamShape) throws -> AsyncStream<StreamPacket> {
         let line = try line(shape), id = UUID()
+        _ = try soundEncoder()
         let (stream, pour) = AsyncStream.makeStream(of: StreamPacket.self, bufferingPolicy: .bufferingNewest(1200))
         // First who takes it, then the encoder: see `rest`.
         handing.sync { line.takers[id] = pour }
@@ -313,7 +333,7 @@ nonisolated final class StreamEngine: @unchecked Sendable {
     }
 
     func record(_ shape: StreamShape, into file: URL) throws {
-        let line = try line(shape), recorder = try StreamRecorder(file, sound: voice.description)
+        let line = try line(shape), recorder = try StreamRecorder(file, sound: soundEncoder().description)
         handing.sync { line.recorder = recorder }
         do { try encode(line) } catch {
             handing.sync { line.recorder = nil }
