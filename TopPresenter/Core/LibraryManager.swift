@@ -12,7 +12,7 @@ import Observation
 @Observable
 final class LibraryManager {
     // MARK: - Bible State
-    var selectedBibleModule: BibleModule?
+    var selectedBibleModule: BibleModule? { didSet { bibleReadDate = selectedBibleModule?.importDate } }
     var selectedBook: BibleBook?
     var selectedChapter: BibleChapter? { didSet { refreshCachedVerses() } }
     var selectedVerses: [BibleVerse] = [] {
@@ -39,6 +39,33 @@ final class LibraryManager {
         cachedSortedVerses = selectedChapter?.verses.sorted { $0.verseNumber < $1.verseNumber } ?? []
         hasChapterAfter = hasChapter(direction: 1)
         hasChapterBefore = hasChapter(direction: -1)
+    }
+
+    /// Goes up when the open translation was written behind this window.
+    private(set) var bibleRevision = 0
+    /// Its date when this window last read it (see `songRead`).
+    @ObservationIgnored private var bibleReadDate: Date?
+
+    /// After a change of the library: the open chapter as it is now. "Correct"
+    /// wrote its verses and the names of the books, and the page went on with
+    /// the old letters.
+    func rereadSelectedBible() {
+        guard let module = selectedBibleModule, let context = module.modelContext else { return }
+        let id = module.id, before = bibleReadDate
+        var descriptor = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
+        descriptor.fetchLimit = 1
+        guard let found = try? context.fetch(descriptor) else { return }
+        guard let now = found.first else { return clearBibleSelection() }
+        guard now.importDate != before else { return }
+        bibleReadDate = now.importDate
+        // What is fetched again has what the store has now.
+        let books = now.books.map(\.id), verses = cachedSortedVerses.map(\.id)
+        _ = try? context.fetch(FetchDescriptor<BibleBook>(predicate: #Predicate { books.contains($0.id) }))
+        _ = try? context.fetch(FetchDescriptor<BibleVerse>(predicate: #Predicate { verses.contains($0.id) }))
+        if let chapter = selectedChapter?.id { _ = try? context.fetch(FetchDescriptor<BibleChapter>(predicate: #Predicate { $0.id == chapter })) }
+        VerseRunsCache.shared.forget()
+        refreshCachedVerses()
+        bibleRevision &+= 1
     }
 
     // MARK: - Dropping selections before a bulk delete
@@ -329,19 +356,30 @@ final class LibraryManager {
     /// Goes up when the open song was written behind this window. SwiftUI is
     /// not told of that, so what shows the song is made again.
     private(set) var songRevision = 0
-    /// The date of the open song when this window last read it. The windows
-    /// share the song object: read again for the first of them, it has the new
-    /// date already when the next one compares.
-    @ObservationIgnored private var songReadDate: Date?
+    /// The open song as this window last read it. The windows share the song
+    /// object: read again for the first of them, it is the new one already when
+    /// the next one compares.
+    @ObservationIgnored private var songRead: SongReading?
+
+    /// Not its date alone: "Correct" and "Move all songs to" leave that as it
+    /// is.
+    private struct SongReading: Equatable {
+        let date: Date, names: [String], collection: UUID?, words: Int
+
+        init(_ song: Song, _ version: SongVersion?) {
+            (date, names, collection) = (song.modifiedDate, [song.title, song.author, song.songbook?.name ?? ""], song.collection?.id)
+            words = SongSlideCache.contentHash(song: song, version: version)
+        }
+    }
 
     /// After a change of the library: the open song as it is now.
     func rereadSelectedSong() {
         guard let song = selectedSong else { return }
-        let shown = selectedSongVersion?.id, before = songReadDate
+        let shown = selectedSongVersion?.id, before = songRead
         guard song.modelContext?.currentSong(song.id) != nil else { return clearSongSelection() }
-        let version = song.versions.first { $0.id == shown }
-        guard version == nil || song.modifiedDate != before else { return }
-        songReadDate = song.modifiedDate
+        let version = song.versions.first { $0.id == shown }, now = SongReading(song, version ?? song.activeVersion)
+        guard version == nil || now != before else { return }
+        songRead = now
         selectedSongVersion = version ?? song.activeVersion
         songRevision &+= 1
     }
@@ -349,12 +387,13 @@ final class LibraryManager {
     func selectSong(_ song: Song) {
         song.modelContext?.currentSong(song.id)
         selectedSong = song
-        songReadDate = song.modifiedDate
         selectedSongVersion = song.activeVersion
+        songRead = SongReading(song, selectedSongVersion)
     }
 
     func selectSongVersion(_ version: SongVersion) {
         selectedSongVersion = version
+        if let selectedSong { songRead = SongReading(selectedSong, version) }
     }
 
     /// The song to take again after an import wrote over it, and which of its
@@ -376,8 +415,8 @@ final class LibraryManager {
         songBeingReplaced = nil
         guard selectedSong == nil, let song = context.currentSong(kept.song) else { return }
         selectedSong = song
-        songReadDate = song.modifiedDate
         selectedSongVersion = song.versions.first { $0.id == kept.version } ?? song.activeVersion
+        songRead = SongReading(song, selectedSongVersion)
         songRevision &+= 1
     }
 }

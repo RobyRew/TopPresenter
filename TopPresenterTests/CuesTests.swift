@@ -62,6 +62,54 @@ struct CuesTests {
         #expect(cues.next == nil, "looking around changes nothing while something is on the screen")
     }
 
+    /// What a page begins with was imported or edited. It offers that, and takes
+    /// nothing from another page, from the user or from what is on the screen.
+    @Test func aPageOffersAgainWhatItBeginsWithNow() throws {
+        let container = try memoryContainer(), context = container.mainContext
+        let one = try makeSong("Unu", hymn, in: context), two = try makeSong("Doi", hymn, in: context)
+        let service = try makeService([.song(one, version: nil), .text(title: "Anunț", content: "La ora 18")], in: context)
+        let items = service.sortedItems.map(\.id), cues = makeCues(context)
+        func again(_ song: Song) { cues.offerAgain(song.id, version: nil, slide: SongSlideCache.slides(for: song, version: song.activeVersion)[0]) }
+
+        // It began at the second item, as the song of the first was missing.
+        cues.offer(.service(service.id, .init(item: items[1])))
+        cues.offerAgain(service)
+        #expect(cues.next == .service(service.id, .init(item: items[0])))
+        again(two)
+        #expect(cues.next?.service?.schedule == service.id, "what the page of a service offered stays")
+        cues.offer(.song(two.id, version: nil, slide: 1))
+        cues.offerAgain(service)
+        #expect(cues.next == .song(two.id, version: two.activeVersion?.id, slide: 1), "and the other way round")
+        again(two)
+        #expect(cues.next == .song(two.id, version: two.activeVersion?.id, slide: 0))
+        cues.choose(.service(service.id, .init(item: items[1])))
+        cues.offerAgain(service)
+        #expect(cues.next == .service(service.id, .init(item: items[1])), "chosen by hand")
+
+        cues.offerNothing()
+        #expect(cues.next == .service(service.id, .init(item: items[1])))
+
+        // A service whose songs are all missing, after a song was open.
+        let abroad = try makeService([.song(one, version: nil)], in: context), missing = abroad.sortedItems[0], payload = missing.payloadJSON
+        cues.choose(nil)
+        cues.offer(.song(two.id, version: nil, slide: 0))
+        (missing.payloadJSON, missing.content) = ("{}", "")
+        cues.offer(abroad)
+        #expect(cues.next == nil)
+        missing.payloadJSON = payload
+        cues.offerAgain(abroad)
+        #expect(cues.next == .service(abroad.id, .init(item: missing.id)))
+
+        // Another service was ended, and its picture is still there.
+        let before = try makeService([.text(title: "Bun venit", content: "Bun venit")], in: context)
+        cues.show(before)
+        cues.endService()
+        #expect(cues.pm.liveContent.isLive && cues.next == nil)
+        cues.offerAgain(service)
+        again(two)
+        #expect(cues.next == nil)
+    }
+
     /// The button to the next item, and the one back.
     @Test func theJumpSaysTheNameOfAFile() {
         let film = MediaItem(name: "Valuri.mov", filePath: "/nowhere/Valuri.mov", mediaType: MediaKind.video.rawValue)
@@ -195,6 +243,12 @@ struct CuesTests {
         #expect(cues.pm.liveContent.isLive, "the picture stays")
         #expect(cues.next == nil)
         #expect(!cues.canGoBack, "nothing follows from a service that is over")
+        // Its page is told of a change, or an item of it is moved.
+        cues.offer(service)
+        #expect(cues.next == nil)
+        cues.pm.clearOutput()
+        cues.offer(service)
+        #expect(cues.next == .service(service.id, .init(item: items[0])))
     }
 
     /// A song that somebody asked for, in the middle of the service.

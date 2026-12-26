@@ -34,7 +34,7 @@ struct SongsView: View {
                     SongList(isWall: isWall, list: rows, collections: collections, newSong: newSong)
                 } stage: {
                     if let song = library.selectedSong {
-                        SongStage(song: song, version: library.selectedSongVersion ?? song.activeVersion).id(library.songRevision)
+                        SongStage(song: song, version: library.selectedSongVersion ?? song.activeVersion)
                     } else {
                         EmptyStage(title: String(localized: "Choose a song", comment: "Placeholder"),
                                    text: String(localized: "Its slides appear here. Double-click a song to show it at once.", comment: "Placeholder message"), systemImage: "music.note")

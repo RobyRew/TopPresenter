@@ -322,6 +322,15 @@ final class OutputScreens {
         return all.contains { isLinked($0.id) && payload(of: $0, pm.outputProfileKey) != worn[$0.id]?.payload }
     }
 
+    /// The Room by a layer, or one that shows what the Room shows, has the number
+    /// of the slide on it, or a box for the first or the last one.
+    var tellsPlace: Bool {
+        guard let pm else { return false }
+        return pm.layers.layers(on: Layers.room).contains(where: \.tellsPlace) || all.contains {
+            isLinked($0.id) && (SlideLook(pm: pm, key: pm.outputProfileKey, held: worn[$0.id] ?? pm.shownLook).tellsPlace || pm.layers.layers(on: $0.id).contains(where: \.tellsPlace))
+        }
+    }
+
     func setLook(_ look: UUID?, for key: String, on id: ID) { change(id) { $0.looks[key] = look } }
 
     // MARK: - Held by themselves

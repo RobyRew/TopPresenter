@@ -15,6 +15,9 @@ final class VerseRunsCache {
     static let shared = VerseRunsCache()
     private var cache: [UUID: [VerseRun]] = [:]
 
+    /// The verses were written anew.
+    func forget() { cache.removeAll(keepingCapacity: true) }
+
     func runs(for verse: BibleVerse) -> [VerseRun] {
         if let hit = cache[verse.id] { return hit }
         if cache.count > 4096 { cache.removeAll(keepingCapacity: true) }
@@ -26,6 +29,8 @@ final class VerseRunsCache {
 
 struct VerseRow: View {
     let verse: BibleVerse
+    /// Another one: it was written again. It is the same object.
+    let edition: Int
     /// The same verse in the translation it is compared with.
     let other: String?
     let size: CGFloat

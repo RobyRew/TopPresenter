@@ -1420,6 +1420,90 @@ Two more looked at the corrections, and found three in them, confirmed too:
 - ⌘→ and a click on a slide counted the pages of the next presentation on the main thread, to know whether it has any.
 - A screen that turns by itself read a file that had been written again on the main thread, with nobody waiting for it.
 
+### From pages that went on showing what was there before (2026-12-26)
+
+Read by three reviewers and by three more who tried to refute each finding: 21 places where a page that is open is not told of
+a change behind it. The data was right in all of them. One of the 21 was refuted by a measurement: "No songs yet" does not stay
+after the first import (see `@Query` in AGENTS.md).
+
+- **An open service kept its triangle** beside a song that had been imported since, and none came beside one that was deleted;
+  while a verse of the Bible was next it kept the old words of a song that was edited. It follows `Cues.revision`.
+- **"Lines on a slide", the second language, the repeat signs, the language of the labels and of the names of the books**
+  reached only some of the pages. Each view had to ask to be told; `TextSettings` tells whoever reads them.
+- **"Correct" left the open chapter and, with a verse next, the open song with the old letters.** The window compares what it
+  read with what is there, and reads again.
+- **A text of a service made from a slide** kept the look and the notes the slide had when it was shown, with no word that
+  they had changed.
+- Smaller: the title of a window tab after a song was renamed, the inspector of a box that Undo had taken away, the card of a
+  scene after its look was changed, deleted things among the recent ones of ⌘K, its preview after a correction, the numbers of
+  the history in the settings, the count of ticked themes, "Already in your library" beside slides that were edited.
+- Left as it is: a presentation that is replaced by an import while one of its slides is on the screen is not announced as
+  changed there, as with songs.
+
+Two readers then looked at these changes and at the two below for what they had broken, and two more tried to refute them.
+Seven findings, all confirmed, and none of it had been committed:
+
+- After "End the service" any change of the library made the first slide of that service next again. The page offers only
+  while nothing is on the screen.
+- At the end of "Correct" the field over the books was made again, without the keyboard: of the letters typed next, H took the
+  words off the projector. The open chapter jumped to its top. Only the names and the verses are drawn again now.
+- "Correct" let a page of songs in another window say what comes next. The offer is outside of what is drawn again.
+- Each word typed in a slide filled in the time and the web addresses again in the text of a service made from it, which then
+  "had changed since it was shown". Only the look and the notes of the slide are taken.
+- The words on the stream faded into themselves when another part of the song was corrected. `SlideValues.asSeen` is compared
+  and drawn there, and by `correct(_:)`.
+- The number of the slide as a layer changed in front of people at once, also on a frozen screen.
+
+Two more looked at those corrections, and two tried to refute them: nine findings, all confirmed, none committed.
+
+- The number of the slide switched on as a layer made all words on the stream fade into themselves. What a look and what each
+  layer shows is compared by itself. "Update the screen" stayed there after that layer was switched off.
+- A slide whose text was on its way with live data appeared with the look it had when it was asked for, also when its look was
+  changed meanwhile. In beta.6 too: a text of a service that was edited in that moment was shown as of no service, and → did
+  not go on from it.
+- A song that was given another first part, or its first words, was not offered from its beginning any more.
+- After "End the service", moving or removing an item, or coming back to the page, still made the first slide next.
+- The page of a song jumped to its top with every edit. Only its heading is made again now.
+- Left as it is: a song that is open in one window and written over by an import says what comes next, over what another
+  window only offered. It needs an empty screen, two windows, and nothing chosen.
+
+A third round, two readers and two who tried to refute: six findings, all confirmed, none committed.
+
+- "Correct" announced itself only when it was done, after the last Bible. The page of a service kept the songs as they were
+  before, and one could still point at a songbook that "Correct" had deleted.
+- Opening a song file while songs were being deleted was taken for the end of the deletion, and songs that were gone later
+  could be shown from the page of a service.
+- An edit of the first part of a song in one window took "Next" away from the service that is open in another one.
+- After "End the service", with its last slide still there, any change of the library made another open service come next.
+- In beta.6 too: a service whose first song was missing, or was given another first part, went on offering its second item, or
+  the second slide of the song.
+- A slide on its way with live data lost a new look when a second slide was corrected in the same go.
+
+And two more in those corrections: a song that was given its first words did not come next while the offer of the page before it
+was still there (a page with nothing to show takes that back now), and "Correct", begun in the moment between the end of a
+deletion and its notice, went on with rows being remembered.
+
+### From opening a service with 19 items (2026-12-26)
+
+- **The window stood still for 2.5 s at each opening of a service with 19 items** (Release, 53,725 songs). Each row, slide, menu
+  and line of facts looked its song up in the library, and read all of it again: 72 % of that time. A song is read once for
+  each change of the library (`CurrentRows`). Measured with the same steps: 0.63 s for the first opening, then 0.30–0.34 s.
+- The items of a service moved down by 10 points the first time one of them changed.
+
+### From saving and opening with the song editor in front (2026-12-26)
+
+- **Save in the song editor stored the song and left the window open.** SwiftUI still had it as a window with changes when
+  `dismiss()` was called in the button, and did nothing. It is called after the view was told that there are none.
+- **A file opened from Finder while the song editor or Settings was in front waited behind it without a word** until somebody
+  clicked the main window. The main window comes forward. Opened twice in the meantime, it was there twice.
+
+### From correcting the song that is on the screen (2026-12-26)
+
+- **"Changed since it was shown" stood there after another part of the song was corrected.** The slide on the screen was compared
+  with everything it knows, also with the words sung after it, by which it is found again. What people see of it is compared now.
+- That line was under the next slide, 20 points high between its ring and Show, and 6 in a low window. The button is on the line of
+  the live slide now, in place of the name of the song.
+
 ### From adding songs to an open service (2026-12-26)
 
 - **A song that was added to a service with ⌘K did not appear on its open page, and a deleted one stayed on it**, until the page

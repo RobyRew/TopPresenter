@@ -112,6 +112,7 @@ actor BackgroundImportActor {
         collectionName: String,
         keepsCollections: Bool = false,
         resolution: SongDuplicateResolution,
+        isLibrary: Bool = true,
         onProgress: @escaping @MainActor @Sendable (Double, String) -> Void = { _, _ in },
         isCancelled: @escaping @Sendable () -> Bool = { false }
     ) async -> SongImportReport {
@@ -124,6 +125,7 @@ actor BackgroundImportActor {
             keepsCollections: keepsCollections,
             modelContext: modelContext,
             duplicateResolution: resolution,
+            isLibrary: isLibrary,
             isCancelled: isCancelled,
             progressHandler: { fraction, note in
                 Task { @MainActor in onProgress(fraction, note) }

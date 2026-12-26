@@ -41,6 +41,7 @@ struct ChapterStage: View {
     @State private var edition = 0
 
     var body: some View {
+        let _ = library.bibleRevision
         if let book = library.selectedBook, let chapter = library.selectedChapter {
             Stage { header(book, chapter) } content: { width in text(of: chapter, width: width) }
                 .onChange(of: ComparedChapter.Key(chapter: chapter.id, module: compared, edition: edition), initial: true) { _, key in other = ComparedChapter(key, of: chapter, in: context) }
@@ -127,7 +128,7 @@ struct ChapterStage: View {
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(verses[run.verses], id: \.id) { verse in
                                     if verse.id != first { headingRows(headings[verse.id]) }
-                                    VerseRow(verse: verse, other: other.texts[verse.verseNumber], size: size, isWide: isWide)
+                                    VerseRow(verse: verse, edition: library.bibleRevision, other: other.texts[verse.verseNumber], size: size, isWide: isWide)
                                         .contentShape(.rect)
                                         .onTapGesture(count: 2) { show(verse) }
                                         .simultaneousGesture(TapGesture().onEnded { click(verse, NSEvent.modifierFlags) })

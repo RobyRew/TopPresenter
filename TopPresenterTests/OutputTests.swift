@@ -546,6 +546,67 @@ struct OutputStateTests {
         #expect(pm.liveSongID == song.id)
     }
 
+    /// The verse was "changed since it was shown" when the chorus after it was
+    /// corrected, or had a slide more.
+    @Test func anEditOfAnotherPartLeavesTheLiveSlideAsItIs() throws {
+        let container = try memoryContainer(), context = container.mainContext
+        let song = SongFactory.create(title: "Mare ești Tu", context: context), version = try #require(song.activeVersion)
+        version.sortedSections.first?.lines = [SongLine(text: "întâi")]
+        let chorus = version.addSection(.chorus)
+        chorus.lines = [SongLine(text: "cor")]
+        func edit(_ change: () -> Void) {
+            change()
+            song.modifiedDate = song.modifiedDate.addingTimeInterval(5)
+        }
+        edit {}
+        let pm = makeTestManager()
+        pm.show(try #require(SongSlideCache.slides(for: song, version: version).first), of: song, version: version)
+        let place = pm.liveContent.slide.place
+
+        edit { chorus.lines = [SongLine(text: "cor nou")] }
+        pm.refreshLiveSong(song)
+        #expect(!pm.isOutOfDate)
+        #expect(pm.liveContent.slide.place != place, "it is found by the words that follow it now")
+
+        edit { version.addSection(.bridge).lines = [SongLine(text: "pod")] }
+        pm.refreshLiveSong(song)
+        #expect(!pm.isOutOfDate)
+        #expect(pm.liveContent.slide.slideCount == 3)
+
+        // A box with the number of the slide: "1 / 3" is on the screen.
+        var box = pm.addCustomTextBox(in: "song")
+        box.sourceRaw = "slideNumber"
+        pm.updateCustomTextBox(box, in: "song")
+        pm.updateScreen()
+        #expect(!pm.isOutOfDate)
+        // Not a verse: with one more, this one is called "1/2".
+        edit { version.addSection(.bridge).lines = [SongLine(text: "încă unul")] }
+        pm.refreshLiveSong(song)
+        #expect(pm.isOutOfDate)
+        #expect(pm.liveContent.slide.slideCount == 3)
+        pm.updateScreen()
+        #expect(pm.liveContent.slide.slideCount == 4)
+
+        // The same box as a layer: not in the look any more.
+        let layer = pm.layers.add(try #require(pm.layer(from: .custom(box.id), in: "song")))
+        pm.removeCustomTextBox(id: box.id, in: "song")
+        pm.updateScreen()
+        pm.layers.set(layer.id, true, on: Layers.room)
+        #expect(!pm.isOutOfDate)
+        edit { version.addSection(.bridge).lines = [SongLine(text: "ultimul")] }
+        pm.refreshLiveSong(song)
+        #expect(pm.isOutOfDate)
+        #expect(pm.liveContent.slide.slideCount == 4)
+        // Nobody sees the number any more, and then again.
+        pm.layers.set(layer.id, false, on: Layers.room)
+        #expect(!pm.isOutOfDate)
+        pm.layers.set(layer.id, true, on: Layers.room)
+        #expect(pm.isOutOfDate)
+        pm.layers.set(layer.id, false, on: Layers.room)
+        pm.refreshLiveSong(song)
+        #expect(pm.liveContent.slide.slideCount == 5)
+    }
+
     /// Before anything was shown, the background on the projector was that of
     /// whatever module was open.
     @Test func whoseLookItHasDoesNotDependOnTheModuleThatIsOpen() {

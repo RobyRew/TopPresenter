@@ -126,6 +126,7 @@ TopPresenter/
 - **Everything that is asked of the output raises `request`** (`nextRequest()`): a show, black, clear, hide. What takes time (a slide with `{{url:…}}`) keeps the number it was asked under and comes to nothing by a later one. The session runner and the slide editor both go through `presentCustomSlide(…, context:)`; `pm.isResolvingSlide` is the only such flag
 - **A hidden window gets its content 60 ms later** (`staged`): it has to have drawn itself once, empty, for the transition to be seen. `nextContent` is what is live or about to be; ask that when the question is "is it mine?". The next show, clear and hide drop what is staged; black and freeze mount it first
 - **An edit is not a show**, and nothing but Back, Show, Black, Hide text and Freeze changes what people see. A corrected slide waits in `correction` (and is put into `hidden` under "Hide text"), a changed look, the interlinear grid included (`HeldLook.showsInterlinear`), is told by `isOutOfDate` (the live slide is drawn with `shownLook`, the look it was shown with): both reach the screen with the next Show or with "Update the screen" (`updateScreen()`), which plays no entrance, leaves black and a hidden window as they are and says nothing to the history. Under black corrected words are taken at once: nobody sees them change. `refreshLiveSong(_:)` finds the slide with `[SongSlide].place(of:)`, as the session runner does: by rules of its own the output stood on another slide than the session, and → left lines out
+  - **Only what people see makes a slide "changed"**: `correct(_:)` leaves out where the slide stands in the song (`SlidePlace` holds the words sung after it), and its number unless a box or a layer says it (`tellsPlace`). It compares `SlideValues.asSeen`, and the stream draws that. A chorus was corrected, and the verse on the screen was "changed since it was shown". The button for it is on the line of the live slide (`UpdateButton`), in the column and in the bar
   - A correction does not look at `request`: black and hide raise it, and they are pressed to hide the mistake that is being corrected. `put` and `clearOutput` cancel it instead
   - `refreshLiveSlide(_:title:subtitle:content:context:)` is the same for a text slide, `SessionRunner.textChanged(of:)` its way from a session. Being the current item of a session does not mean being on the output. The editor in Slides saves while one types and therefore sends nothing: half a word would be on the projector. There Show is pressed again
 - **A slide that is still being filled in** (`{{url:…}}`) is dropped by `dropPendingSlide()`: whatever a session puts on next calls it, also a sound or a blank over a black output, which ask nothing else of the output
@@ -964,16 +965,24 @@ Traps, all of which cost a day each:
   `NSCocoaErrorDomain 513 — "File is in Read Only mode due to Persistent History
   being detected"`. It is invisible on a store nothing has written yet, so it
   survives a spike and appears on the first real import.
-* **`@Query` does not notice.** It re-runs when a SwiftData context saves, and a
-  write on another coordinator posts nothing it listens to. The import therefore
-  ends with a real SwiftData save (stamping `importDate`), or the Bible lands in
-  the store and never appears in the sidebar until relaunch.
+* **A `@Query` hears of these writes only by the store's announcement**
+  (`NSPersistentStoreRemoteChangeNotificationPostOptionKey` in the bridge): new
+  and renamed rows were there about 20 ms after the write, without any SwiftData
+  save (measured on macOS 15.8; `aPageOfSongsHearsOfAnImport`). Written here
+  before: "`@Query` does not notice". Rows that a view holds are not read again.
 * **A list is told only of what is done to the list.** `child.parent = x` and
   `context.delete(child)` change `parent.children`, and no view that reads it is
   drawn again (tried in a small program, macOS 15.8). Append to the list, and take
   out of the list before deleting: `ServiceSchedule.add` and `.remove`,
   `SongVersion.addSection`. What another context saves is not told either:
-  `LibraryManager.songRevision`.
+  `LibraryManager.songRevision` and `.bibleRevision` (raised when the open song or
+  translation is another one than this window read), and `Cues.revision` (raised by
+  each change of the library) for what comes next and the page of a service.
+  What is drawn again for it (`.id(revision)`) is the text, never the column with
+  its field or the scroll view: a field that is made again has lost the keyboard,
+  and the next letter is a command for the output. `Cues.offer` stays outside of
+  it, and a page that is told of a change offers with `Cues.offerAgain`: only while nothing is on screen, and only over
+  what it offered itself.
 * **A materialised object keeps its stale relationship.** `rollback()` does not
   clear it and neither does re-fetching on the same context — only a different
   `ModelContext` does. That is why the module row is written by the bulk writer
@@ -1147,7 +1156,7 @@ one run and measure in a second.
 
 ### Songs as slides
 
-- **`SongSlideCache.slides(for:version:)` is the only list of slides**: the pages, `Cues`, ⌘K, services and the output take it from there. A view that shows them holds a `SongSlideSettings` and calls `observe()` in its body, or a changed setting does not redraw it.
+- **`SongSlideCache.slides(for:version:)` is the only list of slides**: the pages, `Cues`, ⌘K, services and the output take it from there. The settings they are cut and labelled by, and the language of the names of the books, are read through `TextSettings.defaults`: whoever does that while a view is drawn is told when one changes. A new setting of that kind goes into `TextSettings.keys`.
 - **A part with nothing to show is no slide** (`SlidePart.shown`): a heading without words, and an intro of chords alone unless the chord box is on (`SlideLook.showsChords`). It stays in the editor and in exports.
 - **A slide is found again with `[SongSlide].place(of:)`** after an edit or another cut: by its `SlidePlace`, the key of its part, the key of the part sung before it, how many times each of the two was sung before (a chorus comes back) and the lines before it. Number, label and words each led to another verse: they change with an edit, or are there twice. After an import the keys are the file's, so whoever keeps a slide calls `place.forgetPart()` on `.songsWereReplaced`, and it is found by its words, a chorus by the words sung after it. When its part was deleted, it is what is sung now after the part before it. Whoever makes a `SongSlide` or a song's `SlideValues` gives it its place. The settings the slides are cut by go to the output at once (`LiveSongSplit`): with 2 lines on it and 4 to a slide from then on, → went to the fifth.
 
@@ -1211,7 +1220,8 @@ A review of everything changed since `v1.0.1-beta.1` found that passes 2 to 4 ha
 - **Media rows are never remembered as missing** (`SessionService.isMissing`): the answer depends on a file, which no library change announces.
 - **`pushSpotlight` cancels the push in flight only when it replaces both domains.** A partial push queues behind a full one.
 - **`SongPriorityRules.ranksLike`** decides whether the rank table is rebuilt; a band's name is not part of it. Popularity counts are re-read on every index apply.
-- **`OpenFileRouter` posts `.openFiles` only when a main window is key with no sheet over it**; otherwise the files wait for the next `didBecomeKey`.
+- **`OpenFileRouter` posts `.openFiles` only when a main window is key with no sheet over it**; otherwise the files wait for the next `didBecomeKey`. With another window of the app in front (song editor, Settings, the stream) it brings the main window forward, or nothing seemed to happen.
+- **A window with a `dismissalConfirmationDialog` is not closed in the button that saves**: what it was told last is that there are changes, and `dismiss()` comes to nothing. Close it after `onChange`, a turn later (`SongEditor.isSaved`).
 - **⌘L has one target per module**: `LibrarySearchField(answersFocusCommand:)` (false for the Schedule composer), nothing while ⌘K is open (`\.isQuickSearchOpen`). A field that takes it says so in the `SearchRequest` that comes with the command; untaken, ⌘K opens.
 - **A setting that starts being read needs its old stored values dealt with.** `confirmBeforeDelete` was written and ignored through 1.0.1-beta.1; `DeleteConfirmationSetting.dropValuesFromBuildsThatIgnoredIt` removes those values once so an update does not silently turn delete confirmations off.
 - **A `String(localized:)` key is one line with single spaces.** A multi-line literal keeps the indentation of its joined lines in the key, which then matches no catalog entry (the store-recovery alerts showed raw Romanian in every language).
@@ -1232,6 +1242,15 @@ Measured in the Release build with 53,715 songs and 70 Bibles, a page at a time.
   every child for its least and its greatest size, and a lazy list makes rows to answer that. `Stage`, `ListColumn`
   and both sides of `ListAndStage` lie in one. `Stage` begins with the width the last one had (`StageWidth`): with a
   fixed first guess every page was laid out twice.
+- **`CurrentRows` (`Core/Persistence/`) reads a song or a translation of a service once for each change of the
+  library.** `SessionService.resolve` is asked by every row, slide, menu and fact of the page of a service, and read the
+  whole song again each time: four fetches, 2.5 s at each opening of a service with 19 items. It forgets with
+  `.libraryDidChange` (all songs, or those that are named), and remembers nothing from the notice that rows will go
+  (`.libraryWillDelete`, `.songsWillBeReplaced`, `.bibleWillBeReplaced`) until the one that they are gone. Whoever writes
+  behind the main context has to post those, or call `CurrentRows.startsWriting` where no rows can be named ("Correct").
+  Importing into the library of an opened file is no change of the library (`isLibrary: false`): its notice ended that
+  time for a deletion that was still at its work. `ModelContext.currentSong(_:)` still reads each time.
+- **A `Layout` that is asked for its alignments places all that is in it** unless it answers `explicitAlignment` itself.
 - **A view never waits for a file, and a key always gets the right answer.** `SessionRunner.contents(of:)` gives an
   unread document no pages and tells the view when it was read. What answers a key or a click asks inside
   `runner.answering { … }`, which reads it there and then: otherwise ← into a document nobody has read would show its

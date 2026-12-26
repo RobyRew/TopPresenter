@@ -84,19 +84,13 @@ enum SessionService {
         _ = memoReset
         let remembered = item.itemType != "media"
         if remembered, let hit = missingVerdicts[item.id], hit.payload == item.payloadJSON { return hit.missing }
-        let missing = locate(item, context: context).isMissing
+        let missing = resolve(item, context: context).isMissing
         if remembered { missingVerdicts[item.id] = (item.payloadJSON, missing) }
         return missing
     }
 
     /// Resolve an item's stable reference back to presentable library content.
     static func resolve(_ item: ScheduleItem, context: ModelContext) -> SessionResolution {
-        let found = locate(item, context: context)
-        if case .song(let song, _) = found { context.currentSong(song.id) }
-        return found
-    }
-
-    private static func locate(_ item: ScheduleItem, context: ModelContext) -> SessionResolution {
         guard let resolver = resolvers[item.itemType] else {
             // Unknown kind (from a newer app version) → present the snapshot text.
             return .text(title: item.title, content: item.content)
@@ -229,7 +223,7 @@ private struct BibleItemResolver: SessionItemResolving {
                 : .savedPassage(text: item.content, reference: item.subtitle, translation: p.translation)
         }
         let nav = BibleNavigator.shared
-        let byID = UUID(uuidString: p.moduleID).flatMap { nav.module(id: $0, in: context) }
+        let byID = UUID(uuidString: p.moduleID).flatMap { CurrentRows.module($0, in: context) }
         guard let module = byID ?? (p.translation.isEmpty ? nil : nav.module(abbreviation: p.translation, in: context)) else {
             return snapshot(String(localized: "Traducerea \(p.translation) nu e în bibliotecă", comment: "Missing session item reason"))
         }
@@ -256,10 +250,10 @@ private struct SongItemResolver: SessionItemResolving {
         }
         var song: Song?
         let remembered = SessionService.rememberedSong(for: item)
-        if let id = remembered ?? nil { song = Self.song(id: id, in: context) }
+        if let id = remembered ?? nil { song = CurrentRows.song(id, in: context) }
         // Not looked for yet, or deleted since.
         if song == nil, remembered != .some(nil) {
-            song = Self.find(p, in: context)
+            song = Self.find(p, in: context).flatMap { CurrentRows.song($0.id, in: context) }
             SessionService.rememberSong(song?.id, for: item)
         }
         guard let song else {

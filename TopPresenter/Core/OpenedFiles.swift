@@ -108,7 +108,7 @@ final class OpenedFile: Identifiable {
     }
 
     private func readSongs() async throws {
-        let report = await BackgroundImportActor(modelContainer: container).importSongs(urls: [url], collectionName: "", keepsCollections: true, resolution: .keepBoth)
+        let report = await BackgroundImportActor(modelContainer: container).importSongs(urls: [url], collectionName: "", keepsCollections: true, resolution: .keepBoth, isLibrary: false)
         songs = try context.fetch(FetchDescriptor<Song>()).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         guard let first = songs.first else {
             if let failure = report.failures.first { throw OpenedFileError.told(failure.reason) }
@@ -262,7 +262,9 @@ final class OpenedFiles {
     /// stays.
     func open(_ asked: [PendingImportFile]) async {
         var opened: [OpenedFile] = []
-        for file in asked {
+        // Twice in one go when it was opened again while it waited for a window.
+        var seen: Set<URL> = []
+        for file in asked where seen.insert(file.url.standardizedFileURL).inserted {
             // It may have been written again since.
             if let old = files.first(where: { $0.url.standardizedFileURL == file.url.standardizedFileURL }) { close(old) }
             do { opened.append(try OpenedFile(file.url, file.category)) } catch {
@@ -320,6 +322,12 @@ final class OpenedFiles {
         leaving.removeAll { file in !used.contains { file.has($0) } }
         cues.guestsChanged()
         BibleNavigator.shared.invalidate()
+    }
+
+    /// Slides are written without a word to the library: when the page of the
+    /// file is opened again.
+    func compareAgain(_ file: OpenedFile) async {
+        if file.form == .slides { await file.compare(with: here) }
     }
 
     private func compareSoon() {

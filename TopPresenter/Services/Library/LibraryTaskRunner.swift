@@ -234,8 +234,9 @@ final class LibraryTaskRunner {
                 isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
             )
             say(Self.note(outcome), failed: !outcome.failures.isEmpty)
-            progress.end()
             await makeMaintenance().tidyUp()
+            // Nothing else may begin before the notice: it would end that too.
+            progress.end()
             Notification.Name.postLibraryChange(.song)
         }
     }
@@ -268,6 +269,8 @@ final class LibraryTaskRunner {
     /// ş and ţ in what is in the library already (`LetterCorrection`).
     func correctLetters() {
         guard !refuseWhileBusy() else { return }
+        // It moves songs to another songbook and deletes the one they were in.
+        CurrentRows.startsWriting(.song, .bible)
         progress.begin(.correcting, total: 1)
         current = Task { [weak self] in
             guard let self else { return }

@@ -104,18 +104,22 @@ final class StreamPainter {
         guard let screen = pm.screens.stream(shape), let shown = pm.screens.shown(on: screen) else { return Picture() }
         var look = shown.look
         if look.held == nil { look.held = currentLook() }
-        let slide = look.withNext(shown.slide), isNew = last?.slide != slide, wasEmpty = last?.slide == nil
+        let layers = pm.layers.layers(on: screen.id), size = pm.screens.size(of: screen)
+        // As the look shows it, and as each layer does: another part of the song
+        // was corrected, or the number went on as a layer, and the same words
+        // faded into themselves.
+        let whole = look.withNext(shown.slide), slide = whole?.asSeen(tellsPlace: look.tellsPlace)
+        let isNew = last?.slide != slide, wasEmpty = last?.slide == nil
         defer { last = (slide, shown.isBlack) }
         var picture = Picture()
         picture.length = last == nil ? 0 : shown.isBlack != last?.isBlack ? 0.2 : isNew ? look.duration(of: wasEmpty ? .appear : .change) : 0.3
         // It stays on the air, and black is what it shows.
         guard !shown.isBlack else { return picture }
 
-        let layers = pm.layers.layers(on: screen.id), size = pm.screens.size(of: screen)
         if slide != nil || look.backgroundStays { picture.pieces += behind(look.background(behind: slide), size) }
-        picture.pieces += layers.filter(\.isBehind).flatMap { pieces(of: $0, slide, look.key, size, now, &picture.tick) }
+        picture.pieces += layers.filter(\.isBehind).flatMap { pieces(of: $0, whole?.asSeen(tellsPlace: $0.tellsPlace), look.key, size, now, &picture.tick) }
         picture.pieces += pieces(of: look, look.tokens, slide, shown.player, size, now, name: "slide", &picture.tick)
-        picture.pieces += layers.filter { !$0.isBehind }.flatMap { pieces(of: $0, slide, look.key, size, now, &picture.tick) }
+        picture.pieces += layers.filter { !$0.isBehind }.flatMap { pieces(of: $0, whole?.asSeen(tellsPlace: $0.tellsPlace), look.key, size, now, &picture.tick) }
         return picture
     }
 

@@ -63,6 +63,9 @@ struct LookEditor: View {
         .toolbar { toolbar }
         // Every presenter has boxes of its own.
         .onChange(of: pm.activeProfileKey, initial: true) { selection = first }
+        // Undone, or not in the look that was put on. The inspector went on
+        // with fields that changed nothing.
+        .onChange(of: pm.orderedBoxTokens()) { _, boxes in if let selection, !boxes.contains(boxToken(for: selection)) { self.selection = nil } }
         .onChange(of: selection) { _, new in if new != nil { part = .box } else if part == .box { part = .background } }
         .sheet(isPresented: $importsThemes) { UniversalImportSheet(preselectedKinds: [.theme]) }
         .themeDialogs($dialog, for: pm.activeProfileKey)

@@ -50,6 +50,7 @@ struct TopPresenterApp: App {
         // Pay it in the background now so no UI ever blocks on it.
         FontFamilies.warm()
         DeleteConfirmationSetting.dropValuesFromBuildsThatIgnoredIt()
+        CurrentRows.watch()
         let video = VideoPlayerService()
         let history = HistoryStore()
         let pm = PresentationManager()
@@ -384,11 +385,7 @@ struct MainWindowRoot: View {
 
     /// Drop selections whose rows are gone. One indexed count each.
     private func validateSelection() {
-        if let module = libraryManager.selectedBibleModule {
-            let id = module.id
-            let d = FetchDescriptor<BibleModule>(predicate: #Predicate { $0.id == id })
-            if (try? modelContext.fetchCount(d)) == 0 { libraryManager.clearBibleSelection() }
-        }
+        libraryManager.rereadSelectedBible()
         libraryManager.rereadSelectedSong()
         // The list went on showing the songs of a collection that is gone:
         // none, under the name "All Collections".

@@ -295,18 +295,6 @@ extension [SongSlide] {
     }
 }
 
-/// The settings the slides are made from, for a view that shows them: read in
-/// its body, a change of one draws it again.
-struct SongSlideSettings: DynamicProperty {
-    @AppStorage("song_maxLinesPerSlide") var maxLines = 6
-    @AppStorage("song_bilingual") var bilingual = false
-    @AppStorage("song_repeatBracket") var bracket = "none"
-    @AppStorage("song_repeatCount") var count = "times"
-
-    /// Reads all of them.
-    func observe() { _ = (maxLines, bilingual, bracket, count) }
-}
-
 /// THE slides for a song, under the operator's current settings — built once.
 ///
 /// There were two notions of "a slide" and they disagreed. `buildSongSlides`
@@ -346,10 +334,13 @@ enum SongSlideCache {
     /// Songs kept. A service touches a handful.
     private static let cap = 16
 
-    static var maxLines: Int { UserDefaults.standard.object(forKey: "song_maxLinesPerSlide") as? Int ?? 6 }
-    static var bilingual: Bool { UserDefaults.standard.bool(forKey: "song_bilingual") }
-    static var repeatBracket: String { UserDefaults.standard.string(forKey: "song_repeatBracket") ?? "none" }
-    static var repeatCount: String { UserDefaults.standard.string(forKey: "song_repeatCount") ?? "times" }
+    // A view that reads them, or the slides, is drawn again when one changes.
+    static var maxLines: Int { TextSettings.defaults.object(forKey: TextSettings.linesPerSlide) as? Int ?? 6 }
+    static var bilingual: Bool { TextSettings.defaults.bool(forKey: TextSettings.bilingual) }
+    static var repeatBracket: String { TextSettings.defaults.string(forKey: TextSettings.repeatBracket) ?? "none" }
+    static var repeatCount: String { TextSettings.defaults.string(forKey: TextSettings.repeatCount) ?? "times" }
+    /// All of them.
+    static var settings: [String] { [String(maxLines), String(bilingual), repeatBracket, repeatCount, String(songSectionLabelsInAppLanguage)] }
 
     static func slides(for song: Song, version: SongVersion?) -> [SongSlide] {
         let stamp = Stamp(song: song.id, version: version?.id,
@@ -368,7 +359,8 @@ enum SongSlideCache {
         return built
     }
 
-    private static func contentHash(song: Song, version: SongVersion?) -> Int {
+    /// Another one when the words, the order or the names of the parts are others.
+    static func contentHash(song: Song, version: SongVersion?) -> Int {
         var h = Hasher()
         if let version, !version.sections.isEmpty {
             h.combine(version.arrangementJSON)
@@ -402,7 +394,7 @@ enum SongSlideCache {
 /// functions called from services and session playback as well as from views,
 /// where there is no `@AppStorage` to read.
 @MainActor var songSectionLabelsInAppLanguage: Bool {
-    UserDefaults.standard.object(forKey: "song_sectionLabelsInAppLanguage") as? Bool ?? true
+    TextSettings.defaults.object(forKey: TextSettings.labelsInAppLanguage) as? Bool ?? true
 }
 
 /// Best-effort rich (chorded) lines for a slide that only carries plain text:

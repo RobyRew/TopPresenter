@@ -295,11 +295,9 @@ nonisolated extension SwiftDataModelBridge {
             type: .sqlite, at: configuration.url,
             options: [
                 NSPersistentHistoryTrackingKey: true as NSNumber,
-                // Announce writes the way any second connection should. SwiftData
-                // does not currently refresh a `@Query` from these, so callers
-                // still perform a real SwiftData save afterwards — but a store
-                // written behind everyone's back is worse than a redundant
-                // notification.
+                // Announces what is written here: a `@Query` fetches again some
+                // 20 ms later (macOS 15.8, `aPageOfSongsHearsOfAnImport`).
+                // Objects somebody holds stay as they were read.
                 NSPersistentStoreRemoteChangeNotificationPostOptionKey: true as NSNumber,
             ])
         return coordinator

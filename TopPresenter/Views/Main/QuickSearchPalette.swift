@@ -193,14 +193,18 @@ struct QuickSearchPalette: View {
             fieldFocused = true
             // Make sure the active translation's verse index is (being) built.
             if let moduleID = library.selectedBibleModule?.id { index.indexVerses(moduleID: moduleID) }
-            gone = Set(recents.items.map { PaletteResult.recent($0) }.filter { !isThere($0) }.map(\.id))
+            findGone()
         }
         .onDisappear { appState.searchIsClosed() }
         // THE search executor: one detached run per (debounced) keystroke or
         // index generation bump. body never computes results itself.
         .task(id: "\(query)#\(index.generation)") {
             let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !trimmed.isEmpty else { return show(.none) }
+            guard !trimmed.isEmpty else {
+                // One of them may have been deleted in another window.
+                findGone()
+                return show(.none)
+            }
             // Long enough for the keystrokes of a word to coalesce. At 30 ms
             // every letter started its own detached search over the whole
             // library, and a detached search runs to the end even after the
@@ -213,7 +217,9 @@ struct QuickSearchPalette: View {
             show(result)
         }
         // The slide is read from the library: not for every row that ↓ passes.
-        .task(id: selectedResult?.id) {
+        // Again after a change of the library: a song that was corrected kept its
+        // old words here.
+        .task(id: "\(selectedResult?.id ?? "")#\(index.generation)") {
             try? await Task.sleep(for: .milliseconds(90))
             if !Task.isCancelled { preview = selectedResult.flatMap(makePreview) }
         }
@@ -560,6 +566,9 @@ struct QuickSearchPalette: View {
         AppNotices.shared.refused(String(localized: "Pasajul nu este în această traducere", comment: "Notice"),
                                   [result.titleText, library.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
     }
+
+    /// What was opened before and is not in the library any more.
+    private func findGone() { gone = Set(recents.items.map { PaletteResult.recent($0) }.filter { !isThere($0) }.map(\.id)) }
 
     /// Whether the library still has it. A passage is looked for in the open
     /// translation, which may be another one tomorrow.

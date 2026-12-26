@@ -187,6 +187,8 @@ struct AdvancedSettings: View {
         } message: { action in
             Text(action.message)
         }
+        // One of them was deleted in the look editor: it went on being counted.
+        .onChange(of: presentationManager.themes.map(\.id)) { _, there in themesToDelete.formIntersection(there) }
         .alert(String(localized: "Șterge \(themesToDelete.count) teme?", comment: "Advanced confirm title"),
                isPresented: $confirmThemeDelete) {
             Button(String(localized: "Șterge", comment: "Alert button"), role: .destructive) {

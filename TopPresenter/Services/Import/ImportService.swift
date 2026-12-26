@@ -139,6 +139,7 @@ final class ImportService {
         keepsCollections: Bool = false,
         modelContext: ModelContext,
         duplicateResolution: SongDuplicateResolution = .addAsVersion,
+        isLibrary: Bool = true,
         isCancelled: @escaping @Sendable () -> Bool = { false },
         progressHandler: (@Sendable (Double, String) -> Void)? = nil
     ) async -> SongBatchResult {
@@ -172,7 +173,9 @@ final class ImportService {
             : await SongImport(collection: name, keepsCollections: keepsCollections, policy: duplicateResolution, library: library)
                 .run(sources, isCancelled: isCancelled, progress: progressHandler)
         report.files += emptyFolders
-        if report.files.contains(where: { $0.songs.contains { if case .skipped = $0.outcome { false } else { true } } }) {
+        // A file that is only open is none. Told of one, `CurrentRows` took it for
+        // the end of a deletion that was still at its work.
+        if isLibrary, report.files.contains(where: { $0.songs.contains { if case .skipped = $0.outcome { false } else { true } } }) {
             Notification.Name.postLibraryChange(.song)
         }
         let found = try? modelContext.fetch(FetchDescriptor<SongCollection>(predicate: #Predicate { $0.name == name })).first

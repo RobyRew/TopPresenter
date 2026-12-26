@@ -288,7 +288,11 @@ final class PresentationManager {
     /// cleared screen, and of two slides the first one stayed.
     @ObservationIgnored private var request = 0
     @ObservationIgnored private var filling: Task<Void, Never>?
-    @ObservationIgnored private var fillingSlide: UUID?
+    /// The slide whose text that is, and as what it was asked for.
+    @ObservationIgnored private var fillingSlide: (slide: UUID?, cue: CueSource?, index: Int, count: Int)?
+    var fillingCue: CueSource? { fillingSlide?.cue }
+    /// The look and the notes that a slide was given while its text was fetched.
+    @ObservationIgnored private var redressed: (slide: UUID, extras: SlideExtras)?
     /// The text of a slide is still being fetched.
     private(set) var isResolvingSlide = false
 
@@ -388,7 +392,8 @@ final class PresentationManager {
     var isOutOfDate: Bool {
         guard liveContent.isLive, let shownLook else { return false }
         _ = lookRevision
-        if correction != nil || screens.isOutOfDate { return true }
+        if let correction, !isSeen(correction, as: liveContent) { return true }
+        if screens.isOutOfDate { return true }
         let key = outputProfileKey, look = currentLook(for: liveContent.slide), song = liveContent.chordSong
         return look.standalone(key) != shownLook.payload.standalone(key)
             || (key == "bible" && showsInterlinear != shownLook.showsInterlinear && look.standalone(key)?.options.interlinearModeRaw != "off")
@@ -420,12 +425,21 @@ final class PresentationManager {
         var content = content
         content.slide.shownAt = liveContent.shownAt
         content.cue = liveContent.cue
-        if isBlackScreen, !isFrozen {
+        if isSeen(content, as: liveContent) || (isBlackScreen && !isFrozen) {
             correction = nil
             liveContent = content
         } else {
-            correction = content == liveContent ? nil : content
+            correction = content
         }
+    }
+
+    /// People see no difference between them: a chorus was corrected, and the
+    /// verse on the screen was "changed since it was shown".
+    private func isSeen(_ new: LiveContent, as old: LiveContent) -> Bool {
+        var new = new, old = old
+        let tellsPlace = outputLook.tellsPlace || screens.tellsPlace
+        (new.slide, old.slide) = (new.slide.asSeen(tellsPlace: tellsPlace), old.slide.asSeen(tellsPlace: tellsPlace))
+        return new == old
     }
 
     // MARK: Black, freeze, clear
@@ -815,7 +829,8 @@ extension PresentationManager {
         }
         let mine = nextRequest(), cue = cueBeingShown
         isResolvingSlide = true
-        fillingSlide = slideID
+        fillingSlide = (slideID, cue, slideIndex, slideCount)
+        redressed = nil
         let task = Task { [weak self] in
             let filled = await SlideTokenResolver.resolveSlide(title: title, subtitle: subtitle, content: content, context: context)
             guard let self, request == mine else { return }
@@ -825,7 +840,7 @@ extension PresentationManager {
             cueBeingShown = cue
             defer { cueBeingShown = nil }
             showCustomText(text: filled.content, title: filled.title, subtitle: filled.subtitle, slideIndex: slideIndex,
-                           slideCount: slideCount, slideID: slideID, brought: brought)
+                           slideCount: slideCount, slideID: slideID, brought: newest(brought, of: slideID))
         }
         filling = task
         return task
@@ -835,9 +850,13 @@ extension PresentationManager {
     /// it waits as a corrected song does. Taken off the screen, it comes back
     /// corrected.
     func refreshLiveSlide(_ id: UUID, title: String, subtitle: String, content: String, brought: SlideExtras = .init(), context: SlideTokenContext?) {
-        if fillingSlide == id {
-            // Still on its way, with the words it had.
-            presentCustomSlide(title: title, subtitle: subtitle, content: content, slideID: id, brought: brought, context: context)
+        if let filling = fillingSlide, filling.slide == id {
+            // Still on its way, with the words it had. It stays what was asked
+            // for: a text of a service was shown as of none.
+            cueBeingShown = filling.cue
+            defer { cueBeingShown = nil }
+            presentCustomSlide(title: title, subtitle: subtitle, content: content, slideID: id, slideIndex: filling.index, slideCount: filling.count,
+                               brought: brought, context: context)
             return
         }
         func isOne(_ content: LiveContent?) -> Bool { if case .text(id)? = content?.source { true } else { false } }
@@ -845,6 +864,8 @@ extension PresentationManager {
         // By another correction or another slide it is out of date, and not by
         // black or ⌘⎋: pressed to hide the mistake, they kept it there.
         correcting?.cancel()
+        // The look of another slide that is still on its way stays.
+        if redressed?.slide == id { redressed = nil }
         correcting = Task { [weak self] in
             var words = (title: title, subtitle: subtitle, content: content)
             if let context, [title, subtitle, content].contains(where: SlideTemplate.containsTokens) {
@@ -852,6 +873,7 @@ extension PresentationManager {
                 words = (filled.title, filled.subtitle, filled.content)
             }
             guard let self, !Task.isCancelled else { return }
+            let brought = newest(brought, of: id)
             func corrected(_ content: LiveContent) -> LiveContent {
                 var content = content
                 content.slide.mainText = words.content
@@ -864,6 +886,30 @@ extension PresentationManager {
             if let waiting = staged?.content, isOne(waiting) { staged?.content = corrected(waiting) }
             if let old = hidden, isOne(old) { hidden = corrected(old) }
         }
+    }
+
+    /// The slide that the text of a service was made from has another look or other
+    /// notes. The text keeps its words, and they are not filled in again: the
+    /// time in them would be another one.
+    func refreshLiveSlide(_ id: UUID, brought: SlideExtras) {
+        // Its text can be on its way at this moment, with the look it had.
+        redressed = (id, brought)
+        func isOne(_ content: LiveContent?) -> Bool { if case .text(id)? = content?.source { true } else { false } }
+        func dressed(_ content: LiveContent) -> LiveContent {
+            var content = content
+            (content.slide.design, content.slide.notes) = (brought.design, brought.notes)
+            return content
+        }
+        if isOne(liveContent) {
+            let now = correction ?? liveContent, new = dressed(now)
+            if new != now { correct(new) }
+        }
+        if let waiting = staged?.content, isOne(waiting) { staged?.content = dressed(waiting) }
+        if let old = hidden, isOne(old) { hidden = dressed(old) }
+    }
+
+    private func newest(_ extras: SlideExtras, of slide: UUID?) -> SlideExtras {
+        if let redressed, redressed.slide == slide { redressed.extras } else { extras }
     }
 
     // MARK: Photos, videos, documents

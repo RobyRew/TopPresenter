@@ -59,6 +59,8 @@ struct Layer: Identifiable, Codable, Equatable {
     var id = UUID()
     var name = ""
     var content: Content
+    /// The number of the slide, taken out of a look.
+    var tellsPlace: Bool { if case .text(let box) = content { box.sourceRaw == "slideNumber" } else { false } }
     /// The letters it was made with: over another look it is still the same.
     var letters = PresentationManager.CommonText()
 

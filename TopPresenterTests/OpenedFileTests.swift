@@ -55,6 +55,30 @@ struct OpenedFileTests {
     {end_of_verse}
     """
 
+    /// It said that the library changed, and what a deletion still had to do was
+    /// taken for done.
+    @Test func openingAFileIsNoChangeOfTheLibrary() async throws {
+        let desk = try Desk(), context = desk.library.mainContext, song = Song(title: "Unu"), id = song.id
+        context.insert(song)
+        try context.save()
+        Notification.Name.postWillDelete(.collections([UUID()]))
+        await desk.open(try write(self.song, "Mare esti Tu.chordpro"))
+        #expect(desk.opened.files.count == 1)
+        #expect(CurrentRows.song(id, in: context)?.title == "Unu")
+        let other = ModelContext(desk.library)
+        try #require(try other.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first).title = "Doi"
+        try other.save()
+        #expect(CurrentRows.song(id, in: context)?.title == "Doi")
+        Notification.Name.postLibraryChange(.song)
+    }
+
+    /// Opened twice while the song editor was in front, it stood there twice.
+    @Test func theSameFileTwiceInOneGoIsOpenedOnce() async throws {
+        let desk = try Desk(), file = try write(song, "Mare esti Tu.chordpro")
+        await desk.open(file, file)
+        #expect(desk.opened.files.count == 1)
+    }
+
     @Test func aSongIsNextAndTheLibraryStaysAsItIs() async throws {
         let desk = try Desk(), cues = desk.cues
         await desk.open(try write(song, "Mare esti Tu.chordpro"))

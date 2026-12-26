@@ -17,7 +17,6 @@ struct SongStage: View {
     @Environment(Cues.self) private var cues
     @Environment(\.modelContext) private var context
     @Environment(\.isOpenedFile) private var isOpenedFile
-    private let settings = SongSlideSettings()
     @AppStorage(SongsView.modeKey) private var mode = "list"
     @State private var partToDelete: SongSlide?
     @State private var songToDelete: Song?
@@ -27,15 +26,14 @@ struct SongStage: View {
     private func place(_ slide: Int?) -> WallPlace<UUID>? { slide.map { WallPlace(part: song.id, slide: $0) } }
 
     var body: some View {
-        // The slides are cut anew when one of these changes.
-        let _ = settings.observe()
-        let slides = SongSlideCache.slides(for: song, version: version)
+        // It can be written behind this window, and is the same object afterwards.
+        let revision = library.songRevision, slides = SongSlideCache.slides(for: song, version: version)
         let last = cues.lastPlace(of: song, version: version, in: slides), live = pm.nextContent.isLive ? last : nil
         let next = cues.nextPlace(of: song, version: version)
         Stage { EmptyView() } content: { width in
             SlideWall(parts: [song], width: width, count: { _ in slides.count }, live: place(live), next: place(next)) { _ in
                 VStack(spacing: 0) {
-                    header(slides)
+                    header(slides).id(revision)
                     if slides.count > 1 {
                         PartsRow(slides: slides, place: last, next: next, live: live,
                                  choose: { cues.choose(source($0), slide: slides[$0]) }, show: { cues.show(source($0)) })
@@ -48,19 +46,15 @@ struct SongStage: View {
             // Another song begins at its first slide, not as far down as the one before.
             .id(song.id)
         }
-        .onAppear { offer(slides) }
-        .onChange(of: [song.id, version?.id]) { offer(SongSlideCache.slides(for: song, version: version)) }
+        .onChange(of: [song.id, version?.id], initial: true) { if let first = slides.first { cues.offer(source(0), slide: first) } else { cues.offerNothing() } }
+        // It begins with another part now, or has its first words.
+        .onChange(of: slides.first?.sectionKey) { if let first = slides.first { cues.offerAgain(song.id, version: version?.id, slide: first) } }
         .confirmDestructive(
             String(localized: "Ștergi această secțiune?", comment: "Delete slide confirm"), item: $partToDelete, isAlwaysAsked: true,
             message: { String(localized: "Slide-ul face parte din secțiunea «\($0.partName)», care va fi ștearsă din cântec.", comment: "Delete slide message") },
             perform: { SongActions.deletePart($0.sectionKey, of: song, version: version, context: context, pm: pm) }
         )
         .confirmDestructive(String(localized: "Delete Song", comment: "Alert title"), item: $songToDelete, name: { $0.title }, perform: { SongActions.delete($0, context: context) })
-    }
-
-    /// Nothing is on the screen and nothing chosen: its first slide is next.
-    private func offer(_ slides: [SongSlide]) {
-        if let first = slides.first { cues.offer(source(0), slide: first) }
     }
 
     @ViewBuilder private func menu(_ slide: SongSlide, _ index: Int) -> some View {

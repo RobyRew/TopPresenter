@@ -158,6 +158,12 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
               key.identifier?.rawValue.hasPrefix(WindowIdentifiers.main) == true else {
             pending.append(contentsOf: urls)
             waitForKeyWindow()
+            // The song editor, the settings or the window of the stream is in
+            // front. The file waited behind it without a word.
+            if NSApp.isActive, NSApp.modalWindow == nil, MainWindows.key == nil, NSApp.keyWindow?.sheetParent == nil,
+               let main = MainWindows.front, main.attachedSheet == nil {
+                main.makeKeyAndOrderFront(nil)
+            }
             return
         }
         // Songs, Bibles, slides and presentations are opened and stay out of the

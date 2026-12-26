@@ -55,6 +55,7 @@ private struct SongEditor: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(\.modelContext) private var context
     @State private var tab = EditorTab.words
+    @State private var isSaved = false
 
     var body: some View {
         Group {
@@ -81,6 +82,13 @@ private struct SongEditor: View {
         .navigationSubtitle(song.author)
         .toolbar { toolbar }
         .modifier(AsksBeforeClosing(session: session, save: save))
+        // Not in the button: the window was still one with changes then, and
+        // stayed open.
+        .onChange(of: isSaved) {
+            guard isSaved else { return }
+            isSaved = false
+            Task { dismiss() }
+        }
         .onAppear { if hasChords { tab = .chords } }
         .onChange(of: session.asked) { if tab == .about { tab = hasChords ? .chords : .words } }
         .alert(String(localized: "Cântecul nu a putut fi salvat", comment: "Alert title"),
@@ -106,7 +114,7 @@ private struct SongEditor: View {
             .help(String(localized: "Marchează cântecul ca verificat", comment: "Verify tooltip"))
             .accessibilityAddTraits(song.verified ? .isSelected : [])
             Button(String(localized: "Cancel", comment: "Alert button")) { dismiss() }.buttonStyle(.tile).keyboardShortcut(.cancelAction)
-            SaveButton(session: session) { if save() { dismiss() } }
+            SaveButton(session: session) { isSaved = save() }
         }
     }
 

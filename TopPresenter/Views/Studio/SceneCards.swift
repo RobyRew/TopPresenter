@@ -97,13 +97,17 @@ private struct ScenePicture: View {
     @Environment(PresentationManager.self) private var pm
     @State private var held: PresentationManager.HeldLook?
 
+    /// The look itself too: changed, imported again or deleted, it is under the
+    /// same id.
+    private struct Worn: Equatable { let key: String, look: PresentationManager.Theme? }
+
     var body: some View {
-        let isLive = pm.liveContent.isLive, key = isLive ? pm.outputProfileKey : "song", id = scene.looks[key]
+        let isLive = pm.liveContent.isLive, key = isLive ? pm.outputProfileKey : "song", worn = Worn(key: key, look: scene.looks[key].flatMap(pm.theme))
         let slide = isLive ? pm.liveContent.slide : EditorSample.slide(for: key, pm: pm, next: nil, picture: nil)
         SlidePicture(key: key, slide: scene.hidesWords ? nil : slide, look: SlideLook(pm: pm, key: key, held: held ?? pm.shownLook), screen: CGSize(width: 1920, height: 1080),
                      layers: pm.layers.all.filter { scene.layers.contains($0.id) })
             // The same look has a part for songs and one for the Bible.
-            .task(id: [key, id?.uuidString ?? ""]) { held = id.flatMap(pm.theme).map { pm.held(alone($0.payload, key)) } }
+            .task(id: worn) { held = worn.look.map { pm.held(alone($0.payload, key)) } }
     }
 
     private func alone(_ look: PresentationManager.ThemePayload, _ key: String) -> PresentationManager.ThemePayload {

@@ -149,6 +149,20 @@ struct SlideLook {
         }
     }
 
+    /// A box says which slide it is, or stands on the first or the last one only
+    /// (see `SlideValues.asSeen`).
+    var tellsPlace: Bool {
+        func isByPlace(_ source: String, _ scope: String) -> Bool { source == "slideNumber" || scope == "first" || scope == "last" }
+        return tokens.contains { token in
+            switch boxIdentity(fromToken: token) {
+            case .section(let section): isVisible(section) && isByPlace(source(of: section), scope(of: section))
+            case .custom(let id): customBox(id).map { $0.isVisible && isByPlace($0.sourceRaw, $0.displayOnRaw) } ?? false
+            case .media(let id): mediaBox(id).map { $0.isVisible && isByPlace("", $0.displayOnRaw) } ?? false
+            case nil: false
+            }
+        }
+    }
+
     // MARK: Chords
 
     func chordSetting(for song: String) -> PresentationManager.ChordSetting {

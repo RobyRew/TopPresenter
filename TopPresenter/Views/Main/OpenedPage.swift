@@ -132,6 +132,7 @@ private struct OpenedBar: View {
         .padding(.horizontal, 12).padding(.vertical, 10)
         .background(Palette.panel)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.hairline).frame(height: 1) }
+        .task(id: file.id) { await opened.compareAgain(file) }
     }
 
     private func name(of form: OpenedFile.Form) -> String {

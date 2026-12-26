@@ -19,6 +19,8 @@ struct PageTitle: ViewModifier {
     @State private var detail = ""
 
     func body(content: Content) -> some View {
+        // The title of the open song may be another one now.
+        let _ = library.songRevision
         let tab = WindowTitle.title(of: page, in: library, collection: collection, file: file, slides: file == nil ? slides : nil, opened: opened.current?.name)
         content
             .navigationTitle(page == .schedule ? library.selectedSchedule?.name ?? String(localized: "Services", comment: "Sidebar section") : page == .opened ? opened.current?.name ?? page.localizedName : page.localizedName)

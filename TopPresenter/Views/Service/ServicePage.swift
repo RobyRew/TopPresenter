@@ -39,9 +39,15 @@ struct ServicePage: View {
         }
         .pageDetail([service.date.formatted(.dateTime.weekday(.wide).day().month(.wide)), place(among: items)].joined(separator: " · "))
         .task(id: items.map(\.id)) { findMissing() }
+        // A song of it was imported, corrected or deleted. It is read here so
+        // that the page is drawn again also while a verse is next.
+        .onChange(of: cues.revision) {
+            findMissing()
+            cues.offerAgain(service)
+        }
         // The service that is open is what comes next, while nothing else is.
         // Also when another one is its first now.
-        .onChange(of: items.map(\.id), initial: true) { if let place = runner.following(in: service, context: context) { cues.offer(.service(service.id, place)) } }
+        .onChange(of: items.map(\.id), initial: true) { cues.offer(service) }
         .sheet(item: $editing) { TextItemSheet(item: $0, service: service) }
         .sheet(isPresented: $addsText) { TextItemSheet(item: nil, service: service) }
         .confirmDestructive(String(localized: "Șterge din sesiune", comment: "Alert title — an item of a session"), item: $toDelete, name: { $0.displayTitle }, perform: delete)
@@ -97,8 +103,9 @@ struct ServicePage: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .environment(\.defaultMinListRowHeight, 1)
-        .contentMargins(.vertical, 10, for: .scrollContent)
-        // A list of macOS keeps no margin at its top.
+        .contentMargins(.bottom, 10, for: .scrollContent)
+        // Not as a margin: a list of macOS keeps none at its top until a row
+        // changes, and then all rows moved down by it.
         .padding(.top, 10)
         .modifier(TakesIntoService(service: service))
     }

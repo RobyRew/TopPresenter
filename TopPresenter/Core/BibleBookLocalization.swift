@@ -339,7 +339,7 @@ nonisolated enum BibleBookLocalization {
     /// against. `.app` is for someone who does not read the translation's
     /// language and needs the list in their own.
     static var nameMode: NameMode {
-        NameMode(rawValue: UserDefaults.standard.string(forKey: NameMode.settingKey) ?? "")
+        NameMode(rawValue: TextSettings.defaults.string(forKey: NameMode.settingKey) ?? "")
             ?? .translation
     }
 

@@ -312,6 +312,46 @@ struct StreamTests {
         #expect(second.last != first.last)
     }
 
+    /// The words that everybody saw already faded into themselves.
+    @Test func anEditOfAnotherPartLeavesThePictureAsItIs() throws {
+        let pm = makeTestManager(), painter = try painter(pm), container = try memoryContainer(), context = container.mainContext
+        let song = SongFactory.create(title: "Mare ești Tu", context: context), version = try #require(song.activeVersion)
+        version.sortedSections.first?.lines = [SongLine(text: "întâi")]
+        let chorus = version.addSection(.chorus)
+        chorus.lines = [SongLine(text: "cor")]
+        pm.show(try #require(SongSlideCache.slides(for: song, version: version).first), of: song, version: version)
+        let first = painter.paint().pieces.map(\.id)
+        #expect(!first.isEmpty)
+        for change in [{ chorus.lines = [SongLine(text: "cor nou")] }, { version.addSection(.bridge).lines = [SongLine(text: "pod")] }] {
+            change()
+            song.modifiedDate = song.modifiedDate.addingTimeInterval(5)
+            pm.refreshLiveSong(song)
+            #expect(!pm.isOutOfDate)
+            #expect(painter.paint().pieces.map(\.id) == first)
+        }
+
+        // The number of the slide, as a layer: it comes, and the words stay.
+        let wide = try #require(pm.screens.stream(.wide))
+        var box = pm.addCustomTextBox(in: "song")
+        box.sourceRaw = "slideNumber"
+        pm.updateCustomTextBox(box, in: "song")
+        let number = pm.layers.add(try #require(pm.layer(from: .custom(box.id), in: "song")))
+        pm.removeCustomTextBox(id: box.id, in: "song")
+        pm.updateScreen()
+        let before = painter.paint().pieces.map(\.id)
+        pm.layers.set(number.id, true, on: wide.id)
+        let numbered = painter.paint()
+        #expect(numbered.pieces.count == before.count + 1)
+        #expect(numbered.pieces.map(\.id).filter { !$0.hasPrefix("layer") } == before)
+        #expect(numbered.length == 0.3)
+
+        version.sortedSections.first?.lines = [SongLine(text: "întâi, corectat")]
+        song.modifiedDate = song.modifiedDate.addingTimeInterval(5)
+        pm.refreshLiveSong(song)
+        pm.updateScreen()
+        #expect(painter.paint().pieces.map(\.id) != first)
+    }
+
     @Test func blackSendsAnEmptyPicture() throws {
         let pm = makeTestManager(), painter = try painter(pm)
         pm.presentCustomSlide(title: "", content: "Slavă", context: nil)

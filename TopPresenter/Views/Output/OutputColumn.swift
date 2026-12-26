@@ -40,8 +40,8 @@ struct OutputColumn: View {
                 .padding(.top, isLow ? 6 : 8)
             LiveLine().frame(height: 28).padding(.top, isLow ? 6 : 8)
             NextSlide(isLow: isLow).frame(height: isLow ? 70 : 104).padding(.top, isLow ? 8 : 12)
-            WaitingLine().frame(height: isLow ? 6 : 20)
-            ShowButtons()
+            // Room for the ring of the next slide: it lay on the buttons.
+            ShowButtons().padding(.top, isLow ? 6 : 20)
             HoldButtons(height: isLow ? 36 : 44).padding(.top, isLow ? 6 : 8)
             Rectangle().fill(Palette.hairline).frame(height: 1).padding(.horizontal, -16).padding(.top, isLow ? 8 : 16)
             OutputDock(page: page).padding(.horizontal, -16)
@@ -231,17 +231,38 @@ private struct LiveLine: View {
     var body: some View {
         HStack(spacing: 8) {
             if pm.liveContent.source == .video, video.player != nil {
-                VideoLine(video: video, name: pm.liveContent.reference)
+                VideoLine(video: video, name: pm.liveContent.reference, isOutOfDate: pm.isOutOfDate && !pm.isFrozen)
             } else if pm.liveContent.isLive {
                 let slide = pm.liveContent.slide, cue = cues.live.flatMap(cues.cue)
                 let (title, origin) = pm.liveNames(cue)
                 Text(title).font(.system(size: 15, weight: .bold)).layoutPriority(2)
                 PlaceOfSlide(tint: cue?.tint, position: cue?.position ?? Cue.position(slide.slideIndex, of: slide.slideCount)).layoutPriority(1)
-                if origin != title { Text(origin).font(.system(size: 13, weight: .medium)) }
+                // What has to be done about it is in place of what it is of, as
+                // in the bar: on a line of its own under the next slide, it
+                // seemed to be about that one, and lay on the button Show.
+                if pm.isOutOfDate, !pm.isFrozen {
+                    Spacer(minLength: 0)
+                    UpdateButton().layoutPriority(3)
+                } else if origin != title {
+                    Text(origin).font(.system(size: 13, weight: .medium))
+                }
             }
         }
         .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The words or the look of the live slide were changed, and people see the old
+/// ones.
+struct UpdateButton: View {
+    @Environment(PresentationManager.self) private var pm
+
+    var body: some View {
+        Button(String(localized: "Update the screen", comment: "Button — the output takes over the changes now"), action: pm.updateScreen)
+            .buttonStyle(TileButtonStyle(height: 22, hugs: true))
+            .help(String(localized: "Changed since it was shown", comment: "The look or the words of the slide on the output were changed"))
+            .accessibilityHint(String(localized: "Changed since it was shown", comment: "The look or the words of the slide on the output were changed"))
     }
 }
 
@@ -278,14 +299,21 @@ struct PlaceOfSlide: View {
 struct VideoLine: View {
     let video: VideoPlayerService
     let name: String
+    /// The button that takes over the changes is in place of the slider.
+    var isOutOfDate = false
     @State private var choosesVolume = false
 
     var body: some View {
         Button(video.isPlaying ? String(localized: "Pause", comment: "Video control tooltip") : String(localized: "Play", comment: "Video control tooltip"),
                systemImage: video.isPlaying ? "pause.fill" : "play.fill", action: video.togglePlayPause)
             .labelStyle(.iconOnly).buttonStyle(.smallTile).contentTransition(.symbolEffect(.replace))
-        Slider(value: Binding(get: { video.progress }, set: { video.seek(to: $0 * video.duration) }), in: 0...1).controlSize(.small)
-            .accessibilityLabel(name)
+        if isOutOfDate {
+            UpdateButton()
+            Spacer(minLength: 0)
+        } else {
+            Slider(value: Binding(get: { video.progress }, set: { video.seek(to: $0 * video.duration) }), in: 0...1).controlSize(.small)
+                .accessibilityLabel(name)
+        }
         Text(verbatim: "-" + Duration.seconds(max(video.duration - video.currentTime, 0)).formatted(.time(pattern: .minuteSecond)))
             .font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary)
         LoopButton(video: video)
@@ -488,32 +516,6 @@ struct NextPicture: View {
             values.mainText = texts.content
             filled = (cue.source, values)
         }
-    }
-}
-
-/// Between the next slide and Show: what was changed and people do not see yet.
-private struct WaitingLine: View {
-    @Environment(PresentationManager.self) private var pm
-
-    var body: some View {
-        // The room is there with nothing in it too: the ring of the next slide
-        // lay on the buttons.
-        ZStack {
-            Color.clear
-            if pm.isOutOfDate, !pm.isFrozen { line }
-        }
-    }
-
-    private var line: some View {
-        HStack(spacing: 6) {
-            Text(String(localized: "Changed since it was shown", comment: "The look or the words of the slide on the output were changed"))
-                .foregroundStyle(Palette.secondary)
-            Spacer(minLength: 4)
-            Button(String(localized: "Update the screen", comment: "Button — the output takes over the changes now"), action: pm.updateScreen)
-                .buttonStyle(.plain).fontWeight(.semibold)
-        }
-        .font(.system(size: 11, weight: .medium))
-        .lineLimit(1)
     }
 }
 

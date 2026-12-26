@@ -277,6 +277,37 @@ final class Cues {
         choices -= 1
     }
 
+    /// The page of a service offers the first slide of it. After "End the
+    /// service" nothing is next, and its last slide is live.
+    func offer(_ service: ServiceSchedule) {
+        if pm.nextContent.isLive, pm.nextContent.cue?.service?.schedule == service.id { return }
+        if let place = runner.following(in: service, context: context) { offer(.service(service.id, place)) } else { offerNothing() }
+    }
+
+    /// The page that is open has nothing to show. What the one before it offered
+    /// is not next any more: it stayed so after the first words were written.
+    func offerNothing() {
+        guard current == nil, due == nil, chosen != nil, isOffered else { return }
+        choose(nil)
+        choices -= 1
+    }
+
+    /// The library changed, and with it perhaps what a page begins with. Nobody
+    /// touched the page: what another one offered stays, and what is live is
+    /// not gone on from.
+    func offerAgain(_ service: ServiceSchedule) {
+        guard mayOfferAgain, pm.hidden?.cue?.service?.schedule != service.id, next == nil || next?.service?.schedule == service.id else { return }
+        offer(service)
+    }
+
+    func offerAgain(_ song: UUID, version: UUID?, slide: SongSlide) {
+        func isOfIt(_ source: CueSource) -> Bool { if case .song(song, _, _) = source { true } else { false } }
+        guard mayOfferAgain, next.map(isOfIt) ?? true else { return }
+        offer(.song(song, version: version, slide: 0), slide: slide)
+    }
+
+    private var mayOfferAgain: Bool { !pm.nextContent.isLive }
+
     /// The same place in another translation. What a page only offered is still
     /// no more than that.
     func exchange(_ source: CueSource) {
@@ -368,6 +399,14 @@ final class Cues {
 
     func wordsChanged(of slide: PresentationSlide) {
         pm.refreshLiveSlide(slide.id, title: slide.title, subtitle: slide.subtitle, content: slide.content, brought: slide.extras, context: tokens)
+        // The text of a service that was made from it has words of its own, and
+        // the look and the notes of the slide. It is live under its own name, or
+        // on its way with live data.
+        for cue in [last?.cue, pm.fillingCue] {
+            guard case .service(let id, let place)? = cue, let item = schedule(id)?.items.first(where: { $0.id == place.item }),
+                  item.itemType == "text", SessionService.payload(for: item).slideID == slide.id.uuidString else { continue }
+            pm.refreshLiveSlide(item.id, brought: slide.extras)
+        }
     }
 
     /// Where a slide takes its live data from.
@@ -524,7 +563,7 @@ final class Cues {
     @ObservationIgnored private var rows: [UUID: any PersistentModel] = [:]
     /// Goes up with every change of the library: what comes next may look
     /// another way, or be gone.
-    private var revision = 0
+    private(set) var revision = 0
 
     private func row<T: IdentifiableByUUID>(_ id: UUID) -> T? {
         _ = revision
@@ -537,6 +576,9 @@ final class Cues {
     /// The store of its translation.
     /// Where its translation is: the library, or a file that is open.
     private func home(of anchor: BibleLiveAnchor) -> ModelContext {
+        // With no file open no row is read: a verse was the one thing next that
+        // heard of no change.
+        _ = revision
         let guests = guests()
         guard !guests.isEmpty, let id = anchor.moduleID, let module: BibleModule = row(id) else { return context }
         return module.modelContext ?? context

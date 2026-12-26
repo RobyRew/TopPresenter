@@ -58,6 +58,16 @@ extension PresentationManager {
         var slideNumberText: String { "\(min(slideIndex, slideCount - 1) + 1) / \(max(slideCount, 1))" }
         var hasChords: Bool { songLines.contains { !$0.chords.isEmpty } }
 
+        /// Without what nobody sees: where it stands in the song and, when no
+        /// box or layer tells that (`tellsPlace`), its number. That of a page in
+        /// a document says which picture it is.
+        func asSeen(tellsPlace: Bool) -> Self {
+            var seen = self
+            seen.place = SlidePlace()
+            if !tellsPlace, mediaURL == nil { (seen.slideIndex, seen.slideCount) = (0, 1) }
+            return seen
+        }
+
         /// The kind chosen in the editor; for a song without kinds, its label.
         var isChorusSlide: Bool {
             if !sectionType.isEmpty { return sectionType == "chorus" }

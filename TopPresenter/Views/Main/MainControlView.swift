@@ -27,10 +27,9 @@ struct MainSheet: Identifiable {
 private struct LiveSongSplit: ViewModifier {
     @Environment(PresentationManager.self) private var pm
     @Environment(\.modelContext) private var context
-    private let settings = SongSlideSettings()
 
     func body(content: Content) -> some View {
-        content.onChange(of: [String(settings.maxLines), String(settings.bilingual), settings.bracket, settings.count]) { _, _ in
+        content.onChange(of: SongSlideCache.settings) { _, _ in
             guard let id = pm.liveSongID, let song = context.currentSong(id) else { return }
             pm.refreshLiveSong(song)
         }

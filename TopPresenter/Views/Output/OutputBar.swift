@@ -100,8 +100,7 @@ struct LiveWords: View {
             if state == .putAway {
                 ShowAgainButton().labelStyle(.titleOnly).buttonStyle(TileButtonStyle(height: 22, hugs: true))
             } else if pm.isOutOfDate, !pm.isFrozen {
-                Button(String(localized: "Update the screen", comment: "Button — the output takes over the changes now"), action: pm.updateScreen).buttonStyle(TileButtonStyle(height: 22, hugs: true))
-                    .help(String(localized: "Changed since it was shown", comment: "The look or the words of the slide on the output were changed"))
+                UpdateButton()
             } else if pm.liveContent.isLive {
                 HStack(spacing: 6) {
                     if hasPlayButton, pm.liveContent.source == .video, video.player != nil {

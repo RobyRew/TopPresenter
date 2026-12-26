@@ -283,7 +283,11 @@ final class HistoryStore {
     // MARK: Queries
 
     /// On the main thread: for one song's numbers and for the counts.
-    var reader: HistoryReader { HistoryReader(context: context) }
+    /// A view that counts with it is drawn again when something is written.
+    var reader: HistoryReader {
+        _ = revision
+        return HistoryReader(context: context)
+    }
 
     /// Off it: a year of services is tens of thousands of rows, and the History
     /// screen groups all of them.

@@ -128,7 +128,7 @@ struct BibleBooks: View {
     @ViewBuilder private func books(_ books: [BibleBook]) -> some View {
         ScrollViewReader { scroll in
             ScrollView {
-                if mode == "grid" { BookGrid(books: books, isAbbreviated: isAbbreviated, open: open) } else { BookList(books: books, open: open) }
+                if mode == "grid" { BookGrid(books: books, edition: library.bibleRevision, isAbbreviated: isAbbreviated, open: open) } else { BookList(books: books, edition: library.bibleRevision, open: open) }
             }
             .onChange(of: library.selectedBook?.id, initial: true) { _, book in
                 // In the next turn: the other testament has to be there first.
@@ -149,6 +149,8 @@ struct BibleBooks: View {
 /// Whole names, one under the other; the chapters under the open one.
 private struct BookList: View {
     let books: [BibleBook]
+    /// Another one: their names were written again. They are the same objects.
+    let edition: Int
     let open: (BibleBook) -> Void
     @Environment(LibraryManager.self) private var library
     @Environment(\.modelContext) private var context
@@ -217,6 +219,7 @@ private struct BookList: View {
 /// scrolling.
 private struct BookGrid: View {
     let books: [BibleBook]
+    let edition: Int
     let isAbbreviated: Bool
     let open: (BibleBook) -> Void
     @Environment(LibraryManager.self) private var library
