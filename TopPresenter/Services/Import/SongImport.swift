@@ -86,23 +86,26 @@ nonisolated struct SongImport {
         var desk = Desk(report: SongImportReport(files: Self.names(of: sources.map(\.url)).map { .init(name: $0) }))
         let width = max(2, ProcessInfo.processInfo.activeProcessorCount - 2)
         let window = width * 16
-        var lastPermille = -1
+        var told = -1.0
+        /// A song that was put off is half done: the bar stood at its end, with no
+        /// time left, for as long as those took.
+        func tell(_ files: Int, _ text: @autoclosure () -> String) {
+            let done = max(Double(files) - Double(desk.later.count) / 2, 0) / Double(max(sources.count, 1))
+            guard done - told >= 0.001 else { return }
+            told = done
+            progress?(done, text())
+        }
 
         for start in stride(from: 0, to: sources.count, by: window) {
             if isCancelled() { desk.report.wasCancelled = true; break }
             let range = start..<min(start + window, sources.count)
-            let permille = start * 1000 / sources.count
-            if permille != lastPermille {
-                lastPermille = permille
-                let name = desk.report.files[start].name
-                progress?(Double(start) / Double(sources.count),
-                          String(localized: "Se importă \(name)…", comment: "Import progress"))
-            }
-            for parsed in await Self.parse(sources, range, width: width, keepsCollections: keepsCollections) {
+            tell(start, String(localized: "Se importă \(desk.report.files[start].name)…", comment: "Import progress"))
+            for parsed in await Self.parse(sources, range, width: width, keepsCollections: keepsCollections, isCancelled: isCancelled) {
                 desk.report.files[parsed.file].reached = true
                 desk.report.files[parsed.file].failure = parsed.failure
                 desk.waiting += parsed.records.map { (parsed.file, $0) }
             }
+            if isCancelled() { desk.report.wasCancelled = true; break }
             while desk.waiting.count >= Self.batchSize || (range.upperBound == sources.count && !desk.waiting.isEmpty) {
                 if isCancelled() { desk.report.wasCancelled = true; break }
                 let batch = Array(desk.waiting.prefix(Self.batchSize))
@@ -114,6 +117,7 @@ nonisolated struct SongImport {
         desk.later = desk.later.enumerated().sorted { ($1.element.fit, $0.offset) < ($0.element.fit, $1.offset) }.map(\.element)
         while !desk.later.isEmpty, !desk.report.wasCancelled {
             if isCancelled() { desk.report.wasCancelled = true; break }
+            tell(sources.count, String(localized: "Se importă \(desk.report.files[desk.later[0].file].name)…", comment: "Import progress"))
             let batch = desk.later.prefix(Self.batchSize).map { (file: $0.file, record: $0.record) }
             desk.later.removeFirst(batch.count)
             guard await save(batch, isLast: true, &desk) else { return desk.report }
@@ -159,11 +163,14 @@ nonisolated struct SongImport {
 
     // MARK: Parsing
 
-    private static func parse(_ sources: [Source], _ range: Range<Int>, width: Int, keepsCollections: Bool) async -> [Parsed] {
+    /// Stop is looked at before each file: a hundred collections of thousands of
+    /// songs were read to the end after it.
+    private static func parse(_ sources: [Source], _ range: Range<Int>, width: Int, keepsCollections: Bool,
+                              isCancelled: @Sendable () -> Bool) async -> [Parsed] {
         await withTaskGroup(of: Parsed.self) { group in
             var next = range.lowerBound
             func start() {
-                guard next < range.upperBound else { return }
+                guard next < range.upperBound, !isCancelled() else { return }
                 let index = next, source = sources[index]
                 next += 1
                 group.addTask { await parse(source, index: index, keepsCollections: keepsCollections) }

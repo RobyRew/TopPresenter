@@ -2,8 +2,8 @@
 //  RunningExports.swift
 //  TopPresenter
 //
-//  Files that are being written where the operator asked for them. The app
-//  waits for these before it quits.
+//  Files that are being written where the operator asked for them, and jobs of
+//  the library. The app waits for these before it quits.
 //
 
 import Foundation
@@ -13,10 +13,14 @@ enum RunningExports {
     private static var count = 0
     static var isEmpty: Bool { count == 0 }
 
-    /// Gives back what is to be called when it is done, once.
+    /// Gives back what is to be called when it is done. A second time it does
+    /// nothing.
     static func begin() -> () -> Void {
         count += 1
+        var isDone = false
         return {
+            guard !isDone else { return }
+            isDone = true
             count -= 1
             guard count == 0 else { return }
             for each in waiting { each.resume() }

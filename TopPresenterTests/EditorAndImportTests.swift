@@ -97,6 +97,19 @@ struct TaskProgressWeightTests {
         progress.startItem("c")
         #expect(abs(progress.fraction - 0.5) < 0.001, "jobs that only report item starts never advanced")
     }
+
+    /// Two Bibles say nothing about the songs that come after them.
+    @Test func noTimeIsSaidWhileOtherKindsAreStillToCome() {
+        let progress = LibraryTaskProgress()
+        progress.begin(.importing, total: 28_005)
+        progress.startKind(before: 28_000)
+        for name in ["a", "b", "c"] { progress.startItem(name) }
+        #expect(progress.estimatedRemaining == nil)
+        progress.startKind(before: 0)
+        #expect(progress.estimatedRemaining == nil, "the Bibles do not count for the songs")
+        for name in ["a", "b", "c"] { progress.startItem(name) }
+        #expect(progress.estimatedRemaining != nil)
+    }
 }
 
 @MainActor

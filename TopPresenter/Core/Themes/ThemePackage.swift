@@ -168,9 +168,16 @@ nonisolated enum ThemePackage {
     }
 
     /// Copies files of the package into `folder`: a bookmark for each, nil when
-    /// there is no such file in it.
-    @concurrent static func copyMedia(_ names: [String], of package: URL, into folder: URL) async -> [Data?] {
-        names.map { copyMedia($0, of: package, into: folder).flatMap(PresentationManager.makeBookmark) }
+    /// there is no such file in it. Stopped between two of them, nothing is left.
+    @concurrent static func copyMedia(_ names: [String], of package: URL, into folder: URL,
+                                      isCancelled: @Sendable () -> Bool = { false }) async throws -> [Data?] {
+        try names.map { name in
+            if isCancelled() {
+                try? FileManager.default.removeItem(at: folder)
+                throw CancellationError()
+            }
+            return copyMedia(name, of: package, into: folder).flatMap(PresentationManager.makeBookmark)
+        }
     }
 
     /// A copy from an earlier import is replaced once the new one is there.
@@ -343,7 +350,8 @@ extension PresentationManager {
     /// and looks different. What was done is in `lastThemeImportOutcome`, and
     /// what was missing in `lastThemeImportSkippedAssets`.
     @discardableResult
-    func importTheme(from package: URL, run: ImportRun? = nil, policy: DuplicatePolicy = .replace) async throws -> Theme {
+    func importTheme(from package: URL, run: ImportRun? = nil, policy: DuplicatePolicy = .replace,
+                     isCancelled: @escaping @Sendable () -> Bool = { false }) async throws -> Theme {
         lastThemeImportSkippedAssets = []
         lastThemeImportOutcome = .imported
         let isOpen = package.startAccessingSecurityScopedResource()
@@ -384,7 +392,7 @@ extension PresentationManager {
         let folder = themeMediaFolder(of: id).appendingPathComponent(UUID().uuidString, isDirectory: true)
         mediaBeingCopied = folder
         defer { mediaBeingCopied = nil }
-        let copies = await ThemePackage.copyMedia(archive.assets.map(\.file), of: package, into: folder)
+        let copies = try await ThemePackage.copyMedia(archive.assets.map(\.file), of: package, into: folder, isCancelled: isCancelled)
         for (asset, bookmark) in zip(archive.assets, copies) {
             if let bookmark { payload.take(bookmark, for: asset) } else { skipped.append(asset.file) }
         }

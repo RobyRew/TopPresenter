@@ -525,11 +525,30 @@ struct StreamTests {
         var isDone = false
         let waiting = Task { await RunningExports.finished(); isDone = true }
         one()
+        one()
         await Task.yield()
-        #expect(!isDone)
+        #expect(!isDone, "said twice, it counts once")
         other()
         await waiting.value
         #expect(isDone)
+    }
+
+    /// ⌘Q ended it in the middle, and the folder looked like a whole export.
+    @Test func quittingWaitsForAJobOfTheLibrary() async throws {
+        await RunningExports.finished()
+        let container = try memoryContainer(), folder = FileManager.default.temporaryDirectory.appending(path: "export-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for title in ["Întâi", "Apoi"] { container.mainContext.insert(Song(title: title)) }
+        try container.mainContext.save()
+        let tasks = LibraryTaskRunner(container: container)
+        #expect(LibraryTaskRunner.ofApp === tasks)
+        #expect(tasks.mayQuit(), "nothing runs: nothing is asked")
+        #expect(tasks.exportSongs(collections: nil, to: folder))
+        #expect(!RunningExports.isEmpty)
+        await RunningExports.finished()
+        #expect(!tasks.isBusy)
+        #expect(tasks.lastNote.contains("2"))
     }
 
     /// A second of a slide into a file, with the engine as it runs in the app.

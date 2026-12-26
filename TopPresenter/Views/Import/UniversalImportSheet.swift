@@ -277,13 +277,13 @@ private struct ImportOptions: View {
     /// One kind: whether it is taken, where to, and what happens to what the
     /// library has already.
     private func card(_ share: ImportPlanModel.Share) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 8) {
             KindIcon(systemImage: share.kind.systemImage, size: 32)
             VStack(alignment: .leading, spacing: 1) {
                 Text(share.kind.displayName).font(.system(size: 13, weight: .semibold))
                 Text(String(localized: "\(share.selected) of \(share.total)", comment: "Import — files that are ticked, of all files of a kind")).font(.system(size: 12).monospacedDigit()).foregroundStyle(Palette.secondary)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 0)
             if share.selected > 0 {
                 if share.kind == .song {
                     LabeledContent(String(localized: "Into", comment: "Import — the collection the songs go to")) { ImportCollectionPicker(name: $plan.songCollectionName) }
@@ -294,11 +294,12 @@ private struct ImportOptions: View {
                     }
                     .labelsHidden().fixedSize()
                 }
+                .fixedSize()
             }
             Toggle(sources: [selection(of: share, wanted: share.total), selection(of: share, wanted: 1)], isOn: \.self) { Text(share.kind.displayName) }
                 .toggleStyle(.checkbox).labelsHidden()
         }
-        .font(.system(size: 12))
+        .font(.system(size: 12)).lineLimit(1)
         .padding(.horizontal, 12).frame(height: 52)
         .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
         .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }

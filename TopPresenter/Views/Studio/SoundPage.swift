@@ -77,7 +77,8 @@ private struct OpenedLine: ViewModifier {
 }
 
 extension SoundInput {
-    var title: String { device == nil ? String(localized: "TopPresenter", comment: "An input of the sound — videos and songs the app plays") : name }
+    var title: String { device == nil ? String(localized: "TopPresenter", comment: "An input of the sound — videos and songs the app plays")
+        : name.allSatisfy(\.isWhitespace) ? String(localized: "Input", comment: "Heading — of the sound") : name }
 }
 
 // MARK: - One more

@@ -90,6 +90,9 @@ final class OpenFileRouter: NSObject, NSApplicationDelegate {
         if SongEditSession.hasUnsaved, !quitsWithoutSaving() { return .terminateCancel }
         let studio = StreamStudio.current
         if let studio, !studio.mayQuit() { return .terminateCancel }
+        // The last question: its answer stops the job at once. Asked before the
+        // stream, "Stay on the air" kept the app open with half an import.
+        if let tasks = LibraryTaskRunner.ofApp, !tasks.mayQuit() { return .terminateCancel }
         guard studio?.isWorking == true || !RunningExports.isEmpty else { return .terminateNow }
         Task {
             await studio?.close()

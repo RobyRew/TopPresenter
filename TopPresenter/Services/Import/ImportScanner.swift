@@ -234,9 +234,9 @@ nonisolated enum ImportScanner {
                 at: url, includingPropertiesForKeys: [.isDirectoryKey],
                 options: [.skipsHiddenFiles])) ?? []
             if isUSFMBible { children.removeAll { USFMBibleImporter.fileExtensions.contains($0.pathExtension.lowercased()) } }
-            for child in children.sorted(by: {
-                $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending
-            }) {
+            // Their names once, not at each comparison of tens of thousands.
+            let named = children.map { (name: $0.lastPathComponent, url: $0) }
+            for (_, child) in named.sorted(by: { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) {
                 walk(child, depth: depth + 1)
             }
         }

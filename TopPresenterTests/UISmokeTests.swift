@@ -29,69 +29,213 @@ import Synchronization
 /// were tried. This runs the whole session: a background thread asks the main
 /// queue for a beat every 50 ms, and a beat that is over 250 ms late is a
 /// freeze. Each one is a line in `stalls.log` — when, how long, during which
-/// command — and one that lasts 700 ms touches `stall.now`, which
-/// `scripts/ui/watch.sh` answers by sampling the process.
+/// command, after which click or key, in which function — and the calls the main
+/// thread was in are in `stall-<n>.txt`.
 nonisolated final class FreezeRecorder: @unchecked Sendable {
     private let dir: URL
     private let lock = NSLock()
     private var lastBeat = DispatchTime.now().uptimeNanoseconds
+    /// Asked for a beat and not answered yet.
+    private var isAsked = false
     private var command = "(start)"
+    private var event = ""
+    private var eventAt = Date.distantPast
 
     init(dir: URL) { self.dir = dir }
 
     func note(command: String) {
-        lock.lock(); self.command = command; lock.unlock()
+        lock.withLock { self.command = command }
     }
 
-    func start() {
-        let thread = Thread { [self] in
-            var began: UInt64?
-            var beganWall = Date()
-            var beganDuring = ""
-            var announced = false
-            let stamp = DateFormatter()
-            stamp.dateFormat = "HH:mm:ss.SSS"
-            while true {
-                DispatchQueue.main.async { [self] in
-                    lock.lock(); lastBeat = DispatchTime.now().uptimeNanoseconds; lock.unlock()
-                }
-                usleep(50_000)
-                lock.lock()
-                let beat = lastBeat
-                let during = command
-                lock.unlock()
-                let now = DispatchTime.now().uptimeNanoseconds
-                let late = now > beat ? (now - beat) / 1_000_000 : 0
-                if late > 250 {
-                    if began == nil {
-                        began = beat
-                        beganWall = Date().addingTimeInterval(-Double(late) / 1000)
-                        beganDuring = during
-                    }
-                    if !announced, late > 700 {
-                        announced = true
-                        try? "\(late)".write(to: dir.appending(path: "stall.now"), atomically: true, encoding: .utf8)
-                    }
-                } else if let start = began {
-                    let length = (beat > start ? beat - start : 0) / 1_000_000
-                    let line = "\(stamp.string(from: beganWall))\t\(length) ms\t\(beganDuring)\n"
-                    let file = dir.appending(path: "stalls.log")
-                    if let handle = try? FileHandle(forWritingTo: file) {
-                        handle.seekToEndOfFile()
-                        handle.write(Data(line.utf8))
-                        try? handle.close()
-                    } else {
-                        try? line.write(to: file, atomically: true, encoding: .utf8)
-                    }
-                    began = nil
-                    announced = false
-                }
+    @MainActor func start() {
+        // What a person did, too: the commands say nothing while somebody else
+        // uses the copy. Which key is not written down.
+        NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown, .leftMouseDragged, .scrollWheel, .keyDown]) { [self] event in
+            let place = event.locationInWindow, height = event.window?.contentView?.frame.height ?? 0
+            let at = "\(Int(place.x)),\(Int(height - place.y)) in #\(event.windowNumber)"
+            let text = switch event.type {
+            case .keyDown: "key in #\(event.windowNumber)"
+            case .scrollWheel: "scroll \(at)"
+            case .leftMouseDragged: "drag \(at)"
+            default: "click \(at)"
             }
+            lock.withLock { self.event = text; eventAt = .now }
+            return event
         }
+        let stacks = MainThreadStacks()
+        let thread = Thread { [self] in watch(stacks) }
         thread.name = "freeze-recorder"
         thread.start()
     }
+
+    private func watch(_ stacks: MainThreadStacks) {
+        var began: UInt64?, beganWall = Date(), about = "", number = 0
+        let stamp = DateFormatter()
+        stamp.dateFormat = "HH:mm:ss.SSS"
+        while true {
+            let ask = lock.withLock {
+                defer { isAsked = true }
+                return !isAsked
+            }
+            if ask {
+                DispatchQueue.main.async { [self] in
+                    lock.withLock { lastBeat = DispatchTime.now().uptimeNanoseconds; isAsked = false }
+                }
+            }
+            usleep(stacks.count > 0 ? 10_000 : 50_000)
+            let (beat, during, last, lastAt) = lock.withLock { (lastBeat, command, event, eventAt) }
+            let now = DispatchTime.now().uptimeNanoseconds
+            let late = now > beat ? (now - beat) / 1_000_000 : 0
+            if late > 110 { stacks.take() }
+            if late > 250 {
+                if began == nil {
+                    began = beat
+                    beganWall = Date().addingTimeInterval(-Double(late) / 1000)
+                    let before = beganWall.timeIntervalSince(lastAt)
+                    about = during + "\t" + (before < 3 ? "\(last), \(Int(max(before, 0) * 1000)) ms before" : "-")
+                }
+            } else if late <= 110 {
+                if let start = began {
+                    let length = (beat > start ? beat - start : 0) / 1_000_000
+                    number += 1
+                    let (hot, tree) = stacks.report()
+                    let head = "\(stamp.string(from: beganWall))\t\(length) ms\t\(about)"
+                    try? (head + "\n" + tree).write(to: dir.appending(path: "stall-\(number).txt"), atomically: true, encoding: .utf8)
+                    append("\(head)\t\(hot)\n")
+                    began = nil
+                }
+                stacks.clear()
+            }
+        }
+    }
+
+    private func append(_ line: String) {
+        let file = dir.appending(path: "stalls.log")
+        if let handle = try? FileHandle(forWritingTo: file) {
+            handle.seekToEndOfFile()
+            handle.write(Data(line.utf8))
+            try? handle.close()
+        } else {
+            try? line.write(to: file, atomically: true, encoding: .utf8)
+        }
+    }
 }
+
+/// The calls the main thread is in while it does not answer.
+///
+/// The tool `sample` takes half a second to begin; most freezes were over by
+/// then, and it stops the app itself for as long as it reads. This halts the main
+/// thread for some microseconds, every 10 ms. Between halt and release nothing
+/// may ask for memory: the main thread may hold the lock of the allocator.
+nonisolated final class MainThreadStacks: @unchecked Sendable {
+    private static let deepest = 512, most = 1500
+    private let frames = UnsafeMutablePointer<UInt>.allocate(capacity: deepest * most)
+    private let depths = UnsafeMutablePointer<Int>.allocate(capacity: most)
+    private(set) var count = 0
+    private let thread: mach_port_t, bottom: UInt, top: UInt
+
+    @MainActor init() {
+        thread = pthread_mach_thread_np(pthread_self())
+        top = UInt(bitPattern: pthread_get_stackaddr_np(pthread_self()))
+        bottom = top - UInt(pthread_get_stacksize_np(pthread_self()))
+        // Once without a halt, so that whatever is set up at the first call is.
+        take(halts: false)
+        count = 0
+    }
+
+    func clear() { count = 0 }
+
+    func take(halts: Bool = true) {
+        #if arch(arm64)
+        guard count < Self.most else { return }
+        let stack = frames + count * Self.deepest, address: UInt64 = 0x7FFF_FFFF_FFFF
+        var state = arm_thread_state64_t(), depth = 0
+        var size = mach_msg_type_number_t(MemoryLayout<arm_thread_state64_t>.size / MemoryLayout<natural_t>.size)
+        if halts, thread_suspend(thread) != KERN_SUCCESS { return }
+        let isRead = withUnsafeMutablePointer(to: &state) {
+            $0.withMemoryRebound(to: natural_t.self, capacity: Int(size)) { thread_get_state(thread, ARM_THREAD_STATE64, $0, &size) }
+        } == KERN_SUCCESS
+        if isRead {
+            stack[0] = UInt(state.__pc & address)
+            stack[1] = UInt(state.__lr & address)
+            depth = 2
+            var frame = UInt(state.__fp & address)
+            while depth < Self.deepest, frame >= bottom, frame < top - 16, frame % 8 == 0, let record = UnsafePointer<UInt>(bitPattern: frame) {
+                stack[depth] = record[1] & UInt(address)
+                depth += 1
+                let next = record[0] & UInt(address)
+                guard next > frame else { break }
+                frame = next
+            }
+        }
+        if halts { thread_resume(thread) }
+        depths[count] = depth
+        if isRead { count += 1 }
+        #endif
+    }
+
+    // MARK: What was read
+
+    private final class Node { var count = 0; var inner: [String: Node] = [:] }
+    private var names: [UInt: (name: String, isApp: Bool)] = [:]
+
+    private func name(_ address: UInt) -> (name: String, isApp: Bool) {
+        if let known = names[address] { return known }
+        var info = Dl_info(), found = (name: "?", isApp: false)
+        if dladdr(UnsafeRawPointer(bitPattern: address), &info) != 0, let file = info.dli_fname {
+            let image = String(cString: file).split(separator: "/").last.map(String.init) ?? ""
+            var symbol = info.dli_sname.map { String(cString: $0) } ?? "?"
+            if let plain = demangled(symbol, symbol.utf8.count, nil, nil, 0) { symbol = String(cString: plain); free(plain) }
+            for word in ["TopPresenter.", "SwiftUI.", "Swift.", "Foundation."] { symbol = symbol.replacingOccurrences(of: word, with: "") }
+            let isOwn = image.hasPrefix("TopPresenter") && !image.contains("Tests")
+            let isWrapper = ["thunk", "partial apply", "$main", "main", "protocol witness"].contains { symbol.hasPrefix($0) || symbol.hasSuffix($0) }
+            found = (symbol.prefix(170) + (isOwn ? "" : "  <\(image)>"), isOwn && !isWrapper)
+        }
+        names[address] = found
+        return found
+    }
+
+    /// The function of the app in which most of the time went, and the tree: the
+    /// app's own functions, outermost first, with the calls the last one was in.
+    func report() -> (hot: String, tree: String) {
+        guard count > 0 else { return ("-", "") }
+        let root = Node()
+        for index in 0..<count {
+            let stack = (0..<depths[index]).filter { $0 != 1 }.map { name(frames[index * Self.deepest + $0]) }
+            let path: [String] = if let own = stack.firstIndex(where: \.isApp) {
+                stack[own...].reversed().filter(\.isApp).map(\.name) + stack[max(0, own - 5)..<own].reversed().map(\.name)
+            } else {
+                stack.prefix(14).reversed().map(\.name)
+            }
+            var node = root
+            root.count += 1
+            for step in path {
+                let next = node.inner[step] ?? Node()
+                node.inner[step] = next
+                next.count += 1
+                node = next
+            }
+        }
+        var lines: [String] = []
+        func write(_ node: Node, _ depth: Int) {
+            for (name, inner) in node.inner.sorted(by: { $0.value.count > $1.value.count }) where inner.count * 100 >= count * 6 && depth < 60 {
+                lines.append(String(repeating: " ", count: depth) + "\(inner.count * 100 / count)% " + name)
+                write(inner, depth + 1)
+            }
+        }
+        write(root, 0)
+        var hot = "-", node = root
+        while let (name, inner) = node.inner.max(by: { $0.value.count < $1.value.count }), inner.count * 2 >= count {
+            if !name.hasSuffix(">") || hot == "-" { hot = "\(inner.count * 100 / count)% \(name)" }
+            node = inner
+        }
+        return (hot, "\(count) stacks\n" + lines.joined(separator: "\n") + "\n")
+    }
+}
+
+@_silgen_name("swift_demangle")
+private nonisolated func demangled(_ name: UnsafePointer<CChar>?, _ length: Int, _ buffer: UnsafeMutablePointer<CChar>?,
+                                   _ size: UnsafeMutablePointer<Int>?, _ flags: UInt32) -> UnsafeMutablePointer<CChar>?
 
 @MainActor
 enum UIRemote {

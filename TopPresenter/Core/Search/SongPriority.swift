@@ -40,6 +40,16 @@ nonisolated enum SongFacet: String, Codable, Sendable, CaseIterable, Identifiabl
         case .language:   return entry.language
         }
     }
+
+    /// The values the songs have, most common first. Counted off the main thread:
+    /// the settings page went through the whole library as it was drawn, once
+    /// for every category that was open.
+    @concurrent func ranked(in songs: [SongIndexEntry]) async -> [(value: String, folded: String)] {
+        var counts: [String: Int] = [:]
+        for song in songs { counts[value(of: song), default: 0] += 1 }
+        counts[""] = nil
+        return counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }.map { ($0.key, searchFold($0.key)) }
+    }
 }
 
 /// One rank band: "songs that come from a songbook — and of those, these books

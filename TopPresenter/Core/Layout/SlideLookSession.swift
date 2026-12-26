@@ -68,6 +68,9 @@ final class SlideLookSession {
     func write() async -> Bool {
         writing?.cancel()
         guard slide.modelContext != nil else { return false }
+        // A film is copied for a while, and the look is stored after it.
+        let finish = RunningExports.begin()
+        defer { finish() }
         if let begun, pm.profile("text") == begun {
             guard slide.designData != nil else { return false }
             (written, slide.designData) = (nil, nil)

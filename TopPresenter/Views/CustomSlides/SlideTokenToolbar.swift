@@ -41,12 +41,16 @@ struct SlideTokenToolbar: View {
     }
 
     private func put(_ token: String) {
+        // Closed while a song was looked for, or put in already.
+        guard open != nil else { return }
         insert(token)
         open = nil
     }
 }
 
 /// The button at the foot of each of them.
+/// Return in the field does the same (`onSubmit`): in a popover the default button
+/// of macOS does not hear it.
 private struct InsertButton: View {
     let isReady: Bool
     let action: () -> Void
@@ -54,7 +58,7 @@ private struct InsertButton: View {
     var body: some View {
         HStack {
             Spacer()
-            Button(String(localized: "Inserează", comment: "Button"), action: action).buttonStyle(.primary).keyboardShortcut(.defaultAction).disabled(!isReady)
+            Button(String(localized: "Inserează", comment: "Button"), action: action).buttonStyle(.primary).disabled(!isReady)
         }
     }
 }
@@ -81,8 +85,9 @@ private struct VerseTokenForm: View {
 
     var body: some View {
         let words = typed.isEmpty ? nil : BibleTokenProvider.resolve(reference: reference, field: field, books: index.books, verses: index.verses)
+        let put = { if words != nil { insert("{{bible:\(typed)\(field == "text" ? "" : "#\(field)")}}") } }
         PopoverFrame(title: String(localized: "Inserează un pasaj", comment: "Wizard title")) {
-            TextField(String(localized: "Ioan 3:16-18, Psalmi 23…", comment: "Wizard placeholder"), text: $reference).textFieldStyle(.roundedBorder)
+            TextField(String(localized: "Ioan 3:16-18, Psalmi 23…", comment: "Wizard placeholder"), text: $reference).textFieldStyle(.roundedBorder).onSubmit(put)
             Picker(String(localized: "Câmp:", comment: "Wizard field label"), selection: $field) {
                 Text(String(localized: "Textul", comment: "Bible token field")).tag("text")
                 Text(String(localized: "Referința", comment: "Bible token field")).tag("ref")
@@ -90,7 +95,7 @@ private struct VerseTokenForm: View {
             }
             .pickerStyle(.segmented).labelsHidden()
             if !typed.isEmpty { TokenResult(text: words ?? String(localized: "Referință nerecunoscută.", comment: "Wizard note")) }
-            InsertButton(isReady: words != nil) { insert("{{bible:\(typed)\(field == "text" ? "" : "#\(field)")}}") }
+            InsertButton(isReady: words != nil, action: put)
         }
     }
 }
@@ -103,6 +108,15 @@ private struct SongTokenForm: View {
     @State private var query = ""
     @State private var field = "first"
     @State private var found: [SongIndexEntry] = []
+
+    /// Of what is in the field now: the list comes a little after the last letter.
+    private func putFirst() {
+        let typed = query
+        guard !typed.trimmingCharacters(in: .whitespaces).isEmpty else { return }
+        Task { if let song = await index.searchSongs(typed, limit: 1).first, typed == query { put(song) } }
+    }
+
+    private func put(_ song: SongIndexEntry) { insert("{{song:\(song.title)\(field == "first" ? "" : "#\(field)")}}") }
 
     var body: some View {
         PopoverFrame(title: String(localized: "Inserează din cântec", comment: "Wizard title"), width: 380) {
@@ -118,10 +132,10 @@ private struct SongTokenForm: View {
                 }
                 .fixedSize()
             }
-            FilterField(text: $query, prompt: String(localized: "Caută cântecul…", comment: "Wizard placeholder"), answersFocusCommand: false)
+            FilterField(text: $query, prompt: String(localized: "Caută cântecul…", comment: "Wizard placeholder"), answersFocusCommand: false, submit: putFirst)
             VStack(spacing: 0) {
                 ForEach(found) { song in
-                    Button { insert("{{song:\(song.title)\(field == "first" ? "" : "#\(field)")}}") } label: {
+                    Button { put(song) } label: {
                         VStack(alignment: .leading, spacing: 1) {
                             Text(song.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
                             if !song.author.isEmpty { Text(song.author).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1) }
@@ -167,17 +181,21 @@ private struct WebTokenForm: View {
                 Text(String(localized: "RSS / Atom", comment: "Remote kind")).tag("rss")
             }
             .pickerStyle(.segmented).labelsHidden()
-            TextField(String(localized: "https://…", comment: "Wizard placeholder"), text: $address).textFieldStyle(.roundedBorder)
+            TextField(String(localized: "https://…", comment: "Wizard placeholder"), text: $address).textFieldStyle(.roundedBorder).onSubmit(put)
             TextField(kind == "url" ? String(localized: "Cale în JSON: items.0.title", comment: "Wizard placeholder")
                                     : String(localized: "Câmp: 0.title / 0.description / 0.date", comment: "Wizard placeholder"), text: $field)
-                .textFieldStyle(.roundedBorder)
+                .textFieldStyle(.roundedBorder).onSubmit(put)
             if let result { TokenResult(text: result) }
             HStack(spacing: 8) {
                 Button(String(localized: "Testează", comment: "Button"), action: test).buttonStyle(.tile).disabled(isTesting || url == nil)
                 if isTesting { ProgressView().controlSize(.small) }
-                InsertButton(isReady: url != nil) { insert("{{\(kind):\(address.trimmingCharacters(in: .whitespaces))\(path.isEmpty ? "" : "#\(path)")}}") }
+                InsertButton(isReady: url != nil, action: put)
             }
         }
+    }
+
+    private func put() {
+        if url != nil { insert("{{\(kind):\(address.trimmingCharacters(in: .whitespaces))\(path.isEmpty ? "" : "#\(path)")}}") }
     }
 
     private func test() {

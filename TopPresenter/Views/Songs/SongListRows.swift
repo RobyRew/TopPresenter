@@ -90,6 +90,10 @@ final class SongListRows {
             if Task.isCancelled { return }
         }
         let query = inputs.query, tokens = searchTokens(query.text)
+        if !tokens.isEmpty {
+            await index.prepareRanks()
+            if Task.isCancelled { return }
+        }
         if shown?.tokens != tokens { shownCounts = presentCounts }
         // Every field is a value, so taking them costs nothing.
         let input = SongSweepInput(

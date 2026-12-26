@@ -368,6 +368,7 @@ private struct TitleField: View {
             Text(String(localized: "Title", comment: "Field — of a broadcast")).font(.system(size: 12, weight: .semibold))
             HStack(spacing: 8) {
                 TextField(String(localized: "Title", comment: "Field — of a broadcast"), text: text, axis: .vertical).lineLimit(1...3).textFieldStyle(.roundedBorder).labelsHidden().onSubmit(send)
+                    .onExitCommand { studio.titles[platform] = nil }
                 if new != title, !new.isEmpty { Button(String(localized: "Change", comment: "Button — the title of a broadcast"), action: send).buttonStyle(.smallTile).disabled(isSending) }
             }
             if let fault { Text(fault).font(.system(size: 11)).foregroundStyle(Palette.warning).fixedSize(horizontal: false, vertical: true) }

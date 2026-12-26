@@ -320,14 +320,23 @@ final class SearchIndex {
     }
 
     /// Every song's priority rank under `rules`, packed, parallel to `songs`.
-    /// Built off-main with each publish for the current rules; recomputed here
-    /// only when the operator changes the rules.
+    /// Built off-main with each publish for the current rules, and by
+    /// `prepareRanks` after the operator changed the rules.
     func rankTable(for rules: SongPriorityRules) -> [Int32] {
         if let c = rankCache, c.generation == songsGeneration, c.table.count == songs.count,
            c.rules.ranksLike(rules) { return c.table }
         let table = songs.map { SongPriorityRules.pack(rules.rank($0)) }
         rankCache = (songsGeneration, rules, table)
         return table
+    }
+
+    /// Before `rankTable` is asked: it would work out 53,700 ranks where it
+    /// stands, on the main thread.
+    func prepareRanks() async {
+        let rules = SongPriorityStore.shared.rules, songs = songs, generation = songsGeneration
+        if let c = rankCache, c.generation == generation, c.table.count == songs.count, c.rules.ranksLike(rules) { return }
+        let table = await Task.detached(priority: .userInitiated) { songs.map { SongPriorityRules.pack(rules.rank($0)) } }.value
+        if generation == songsGeneration { rankCache = (generation, rules, table) }
     }
 
     /// The library browser's ordering for a sort key. Built with the index,

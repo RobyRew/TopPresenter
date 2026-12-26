@@ -30,12 +30,12 @@ The Release copy takes only the tests it needs with it (`UISmokeTests`, `RealLib
 
 The session writes one line to `$TP_UI_WORK/ui/stalls.log` for every stretch of 250 ms
 or more in which the main thread did not run: when it began, how long it lasted, and
-the command that was running. It runs from the first moment of the session, so what
-the app does by itself after launch is in it too. A freeze of 700 ms or more is also
-sampled by `scripts/ui/watch.sh` (started by `start.sh`) into `ui/stall-<n>.txt`;
-`scripts/ui/hot.sh ui/stall-3.txt` prints the app's frames on the main thread. A freeze
-shorter than that is over before the sample starts: run `sample <pid> 3` first and send
-the command half a second later.
+the command that was running, the last click or key before it, and the app's function
+that took most of it. It runs from the first moment of the session, so what the app does
+by itself after launch is in it too. `ui/stall-<n>.txt` has the calls of the n-th one: the
+app's own functions, outermost first, each with its share of the time. They are read in
+the app itself, every 10 ms while the main thread does not answer. The tool `sample`,
+used before, took half a second to begin: most freezes were over by then.
 
 **Read `stalls.log` after a whole session of ordinary use**, not only the time of the
 commands that were expected to be slow. Pass 6 timed what it tried and declared the

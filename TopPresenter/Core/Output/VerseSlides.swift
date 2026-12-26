@@ -109,7 +109,7 @@ extension PresentationManager {
     /// The verses of a slide, read from the library. nil: it is not there.
     func passage(of anchor: BibleLiveAnchor, in context: ModelContext) -> (found: BibleNavigator.Passage, passage: BiblePassage)? {
         let library = BibleNavigator.shared
-        let module = anchor.moduleID.map { library.module(id: $0, in: context) } ?? library.module(abbreviation: anchor.translation, in: context)
+        let module = anchor.moduleID.map { CurrentRows.module($0, in: context) } ?? library.module(abbreviation: anchor.translation, in: context)
         guard let module, let here = library.passage(moduleID: module.id, bookNumber: anchor.bookNumber, chapter: anchor.chapter, in: context) else { return nil }
         let numbers = anchor.numbers ?? VerseNumbers([anchor.verseStart...max(anchor.verseStart, anchor.verseEnd)])!
         guard let passage = BiblePassage(module: module, book: here.book, chapter: here.chapter, verses: here.verses.filter(numbers.includes)) else { return nil }

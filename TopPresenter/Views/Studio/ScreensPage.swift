@@ -127,7 +127,7 @@ private struct ScreenCard: View {
     @FocusState private var isNaming: Bool
 
     var body: some View {
-        let screens = pm.screens, isLinked = screens.isLinked(screen.id)
+        let screens = pm.screens, isLinked = screens.isLinked(screen.id) && !screens.isWaiting(screen.id)
         VStack(alignment: .leading, spacing: 8) {
             ZStack {
                 Color.black
@@ -141,7 +141,7 @@ private struct ScreenCard: View {
                 TextField(String(localized: "Name", comment: "Field"), text: $name)
                     .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold))
                     .focused($isNaming)
-                    .onSubmit { isNaming = false }
+                    .onExitCommand { name = screen.name }
                     .onChange(of: isNaming) { if !isNaming { rename() } }
                     .onChange(of: screen.name, initial: true) { name = screen.name }
                 LinkSign(screen: screen, hasWords: true).fixedSize()
@@ -164,10 +164,13 @@ private struct ScreenCard: View {
                     .buttonStyle(TileButtonStyle(isOn: screens.withoutWords.contains(screen.id), light: .ink, height: 28, hugs: true))
                 Spacer(minLength: 0)
                 if !isLinked {
-                    Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "chevron.left") { screens.turn(screen.id, by: -1) }
-                        .labelStyle(.iconOnly).buttonStyle(.smallTile)
-                    Button(String(localized: "Next slide here", comment: "Menu — of a screen on its own"), systemImage: "chevron.right") { screens.turn(screen.id) }
-                        .labelStyle(.iconOnly).buttonStyle(.smallTile)
+                    HStack(spacing: 8) {
+                        Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "chevron.left") { screens.turn(screen.id, by: -1) }
+                        Button(String(localized: "Next slide here", comment: "Menu — of a screen on its own"), systemImage: "chevron.right") { screens.turn(screen.id) }
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.smallTile)
+                    // Its first one is on its way.
+                    .disabled(screens.isLinked(screen.id))
                 }
             }
             // With nothing to choose from it said "Nowhere" on every card.

@@ -423,6 +423,21 @@ import SwiftData
         #expect(outcome.unsupported.map(\.lastPathComponent) == ["notes.docx"])
     }
 
+    /// The app was quit before the small picture was made: nothing made it later.
+    @Test func aPhotoWithoutItsSmallPictureGetsItLater() async throws {
+        let ctx = try makeContext(), root = try makeFiles(["stricat.png"])
+        defer { try? FileManager.default.removeItem(at: root) }
+        let dot = try #require(Data(base64Encoded: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="))
+        try dot.write(to: root.appendingPathComponent("fundal.png"))
+        let items = ["fundal.png", "stricat.png"].map { MediaItem(name: $0, filePath: root.appendingPathComponent($0).path, mediaType: "image") }
+        let sound = MediaItem(name: "clopot.m4a", filePath: root.appendingPathComponent("clopot.m4a").path, mediaType: "audio")
+        for item in items + [sound] { ctx.insert(item) }
+        try ctx.save()
+        await MediaImportService.describeMissing(in: ctx)
+        for _ in 0 ..< 300 where items[0].thumbnailData == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(items[0].thumbnailData != nil && items[1].thumbnailData == nil)
+    }
+
     /// `.keepBoth` is a real choice for media — the same picture under two
     /// names is sometimes deliberate — so the policy has to be honoured.
     @Test func keepBothImportsTheDuplicateAnyway() async throws {

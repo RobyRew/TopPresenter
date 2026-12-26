@@ -218,6 +218,7 @@ final class HistoryStore {
     private(set) var revision = 0
 
     func record(_ event: PresentationEvent) {
+        if event.timestamp < renamedUntil, let new = renamed[event.songKey] { event.songKey = new }
         context.insert(event)
         context.saveOrReport()
         // One event changes one song's numbers. Forgetting all of them had the
@@ -269,8 +270,19 @@ final class HistoryStore {
         return "title:" + t + "|" + source.lowercased()
     }
 
+    /// What was renamed since the app was started: a slide that was on the screen
+    /// meanwhile is written down when it is left, by the key it had when it came.
+    @ObservationIgnored private var renamed: [String: String] = [:]
+    @ObservationIgnored private var renamedUntil = Date.distantFuture
+
+    /// A song that is shown from now on has its new key, and one with the old key
+    /// is another song: "þ" and "-" are the same sign in it.
+    func renamingIsOver() { renamedUntil = .now }
+
     /// The titles of these songs were corrected, and their keys are other ones.
     func rename(_ keys: [String: String]) {
+        renamed = renamed.mapValues { keys[$0] ?? $0 }.merging(keys) { $1 }
+        renamedUntil = .distantFuture
         for (old, new) in keys {
             for event in (try? context.fetch(FetchDescriptor<PresentationEvent>(predicate: #Predicate { $0.songKey == old }))) ?? [] { event.songKey = new }
         }

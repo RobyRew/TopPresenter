@@ -84,6 +84,7 @@ final class LibraryTaskProgress {
         isCancelled = false
         cancelFlag.withLock { $0 = false }
         itemWeight = 1
+        later = 0
         itemIsOpen = false
         isRunning = true
         startedAt = Date()
@@ -100,6 +101,7 @@ final class LibraryTaskProgress {
     /// call for N files; counted as one item, the bar sat at 1/N for the whole
     /// import and jumped at the end.
     private var itemWeight = 1
+    private var later = 0
     /// An item was started and not finished. Jobs that only report "starting
     /// item k" (deletes, exports) never called `finishItem`, so their bar
     /// never advanced; starting the next item finishes the open one.
@@ -112,6 +114,21 @@ final class LibraryTaskProgress {
         itemWeight = max(weight, 1)
         itemIsOpen = true
         itemStartedAt = Date()
+    }
+
+    /// The files of one kind come next, and `later` of other kinds after them. How
+    /// long one takes says nothing about another: after five Bibles, 28 000 songs
+    /// were about to take 77 hours.
+    func startKind(before later: Int) {
+        if itemIsOpen { finishItem() }
+        self.later = later
+        itemDurations = []
+    }
+
+    /// Files that go in as one. The name of the first stood there until the last
+    /// was in.
+    func startItem(files: [PendingImportFile]) {
+        startItem(files.count == 1 ? files[0].fileName : "", weight: files.count)
     }
 
     func setItemFraction(_ fraction: Double) {
@@ -159,7 +176,14 @@ final class LibraryTaskProgress {
     /// item's duration times the count, which for a mixed batch is wrong by
     /// minutes and visibly jumps every time an item finishes. Silence beats a
     /// number nobody can trust.
+    /// Songs are one item for all their files, which says how far it is: with
+    /// nothing finished, an import of minutes had no estimate at all.
     var estimatedRemaining: TimeInterval? {
+        guard later == 0 else { return nil }
+        if itemIsOpen, itemWeight > 1, itemFraction > 0.03, let itemStartedAt, case let spent = Date().timeIntervalSince(itemStartedAt), spent > 5 {
+            let done = itemFraction * Double(itemWeight)
+            return spent / done * (Double(total - completed) - done)
+        }
         guard itemDurations.count >= 2, completed < total else { return nil }
         let mean = itemDurations.reduce(0, +) / Double(itemDurations.count)
         let remaining = Double(total - completed) - (itemFraction >= 0 ? itemFraction : 0)
@@ -185,7 +209,7 @@ final class LibraryTaskProgress {
     var statusLine: String {
         guard isRunning else { return "" }
         let position = min(completed + 1 + Int((itemFraction >= 0 ? itemFraction : 0) * Double(itemWeight - 1)), total)
-        var parts = ["\(kind.verb) \(position)/\(total)"]
+        var parts = ["\(kind.verb) \(position.formatted())/\(total.formatted())"]
         if !currentItem.isEmpty { parts.append(currentItem) }
         return parts.joined(separator: " — ")
     }

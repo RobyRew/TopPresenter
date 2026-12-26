@@ -37,6 +37,107 @@ struct ScreenTests {
         #expect(!pm.outputLook.showsChords, "the Room has the look it had")
     }
 
+    /// It took the words of the slide once, before the verse or the date in them
+    /// was read, and kept them.
+    @Test func aSlideForOneScreenComesWithItsLiveData() async throws {
+        let container = try memoryContainer(), context = container.mainContext, index = SearchIndex(), cues = makeCues(context, index: index), pm = cues.pm
+        let slide = PresentationSlide(title: "", content: "Anul {{date:yyyy}}, ora {{time:HH}} \(UUID().uuidString)"), year = Date.now.formatted(.dateTime.year())
+        context.insert(slide)
+        try context.save()
+        let screen = pm.screens.add(.foyer), foyer = screen.id
+        cues.show(.slide(slide.id), on: foyer)
+        #expect(pm.screens.own[foyer] == nil, "its words are on their way")
+        for _ in 0 ..< 200 where pm.screens.own[foyer] == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(pm.screens.shown(on: screen)?.slide?.mainText.hasPrefix("Anul \(year), ora ") == true)
+
+        // Taken back while it is on its way.
+        let other = PresentationSlide(title: "", content: "{{date:yyyy}} \(UUID().uuidString)")
+        context.insert(other)
+        try context.save()
+        cues.show(.slide(other.id), on: foyer)
+        pm.screens.link(foyer)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pm.screens.own[foyer] == nil)
+        withExtendedLifetime(index) {}
+    }
+
+    /// The timer of the slide before it, and "Black" pressed meanwhile.
+    @Test func whatIsOnItsWayToAScreen() async throws {
+        let container = try memoryContainer(), context = container.mainContext, index = SearchIndex(), cues = makeCues(context, index: index), pm = cues.pm
+        let slides = ["Unu", "Doi", "Azi {{date:yyyy}} \(UUID().uuidString)", "Mâine {{date:yyyy}} \(UUID().uuidString)"].map { PresentationSlide(title: "", content: $0) }
+        slides.forEach(context.insert)
+        try context.save()
+        let screen = pm.screens.add(.foyer), foyer = screen.id, row = slides.prefix(2).map(\.id)
+        cues.show(.slide(slides[0].id), on: foyer, among: row)
+        #expect(pm.screens.own[foyer] != nil && !pm.screens.isWaiting(foyer))
+        cues.show(.slide(slides[2].id), on: foyer)
+        #expect(pm.screens.isWaiting(foyer))
+        pm.screens.turn(foyer, isByItself: true)
+        #expect(pm.screens.isWaiting(foyer), "the one that was chosen still comes")
+        for _ in 0 ..< 200 where pm.screens.isWaiting(foyer) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(pm.screens.own[foyer]?.cue.source == .slide(slides[2].id))
+
+        cues.show(.slide(slides[3].id), on: foyer)
+        pm.screens.toggleBlack(foyer)
+        #expect(!pm.screens.isWaiting(foyer))
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(pm.screens.shown(on: screen)?.isBlack == true)
+        #expect(pm.screens.own[foyer]?.cue.source == .slide(slides[2].id))
+        withExtendedLifetime(index) {}
+    }
+
+    /// The next slide came by itself, and with it the light.
+    @Test func aBlackScreenThatGoesOnByItselfStaysBlack() throws {
+        let context = ModelContext(try memoryContainer()), cues = makeCues(context), pm = cues.pm
+        let slides = ["Unu", "Doi"].map { PresentationSlide(title: "", content: $0) }
+        slides.forEach(context.insert)
+        try context.save()
+        let screen = pm.screens.add(.foyer), foyer = screen.id
+        cues.show(.slide(slides[0].id), on: foyer, among: slides.map(\.id))
+        pm.screens.toggleBlack(foyer)
+        pm.screens.toggleWords(foyer)
+        pm.screens.turn(foyer, isByItself: true)
+        #expect(pm.screens.own[foyer]?.slide.mainText == "Doi")
+        #expect(pm.screens.shown(on: screen)?.isBlack == true && pm.screens.withoutWords.contains(foyer))
+        pm.screens.turn(foyer)
+        #expect(pm.screens.shown(on: screen)?.isBlack == false && !pm.screens.withoutWords.contains(foyer), "somebody pressed for this one")
+        #expect(pm.screens.own[foyer]?.slide.mainText == "Unu", "after the last one it begins again")
+    }
+
+    /// It stood still at the end of its row when the first slide was gone.
+    @Test func aRowWhoseFirstSlideWasDeletedGoesOn() throws {
+        let context = ModelContext(try memoryContainer()), cues = makeCues(context), pm = cues.pm
+        let slides = ["Unu", "Doi", "Trei"].map { PresentationSlide(title: "", content: $0) }
+        slides.forEach(context.insert)
+        try context.save()
+        let foyer = pm.screens.add(.foyer).id
+        cues.show(.slide(slides[0].id), on: foyer, among: slides.map(\.id))
+        pm.screens.turn(foyer)
+        pm.screens.turn(foyer)
+        #expect(pm.screens.own[foyer]?.slide.mainText == "Trei")
+        context.delete(slides[0])
+        try context.save()
+        pm.screens.turn(foyer, isByItself: true)
+        #expect(pm.screens.own[foyer]?.slide.mainText == "Doi")
+    }
+
+    @Test func aSlideOfLiveDataAloneIsCalledByWhatWasRead() async throws {
+        let index = SearchIndex(), context = SlideTokenContext(index: index, modelContext: nil), year = Date.now.formatted(.dateTime.year())
+        let raw = FilledSlides.Words(title: "", subtitle: "", content: "{{date:yyyy}}"), titled = FilledSlides.Words(title: "Anul {{date:yyyy}}", subtitle: "", content: "Azi")
+        #expect(FilledSlides.shared.name(titled, context: context) == "Anul", "until it was read")
+        _ = FilledSlides.shared.name(raw, context: context)
+        for _ in 0 ..< 200 where FilledSlides.shared.name(raw, context: context).isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(FilledSlides.shared.name(raw, context: context) == year)
+        #expect(FilledSlides.shared.name(titled, context: context) == "Anul \(year)")
+        #expect(FilledSlides.shared.name(.init(title: "", subtitle: "", content: "Azi: {{bible:Ioan 3:16}}"), context: context) == "Azi: Ioan 3:16")
+        let line = FilledSlides.Words(title: "", subtitle: "", content: "Astăzi, {{date:yyyy}}\nAmin")
+        #expect(FilledSlides.shared.name(line, context: context) == "Astăzi")
+        for _ in 0 ..< 200 where FilledSlides.shared.name(line, context: context) == "Astăzi" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(FilledSlides.shared.name(line, context: context) == "Astăzi, \(year)")
+        #expect(FilledSlides.shared.name(line, context: nil) == "Astăzi")
+        #expect(FilledSlides.shared.name(.init(title: "{{ora 10}}", subtitle: "", content: ""), context: context) == "{{ora 10}}", "as it is typed")
+    }
+
     /// Drawn, and not only asked: opening the page read a slide that was not
     /// there.
     @Test func thePageOfTheScreensIsDrawn() throws {

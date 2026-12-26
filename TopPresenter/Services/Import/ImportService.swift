@@ -71,7 +71,8 @@ final class ImportService {
 
     /// The Bible format of a file, or of a folder that is one Bible in USFM, a
     /// file for each book. nil when it is neither.
-    nonisolated static func detectBibleFormat(fileURL: URL) -> SupportedBibleFormat? {
+    /// `head`: its start, when it was read already.
+    nonisolated static func detectBibleFormat(fileURL: URL, head: String? = nil) -> SupportedBibleFormat? {
         var isDirectory: ObjCBool = false
         guard FileManager.default.fileExists(atPath: fileURL.path, isDirectory: &isDirectory) else { return nil }
         if isDirectory.boolValue { return USFMBibleImporter.isOneBible(folder: fileURL) ? .usfm : nil }
@@ -81,12 +82,14 @@ final class ImportService {
         if ext == "json" { return nil }
 
         // By content first: a name says what someone called the file.
-        guard let header = probeHead(fileURL) else { return nil }
+        guard let header = head ?? probeHead(fileURL) else { return nil }
         if header.hasPrefix("SQLite format 3") { return .mySword }
         if header.contains("\"TopPresenter Bible\"") { return .topPresenter }
 
         if ext == TopPresenterFormat.bible.fileExtension, header.contains("\"format\""), header.contains("\"books\"") { return .topPresenter }
         if USFMBibleImporter.fileExtensions.contains(ext) { return .usfm }
+        // Every song of a folder comes by here, and what is left is no JSON.
+        if header.first(where: { !$0.isWhitespace && $0 != "\u{FEFF}" }) == "{" { return nil }
         if header.contains("<osis") || header.contains("osis.xsd") { return .osisXML }
         if header.range(of: "<xmlbible", options: .caseInsensitive) != nil || header.contains("<BIBLEBOOK") || header.contains("zefania") {
             return .zefaniaXML
@@ -97,8 +100,10 @@ final class ImportService {
 
     /// "#columns" on top, or rows of a book, a chapter and a verse between tabs.
     nonisolated private static func isUnbound(_ header: String) -> Bool {
+        guard header.utf8.contains(9) || header.utf8.contains(35) else { return false }
         var rows = 0
-        for line in header.split(whereSeparator: \.isNewline).prefix(60) {
+        // Not more: all 64 KB were cut into lines to look at sixty.
+        for line in header.split(maxSplits: 60, whereSeparator: { $0.isNewline }).prefix(60) {
             if line.hasPrefix("#") {
                 if line.dropFirst().trimmingCharacters(in: .whitespaces).lowercased().hasPrefix("columns") { return true }
                 continue
@@ -208,7 +213,7 @@ final class ImportService {
 
     /// Auto-detect song format from file content
     /// nonisolated: pure file inspection — see detectBibleFormat.
-    nonisolated static func detectSongFormat(fileURL: URL) -> SupportedSongFormat? {
+    nonisolated static func detectSongFormat(fileURL: URL, head: String? = nil) -> SupportedSongFormat? {
         let ext = fileURL.pathExtension.lowercased()
 
         // PowerPoint files
@@ -231,7 +236,7 @@ final class ImportService {
         // now. Re-export it, or rename it."
         if ext == "json" { return nil }
 
-        guard let content = probeHead(fileURL) else { return nil }
+        guard let content = head ?? probeHead(fileURL) else { return nil }
 
         // The native song document (one song) or collection (a bundle).
         let nativeSongExtensions = [TopPresenterFormat.song.fileExtension,

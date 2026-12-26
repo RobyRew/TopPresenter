@@ -186,6 +186,16 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         #expect(song.sortedVerses.map(\.text).first?.hasPrefix(corrected.1[0]) == true)
     }
 
+    /// The bar stood at its end while the songs that replace others were written.
+    @Test func aSongThatIsPutOffIsHalfDone() async throws {
+        let library = try DiskLibrary()
+        await library.add(try library.file("Cântec", [verse, chorus]))
+        let corrected = ("v1", ["Primul rând corectat al cântecului"] + verse.1.dropFirst()), told = OSAllocatedUnfairLock(initialState: [Double]())
+        _ = await SongImport(collection: "Test", policy: .replace, library: try await StoredSongLibrary(container: library.container))
+            .run([.init(url: try library.file("Cântec", [corrected, chorus]))], isCancelled: { false }) { done, _ in told.withLock { $0.append(done) } }
+        #expect(told.withLock(\.self) == [0, 0.5, 1])
+    }
+
     /// Two arrangements with the same words, in G and in D: each has its own
     /// place, the third one of the library is neither.
     @Test func eachArrangementIsGivenOnce() {
@@ -494,11 +504,28 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         await library.add(try book("vechi.cho", corrected: false))
         #expect(try library.count(Song.self) == 6)
         let file = try book("nou.cho", corrected: true), store = try await StoredSongLibrary(container: library.container)
-        // Asked before the files are read, before the lot and before the rest.
+        // Asked before the files, before the one there is, after it, before the
+        // lot and before the rest.
         let asked = OSAllocatedUnfairLock(initialState: 0)
         let report = await SongImport(collection: "Test", policy: .replace, library: store)
-            .run([.init(url: file)], isCancelled: { asked.withLock { $0 += 1; return $0 > 2 } }, progress: nil)
+            .run([.init(url: file)], isCancelled: { asked.withLock { $0 += 1; return $0 > 4 } }, progress: nil)
         #expect(report.wasCancelled && report.files[0].songs.count == 4 && !report.files[0].reached)
+    }
+
+    /// All of a group of files was read after Stop, before anything looked.
+    @Test func afterStopNoFurtherFileIsRead() async throws {
+        let library = try DiskLibrary(), store = try await StoredSongLibrary(container: library.container)
+        let files = try (0 ..< 32).map { n in
+            let url = library.folder.appending(path: "\(n).txt")
+            try "Rândul \(n)".write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        let report = await SongImport(collection: "Test", policy: .skip, library: store)
+            .run(files.map { .init(url: $0) }, isCancelled: { asked.withLock { $0 += 1; return $0 > 3 } }, progress: nil)
+        #expect(report.wasCancelled && !report.files.contains(where: \.reached))
+        #expect(asked.withLock { $0 } < 32, "asked for each of them, it went through them all")
+        #expect(try library.count(Song.self) == 0)
     }
 
     // MARK: Deleting

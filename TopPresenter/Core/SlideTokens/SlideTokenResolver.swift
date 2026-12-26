@@ -36,6 +36,12 @@ nonisolated struct SlideToken: Equatable, Sendable {
     let argument: String   // reference / song name / format / URL
     let field: String      // after '#' (field id or keypath), "" when absent
     let option: String     // after '|' (translation abbrev …), "" when absent
+
+    /// A verse or a song, which has a name.
+    var isQuotation: Bool { scheme == "bible" || scheme == "song" }
+    var written: String {
+        "{{" + scheme + (argument.isEmpty ? "" : ":" + argument) + (field.isEmpty ? "" : "#" + field) + (option.isEmpty ? "" : "|" + option) + "}}"
+    }
 }
 
 nonisolated enum SlideTemplate {
@@ -114,6 +120,52 @@ nonisolated enum SlideTemplate {
         return SlideToken(scheme: scheme,
                           argument: remainder.trimmingCharacters(in: .whitespaces),
                           field: field, option: option)
+    }
+
+    /// What a text is called in a list: its title, or its first line. A verse or
+    /// a song it quotes stands there by its name, other live data is left out.
+    /// Empty: it has no words.
+    static func name(title: String, content: String) -> String { tidy(nameTemplate(title: title, content: content)) }
+
+    /// The same with the other live data still in it, to be read where the slide
+    /// is seen: its title, or the first line that has words.
+    static func nameTemplate(title: String, content: String) -> String {
+        let lines = [title.trimmingCharacters(in: .whitespacesAndNewlines)] + content.split(whereSeparator: \.isNewline).map { String($0).firstLine }
+        let line = lines.first { !tidy($0).isEmpty } ?? lines.first { !$0.isEmpty } ?? ""
+        return parse(line).map { segment in
+            switch segment {
+            case .literal(let words): words.replacing("{{", with: "{{{{")
+            case .token(let token): token.isQuotation ? token.argument : token.written
+            }
+        }.joined()
+    }
+
+    static func withoutBraces(_ template: String) -> String {
+        parse(template).map { segment in
+            switch segment {
+            case .literal(let words): words
+            case .token(let token): token.isQuotation ? token.argument : ""
+            }
+        }.joined()
+    }
+
+    /// "Astăzi, {{date}}." was called "Astăzi,.": what stood around the live data
+    /// goes with it. A sign at a word stays, "Cine este Isus? {{date}}" asks.
+    private static func tidy(_ template: String) -> String {
+        var isWhole = true
+        let words = parse(template).map { segment in
+            switch segment {
+            case .literal(let words): return words
+            case .token(let token) where token.isQuotation: return token.argument
+            case .token: isWhole = false; return " "
+            }
+        }.joined()
+        guard !isWhole else { return words.trimmingCharacters(in: .whitespaces) }
+        var pieces = words.replacing("( )", with: "").replacing("[ ]", with: "").split(separator: " ")[...]
+        func isWord(_ piece: Substring) -> Bool { piece.contains { !$0.isPunctuation && $0 != "|" } }
+        while let last = pieces.last, !isWord(last) { pieces.removeLast() }
+        while let first = pieces.first, !isWord(first) { pieces.removeFirst() }
+        return pieces.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,:;-–—|/·"))
     }
 
     static func containsTokens(_ s: String) -> Bool { tokenCount(s) > 0 }

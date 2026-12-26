@@ -143,7 +143,7 @@ enum MediaImportService {
             }
             outcome.imported += added.map(\.item)
             for (index, _, file) in added { onUpdate(index, .success(file.url.lastPathComponent)) }
-            describe(added.map { ($0.item, $0.file) }, in: modelContext)
+            describe(added.map { ($0.item, Look(url: $0.file.url, kind: $0.file.kind, bookmark: $0.file.bookmark)) }, in: modelContext)
         }
         if isLibrary, !outcome.imported.isEmpty { Notification.Name.postLibraryChange(.media) }
         return outcome
@@ -155,9 +155,33 @@ enum MediaImportService {
     /// thousand videos is not a thousand decoders.
     private static var description: Task<Void, Never>?
 
+    private nonisolated struct Look: Sendable {
+        var url: URL
+        var kind: MediaKind?
+        var bookmark: Data?
+    }
+
+    /// Those that have none. The app was quit before their group was done, and
+    /// they had only a sign in the list for good: nothing else makes them, and
+    /// imported again a file is left out as known.
+    static func describeMissing(in context: ModelContext) async {
+        // Those an import is at have none yet either.
+        while let running = description {
+            await running.value
+            if running == description { break }
+        }
+        let kinds = [MediaKind.image, .video, .document].map(\.rawValue)
+        let bare = (try? context.fetch(FetchDescriptor<MediaItem>(predicate: #Predicate { $0.thumbnailData == nil && kinds.contains($0.mediaType) }))) ?? []
+        for start in stride(from: 0, to: bare.count, by: 100) {
+            describe(bare[start ..< min(start + 100, bare.count)].map {
+                ($0, Look(url: URL(filePath: $0.filePath), kind: MediaKind(rawValue: $0.mediaType), bookmark: $0.bookmarkData))
+            }, in: context)
+        }
+    }
+
     /// Thumbnails and lengths, after the rows are in the library. Read through
     /// the item's OWN bookmark: the caller's security scope may be gone by then.
-    private static func describe(_ items: [(MediaItem, Prepared)], in context: ModelContext) {
+    private static func describe(_ items: [(MediaItem, Look)], in context: ModelContext) {
         let previous = description
         description = Task {
             await previous?.value
@@ -176,18 +200,19 @@ enum MediaImportService {
             for (index, thumbnail, seconds) in found {
                 let item = items[index].0
                 guard !item.isDeleted, item.modelContext != nil else { continue }
-                item.thumbnailData = thumbnail
+                if let thumbnail { item.thumbnailData = thumbnail }
                 if let seconds, seconds.isFinite, seconds > 0 { item.durationSeconds = seconds }
             }
             context.saveOrReport()
         }
     }
 
-    nonisolated private static func look(into file: Prepared, index: Int) async -> (Int, Data?, Double?) {
+    nonisolated private static func look(into file: Look, index: Int) async -> (Int, Data?, Double?) {
         guard let kind = file.kind else { return (index, nil, nil) }
         var isStale = false
         let scoped = file.bookmark.flatMap {
-            try? URL(resolvingBookmarkData: $0, options: .withSecurityScope, relativeTo: nil, bookmarkDataIsStale: &isStale)
+            // Nobody asked for it: without a question about a server that is away.
+            try? URL(resolvingBookmarkData: $0, options: [.withSecurityScope, .withoutMounting, .withoutUI], relativeTo: nil, bookmarkDataIsStale: &isStale)
         }
         let source = scoped ?? file.url
         let accessing = source.startAccessingSecurityScopedResource()

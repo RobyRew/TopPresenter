@@ -495,6 +495,54 @@ struct BibleNavigatorTests {
         #expect(passage.verses.map(\.verseNumber) == [1, 2, 3, 4, 5])
     }
 
+    /// The list of the translations read all of each of them, with its foreword,
+    /// for every letter that was typed in its filter.
+    /// A name that is not there was looked for in all translations with each
+    /// question, and a service asks for each reading ten times.
+    @Test func aMissingTranslationIsLookedForOncePerChange() throws {
+        let ctx = try context(), other = ModelContext(ctx.container), nav = BibleNavigator()
+        _ = seed(ctx)
+        #expect(nav.module(abbreviation: "vdc", in: ctx) == nil)
+        other.insert(BibleModule(name: "Cornilescu", abbreviation: "VDC", language: "ro", sourceFormat: "test"))
+        try other.save()
+        #expect(nav.module(abbreviation: "vdc", in: ctx) == nil)
+        #expect(nav.module(abbreviation: "vdc", in: other) != nil, "asked in another library")
+        nav.forgetTranslations()
+        #expect(nav.module(abbreviation: "vdc", in: ctx) != nil)
+    }
+
+    /// The first of twenty Bibles of an import can be opened before the last.
+    @Test func aViewWithTheListIsToldOfANewOne() throws {
+        let ctx = try context(), nav = BibleNavigator()
+        _ = seed(ctx)
+        let told = Told()
+        withObservationTracking { _ = nav.translations(in: ctx) } onChange: { told.count += 1 }
+        #expect(told.count == 0)
+        nav.forgetTranslations()
+        #expect(told.count == 1)
+    }
+
+    private final class Told: @unchecked Sendable { var count = 0 }
+
+    @Test func theListOfTranslationsIsReadOncePerChange() throws {
+        let ctx = try context(), other = ModelContext(ctx.container)
+        let moduleID = seed(ctx), nav = BibleNavigator()
+        try ctx.save()
+        let names = nav.translations(in: ctx).map(\.name)
+        #expect(nav.translations(in: ctx).map(\.id) == [moduleID])
+        #expect(BibleScope(id: moduleID, added: .now, isIncomplete: false, in: ctx).label == String(localized: "Old Testament", comment: "Section header"))
+        let second = BibleModule(name: "A doua", abbreviation: "AD", language: "ro", sourceFormat: "test")
+        other.insert(second)
+        try other.save()
+        #expect(nav.translations(in: ctx).map(\.name) == names)
+        #expect(Set(nav.translations(in: other).map(\.name)) == Set(names + ["A doua"]), "an opened file has its own")
+        Notification.Name.postLibraryChange(.song)
+        Notification.Name.postLibraryChange(.bible)
+        let all = nav.translations(in: ctx)
+        #expect(Set(all.map(\.name)) == Set(names + ["A doua"]))
+        #expect(all.first { $0.id == second.id }.map { "\($0.shortName) \($0.language) \($0.words.contains("doua"))" } == "AD ro true")
+    }
+
     @Test func aCoordinateThatDoesNotExistResolvesToNothing() throws {
         let ctx = try context()
         let moduleID = seed(ctx)
@@ -591,6 +639,15 @@ struct SongSearchRankingTests {
                        blob: searchFold("\(title) \(author)"),
                        songKey: key.isEmpty ? title : key,
                        sourceFormat: "", webHost: "", foldedTitle: searchFold(title))
+    }
+
+    /// What the settings offer for a category: the values the library has.
+    @Test func theValuesOfTheLibraryAreOfferedMostCommonFirst() async {
+        let songs = [entry("Unu", author: "Ion"), entry("Doi", author: "Șerban"), entry("Trei"), entry("Patru", author: "Șerban"), entry("Cinci", author: "Ana")]
+        let ranked = await SongFacet.author.ranked(in: songs)
+        #expect(ranked.map(\.value) == ["Șerban", "Ana", "Ion"])
+        #expect(ranked.first?.folded == searchFold("Șerban"))
+        #expect(await SongFacet.songbook.ranked(in: songs).isEmpty)
     }
 
     private func fixture() -> (songs: [SongIndexEntry], tokens: TokenIndex) {

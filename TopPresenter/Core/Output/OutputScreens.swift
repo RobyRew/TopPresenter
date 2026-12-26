@@ -108,6 +108,8 @@ final class OutputScreens {
     /// The looks of the linked ones, as they were when the slide was shown.
     private var worn: [ID: PresentationManager.HeldLook] = [:]
     @ObservationIgnored private var turning: [ID: Task<Void, Never>] = [:]
+    /// Until the live data of its slide was read.
+    private var waiting: [ID: Task<Void, Never>] = [:]
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
@@ -131,6 +133,9 @@ final class OutputScreens {
     subscript(id: ID) -> OutputScreen? { all.first { $0.id == id } }
     func stream(_ shape: StreamShape) -> OutputScreen? { all.first { $0.stream == shape } }
     func isLinked(_ id: ID) -> Bool { own[id] == nil }
+    /// A slide of its own is on its way to it. Until then it looked as if nothing
+    /// had been dropped on it, and "Link to the Room again" was not offered.
+    func isWaiting(_ id: ID) -> Bool { waiting[id] != nil }
     var displaysInUse: Set<OutputDisplay.ID> { Set(all.compactMap(\.display)) }
 
     // MARK: - Which there are
@@ -170,6 +175,7 @@ final class OutputScreens {
 
     func remove(_ id: ID) {
         stopTurning(id)
+        stopWaiting(id)
         own[id] = nil
         worn[id] = nil
         black.remove(id)
@@ -335,13 +341,50 @@ final class OutputScreens {
 
     // MARK: - Held by themselves
 
-    func toggleBlack(_ id: ID) { withAnimation(.easeInOut(duration: 0.2)) { _ = black.toggle(id) } }
-    func toggleWords(_ id: ID) { withAnimation(.easeInOut(duration: 0.2)) { _ = withoutWords.toggle(id) } }
+    func toggleBlack(_ id: ID) { if withAnimation(.easeInOut(duration: 0.2), { black.toggle(id) }) { dropWaiting(id) } }
+    func toggleWords(_ id: ID) { if withAnimation(.easeInOut(duration: 0.2), { withoutWords.toggle(id) }) { dropWaiting(id) } }
+
+    /// A slide that was on its way took the black off again when it came.
+    private func dropWaiting(_ id: ID) {
+        guard waiting[id] != nil else { return }
+        stopWaiting(id)
+        turnLater(id)
+    }
 
     // MARK: - On its own
 
-    /// `row`: the slides or pictures it stands among.
+    /// `row`: the slides or pictures it stands among. With live data on its way it
+    /// is shown when that is there, as in the Room.
     func show(_ cue: Cue, among row: [UUID] = [], on id: ID, first: CueSource? = nil, isByItself: Bool = false) {
+        stopWaiting(id)
+        guard Self.reading(cue) != nil else { return put(cue, among: row, on: id, first: first, isByItself: isByItself) }
+        waiting[id] = Task { [weak self] in
+            var cue = cue
+            while let reading = Self.reading(cue) {
+                await reading.value
+                guard let self, !Task.isCancelled else { return }
+                // It may have been deleted meanwhile.
+                if let following {
+                    guard let new = following(cue.source, 0, row, false) else {
+                        self.waiting[id] = nil
+                        return turnLater(id)
+                    }
+                    cue = new
+                }
+            }
+            self?.waiting[id] = nil
+            self?.put(cue, among: row, on: id, first: first, isByItself: isByItself)
+        }
+    }
+
+    private static func reading(_ cue: Cue) -> Task<Void, Never>? {
+        guard cue.key == "text" else { return nil }
+        return FilledSlides.shared.reading(.init(title: cue.values.reference, subtitle: cue.values.subtitle, content: cue.values.mainText))
+    }
+
+    private func stopWaiting(_ id: ID) { waiting.removeValue(forKey: id)?.cancel() }
+
+    private func put(_ cue: Cue, among row: [UUID], on id: ID, first: CueSource?, isByItself: Bool) {
         guard let screen = self[id], let pm, cue.kind != .sound else { return }
         var slide = cue.values
         slide.shownAt = .now
@@ -356,14 +399,18 @@ final class OutputScreens {
         let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook(for: slide)), first: first ?? cue.source, row: row, video: video)
         withAnimation(.easeInOut(duration: SlideLook(pm: pm, key: cue.key, held: new.look).duration(of: old == nil ? .appear : .change))) {
             own[id] = new
-            black.remove(id)
-            withoutWords.remove(id)
+            // Nobody asked for the next one of a screen that goes on by itself.
+            if !isByItself {
+                black.remove(id)
+                withoutWords.remove(id)
+            }
         }
         turnLater(id)
     }
 
     /// Back to the service, wherever that is by now.
     func link(_ id: ID) {
+        stopWaiting(id)
         guard own[id] != nil else { return }
         stopTurning(id)
         withAnimation(.easeInOut(duration: 0.3)) {
@@ -374,7 +421,8 @@ final class OutputScreens {
 
     /// After the last one it begins again.
     func turn(_ id: ID, by step: Int = 1, isByItself: Bool = false) {
-        guard let own = own[id] else { return }
+        // Not over the slide somebody has chosen, which is still on its way.
+        guard let own = own[id], !isByItself || waiting[id] == nil else { return }
         guard let cue = cue(after: own, by: step, isPressed: !isByItself) else { return }
         // One picture alone stays: shown again and again, it faded every ten
         // seconds. So does a film alone, which is repeated.
@@ -389,7 +437,11 @@ final class OutputScreens {
     }
 
     private func cue(after own: Own, by step: Int = 1, isPressed: Bool = false) -> Cue? {
-        following?(own.cue.source, step, own.row, isPressed) ?? (step > 0 ? following?(own.first, 0, own.row, isPressed) : nil)
+        if let next = following?(own.cue.source, step, own.row, isPressed) { return next }
+        guard step > 0 else { return nil }
+        // The first one may have been deleted: the one after it. The screen stood
+        // still at the end of its row.
+        return following?(own.first, 0, own.row, isPressed) ?? following?(own.first, 1, own.row, isPressed)
     }
 
     /// Films macOS does not know, that this was said of.

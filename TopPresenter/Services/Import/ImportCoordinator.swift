@@ -132,6 +132,7 @@ final class ImportCoordinator {
         // re-read the library per FILE; see `ImportRun` for what that cost.
         let run = ImportRun()
         let byKind = Dictionary(grouping: files) { $0.category.kind }
+        var later = files.count
 
         for kind in Self.kindOrder {
             guard let group = byKind[kind], !group.isEmpty else { continue }
@@ -142,9 +143,11 @@ final class ImportCoordinator {
                 summary.wasCancelled = true
                 break
             }
+            later -= group.count
+            progress?.startKind(before: later)
             switch kind {
             case .media:
-                progress?.startItem(group.first?.fileName ?? "", weight: group.count)
+                progress?.startItem(files: group)
                 defer { progress?.finishItem() }
                 let outcome = await MediaImportService.importMedia(
                     urls: group.map(\.url), modelContext: modelContext, policy: policies[.media] ?? .skip, run: run,
@@ -219,7 +222,7 @@ final class ImportCoordinator {
                 }
 
             case .song:
-                progress?.startItem(group.first?.fileName ?? "", weight: group.count)
+                progress?.startItem(files: group)
                 defer { progress?.finishItem() }
                 let resolution = songResolution(for: policies[.song] ?? DuplicatePolicy.batchDefault(for: .song))
                 let urls = group.map(\.url)
@@ -287,7 +290,8 @@ final class ImportCoordinator {
                     do {
                         guard let theme = try await presentationManager?.importTheme(
                             from: file.url, run: run,
-                            policy: policies[.theme] ?? DuplicatePolicy.batchDefault(for: .theme)) else {
+                            policy: policies[.theme] ?? DuplicatePolicy.batchDefault(for: .theme),
+                            isCancelled: { [weak progress] in progress?.isCancelledNow ?? false }) else {
                             let reason = String(localized: "No presentation manager available.", comment: "Import error")
                             summary.results.append(.failed(name: file.fileName, reason: reason))
                             onUpdate(file.id, .failed(reason))
@@ -311,6 +315,10 @@ final class ImportCoordinator {
                             ? theme.name
                             : String(localized: "\(theme.name) — \(missing.count) media not found",
                                      comment: "Session import status")))
+                    } catch is CancellationError {
+                        summary.wasCancelled = true
+                        onUpdate(file.id, .pending)
+                        break
                     } catch {
                         summary.results.append(.failed(name: file.fileName, reason: error.localizedDescription))
                         onUpdate(file.id, .failed(error.localizedDescription))

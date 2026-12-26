@@ -294,6 +294,17 @@ struct SlideDeckTests {
         #expect(try await SlideDecks.importPowerPoint(try file(named: "Program", words: "Al treilea"), context: context, policy: .replace).outcome == .replaced)
     }
 
+    @Test func aFileIsUnderItsNameOnlyWhenItIsWhole() async throws {
+        let deck = UUID(), file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString + ".mov")
+        defer { SlideMedia.remove(deck); try? FileManager.default.removeItem(at: file) }
+        try Data((0 ..< 200_000).map { UInt8(truncatingIfNeeded: $0) }).write(to: file)
+        async let one = SlideMedia.bring(file, into: deck), other = SlideMedia.bring(file, into: deck)
+        let names = try await [one, other]
+        #expect(names[0] == names[1])
+        #expect(files(of: deck) == [names[0]], "no part of a copy is left")
+        #expect(FileManager.default.contentsEqual(atPath: SlideMedia.folder(of: deck).appending(path: names[0]).path, andPath: file.path))
+    }
+
     /// A file can come from anybody.
     @Test func onlyPicturesUnderTheirOwnNamesAreTaken() throws {
         let deck = UUID(), good = try picture()

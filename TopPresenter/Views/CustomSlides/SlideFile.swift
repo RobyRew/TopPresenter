@@ -26,9 +26,8 @@ enum SlideFile {
 
 extension PresentationSlide {
     var displayTitle: String {
-        if !title.isEmpty { return title }
-        let line = content.firstLine
-        return line.isEmpty ? String(localized: "Untitled", comment: "Placeholder") : line
+        let name = SlideTemplate.name(title: title, content: content)
+        return name.isEmpty ? String(localized: "Untitled", comment: "Placeholder") : name
     }
 
     /// The live data it quotes: what makes a slide dynamic.

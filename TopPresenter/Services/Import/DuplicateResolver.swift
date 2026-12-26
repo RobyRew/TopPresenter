@@ -219,9 +219,9 @@ nonisolated enum DuplicateResolver {
     /// and the second was left out.
     static func identicalFiles(_ urls: [URL]) -> [Int: Int] {
         let sizes = urls.map { (try? $0.resourceValues(forKeys: [.fileSizeKey]))?.fileSize }
-        let shared = Dictionary(grouping: sizes.compactMap(\.self), by: \.self).filter { $1.count > 1 }
-        let fingerprints = zip(urls, sizes).map { url, size in
-            size.flatMap { shared[$0] } == nil ? nil : ContentFingerprint(contentsOf: url)
+        let shared = Set(Dictionary(grouping: sizes.compactMap(\.self), by: \.self).filter { $1.count > 1 }.keys)
+        let fingerprints = zip(urls, sizes).map { ($0, $1.map(shared.contains) == true) }.concurrentMap { url, isShared in
+            isShared ? ContentFingerprint(contentsOf: url) : nil
         }
         return duplicatesWithinBatch(fingerprints) { first, second in
             (sizes[first] ?? 0) <= ContentFingerprint.sampleLength || haveSameBytes(urls[first], urls[second])
@@ -273,7 +273,8 @@ nonisolated struct ContentFingerprint: Sendable, Equatable, Hashable {
     }
 
     static func digest(of data: Data) -> String {
-        SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+        let digits = Array("0123456789abcdef".utf8)
+        return String(decoding: SHA256.hash(data: data).flatMap { [digits[Int($0 >> 4)], digits[Int($0 & 15)]] }, as: UTF8.self)
     }
 
     static func digest(of text: String) -> String {

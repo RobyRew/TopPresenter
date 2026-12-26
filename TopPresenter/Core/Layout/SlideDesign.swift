@@ -182,9 +182,12 @@ extension PresentationManager {
 /// The pictures of slides that bring a look, by what is in them: a background
 /// that forty slides share is there once. Each presentation has its folder.
 enum SlideMedia {
-    /// Under test the library of whoever sits at this Mac is left alone.
+    /// Under test the library of whoever sits at this Mac is left alone. The copy
+    /// that is driven (docs/UI-DRIVER.md) has a library of its own: in a folder of
+    /// one start, its presentations had lost their pictures at the next.
     nonisolated static let root: URL = {
-        let isTest = NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        let isTest = (NSClassFromString("XCTestCase") != nil || ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil)
+            && Bundle.main.bundleIdentifier?.hasSuffix(".smoke") != true
         return (isTest ? FileManager.default.temporaryDirectory.appending(path: "slides-\(ProcessInfo.processInfo.processIdentifier)") : .applicationSupportDirectory).appending(path: "SlideMedia", directoryHint: .isDirectory)
     }()
 
@@ -206,7 +209,15 @@ enum SlideMedia {
         let place = folder.appending(path: name, directoryHint: .notDirectory)
         if !FileManager.default.fileExists(atPath: place.path) {
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(at: file, to: place)
+            // Under its name only when it is whole: a film cut short by a crash
+            // was taken for the film from then on.
+            let part = folder.appending(path: ".new-" + UUID().uuidString, directoryHint: .notDirectory)
+            defer { try? FileManager.default.removeItem(at: part) }
+            try FileManager.default.copyItem(at: file, to: part)
+            do { try FileManager.default.moveItem(at: part, to: place) } catch {
+                // Another copy of the same was there first.
+                guard FileManager.default.fileExists(atPath: place.path) else { throw error }
+            }
         }
         return name
     }

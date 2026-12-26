@@ -280,12 +280,16 @@ struct LetterCorrectionTests {
         let before = bible.importDate
 
         let actor = LibraryMaintenanceActor(modelContainer: container)
+        final class Heard { var renamed: [String: String] = [:], bibles = 0 }
+        let heard = Heard()
         func correct() async throws -> LetterCorrection.Outcome {
-            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { if $0 == bible.name { heard.bibles += heard.renamed.count } }, onFraction: { _ in },
+                                           onRenamed: { heard.renamed.merge($0) { $1 } }, isCancelled: { false })
         }
         let outcome = try await correct()
         #expect(outcome.songs == 3 && outcome.bibles == 1)
-        #expect(outcome.renamed == ["title:via-a-mea|mixed": "title:viata-mea|mixed"])
+        #expect(heard.renamed == ["title:via-a-mea|mixed": "title:viata-mea|mixed"])
+        #expect(heard.bibles == 1, "the history knew it before the Bibles began")
         #expect(try await correct() == .init(), "nothing is left to do")
 
         let after = ModelContext(container)

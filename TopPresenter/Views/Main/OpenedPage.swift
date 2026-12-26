@@ -355,7 +355,7 @@ private struct OpenedSlides: View {
                 StageHeader(title: slides.first.map(\.deckName).flatMap { $0.isEmpty ? nil : $0 } ?? name) { FactLine(String(localized: "\(slides.count) slides", comment: "Slide count")) } actions: { EmptyView() }
             } card: { _, index in
                 let slide = slides[index], source = CueSource.slide(slide.id)
-                CueCard(cue: Cue(source: source, key: "text", values: .init(cues.words(of: slide), slide.extras), title: slide.displayTitle, position: "\(index + 1)"), row: row)
+                CueCard(cue: Cue(source: source, key: "text", values: .init(cues.words(of: slide), slide.extras), title: cues.title(of: slide), position: "\(index + 1)"), row: row)
                     .contextMenu {
                         Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source, among: row) }
                         Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source, among: row) }

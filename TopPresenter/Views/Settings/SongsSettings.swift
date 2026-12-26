@@ -9,7 +9,6 @@ import SwiftUI
 
 struct SongsSettings: View {
     @Environment(SongPriorityStore.self) private var priority
-    @Environment(SearchIndex.self) private var index
 
     @AppStorage("song_sectionLabelsInAppLanguage") private var labelsInAppLanguage = true
     @State private var asksToReset = false
@@ -134,26 +133,7 @@ struct SongsSettings: View {
                 .font(.system(size: 13))
             }
 
-            // Offered from the LIBRARY rather than typed: a book name that does
-            // not match the songs exactly ranks nothing, and there is no way to
-            // tell from the settings screen that it silently did nothing.
-            let options = suggestions(for: band.wrappedValue.facet,
-                                      excluding: Set(band.wrappedValue.values.map(searchFold)))
-            Menu {
-                if options.isEmpty {
-                    Text(String(localized: "Nimic în bibliotecă", comment: "Empty value suggestions"))
-                } else {
-                    ForEach(options, id: \.self) { option in
-                        Button(option) { band.wrappedValue.values.append(option) }
-                    }
-                }
-            } label: {
-                Label(String(localized: "Adaugă valoare", comment: "Button"), systemImage: "plus.circle")
-                    .font(.system(size: 12))
-            }
-            .menuStyle(.borderlessButton)
-            .fixedSize()
-            .disabled(options.isEmpty)
+            ValueMenu(band: band)
         }
         .padding(.leading, 4)
     }
@@ -172,44 +152,41 @@ struct SongsSettings: View {
               band.wrappedValue.values.indices.contains(b) else { return }
         band.wrappedValue.values.swapAt(a, b)
     }
+}
 
-    /// The values this facet actually has in the library, most common first.
-    ///
-    /// Read off the search projections, so it costs no SwiftData work and shows
-    /// exactly the strings ranking will compare against.
-    ///
-    /// Counted once per facet per index generation. Every open value list
-    /// used to walk all 40 000 songs again on each keystroke in a band's name.
-    private func suggestions(for facet: SongFacet, excluding taken: Set<String>) -> [String] {
-        if suggestionCache.generation != index.songsGeneration {
-            suggestionCache.generation = index.songsGeneration
-            suggestionCache.ranked = [:]
-        }
-        let ranked: [(value: String, folded: String)]
-        if let hit = suggestionCache.ranked[facet.rawValue] {
-            ranked = hit
-        } else {
-            var counts: [String: Int] = [:]
-            for entry in index.songs {
-                let value = facet.value(of: entry)
-                if !value.isEmpty { counts[value, default: 0] += 1 }
+/// Offered from the LIBRARY rather than typed: a book name that does not match
+/// the songs exactly ranks nothing, and there is no way to tell from the settings
+/// screen that it silently did nothing.
+private struct ValueMenu: View {
+    @Binding var band: SongPriorityBand
+    @Environment(SearchIndex.self) private var index
+    @State private var counted: (facet: SongFacet, values: [(value: String, folded: String)])?
+
+    private struct Wanted: Equatable { let facet: SongFacet, generation: Int }
+
+    private var options: [String] {
+        guard let counted, counted.facet == band.facet else { return [] }
+        let taken = Set(band.values.map(searchFold))
+        return counted.values.lazy.filter { !taken.contains($0.folded) }.prefix(40).map(\.value)
+    }
+
+    var body: some View {
+        let options = options
+        Menu {
+            ForEach(options, id: \.self) { option in
+                Button(option) { band.values.append(option) }
             }
-            ranked = counts.sorted { $0.value == $1.value ? $0.key < $1.key : $0.value > $1.value }
-                .map { ($0.key, searchFold($0.key)) }
-            suggestionCache.ranked[facet.rawValue] = ranked
+        } label: {
+            Label(String(localized: "Adaugă valoare", comment: "Button"), systemImage: "plus.circle")
+                .font(.system(size: 12))
         }
-        var out: [String] = []
-        for item in ranked where !taken.contains(item.folded) {
-            out.append(item.value)
-            if out.count == 40 { break }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        // Not counted yet, or every one is in the list.
+        .disabled(options.isEmpty)
+        .task(id: Wanted(facet: band.facet, generation: index.songsGeneration)) {
+            let facet = band.facet, values = await facet.ranked(in: index.songs)
+            if !Task.isCancelled { counted = (facet, values) }
         }
-        return out
     }
-
-    /// Not observed: filling it must not re-render the tab.
-    private final class SuggestionCache {
-        var generation = -1
-        var ranked: [String: [(value: String, folded: String)]] = [:]
-    }
-    @State private var suggestionCache = SuggestionCache()
 }

@@ -429,14 +429,14 @@ final class SessionRunner {
             return slides.indices.contains(slide) ? Cue(source, slides[slide], of: song, version: version) : nil
         case .media(let media): return Cue(source, media, page: slide, contents: contents(of: media))
         case .text(let title, let content):
-            let words = FilledSlides.shared.words(.init(title: title, subtitle: item.subtitle, content: content),
-                                                  context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
-            return Cue(source: source, key: "text", values: .init(words, SessionService.extras(of: item, context: context)), title: words.title)
+            let raw = FilledSlides.Words(title: title, subtitle: item.subtitle, content: content), tokens = searchIndex.map { SlideTokenContext(index: $0, modelContext: context) }
+            return Cue(source: source, key: "text", values: .init(FilledSlides.shared.words(raw, context: tokens), SessionService.extras(of: item, context: context)),
+                       title: FilledSlides.shared.name(raw, context: tokens))
         case .slides(let slides):
             guard slides.indices.contains(slide) else { return nil }
-            let own = slides[slide], words = FilledSlides.shared.words(.init(title: own.title, subtitle: own.subtitle, content: own.content),
-                                                                       context: searchIndex.map { SlideTokenContext(index: $0, modelContext: context) })
-            return Cue(source: source, key: "text", values: .init(words, own.extras), title: words.title.isEmpty ? words.content.firstLine : words.title, position: Cue.position(slide, of: slides.count))
+            let own = slides[slide], raw = FilledSlides.Words(title: own.title, subtitle: own.subtitle, content: own.content)
+            let tokens = searchIndex.map { SlideTokenContext(index: $0, modelContext: context) }
+            return Cue(source: source, key: "text", values: .init(FilledSlides.shared.words(raw, context: tokens), own.extras), title: FilledSlides.shared.name(raw, context: tokens), position: Cue.position(slide, of: slides.count))
         case .blank: return Cue(source: source, key: "text", values: .init(), title: item.title, kind: .black)
         case .missing: return nil
         }

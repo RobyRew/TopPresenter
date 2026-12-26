@@ -397,8 +397,9 @@ enum HistoryExport {
         panel.showsContentTypes = true
         panel.nameFieldStringValue = period.isEmpty ? "TopPresenter-History" : "TopPresenter-History \(period)"
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        let asTable = url.pathExtension.lowercased() != "json"
+        let asTable = url.pathExtension.lowercased() != "json", finish = RunningExports.begin()
         Task {
+            defer { finish() }
             do {
                 try await store.read { log in
                     let text = asTable ? HistoryExportService.eventsCSV(log.events(#Predicate { $0.timestamp >= start })) : try HistoryExportService.json(log, since: start)

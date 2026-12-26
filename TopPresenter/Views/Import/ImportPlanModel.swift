@@ -21,6 +21,11 @@ final class ImportPlanModel {
         let folded: String
         /// How large it is.
         var bytes = 0
+        /// Its place, to know it by. Asked of 28 000 files on the main thread, it
+        /// held the window when the list came and when "Import" was pressed.
+        let place: URL
+        /// Found in a folder that was chosen, not chosen itself.
+        let isFromFolder: Bool
         var isSelected = true
         var status: ImportFileStatus = .pending
         /// Set when this file duplicates an EARLIER file in the same batch.
@@ -122,7 +127,7 @@ final class ImportPlanModel {
         cancelScan()
         // More files were added: those that were there stay as they were
         // ticked. All of a folder came on again behind the operator's back.
-        let ticks = Dictionary(rows.map { ($0.url.standardizedFileURL, $0.isSelected) }) { first, _ in first }
+        let ticks = Dictionary(rows.map { ($0.place, $0.isSelected) }) { first, _ in first }
         if rows.isEmpty { powerPointUse = preselectedKinds == [.media] ? .itself : preselectedKinds == [.slides] ? .slides : .song }
         stage = .scanning
         found = 0
@@ -151,7 +156,7 @@ final class ImportPlanModel {
             for index in rows.indices where !preselectedKinds.contains(rows[index].kind ?? .media) { rows[index].isSelected = false }
         }
         if !ticks.isEmpty {
-            for index in rows.indices { if let tick = ticks[rows[index].url.standardizedFileURL] { rows[index].isSelected = tick } }
+            for index in rows.indices { if let tick = ticks[rows[index].place] { rows[index].isSelected = tick } }
         }
         count()
         arrange()
@@ -171,13 +176,12 @@ final class ImportPlanModel {
         // Two sources: files the scanner refused to open (the extension is not
         // ours) and files it collected but the classifier could not identify.
         findings.unsupported = scan.rejected.map { Unsupported(url: $0, reason: reason(unsupported: $0)) }
-        for file in DragDropImportHandler.classify(scan.files) {
-            if file.category.kind == nil {
-                findings.unsupported.append(Unsupported(url: file.url, reason: reason(unsupported: file.url)))
-            } else {
-                findings.rows.append(Row(id: file.id, url: file.url, category: file.category, folded: searchFold(file.fileName),
-                                         bytes: (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0))
-            }
+        let files = DragDropImportHandler.classify(scan.files), chosen = Set(urls.map(\.standardizedFileURL))
+        findings.unsupported += files.filter { $0.category.kind == nil }.map { Unsupported(url: $0.url, reason: reason(unsupported: $0.url)) }
+        findings.rows = files.filter { $0.category.kind != nil }.concurrentMap { file in
+            let place = file.url.standardizedFileURL
+            return Row(id: file.id, url: file.url, category: file.category, folded: searchFold(file.fileName),
+                       bytes: (try? file.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0, place: place, isFromFolder: !chosen.contains(place))
         }
         guard !Task.isCancelled else { return findings }
         // Two paths holding the same bytes, `Biblia.tpbible` and
@@ -301,11 +305,7 @@ final class ImportPlanModel {
         // importer no longer sees which ones came out of a folder; it used to
         // tag those songs with the folder's name, and through this sheet the
         // tag was lost.
-        let chosen = Set(roots.map(\.standardizedFileURL))
-        let selected = selectedRows.map {
-            PendingImportFile(url: $0.url, category: $0.category, id: $0.id,
-                              fromFolder: !chosen.contains($0.url.standardizedFileURL))
-        }
+        let selected = selectedRows.map { PendingImportFile(url: $0.url, category: $0.category, id: $0.id, fromFolder: $0.isFromFolder) }
         // Where each row is. The status callback looked every file up by
         // scanning `rows`; one batch of songs reports all its files in a row,
         // so 27 000 files cost 27 000 scans of 27 000 rows on the main thread

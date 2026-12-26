@@ -71,14 +71,7 @@ struct SongbookList: View {
         }
         .frame(width: 320, height: 360)
         .task {
-            // Names only, distinct, in name order.
-            var d = FetchDescriptor<Songbook>(sortBy: [SortDescriptor(\.name)])
-            d.propertiesToFetch = [\.name]
-            var seen = Set<String>()
-            var found = ((try? modelContext.fetch(d)) ?? []).compactMap { book in
-                let name = book.name
-                return !name.isEmpty && seen.insert(name).inserted ? name : nil
-            }
+            var found = await Self.names(in: modelContext.container)
             // A version can carry a book name the table has no row for (the
             // importers write the name on every version and a row only for
             // the original one). Without its own row it could not be picked
@@ -89,6 +82,15 @@ struct SongbookList: View {
             }
             names = found
         }
+    }
+
+    /// Names only, distinct, in name order. Beside the main thread: a library of
+    /// scraped albums has 2,000 of them.
+    @concurrent private static func names(in container: ModelContainer) async -> [String] {
+        var d = FetchDescriptor<Songbook>(sortBy: [SortDescriptor(\.name)])
+        d.propertiesToFetch = [\.name]
+        var seen = Set<String>()
+        return ((try? ModelContext(container).fetch(d)) ?? []).map(\.name).filter { !$0.isEmpty && seen.insert($0).inserted }
     }
 
     private func row(_ name: String, label: String, systemImage: String = "checkmark") -> some View {

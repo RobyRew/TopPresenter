@@ -12,8 +12,16 @@ import SwiftUI
 extension ScheduleItem {
     /// A Bible item keeps its reference in the language of the translation;
     /// here it is in the app's. Only for that kind: a song called "Iona 2" is
-    /// not "Jonah 2".
-    var displayTitle: String { itemType == "bible" ? BibleBookLocalization.localizedReference(title) : title }
+    /// not "Jonah 2". A text without a title is called by its first line.
+    var displayTitle: String {
+        switch itemType {
+        case "bible": return BibleBookLocalization.localizedReference(title)
+        case "text":
+            let name = SlideTemplate.name(title: title, content: content)
+            return name.isEmpty ? String(localized: "Untitled", comment: "Placeholder") : name
+        default: return title
+        }
+    }
 
     var systemImage: String {
         switch itemType {

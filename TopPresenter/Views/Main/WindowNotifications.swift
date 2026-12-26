@@ -151,9 +151,10 @@ final class PresentationCommandRouter {
         on(.toggleFreeze) { if !Self.isHeld { pm.toggleFreeze() } }
         on(.clearOutput) {
             guard !Self.isHeld else { return }
-            // The menu has Escape before the window in front. Pressed to close
+            // Where the menu has Escape before the window in front: pressed to close
             // the settings, a popover or the search, or to empty a field, it took
-            // the words off the projector.
+            // the words off the projector. macOS 15 does not ask the menu for
+            // Escape alone; there it comes from `OutputKeys`.
             if let event = NSApp.currentEvent, event.type == .keyDown, let key = NSApp.keyWindow, Self.takesEscape(key) {
                 // In the question about a display, the answer that moves nothing
                 // has Return, and a button has one key.
@@ -213,7 +214,8 @@ final class PresentationCommandRouter {
 
     private static var isHeld: Bool { NSApp.currentEvent.map { $0.type == .keyDown && $0.isARepeat } == true }
 
-    private static func takesEscape(_ window: NSWindow) -> Bool {
+    /// It closes this window or empties a field in it.
+    static func takesEscape(_ window: NSWindow) -> Bool {
         let id = window.identifier?.rawValue ?? ""
         let isOurs = MainWindows.isOne(window) || id.hasPrefix(WindowIdentifiers.presentation) || id.hasPrefix(WindowIdentifiers.live)
         return !isOurs || (window.firstResponder as? NSText)?.isEditable == true

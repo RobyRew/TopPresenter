@@ -131,6 +131,62 @@ final class BibleNavigator {
         chapterCounts.removeAll()
         bookNumbers.removeAll()
         modulesByAbbreviation.removeAll()
+        forgetTranslations()
+    }
+
+    // MARK: - The translations
+
+    /// What a list of them shows of each. The row in the library also has a
+    /// foreword of several pages.
+    struct Translation: Identifiable, Hashable {
+        let id: UUID
+        let name: String
+        let shortName: String
+        let language: String
+        let added: Date
+        let isIncomplete: Bool
+        /// What a filter finds it by.
+        let words: String
+    }
+
+    private struct Listed {
+        weak var context: ModelContext?
+        let all: [Translation]
+    }
+
+    @ObservationIgnored private var listed: Listed?
+
+    private struct Missing {
+        weak var context: ModelContext?
+        var names: Set<String> = []
+    }
+
+    /// The names that were asked for and are not there.
+    @ObservationIgnored private var missing: Missing?
+    /// Tells the views that show the list.
+    private var changes = 0
+
+    /// One was added, by a job that goes on for a while: it can be opened now.
+    /// All else that is remembered here is of the others.
+    func forgetTranslations() {
+        listed = nil
+        missing = nil
+        changes += 1
+    }
+
+    /// By name.
+    func translations(in context: ModelContext) -> [Translation] {
+        _ = changes
+        // An opened file has a library of its own.
+        if let listed, listed.context === context { return listed.all }
+        var d = FetchDescriptor<BibleModule>(sortBy: [SortDescriptor(\.name)])
+        d.propertiesToFetch = [\.id, \.name, \.abbreviation, \.language, \.importDate, \.incomplete]
+        let all = ((try? context.fetch(d)) ?? []).map {
+            Translation(id: $0.id, name: $0.name, shortName: $0.shortName, language: $0.language, added: $0.importDate, isIncomplete: $0.incomplete,
+                        words: searchFold("\($0.name) \($0.abbreviation) \(BibleLanguageNames.name(for: $0.language))"))
+        }
+        listed = Listed(context: context, all: all)
+        return all
     }
 
     // MARK: - Module lookup
@@ -140,15 +196,21 @@ final class BibleNavigator {
     /// Abbreviations are matched in Swift rather than in a `#Predicate` because
     /// the comparison is case-insensitive and predicate-side case folding is not
     /// portable across stores. What is found is cached. What is not is asked for
-    /// again with every slide of a service, so only the names are read: each of
-    /// 70 translations has a foreword in its row.
+    /// again with every slide of a service: only the names are read, since each
+    /// of 70 translations has a foreword in its row, and once for each change of
+    /// the translations.
     func module(abbreviation: String, in context: ModelContext) -> BibleModule? {
         let wanted = abbreviation.lowercased()
-        if let hit = modulesByAbbreviation[wanted] { return hit }
+        if let hit = modulesByAbbreviation[wanted], hit.modelContext === context { return hit }
+        if let missing, missing.context === context, missing.names.contains(wanted) { return nil }
         var names = FetchDescriptor<BibleModule>()
         names.propertiesToFetch = [\.abbreviation]
         let all = (try? context.fetch(names)) ?? []
-        guard let found = all.first(where: { $0.abbreviation.lowercased() == wanted }) else { return nil }
+        guard let found = all.first(where: { $0.abbreviation.lowercased() == wanted }) else {
+            if missing?.context !== context { missing = Missing(context: context) }
+            missing?.names.insert(wanted)
+            return nil
+        }
         modulesByAbbreviation[wanted] = found
         return found
     }

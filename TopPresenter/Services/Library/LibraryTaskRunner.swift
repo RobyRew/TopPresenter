@@ -16,7 +16,7 @@
 //  taking so long" is exactly the problem being fixed.
 //
 
-import Foundation
+import AppKit
 import SwiftData
 
 @MainActor
@@ -65,6 +65,49 @@ final class LibraryTaskRunner {
 
     init(container: ModelContainer) {
         self.container = container
+        Self.ofApp = self
+    }
+
+    // MARK: - Quitting
+
+    /// For the question on quitting.
+    static private(set) weak var ofApp: LibraryTaskRunner?
+
+    /// The app does not quit before the job is at its end, or was stopped by the
+    /// operator (`mayQuit`). ⌘Q ended an import in the middle, and nothing said
+    /// which songs were missing. What it gives back is for the end of the task.
+    private func begin(_ kind: LibraryTaskProgress.Kind, total: Int, canStop: Bool = true) -> () -> Void {
+        progress.begin(kind, total: total, canStop: canStop)
+        let finish = RunningExports.begin()
+        letsGo = finish
+        return finish
+    }
+
+    @ObservationIgnored private var letsGo: (() -> Void)?
+
+    /// Nobody waits for the tidying after it.
+    private func end() {
+        progress.end()
+        letsGo?()
+        letsGo = nil
+    }
+
+    /// False: the app stays, and the job goes on. One that is a single step, or
+    /// that was stopped already, is waited for without a question.
+    func mayQuit() -> Bool {
+        guard isBusy, progress.canStop, !progress.isCancelled else { return true }
+        let alert = NSAlert()
+        alert.messageText = switch progress.kind {
+        case .importing: String(localized: "An import is still running", comment: "Alert title — on quitting")
+        case .exporting: String(localized: "An export is still running", comment: "Alert title — on quitting")
+        case .deleting, .correcting: String(localized: "The library is still being changed", comment: "Alert title — on quitting")
+        }
+        alert.informativeText = String(localized: "If you stop it, what it has not reached yet is left out.", comment: "Alert message — on quitting")
+        alert.addButton(withTitle: String(localized: "Keep Going", comment: "Alert button"))
+        alert.addButton(withTitle: String(localized: "Stop and Quit", comment: "Alert button")).hasDestructiveAction = true
+        guard alert.runModal() == .alertSecondButtonReturn else { return false }
+        if isBusy { cancel() }
+        return true
     }
 
     private func makeBackground() -> BackgroundImportActor {
@@ -109,11 +152,12 @@ final class LibraryTaskRunner {
         lastSummary = nil
         importSerial &+= 1
         let serial = importSerial
-        progress.begin(.importing, total: files.count)
+        let finish = begin(.importing, total: files.count)
 
         let opened = roots.filter { $0.startAccessingSecurityScopedResource() }
 
         current = Task { [weak self] in
+            defer { finish() }
             // Balanced on every exit, including cancellation — an unbalanced
             // stop is what silently revokes access for the NEXT import.
             defer { for root in opened { root.stopAccessingSecurityScopedResource() } }
@@ -129,7 +173,7 @@ final class LibraryTaskRunner {
             lastSummary = summary
             lastSummarySerial = serial
             say(summary.headline, failed: summary.failed > 0)
-            progress.end()
+            end()
             // Name what actually changed, so the search index rebuilds only that.
             // Importing Bibles used to re-walk the whole song library afterwards.
             let kinds = Set(files.compactMap { $0.category.kind?.rawValue })
@@ -141,12 +185,16 @@ final class LibraryTaskRunner {
         return serial
     }
 
-    /// Once per launch, when the window has long been up.
+    /// Once per launch, when the window has long been up. Every window asks.
     func tidyUpLater() async {
         try? await Task.sleep(for: .seconds(30))
-        guard !isBusy, !Task.isCancelled else { return }
+        guard !hasTidied, !isBusy, !Task.isCancelled else { return }
+        hasTidied = true
         await makeMaintenance().tidyUp()
+        await MediaImportService.describeMissing(in: container.mainContext)
     }
+
+    @ObservationIgnored private var hasTidied = false
 
     // MARK: - Delete
 
@@ -162,8 +210,9 @@ final class LibraryTaskRunner {
         for id in ids { searchIndex?.moduleDeleted(id) }
         Notification.Name.postWillDelete(.bibles(ids))
 
-        progress.begin(.deleting, total: ids.count)
+        let finish = begin(.deleting, total: ids.count)
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             let outcome = await makeMaintenance().deleteBibleModules(
                 ids: ids,
@@ -172,7 +221,7 @@ final class LibraryTaskRunner {
             )
             let note = Self.note(outcome)
             say(note, failed: !outcome.failures.isEmpty)
-            progress.end()
+            end()
             onFinish(note)
             Notification.Name.postLibraryChange(.bible)
             await makeMaintenance().tidyUp()
@@ -202,8 +251,9 @@ final class LibraryTaskRunner {
         // editor opened.
         let edited = SongEditing.open.first { container.mainContext.currentSong($0)?.collection?.id == sourceID }
         if let edited, SongEditing.refusesChange(of: edited) { return }
-        progress.begin(.importing, total: 1, canStop: false)
+        let finish = begin(.importing, total: 1, canStop: false)
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             progress.startItem(name)
             do {
@@ -214,7 +264,7 @@ final class LibraryTaskRunner {
                 say(String(localized: "The songs could not be moved: \(error.localizedDescription)", comment: "Move result"), failed: true)
             }
             progress.finishItem()
-            progress.end()
+            end()
             Notification.Name.postLibraryChange(.song)
         }
     }
@@ -224,8 +274,9 @@ final class LibraryTaskRunner {
         let ids = collections.map(\.id)
         Notification.Name.postWillDelete(.collections(ids))
 
-        progress.begin(.deleting, total: ids.count)
+        let finish = begin(.deleting, total: ids.count)
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             let outcome = await makeMaintenance().deleteSongCollections(
                 ids: ids,
@@ -236,7 +287,7 @@ final class LibraryTaskRunner {
             say(Self.note(outcome), failed: !outcome.failures.isEmpty)
             await makeMaintenance().tidyUp()
             // Nothing else may begin before the notice: it would end that too.
-            progress.end()
+            end()
             Notification.Name.postLibraryChange(.song)
         }
     }
@@ -247,8 +298,9 @@ final class LibraryTaskRunner {
         Notification.Name.postWillDelete(.allSongs)
         // The songs, then their collections and songbooks, which are nothing
         // beside them.
-        progress.begin(.deleting, total: 20, canStop: false)
+        let finish = begin(.deleting, total: 20, canStop: false)
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             let outcome = await makeMaintenance().deleteAllSongs(
                 onProgress: { [weak self] name, step in self?.progress.startItem(name, weight: step == 0 ? 18 : 1) },
@@ -257,7 +309,7 @@ final class LibraryTaskRunner {
             say(outcome.failures.isEmpty
                 ? String(localized: "All songs deleted.", comment: "Delete result")
                 : outcome.failures.joined(separator: "\n"), failed: !outcome.failures.isEmpty)
-            progress.end()
+            end()
             Notification.Name.postLibraryChange(.song)
             onFinish(outcome.failures.isEmpty)
             await makeMaintenance().tidyUp()
@@ -271,24 +323,26 @@ final class LibraryTaskRunner {
         guard !refuseWhileBusy() else { return }
         // It moves songs to another songbook and deletes the one they were in.
         CurrentRows.startsWriting(.song, .bible)
-        progress.begin(.correcting, total: 1)
+        let finish = begin(.correcting, total: 1)
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             do {
                 let outcome = try await makeMaintenance().correctLetters(
                     onPlanned: { [weak self] in self?.progress.setTotal($0) },
                     onProgress: { [weak self] in self?.progress.startItem($0) },
                     onFraction: { [weak self] in self?.progress.setItemFraction($0) },
+                    onRenamed: { [weak self] in self?.history?.rename($0) },
                     isCancelled: { [weak self] in self?.progress.isCancelled ?? false }
                 )
-                history?.rename(outcome.renamed)
                 let result = outcome.songs + outcome.bibles == 0 ? String(localized: "Nothing to correct was found.", comment: "Result of correcting letters")
                     : String(localized: "Corrected: \(outcome.songs) songs, \(outcome.bibles) Bibles.", comment: "Result of correcting letters")
                 say(outcome.wasCancelled ? String(localized: "Cancelled — \(result)", comment: "Import summary when stopped part-way") : result)
             } catch {
                 say(String(localized: "The letters could not be corrected", comment: "Result of correcting letters") + "\n" + error.localizedDescription, failed: true)
             }
-            progress.end()
+            history?.renamingIsOver()
+            end()
             Notification.Name.postLibraryChange(.song, .bible)
             await makeMaintenance().tidyUp()
         }
@@ -301,8 +355,7 @@ final class LibraryTaskRunner {
     /// that it was running, and after ⌘Q there was no package.
     func exportTheme(_ theme: PresentationManager.Theme, of manager: PresentationManager, to url: URL) {
         guard !refuseWhileBusy() else { return }
-        progress.begin(.exporting, total: 1, canStop: false)
-        let finish = RunningExports.begin()
+        let finish = begin(.exporting, total: 1, canStop: false)
         current = Task { [weak self] in
             defer { finish() }
             self?.progress.startItem(theme.name)
@@ -317,7 +370,7 @@ final class LibraryTaskRunner {
             } catch {
                 self?.say(String(localized: "Export Failed", comment: "Alert title") + "\n" + error.localizedDescription, failed: true)
             }
-            self?.progress.end()
+            self?.end()
         }
     }
 
@@ -330,8 +383,9 @@ final class LibraryTaskRunner {
     func exportBibleModules(_ modules: [BibleModule], to folder: URL, named: String? = nil, taken: Set<String> = []) -> Bool {
         guard !isBusy, !modules.isEmpty else { return false }
         let ids = modules.map(\.id)
-        progress.begin(.exporting, total: ids.count)
+        let finish = begin(.exporting, total: ids.count)
         current = Task { [weak self, progress] in
+            defer { finish() }
             guard let self else { return }
             let outcome = await makeMaintenance().exportBibleModules(
                 ids: ids, toFolder: folder, named: named, taken: taken,
@@ -343,7 +397,7 @@ final class LibraryTaskRunner {
             report(outcome, outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) exported.", comment: "Export result")
                 : String(localized: "\(outcome.exported) exported, \(outcome.failures.count) failed.", comment: "Export result"))
-            progress.end()
+            end()
         }
         return true
     }
@@ -354,8 +408,9 @@ final class LibraryTaskRunner {
     func exportSongs(collections: [SongCollection]?, to folder: URL, taken: Set<String> = []) -> Bool {
         guard !isBusy else { return false }
         let ids = collections?.map(\.id)
-        progress.begin(.exporting, total: max(ids?.count ?? 1, 1))
+        let finish = begin(.exporting, total: max(ids?.count ?? 1, 1))
         current = Task { [weak self] in
+            defer { finish() }
             guard let self else { return }
             let outcome = await makeMaintenance().exportSongs(
                 collectionIDs: ids, toFolder: folder, taken: taken,
@@ -370,7 +425,7 @@ final class LibraryTaskRunner {
             report(outcome, outcome.failures.isEmpty
                 ? String(localized: "\(outcome.exported) songs exported.", comment: "Export result")
                 : String(localized: "\(outcome.exported) songs exported, \(outcome.failures.count) failed.", comment: "Export result"))
-            progress.end()
+            end()
         }
         return true
     }

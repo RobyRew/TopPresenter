@@ -51,6 +51,7 @@ struct TopPresenterApp: App {
         FontFamilies.warm()
         DeleteConfirmationSetting.dropValuesFromBuildsThatIgnoredIt()
         CurrentRows.watch()
+        Typing.watch()
         let video = VideoPlayerService()
         let history = HistoryStore()
         let pm = PresentationManager()

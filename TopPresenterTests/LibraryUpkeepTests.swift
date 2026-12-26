@@ -489,6 +489,31 @@ struct LibraryUpkeepTests {
         #expect(HistoryReader(context: context).events(#Predicate { $0.songKey == "title:a|" }).count == 1)
     }
 
+    /// A slide is written down when it is left, by the key it had when it came.
+    @Test @MainActor func aSongRenamedWhileItIsShownHasOneHistory() {
+        let store = HistoryStore(inMemory: true)
+        func show(_ key: String, _ time: Date = .now) { store.record(PresentationEvent(timestamp: time, sessionID: UUID(), dwellSeconds: 9, contentType: "song", songKey: key)) }
+        show("title:a|")
+        store.rename(["title:a|": "title:b|"])
+        store.rename(["title:b|": "title:c|"])
+        show("title:a|")
+        store.renamingIsOver()
+        show("title:b|", .now.addingTimeInterval(-1))
+        #expect(store.reader.events(#Predicate { $0.songKey == "title:c|" }).count == 3)
+        show("title:a|", .now.addingTimeInterval(1))
+        #expect(store.reader.events(#Predicate { $0.songKey == "title:a|" }).count == 1, "another song that has this key by right")
+    }
+
+    @Test func manyFilesAtOnceKeepTheirOrder() async {
+        let numbers = Array(0 ..< 1_000)
+        #expect(numbers.concurrentMap { $0 * 2 } == numbers.map { $0 * 2 })
+        let stopped = Task { () -> Int in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return numbers.concurrentMap { $0 }.count
+        }
+        #expect(await stopped.value == 0)
+    }
+
     /// One size and the same first 64 KB, another last byte.
     @Test func filesThatDifferAfterTheirFirst64KilobytesAreTwo() throws {
         let folder = try libraryFolder("bytes")

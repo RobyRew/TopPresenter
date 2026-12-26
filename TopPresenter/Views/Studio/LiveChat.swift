@@ -14,6 +14,9 @@ struct LiveChat: View {
     @Environment(PresentationManager.self) private var pm
     @Environment(StreamStudio.self) private var studio
     @State private var asksAQuestion = false
+    /// "Answer" was pressed here, on the same message too: the field takes the
+    /// keyboard, and not the one in the other window that shows the chat.
+    @State private var timesAnswered = 0
     /// Somebody is about to be shut out for good.
     @State private var unwanted: ChatMessage?
 
@@ -47,9 +50,12 @@ struct LiveChat: View {
                 line
             }
             if platforms.isEmpty { connect } else {
-                ChatList(messages: only.map { one in chat.messages.filter { $0.platform == one } } ?? chat.messages, showsPlatform: only == nil && platforms.count > 1, answer: { chat.answered = $0 }, shutOut: { unwanted = $0 })
+                ChatList(messages: only.map { one in chat.messages.filter { $0.platform == one } } ?? chat.messages, showsPlatform: only == nil && platforms.count > 1, answer: { message in
+                    chat.answered = message
+                    timesAnswered += 1
+                }, shutOut: { unwanted = $0 })
                 line
-                ChatWriter(only: only, settings: settings)
+                ChatWriter(only: only, timesAnswered: timesAnswered, settings: settings)
             }
         }
         .frame(maxHeight: .infinity)
@@ -274,6 +280,7 @@ private struct ChatRow: View {
 
 private struct ChatWriter: View {
     let only: ChatPlatform?
+    let timesAnswered: Int
     let settings: () -> Void
     @Environment(StreamStudio.self) private var studio
     @FocusState private var isWriting: Bool
@@ -292,7 +299,11 @@ private struct ChatWriter: View {
                     Image(systemName: "arrowshape.turn.up.left").font(.system(size: 11))
                     Text("\(answered.author): \(answered.text)").font(.system(size: 12)).lineLimit(1)
                     Spacer(minLength: 4)
-                    Button(String(localized: "Cancel", comment: "Button"), systemImage: "xmark") { chat.answered = nil }.labelStyle(.iconOnly).buttonStyle(.quiet)
+                    Button(String(localized: "Cancel", comment: "Button"), systemImage: "xmark") {
+                        chat.answered = nil
+                        if chat.draft.isEmpty { isWriting = false }
+                    }
+                    .labelStyle(.iconOnly).buttonStyle(.quiet)
                 }
                 .foregroundStyle(Palette.secondary)
             }
@@ -309,6 +320,8 @@ private struct ChatWriter: View {
                         .padding(.horizontal, 10).padding(.vertical, 7)
                         .background(Palette.stage, in: .rect(cornerRadius: Corner.control, style: .continuous))
                         .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(isWriting ? Palette.secondary : Palette.hairline) }
+                        .contentShape(.rect)
+                        .onTapGesture { isWriting = true }
                     Button(String(localized: "Send", comment: "Button — a message into the chat"), systemImage: "paperplane.fill", action: send).labelStyle(.iconOnly).buttonStyle(.smallTile)
                         .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || left < 0 || chat.isSending)
                 }
@@ -327,7 +340,9 @@ private struct ChatWriter: View {
             }
         }
         .padding(12)
-        .onChange(of: chat.answered?.id) { if chat.answered != nil { isWriting = true } }
+        // One message follows another, with Return and with the button.
+        .typingArea(answers: .return)
+        .onChange(of: timesAnswered) { isWriting = true }
     }
 
     private func prompt(_ goals: Set<ChatPlatform>) -> String {

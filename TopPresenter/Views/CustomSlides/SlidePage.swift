@@ -52,7 +52,7 @@ struct SlidePage: View {
     }
 
     private var header: some View {
-        StageHeader(title: slide.displayTitle) {
+        StageHeader(title: cues.title(of: slide)) {
             BackButton(title: deck?.name ?? String(localized: "Own slides", comment: "Row — the slides written in the app")) { library.openSlide = nil }
             FactLine(Cue.position(place, of: among.count)).padding(.leading, 8)
         } actions: {
@@ -91,18 +91,20 @@ struct SlidePage: View {
                     .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
                 SlideTokenToolbar(insert: insert)
             }
+            // It puts something in where the cursor is.
+            .typingArea()
             if let design, slide.wearsDesign {
                 ForEach(design.layout.customTextBoxes.filter { $0.sourceRaw == "static" }) { box in
                     VStack(alignment: .leading, spacing: 6) {
                         label(String(localized: "Another text", comment: "Label — a text box of a slide besides the title and the main one"))
-                        MultilineField(text: text(of: box.id), lines: 1...6)
+                        MultilineField(text: text(of: box.id), lines: 1...6).typingArea()
                     }
                 }
             }
             if design != nil || !slide.notes.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
                     label(String(localized: "Notes", comment: "Form label"))
-                    MultilineField(text: $slide.notes, lines: 2...8)
+                    MultilineField(text: $slide.notes, lines: 2...8).typingArea()
                         .help(String(localized: "Seen by you and on a screen for the stage, not by the room", comment: "Tooltip — the notes of a slide"))
                 }
             }
@@ -122,9 +124,7 @@ struct SlidePage: View {
     private func field(_ title: String, _ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             label(title)
-            TextField(title, text: text).textFieldStyle(.plain).font(.system(size: 15)).padding(.horizontal, 10).frame(height: 34)
-                .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
+            LineField(title: title, text: text)
         }
     }
 
@@ -174,5 +174,22 @@ struct SlidePage: View {
             slide.content += (slide.content.isEmpty || slide.content.last?.isWhitespace == true ? "" : " ") + token
         }
         cursor = nil
+    }
+}
+
+/// One line in a box that is higher than the line: a click anywhere in the box is
+/// a click in the field.
+private struct LineField: View {
+    let title: String
+    @Binding var text: String
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(title, text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($isFocused).padding(.horizontal, 10).frame(height: 34)
+            .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
+            .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
+            .contentShape(.rect)
+            .onTapGesture { isFocused = true }
+            .typingArea()
     }
 }

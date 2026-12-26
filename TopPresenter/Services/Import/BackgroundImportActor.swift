@@ -78,6 +78,7 @@ actor BackgroundImportActor {
                     await onUpdate(file.id, .success(outcome.moduleName))
                 case .imported:
                     results.append(.imported(outcome.moduleName))
+                    await BibleNavigator.shared.forgetTranslations()
                     await onUpdate(file.id, .success(outcome.moduleName))
                 }
             } catch is CancellationError {

@@ -175,7 +175,7 @@ private struct OneSlideCard: View {
         let source = CueSource.slide(slide.id), edit = String(localized: "Editează", comment: "Edit button")
         // Read in its own place: the wall says which stand beside each other.
         let words = cues.words(of: slide)
-        CueCard(cue: Cue(source: source, key: "text", values: .init(words, slide.extras), title: slide.displayTitle, position: "\(index + 1)"), row: row)
+        CueCard(cue: Cue(source: source, key: "text", values: .init(words, slide.extras), title: cues.title(of: slide), position: "\(index + 1)"), row: row)
             .overlay(alignment: .topTrailing) { if isHovered { CardButton(title: edit, systemImage: "pencil") { library.openSlide = slide.id } } }
             .overlay(alignment: .topLeading) {
                 HStack(spacing: 4) {

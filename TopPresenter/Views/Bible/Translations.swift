@@ -45,7 +45,7 @@ struct TranslationList: View {
     var most: CGFloat?
     let choose: (BibleModule) -> Void
 
-    @Query(sort: \BibleModule.name) private var all: [BibleModule]
+    @Environment(\.modelContext) private var context
     @Environment(LibraryTaskRunner.self) private var tasks
     @Environment(SearchIndex.self) private var index
     @State private var filter = ""
@@ -53,59 +53,67 @@ struct TranslationList: View {
     @State private var toDelete: BibleModule?
 
     var body: some View {
-        let groups = groups
+        // As a query it read all of every translation each time a letter was
+        // typed here, and once more when one was chosen.
+        let all = BibleNavigator.shared.translations(in: context)
+        let shown = all.filter { $0.id != without }, groups = groups(of: shown, all)
         VStack(spacing: 0) {
             FilterField(text: $filter, prompt: String(localized: "Filter translations", comment: "Search field"), answersFocusCommand: false,
-                        submit: { if let first = groups.first?.modules.first { choose(first) } }, takesKeyboard: $takesKeyboard)
+                        submit: { if let first = groups.first?.translations.first { choose(first.id) } }, takesKeyboard: $takesKeyboard)
                 .padding(12)
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 1) {
                     ForEach(groups, id: \.code) { group in
                         Text(group.name).font(.system(size: 11, weight: .semibold)).foregroundStyle(Palette.secondary).padding(.leading, 10).padding(.top, 10).padding(.bottom, 3)
-                        ForEach(group.modules) { row($0) }
+                        ForEach(group.translations) { row($0) }
                     }
                     if groups.isEmpty { NothingFound { filter = "" }.padding(.top, 24) }
                 }
                 .padding(.horizontal, 10).padding(.bottom, 12)
             }
         }
-        .frame(height: most.map { min($0, CGFloat(modules.count) * 44 + 110) })
+        .frame(height: most.map { min($0, CGFloat(shown.count) * 44 + 110) })
         .confirmDestructive(String(localized: "Delete Bible Module", comment: "Alert title"), item: $toDelete, name: \.name) { module in
             // As SQL and off the main thread: a translation has 31 000 verses.
             tasks.deleteBibleModules([module], searchIndex: index)
         }
     }
 
-    private var modules: [BibleModule] { without == nil ? all : all.filter { $0.id != without } }
+    private func module(_ id: UUID) -> BibleModule? { BibleNavigator.shared.module(id: id, in: context) }
 
-    private var groups: [(code: String, name: String, modules: [BibleModule])] {
+    private func choose(_ id: UUID) { module(id).map(choose) }
+
+    private func groups(of listed: [BibleNavigator.Translation], _ all: [BibleNavigator.Translation]) -> [(code: String, name: String, translations: [BibleNavigator.Translation])] {
         let words = searchTokens(filter)
-        let shown = words.isEmpty ? modules : modules.filter { module in
-            let text = searchFold("\(module.name) \(module.abbreviation) \(BibleLanguageNames.name(for: module.language))")
-            return words.allSatisfy(text.contains)
-        }
-        // The language of the app first, then English, then by name.
+        let shown = words.isEmpty ? listed : listed.filter { words.allSatisfy($0.words.contains) }
+        // The language that is read first, then that of the app, then English,
+        // then by name.
+        let read = (open ?? without).flatMap { id in all.first { $0.id == id }?.language }
         let own = Bundle.main.preferredLocalizations.first.map { String($0.prefix(2)) } ?? "en"
-        let rank: (String) -> Int = { $0 == own ? 0 : $0 == "en" ? 1 : 2 }
+        let rank: (String) -> Int = { $0 == read ? 0 : $0 == own ? 1 : $0 == "en" ? 2 : 3 }
         return Dictionary(grouping: shown, by: \.language)
-            .map { (code: $0.key, name: BibleLanguageNames.name(for: $0.key), modules: $0.value) }
+            .map { (code: $0.key, name: BibleLanguageNames.name(for: $0.key), translations: $0.value) }
             .sorted { (rank($0.code), $0.name) < (rank($1.code), $1.name) }
     }
 
-    private func row(_ module: BibleModule) -> some View {
-        Button { choose(module) } label: {
-            ListRow(title: module.name, detail: [module.name == module.shortName ? "" : module.shortName, BibleScope(module).label].filter { !$0.isEmpty }.joined(separator: " · "),
-                    isOpen: module.id == open) {
-                if isEditable { MoreMenu { actions(module) } }
+    private func row(_ one: BibleNavigator.Translation) -> some View {
+        Button { choose(one.id) } label: {
+            ListRow(title: one.name, detail: [one.name == one.shortName ? "" : one.shortName, scope(of: one).label].filter { !$0.isEmpty }.joined(separator: " · "),
+                    isOpen: one.id == open) {
+                if isEditable { MoreMenu { actions(one.id) } }
             }
         }
         .buttonStyle(.plain)
-        .contextMenu { if isEditable { actions(module) } }
+        .contextMenu { if isEditable { actions(one.id) } }
     }
 
-    @ViewBuilder private func actions(_ module: BibleModule) -> some View {
-        Button(String(localized: "Export…", comment: "Menu item"), systemImage: "square.and.arrow.up") { BibleExport.ask([module], tasks: tasks) }
-        Button(String(localized: "Delete", comment: "Context menu"), systemImage: "trash", role: .destructive) { toDelete = module }
+    private func scope(of one: BibleNavigator.Translation) -> BibleScope {
+        BibleScope(id: one.id, added: one.added, isIncomplete: one.isIncomplete, in: context)
+    }
+
+    @ViewBuilder private func actions(_ id: UUID) -> some View {
+        Button(String(localized: "Export…", comment: "Menu item"), systemImage: "square.and.arrow.up") { if let module = module(id) { BibleExport.ask([module], tasks: tasks) } }
+        Button(String(localized: "Delete", comment: "Context menu"), systemImage: "trash", role: .destructive) { toDelete = module(id) }
             .disabled(tasks.isBusy)
     }
 }
@@ -115,21 +123,29 @@ struct BibleScope {
     let label: String
 
     init(_ module: BibleModule) {
-        let key = "\(module.id)-\(module.importDate.timeIntervalSince1970)"
+        self.init(id: module.id, added: module.importDate, isIncomplete: module.incomplete, in: module.modelContext)
+    }
+
+    init(id: UUID, added: Date, isIncomplete: Bool, in context: ModelContext?) {
+        let key = "\(id)-\(added.timeIntervalSince1970)"
         if let hit = Self.known[key] { label = hit; return }
-        let numbers = module.books.map(\.bookNumber)
-        let old = numbers.contains { $0 <= 39 }, new = numbers.contains { (40...66).contains($0) }
-        var label = if numbers.contains(where: { $0 > 66 }) { String(localized: "With deuterocanonical books", comment: "What a translation contains") }
+        guard let context else { label = ""; return }
+        // Counted, not read: 66 books for each row of the list.
+        func has(_ first: Int, _ last: Int) -> Bool {
+            let books = FetchDescriptor<BibleBook>(predicate: #Predicate { $0.module?.id == id && $0.bookNumber >= first && $0.bookNumber <= last })
+            return ((try? context.fetchCount(books)) ?? 0) > 0
+        }
+        let old = has(.min, 39), new = has(40, 66)
+        var label = if has(67, .max) { String(localized: "With deuterocanonical books", comment: "What a translation contains") }
             else if old, new { String(localized: "Whole Bible", comment: "What a translation contains") }
             else if new { String(localized: "New Testament", comment: "Section header") }
             else if old { String(localized: "Old Testament", comment: "Section header") }
             else { "" }
-        if module.incomplete { label += (label.isEmpty ? "" : ", ") + String(localized: "incomplete", comment: "What a translation contains — books or chapters are missing") }
+        if isIncomplete { label += (label.isEmpty ? "" : ", ") + String(localized: "incomplete", comment: "What a translation contains — books or chapters are missing") }
         Self.known[key] = label
         self.label = label
     }
 
-    /// Read off the books once: 70 translations of 66 books each were loaded
-    /// again whenever the list was opened.
+    /// Asked for once: whenever the list was opened it was again.
     private static var known: [String: String] = [:]
 }

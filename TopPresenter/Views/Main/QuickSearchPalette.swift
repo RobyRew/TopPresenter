@@ -181,6 +181,8 @@ struct QuickSearchPalette: View {
                 foot
             }
             .frame(maxWidth: 780)
+            // The screens beside it are used while it is open.
+            .typingArea(answers: [.return, .escape, .click])
             .background(Palette.panel.opacity(0.6))
             .clipShape(.rect(cornerRadius: Corner.floating, style: .continuous))
             .floatingSurface(in: RoundedRectangle(cornerRadius: Corner.floating, style: .continuous))
@@ -210,6 +212,8 @@ struct QuickSearchPalette: View {
             // library, and a detached search runs to the end even after the
             // next letter supersedes it.
             try? await Task.sleep(for: .milliseconds(120))
+            guard !Task.isCancelled else { return }
+            await index.prepareRanks()
             guard !Task.isCancelled else { return }
             let snapshot = index.snapshot(verseModule: library.selectedBibleModule?.id)
             let result = await Task.detached(priority: .userInitiated) { PaletteSearch.run(trimmed, in: snapshot) }.value

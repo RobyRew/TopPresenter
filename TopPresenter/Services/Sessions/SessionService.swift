@@ -330,12 +330,7 @@ private struct MediaItemResolver: SessionItemResolving {
 
     func resolve(_ p: SessionItemPayload, item: ScheduleItem, context: ModelContext) -> SessionResolution {
         let name = p.mediaName.isEmpty ? item.title : p.mediaName
-        var found: MediaItem?
-        if let id = UUID(uuidString: p.mediaID) {
-            var d = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.id == id })
-            d.fetchLimit = 1
-            found = (try? context.fetch(d))?.first
-        }
+        var found = UUID(uuidString: p.mediaID).flatMap { CurrentRows.file($0, in: context) }
         if found == nil {
             var byNameQuery = FetchDescriptor<MediaItem>(predicate: #Predicate { $0.name == name })
             byNameQuery.fetchLimit = 1

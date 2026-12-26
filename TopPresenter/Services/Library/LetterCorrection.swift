@@ -63,9 +63,6 @@ nonisolated enum TemplateText {
 nonisolated struct LetterCorrection {
     struct Outcome: Sendable, Equatable {
         var songs = 0, bibles = 0, wasCancelled = false
-        /// The key a song has in the history, before and after: "viaþa" and
-        /// "viața" are two there.
-        var renamed: [String: String] = [:]
     }
 
     private let coordinator: NSPersistentStoreCoordinator
@@ -137,7 +134,10 @@ nonisolated struct LetterCorrection {
     private static let names = ["author", "copyright", "authorWords", "authorMusic", "authorTranslation"]
 
     /// Those that are open in an editor stay: its Done writes over them.
-    func songs(next: (Double) async -> Bool) async throws -> (count: Int, renamed: [String: String], isDone: Bool) {
+    /// `onRenamed`: the key a song has in the history, before and after: "viaþa"
+    /// and "viața" are two there. With each batch, as the next run does not find
+    /// these songs again.
+    func songs(next: (Double) async -> Bool, onRenamed: ([String: String]) async -> Void) async throws -> (count: Int, isDone: Bool) {
         func columns(_ names: [String], _ table: String) -> [String] { names.map { "\(table).Z\($0.uppercased())" } }
         func query(_ letters: String, _ condition: String) -> String {
             """
@@ -161,9 +161,9 @@ nonisolated struct LetterCorrection {
             // Those that may have all their stanzas in one part.
             + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and p.ZTYPE = 'verse'"
             + " and instr(p.ZPLAINTEXT, char(10) || '2') > 0 group by p.ZVERSION having (select count(*) from ZSONGSECTION q where q.ZVERSION = p.ZVERSION) = 1")
-        var count = 0, renamed: [String: String] = [:]
+        var count = 0
         for start in stride(from: 0, to: found.count, by: 200) {
-            guard await next(Double(start) / Double(found.count)) else { return (count, renamed, false) }
+            guard await next(Double(start) / Double(found.count)) else { return (count, false) }
             let edited = SongEditing.open
             let batch = try save { context in
                 var count = 0, renamed: [String: String] = [:]
@@ -181,9 +181,9 @@ nonisolated struct LetterCorrection {
                 return (count, renamed)
             }
             count += batch.0
-            renamed.merge(batch.1) { first, _ in first }
+            if !batch.1.isEmpty { await onRenamed(batch.1) }
         }
-        return (count, renamed, true)
+        return (count, true)
     }
 
     private static func historyKey(_ song: NSManagedObject) -> String {
@@ -390,6 +390,7 @@ extension LibraryMaintenanceActor {
         onPlanned: @escaping @MainActor @Sendable (Int) -> Void,
         onProgress: @escaping @MainActor @Sendable (String) -> Void,
         onFraction: @escaping @MainActor @Sendable (Double) -> Void,
+        onRenamed: @escaping @MainActor @Sendable ([String: String]) -> Void = { _ in },
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> LetterCorrection.Outcome {
         let correction = try LetterCorrection(container: modelContainer), bibles = try correction.bibles()
@@ -400,8 +401,8 @@ extension LibraryMaintenanceActor {
         var outcome = LetterCorrection.Outcome()
         await onPlanned(bibles.count + 1)
         await onProgress(String(localized: "Songs", comment: "Delete progress"))
-        let songs = try await correction.songs(next: next)
-        (outcome.songs, outcome.renamed) = (songs.count, songs.renamed)
+        let songs = try await correction.songs(next: next, onRenamed: { await onRenamed($0) })
+        outcome.songs = songs.count
         guard songs.isDone else { outcome.wasCancelled = true; return outcome }
         try correction.booksAndCollections()
         for bible in bibles {

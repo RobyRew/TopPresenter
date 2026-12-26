@@ -1490,6 +1490,87 @@ deletion and its notice, went on with rows being remembered.
   each change of the library (`CurrentRows`). Measured with the same steps: 0.63 s for the first opening, then 0.30–0.34 s.
 - The items of a service moved down by 10 points the first time one of them changed.
 
+### From changing the translation (2026-12-26)
+
+- **Each change of the translation held the window for 0.7–1 s** (Release, 70 Bibles). The list of the translations was a query
+  over all of them, with a foreword of several pages in each row: it was read again for every letter in the filter and once more
+  for the choice, and the 66 books of each were loaded to say "Whole Bible". The list has five short values of each now, read
+  once for each change of the Bibles (`BibleNavigator.translations`), and the books are counted by the database. Measured with
+  the same steps before the counting was changed: 0.25–0.42 s.
+- The languages in that list began with the one of the app, also where another one is read.
+
+### From fields that kept the keyboard (2026-12-26)
+
+Found by using the app (the first), then by two readers and by trying each in the app. In beta.6 too.
+
+- **After a translation was chosen with Return, or its list was closed with a click on the page, Space and B were written into the
+  field "Book, chapter, verse"** instead of showing the verse and making the screen black. A popover that closes with the keyboard
+  in a field of its own hands it to the first field of the window. The same goes for the songbooks, the questions for the viewers
+  and the live data of a slide.
+- **The writer of the chat kept the keyboard for good.** After "Show" was clicked, B went into the draft and Return posted it for
+  all viewers. The title of the broadcast, the name of a screen, the name of an input of the sound and all fields of the page of a
+  slide did the same with what is stored or published there. Escape did not help: the field had it and did nothing.
+  There is one rule for the window now (`Typing`).
+- The name of an input could be made of blanks, and its line in the mixer had no name.
+- The first version of the rule took the keyboard from ⌘K when "Show" was clicked beside it (no key of the search was answered
+  then, and Escape hid the words of the output), from the chat when "Send" was clicked, from a title when its box was clicked
+  beside the line, and from whoever came back from another program with a click. A reader found the four before it was committed.
+- "Answer" on the message that was being answered already did not bring the keyboard into the field.
+
+- **Escape did not hide the words**, though the menu shows it beside "Hide text". macOS 15 does not ask the menu for Escape
+  without ⌘. The page takes the key now, as it takes H; an open popover, a sheet, the search and a field have it before.
+- **Return in "Insert a passage" and "From the web" inserted nothing.** The default button of a popover does not hear it. The
+  fields insert themselves; in "Insert from a song" Return takes the first song that was found.
+- **A slide or a text without a title had no proper name.** On its page, on its card and in the file name stood the raw text with
+  its braces ("Azi: {{bible:Ioan 3:16}}"), and in a service the row was empty. It is called by its first line now, with the verse
+  or the song it quotes by name.
+- **A slide shown on one screen only could stand there without its verse or date.** The screen took the words of the slide once, and
+  live data is read a moment later: a foyer that goes through slides by itself showed each new one with "{{bible:…}}" the first
+  time round. It is shown when its data is there, as in the Room.
+- **⌘Q ended an import, an export or "Correct" in the middle without a word.** A part of the songs was missing and nothing said so,
+  and the folder of an export looked finished. The app asks now ("Keep Going", "Stop and Quit") and waits until the job has
+  stopped; deleting all songs, moving a collection and writing a theme are waited for.
+- **A folder of 28,620 songs was looked through for 71 seconds before the import sheet showed it** (Release, 8 GB M1). Each file
+  was searched seven times for the signs of a Bible, its start was read twice, 64 KB were cut into lines to look at sixty of
+  them, and one file came after the other. A closed sheet did not end it. A file that begins with "{" is no Bible of these
+  formats; the start is read once, several files at a time, and cancelling ends it. The place of each file was worked out on the
+  main thread, when the list came and again when "Import" was pressed: the window stood for seconds.
+- **The Songs settings counted the values of a category while they were drawn**, over all songs, once for every category that was
+  open. `SongFacet.ranked(in:)` counts off the main thread; the menu waits for it.
+- **While songs were imported, the name of the first file stood beside the count until the end**, and an import of minutes did
+  not say how long it still takes. Of an import of several kinds the time was that of the kind before: five Bibles, and 28,000
+  songs were about to take 77 hours. It is said for the last kind only. "Already here" was broken into three lines in the card above the list.
+- **"Stay on the air" could not take back "Stop and Quit".** The question about the job came before the one about the stream and
+  had stopped the import by then. The stream is asked about first.
+- **Stop was heard only after a whole group of files.** Of an import of collections with thousands of songs each, up to 96 were
+  read to the end, and quitting waited for that. It is looked at before each file, and between the films of a theme. A single
+  large file is still read to its end.
+- **Photos and films had no small picture for good when the app was quit right after an import.** They are made after the import
+  and nothing made them later. Those that are missing are made once per start, after half a minute, without asking for a server or a disk that is away.
+- **A song whose title was corrected while it was on the screen had two histories.** It is written down when it is left, by the
+  key it had when it came. `HistoryStore` keeps what was renamed until the correction is over.
+- **"Black" on a screen that goes on by itself lasted until its next slide**, ten seconds at most; "Hide text" too.
+- **A slide chosen for a screen could be lost to that screen's timer**, or lift the "Black" that was pressed after it, while its
+  live data was being read; if it was deleted meanwhile, the screen stood still. Nothing on the tile said that it was on its way. A row whose first slide
+  was deleted ended at its last one; it goes on with the second.
+- "Correct" told the history the new names of songs only after all Bibles. A quit or an error before that left those songs with a
+  history of their own under the old name, for good. They are told with each batch.
+- A film put on a slide was copied under its final name. A copy cut short was taken for the whole film from then on.
+- Escape in the empty filter of a list left the list open; a second one closed it.
+- "Cancel" beside an answer left the keyboard in the empty field of the chat, and with the chat open in two windows "Answer" in
+  one put the cursor into both.
+- In full screen the bar with the buttons is a window of its own, and a click there did not end the typing. Read in the code, not
+  tried.
+
+### From other places that read more than they show (2026-12-26)
+
+- A reading whose translation is not installed looked through the names of all translations about ten times for each drawing of a
+  service. What is not there is remembered until the translations change. A picture or file of a service is read once, as songs are.
+- The list of the 2,049 songbooks was read on the main thread at each opening. After a change of the priorities in Settings, the
+  rank of all 53,700 songs was worked out there at the next search.
+- Not changed: the menu of the collections has a list of all others under each. With one collection, as in the library that was
+  measured, that is nothing; with 100 it would be 10,000 items.
+
 ### From saving and opening with the song editor in front (2026-12-26)
 
 - **Save in the song editor stored the song and left the window open.** SwiftUI still had it as a window with changes when

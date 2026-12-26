@@ -1157,6 +1157,19 @@ struct ThemePackageSafetyTests {
         #expect(pm.themes.count == 1, "the rest of the theme is taken")
     }
 
+    /// Stopped between two of its files: no half theme, and nothing of it left.
+    @Test func aThemeThatWasStoppedIsNotTaken() async throws {
+        let place = try Place()
+        defer { try? FileManager.default.removeItem(at: place.root) }
+        try Data("poză".utf8).write(to: place.package.appending(path: "media/fundal.png"))
+        try place.write(file: "fundal.png")
+        let pm = place.manager()
+        await #expect(throws: CancellationError.self) { try await pm.importTheme(from: place.package, isCancelled: { true }) }
+        #expect(pm.themes.isEmpty)
+        try await pm.importTheme(from: place.package)
+        #expect(pm.themes.count == 1)
+    }
+
     /// A link in the package would have copied a file of this computer into the
     /// theme, and with the next export out of it.
     @Test func aLinkIsNotAFile() async throws {

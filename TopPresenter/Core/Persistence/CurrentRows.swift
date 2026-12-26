@@ -2,7 +2,7 @@
 //  CurrentRows.swift
 //  TopPresenter
 //
-//  The songs and translations of a service as the library has them now, read
+//  What is in a service, as the library has it now: songs, translations, files. Read
 //  once for each change of the library.
 //
 
@@ -29,6 +29,7 @@ import SwiftData
 
     private static var songs: [UUID: Row<Song>] = [:]
     private static var modules: [UUID: Row<BibleModule>] = [:]
+    private static var files: [UUID: Row<MediaItem>] = [:]
     private static var isWriting: Set<ImportKind> = []
 
     static func song(_ id: UUID, in context: ModelContext) -> Song? {
@@ -45,6 +46,14 @@ import SwiftData
         guard let module = BibleNavigator.shared.module(id: id, in: context) else { return nil }
         if !isWriting.contains(.bible) { modules[id] = Row(context: context, model: module) }
         return module
+    }
+
+    /// Files are added and deleted in the context that is asked, never behind it.
+    static func file(_ id: UUID, in context: ModelContext) -> MediaItem? {
+        if let file = files[id]?.found(in: context) { return file }
+        guard let file = context.model(MediaItem.self, id: id) else { return nil }
+        files[id] = Row(context: context, model: file)
+        return file
     }
 
     /// A job writes to rows of these kinds from now on, until it says that the

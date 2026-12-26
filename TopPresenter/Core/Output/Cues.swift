@@ -397,6 +397,17 @@ final class Cues {
         FilledSlides.shared.words(.init(title: slide.title, subtitle: slide.subtitle, content: slide.content), context: tokens)
     }
 
+    /// What it is called where it is seen: with the date in its title.
+    func title(of slide: PresentationSlide) -> String {
+        let name = name(of: slide)
+        return name.isEmpty ? slide.displayTitle : name
+    }
+
+    /// Empty: it has no words.
+    private func name(of slide: PresentationSlide) -> String {
+        FilledSlides.shared.name(.init(title: slide.title, subtitle: slide.subtitle, content: slide.content), context: tokens)
+    }
+
     func wordsChanged(of slide: PresentationSlide) {
         pm.refreshLiveSlide(slide.id, title: slide.title, subtitle: slide.subtitle, content: slide.content, brought: slide.extras, context: tokens)
         // The text of a service that was made from it has words of its own, and
@@ -472,9 +483,7 @@ final class Cues {
             return pm.passage(of: anchor, in: home(of: anchor)).map { Cue(source, $0.passage, layout: pm.bibleMultiVerse) }
         case .slide(let id):
             guard let slide = customSlide(id) else { return nil }
-            let words = words(of: slide)
-            return Cue(source: source, key: "text", values: .init(words, slide.extras),
-                       title: words.title.isEmpty ? words.content.firstLine : words.title, position: row(of: source).firstIndex(of: id).map { Cue.position($0, of: row(of: source).count) } ?? "")
+            return Cue(source: source, key: "text", values: .init(words(of: slide), slide.extras), title: name(of: slide), position: row(of: source).firstIndex(of: id).map { Cue.position($0, of: row(of: source).count) } ?? "")
         case .media(let id, let page):
             return media(id).map { Cue(source, $0, page: page, contents: runner.contents(of: $0)) }
         }

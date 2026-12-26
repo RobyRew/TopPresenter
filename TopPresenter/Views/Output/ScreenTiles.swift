@@ -32,6 +32,7 @@ struct ScreenPicture: View {
                 RoundedRectangle(cornerRadius: Corner.small + 2, style: .continuous).inset(by: -2).strokeBorder(Palette.live, lineWidth: 2)
             }
         }
+        .overlay(alignment: .bottomTrailing) { if pm.screens.isWaiting(screen.id) { ProgressView().controlSize(.small).padding(5) } }
         .contentShape(.rect)
     }
 }
@@ -79,7 +80,7 @@ struct LinkSign: View {
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
-        let isLinked = pm.screens.isLinked(screen.id), isMissing = pm.screens.isMissing(screen)
+        let isLinked = pm.screens.isLinked(screen.id) && !pm.screens.isWaiting(screen.id), isMissing = pm.screens.isMissing(screen)
         let words = isMissing ? String(localized: "Not connected", comment: "Output state — there is no screen for it")
             : isLinked ? String(localized: "Linked", comment: "A screen that follows the service") : String(localized: "On its own", comment: "A screen that does not follow the service")
         HStack(spacing: 4) {
@@ -105,7 +106,7 @@ struct ScreenMenu: View {
     @Environment(AppState.self) private var appState: AppState?
 
     var body: some View {
-        let screens = pm.screens, isLinked = screens.isLinked(screen.id)
+        let screens = pm.screens, isLinked = screens.isLinked(screen.id) && !screens.isWaiting(screen.id)
         Section(screen.name) {
             Toggle(String(localized: "Black", comment: "Control button"), isOn: Binding(get: { screens.black.contains(screen.id) }, set: { _ in screens.toggleBlack(screen.id) }))
             Toggle(String(localized: "Hide text", comment: "Control button — takes the words off and leaves the background"),
@@ -114,8 +115,8 @@ struct ScreenMenu: View {
         Section {
             if !isLinked {
                 Button(String(localized: "Link to the Room again", comment: "Menu — a screen that was on its own"), systemImage: "link") { screens.link(screen.id) }
-                Button(String(localized: "Next slide here", comment: "Menu — of a screen on its own"), systemImage: "forward.end") { screens.turn(screen.id) }
-                Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "backward.end") { screens.turn(screen.id, by: -1) }
+                Button(String(localized: "Next slide here", comment: "Menu — of a screen on its own"), systemImage: "forward.end") { screens.turn(screen.id) }.disabled(screens.isLinked(screen.id))
+                Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "backward.end") { screens.turn(screen.id, by: -1) }.disabled(screens.isLinked(screen.id))
             }
             Button(String(localized: "Show the next slide only here", comment: "Menu — the screen is on its own from then on"), systemImage: "arrow.triangle.branch") {
                 if let next = cues.next { cues.show(next, on: screen.id) }

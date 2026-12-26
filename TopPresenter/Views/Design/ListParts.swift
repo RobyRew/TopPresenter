@@ -93,7 +93,11 @@ struct FilterField: View {
                 .onKeyPress(keys: [.return, .enter]) { _ in submit?(); return .handled }
                 // Escape clears rather than only unfocusing: with a filter
                 // applied, an empty-looking list is otherwise a puzzle.
-                .onExitCommand { if text.isEmpty { isFocused = false } else { text = "" } }
+                .onExitCommand {
+                    guard text.isEmpty else { return text = "" }
+                    Typing.closePopover()
+                    isFocused = false
+                }
             if !text.isEmpty {
                 Button(String(localized: "Golește căutarea", comment: "Tooltip"), systemImage: "xmark.circle.fill") { text = "" }
                     .labelStyle(.iconOnly).buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(Palette.secondary)
@@ -106,7 +110,7 @@ struct FilterField: View {
         .motion(Motion.quick, value: isFocused)
         .contentShape(shape)
         .onTapGesture { isFocused = true }
-        .background(ClickElsewhere(isAwaited: isFocused) { isFocused = false })
+        .typingArea(answers: [.return, .escape])
         .onChange(of: takesKeyboard.wrappedValue, initial: true) { _, wanted in
             guard wanted else { return }
             takesKeyboard.wrappedValue = false
@@ -131,40 +135,6 @@ extension KeyEquivalent {
 /// ⌘L. Untaken, there is no field on the page: the search over everything opens.
 @MainActor
 final class SearchRequest { var isTaken = false }
-
-/// Slides and buttons do not take the keyboard from a field on macOS: something
-/// was typed, a verse clicked, and Space wrote a space instead of showing it.
-private struct ClickElsewhere: NSViewRepresentable {
-    let isAwaited: Bool
-    let action: () -> Void
-
-    func makeNSView(context: Context) -> Watcher { Watcher() }
-    func updateNSView(_ view: Watcher, context: Context) {
-        view.action = action
-        view.watch(isAwaited)
-    }
-
-    final class Watcher: NSView {
-        var action: (() -> Void)?
-        private var monitor: Any?
-
-        func watch(_ isAwaited: Bool) {
-            guard isAwaited != (monitor != nil) else { return }
-            guard isAwaited else { return stop() }
-            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] event in
-                if let self, event.window === window, !bounds.contains(convert(event.locationInWindow, from: nil)) { action?() }
-                return event
-            }
-        }
-
-        private func stop() {
-            if let monitor { NSEvent.removeMonitor(monitor) }
-            monitor = nil
-        }
-
-        isolated deinit { stop() }
-    }
-}
 
 extension EnvironmentValues {
     /// True under a main window whose ⌘K palette is showing.

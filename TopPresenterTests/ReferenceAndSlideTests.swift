@@ -570,6 +570,31 @@ struct SlideTemplateTests {
         #expect(SlideTemplate.parse("{{123:x}}") == [.literal("{{123:x}}")])
     }
 
+    @Test func aSlideIsCalledByItsTitleOrFirstLineWithoutBraces() {
+        #expect(SlideTemplate.name(title: "Bun venit", content: "Azi") == "Bun venit")
+        #expect(SlideTemplate.name(title: "", content: "\n• Azi: {{bible:Ioan 3:16#ref|VDC}}\nAmin") == "Azi: Ioan 3:16")
+        #expect(SlideTemplate.name(title: " ", content: "{{date}}\n{{song:Mare ești Tu#title}}") == "Mare ești Tu")
+        #expect(SlideTemplate.name(title: "Program {{date:d MMMM}}", content: "Azi") == "Program")
+        #expect(SlideTemplate.name(title: "", content: "{{time}}").isEmpty)
+        #expect(SlideTemplate.name(title: "{{{{ a", content: "") == "{{ a", "an escaped one is a word")
+        #expect(SlideTemplate.name(title: "", content: "Astăzi, {{date}}\nAmin") == "Astăzi", "and not the comma before it")
+        #expect(SlideTemplate.name(title: "{{time}} – Program ({{date}})", content: "") == "Program")
+        #expect(SlideTemplate.name(title: "Joi {{time}} la Iași", content: "") == "Joi la Iași")
+        #expect(SlideTemplate.name(title: "", content: "{{date}}.\nAstăzi este {{date:EEEE}}.") == "Astăzi este")
+        #expect(SlideTemplate.name(title: "Cine este Isus? {{date}}", content: "") == "Cine este Isus?")
+        #expect(SlideTemplate.name(title: "({{time}}) Bine ai venit!", content: "") == "Bine ai venit!")
+        #expect(SlideTemplate.name(title: "Azi:{{date}}.", content: "") == "Azi")
+        #expect(SlideTemplate.name(title: "Bun venit:", content: "") == "Bun venit:", "as it was written")
+        #expect(SlideTemplate.nameTemplate(title: "", content: "{{date}}\n{{{{ {{bible:Ioan 3:16#ref|VDC}}, {{date:d MMMM}}") == "{{{{ Ioan 3:16, {{date:d MMMM}}")
+        #expect(SlideTemplate.nameTemplate(title: "", content: "\n{{rss:https://a.ro/x#title|2}}") == "{{rss:https://a.ro/x#title|2}}")
+    }
+
+    @MainActor @Test func aTextWithoutATitleHasANameInAService() {
+        #expect(ScheduleItem(title: "", itemType: "text", content: "Azi: {{bible:Ioan 3:16}}", subtitle: "", order: 0).displayTitle == "Azi: Ioan 3:16")
+        #expect(ScheduleItem(title: "", itemType: "text", content: "", subtitle: "", order: 0).displayTitle.isEmpty == false)
+        #expect(ScheduleItem(title: "Iona 2", itemType: "song", content: "x", subtitle: "", order: 0).displayTitle == "Iona 2")
+    }
+
     @Test func countsTokens() {
         #expect(SlideTemplate.tokenCount("{{date}} și {{time}}") == 2)
         #expect(SlideTemplate.containsTokens("text simplu") == false)

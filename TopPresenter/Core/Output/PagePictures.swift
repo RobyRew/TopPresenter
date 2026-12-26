@@ -118,6 +118,7 @@ final class FilledSlides {
     final class Filled {
         fileprivate(set) var words: Words
         @ObservationIgnored fileprivate var read = Date.distantPast
+        @ObservationIgnored fileprivate var reading: Task<Void, Never>?
         fileprivate init(_ words: Words) { self.words = words }
     }
 
@@ -126,17 +127,33 @@ final class FilledSlides {
     func words(_ raw: Words, context: SlideTokenContext?) -> Words {
         guard let context, [raw.title, raw.subtitle, raw.content].contains(where: SlideTemplate.containsTokens) else { return raw }
         if filled.count > 200 { filled.removeAll() }
-        // Until it was read, without the braces.
-        let known = filled[raw] ?? Filled(raw)
+        // Until it was read, a verse stands there by its name.
+        let known = filled[raw] ?? Filled(.init(title: SlideTemplate.withoutBraces(raw.title), subtitle: SlideTemplate.withoutBraces(raw.subtitle), content: SlideTemplate.withoutBraces(raw.content)))
         filled[raw] = known
         if known.read.timeIntervalSinceNow < -60 {
             known.read = .now
-            Task {
+            known.reading = Task {
+                defer { known.reading = nil }
                 let new = await SlideTokenResolver.resolveSlide(title: raw.title, subtitle: raw.subtitle, content: raw.content, context: context)
                 let words = Words(title: new.title, subtitle: new.subtitle, content: new.content)
                 if known.words != words { known.words = words }
             }
         }
         return known.words
+    }
+
+    /// These words are not up to date yet: what ends when they are. A screen
+    /// takes the words of its slide once, and kept the ones without the verse.
+    func reading(_ words: Words) -> Task<Void, Never>? {
+        filled.values.first { $0.reading != nil && $0.words == words }?.reading
+    }
+
+    /// What a slide is called where it is seen: as in a list, with the date in it.
+    /// Read by itself, or it changed with each letter of the text.
+    func name(_ raw: Words, context: SlideTokenContext?) -> String {
+        let template = SlideTemplate.nameTemplate(title: raw.title, content: raw.content)
+        let read = context == nil || !SlideTemplate.containsTokens(template) ? "" : words(.init(title: template, subtitle: "", content: ""), context: context).title
+        // Not read yet, or there is nothing to read.
+        return read.isEmpty || read == SlideTemplate.withoutBraces(template) ? SlideTemplate.name(title: template, content: "") : read.firstLine
     }
 }

@@ -115,15 +115,13 @@ struct BibleView: View {
     }
 }
 
-/// Before the first translation is opened: all of them. Read only here and where
-/// a list of them opens, since each brings its foreword along: the page and its
-/// buttons read the 70 of a library four times whenever the page was opened.
+/// Before the first translation is opened: all of them.
 private struct TranslationChoice: View {
-    @Query(sort: \BibleModule.name) private var modules: [BibleModule]
+    @Environment(\.modelContext) private var context
     @Environment(LibraryManager.self) private var library
 
     var body: some View {
-        if modules.isEmpty {
+        if BibleNavigator.shared.translations(in: context).isEmpty {
             EmptyStage(title: String(localized: "No Bible yet", comment: "Empty state title"),
                        text: String(localized: "Import a translation of TopPresenter, OSIS, Zefania, MySword, USFM or Unbound Bible. You can also drop the file on this window.", comment: "Empty state message"),
                        systemImage: "book.closed") {

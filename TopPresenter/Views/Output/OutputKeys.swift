@@ -46,6 +46,12 @@ struct OutputKeys: ViewModifier {
         // looking through the slides.
         case 124: return act(event) { isLive ? cues.showNext() : cues.moveChoice(by: 1) }
         case 123: return act(event) { isLive ? cues.showPreceding() : cues.moveChoice(by: -1) }
+        // It stands in the menu beside "Hide text", but macOS 15 does not ask the
+        // menu for Escape alone. With nothing to hide it is for macOS: a window
+        // that fills the display gets smaller.
+        case 53:
+            guard isLive, let window = event.window, !PresentationCommandRouter.takesEscape(window), !Typing.hasPopover(over: window) else { return false }
+            return act(event) { cues.toggleHidden() }
         // Backspace, delete.
         case 51, 117:
             guard let delete = appState?.pageKeys.delete else { return false }
@@ -86,16 +92,12 @@ private struct KeyCatcher: NSViewRepresentable {
             super.viewDidMoveToWindow()
             stop()
             guard window != nil else { return }
+            window.map(Typing.givesBack)
             monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-                guard let self, let window, event.window === window, window.attachedSheet == nil, !Self.isTyping(in: window),
+                guard let self, let window, event.window === window, window.attachedSheet == nil, Typing.text(in: window) == nil,
                       handle?(event) == true else { return event }
                 return nil
             }
-        }
-
-        private static func isTyping(in window: NSWindow) -> Bool {
-            guard let text = window.firstResponder as? NSText else { return false }
-            return text.isEditable || text.isFieldEditor
         }
 
         private func stop() {

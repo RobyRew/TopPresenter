@@ -106,13 +106,15 @@ final class DragDropImportHandler {
             return .media(kind.rawValue)
         }
 
+        // Read once for both.
+        let head = ImportService.probeHead(url)
         // Try Bible format detection (reads file content)
-        if let format = ImportService.detectBibleFormat(fileURL: url) {
+        if let format = ImportService.detectBibleFormat(fileURL: url, head: head) {
             return .bible(format)
         }
 
         // Try Song format detection (reads file content)
-        if let format = ImportService.detectSongFormat(fileURL: url) {
+        if let format = ImportService.detectSongFormat(fileURL: url, head: head) {
             return .song(format)
         }
 
@@ -137,8 +139,10 @@ final class DragDropImportHandler {
         }
     }
 
-    /// Classify multiple URLs.
+    /// Classify multiple URLs, several at a time: a library is tens of thousands
+    /// of files. It ends early when the task was cancelled (the sheet closed): it
+    /// went on through all of them for nobody.
     nonisolated static func classify(_ urls: [URL]) -> [PendingImportFile] {
-        urls.map { PendingImportFile(url: $0, category: classify($0)) }
+        urls.concurrentMap { PendingImportFile(url: $0, category: classify($0)) }
     }
 }
