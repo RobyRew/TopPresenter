@@ -49,9 +49,18 @@ final class PaletteRecentsStore {
         items.removeAll { $0.id == recent.id }
         items.insert(recent, at: 0)
         if items.count > 10 { items.removeLast(items.count - 10) }
-        if let data = try? JSONEncoder().encode(items) {
-            UserDefaults.standard.set(data, forKey: Self.key)
-        }
+        keep()
+    }
+
+    /// What it is called now.
+    func name(_ id: PaletteRecent.ID, _ title: String, _ subtitle: String) {
+        guard let place = items.firstIndex(where: { $0.id == id }), items[place].title != title || items[place].subtitle != subtitle else { return }
+        (items[place].title, items[place].subtitle) = (title, subtitle)
+        keep()
+    }
+
+    private func keep() {
+        if let data = try? JSONEncoder().encode(items) { UserDefaults.standard.set(data, forKey: Self.key) }
     }
 
     /// Advanced settings ▸ „Golește recentele ⌘K".

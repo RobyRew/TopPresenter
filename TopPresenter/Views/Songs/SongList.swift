@@ -378,11 +378,12 @@ struct MenuLabel: View {
 
 /// In place of the rows, where a filter leaves none.
 struct NothingFound: View {
+    var title = String(localized: "Nothing found", comment: "Empty list")
     let clear: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
-            Text(String(localized: "Nothing found", comment: "Empty list")).font(.system(size: 13, weight: .semibold))
+            Text(title).font(.system(size: 13, weight: .semibold))
             Button(String(localized: "Show all", comment: "Button — takes the filters away"), action: clear).buttonStyle(.smallTile)
         }
         .padding(16)

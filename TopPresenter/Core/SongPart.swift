@@ -24,12 +24,9 @@ struct SongPart: Identifiable, Hashable {
 }
 
 extension SongSlide {
-    /// "Verse 2" for whoever operates. The label is made for the room, where a
-    /// verse is "2/4".
-    var partName: String {
-        guard SongSectionKind.classify(type) == .verse, let slash = label.firstIndex(of: "/"), let number = Int(label[..<slash]) else { return label }
-        return "\(SongSectionKind.verse.localizedName) \(number)"
-    }
+    /// "Verse 2" for whoever operates, in the app's language. The label is made
+    /// for the room, where a verse is "2/4" and the words are those of the song.
+    var partName: String { part?.spoken ?? label }
 }
 
 extension [SongPart] {
@@ -41,7 +38,7 @@ extension [SongPart] {
             guard part.kind != .other else { return part.name }
             guard seen.insert(part.kind).inserted else { return nil }
             let count = filter { $0.kind == part.kind }.count
-            return count == 1 ? part.name : "\(part.kind.localizedName) 1–\(count)"
+            return count == 1 ? part.name : "\(part.kind.word(in: "", numbered: true)) 1–\(count)"
         }.joined(separator: " · ")
     }
 }

@@ -250,6 +250,48 @@ nonisolated enum BibleBookLocalization {
         "en": en, "ro": ro, "es": es, "fr": fr, "de": de, "ru": ru
     ]
 
+    /// Short names, for the buttons of the books. Made from the names they were
+    /// "Solo" for the Song of Solomon and "Apos" for Acts, and not what stands in
+    /// the Bible beside them.
+    private static let shortNames: [String: [String]] = [
+        "en": """
+        Gen Exod Lev Num Deut Josh Judg Ruth 1Sam 2Sam 1Kgs 2Kgs 1Chr 2Chr Ezra Neh Esth
+        Job Ps Prov Eccl Song Isa Jer Lam Ezek Dan Hos Joel Amos Obad Jonah Mic Nah
+        Hab Zeph Hag Zech Mal Matt Mark Luke John Acts Rom 1Cor 2Cor Gal Eph Phil Col
+        1Thes 2Thes 1Tim 2Tim Titus Phlm Heb Jas 1Pet 2Pet 1John 2John 3John Jude Rev
+        """,
+        "ro": """
+        Gen Exod Lev Num Deut Ios Jud Rut 1Sam 2Sam 1Împ 2Împ 1Cron 2Cron Ezra Neem Est
+        Iov Ps Prov Ecl Cânt Is Ier Plâng Ezec Dan Osea Ioel Amos Obad Iona Mica Naum
+        Hab Țef Hag Zah Mal Mat Marc Luca Ioan Fapt Rom 1Cor 2Cor Gal Ef Filip Col
+        1Tes 2Tes 1Tim 2Tim Tit Filim Evr Iac 1Pet 2Pet 1Ioan 2Ioan 3Ioan Iuda Apoc
+        """,
+        "es": """
+        Gén Éx Lev Núm Deut Jos Jue Rut 1Sam 2Sam 1Rey 2Rey 1Crón 2Crón Esd Neh Est
+        Job Sal Prov Ecl Cant Isa Jer Lam Ezeq Dan Os Joel Amós Obad Jon Miq Nah
+        Hab Sof Hag Zac Mal Mat Mar Luc Juan Hech Rom 1Cor 2Cor Gál Ef Fil Col
+        1Tes 2Tes 1Tim 2Tim Tito Flm Heb Sant 1Ped 2Ped 1Juan 2Juan 3Juan Judas Apoc
+        """,
+        "fr": """
+        Gen Ex Lév Nom Deut Jos Jug Ruth 1Sam 2Sam 1Rois 2Rois 1Chr 2Chr Esd Néh Est
+        Job Ps Prov Ecc Cant Ésa Jér Lam Ézé Dan Os Joël Amos Abd Jon Mich Nah
+        Hab Soph Agg Zach Mal Matt Marc Luc Jean Act Rom 1Cor 2Cor Gal Éph Phil Col
+        1Thes 2Thes 1Tim 2Tim Tite Phm Héb Jacq 1Pi 2Pi 1Jean 2Jean 3Jean Jude Apoc
+        """,
+        "de": """
+        1Mo 2Mo 3Mo 4Mo 5Mo Jos Ri Rut 1Sam 2Sam 1Kön 2Kön 1Chr 2Chr Esra Neh Est
+        Hiob Ps Spr Pred Hld Jes Jer Klgl Hes Dan Hos Joel Amos Obd Jona Mi Nah
+        Hab Zef Hag Sach Mal Mt Mk Lk Joh Apg Röm 1Kor 2Kor Gal Eph Phil Kol
+        1Thes 2Thes 1Tim 2Tim Tit Phlm Hebr Jak 1Petr 2Petr 1Joh 2Joh 3Joh Judas Offb
+        """,
+        "ru": """
+        Быт Исх Лев Чис Втор Нав Суд Руфь 1Цар 2Цар 3Цар 4Цар 1Пар 2Пар Езд Неем Есф
+        Иов Пс Притч Еккл Песн Ис Иер Плач Иез Дан Ос Иоил Ам Авд Иона Мих Наум
+        Авв Соф Агг Зах Мал Мф Мк Лк Ин Деян Рим 1Кор 2Кор Гал Еф Флп Кол
+        1Фес 2Фес 1Тим 2Тим Тит Флм Евр Иак 1Пет 2Пет 1Ин 2Ин 3Ин Иуд Откр
+        """
+    ].mapValues { $0.split(whereSeparator: \.isWhitespace).map(String.init) }
+
     // MARK: - Match keys
 
     /// The form both sides of an identification are compared in: diacritics and
@@ -317,6 +359,14 @@ nonisolated enum BibleBookLocalization {
         for (number, abbrevs) in abbreviations {
             for abbrev in abbrevs { map[number, default: []].insert(matchKey(abbrev)) }
         }
+        // What a button says can be typed, where it means one book alone: "Jud"
+        // is Judges in Romanian and Jude in German.
+        var meant: [String: Set<Int>] = [:]
+        for (number, keys) in map { for key in keys { meant[key, default: []].insert(number) } }
+        for names in shortNames.values { for (offset, name) in names.enumerated() { meant[matchKey(name), default: []].insert(offset + 1) } }
+        for names in shortNames.values {
+            for (offset, name) in names.enumerated() where meant[matchKey(name)] == [offset + 1] { map[offset + 1, default: []].insert(matchKey(name)) }
+        }
         return map.mapValues { Array($0) }
     }()
 
@@ -362,6 +412,12 @@ nonisolated enum BibleBookLocalization {
     static func name(number: Int, language: String = uiLanguage) -> String? {
         guard let names = byLanguage[language], (1...names.count).contains(number) else { return nil }
         return names[number - 1]
+    }
+
+    /// The short form of a name of the table; nil for one of a file's own.
+    static func shortName(of name: String, language: String) -> String? {
+        guard let names = byLanguage[language], let place = names.firstIndex(of: name) else { return nil }
+        return shortNames[language]?[place]
     }
 
     /// The language most of these book names are written in, when at least

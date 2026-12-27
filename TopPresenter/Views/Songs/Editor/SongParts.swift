@@ -133,9 +133,8 @@ private struct SongPartCard: View {
             } label: { MenuLabel(name).font(.system(size: 13, weight: .semibold)) }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
                 .help(String(localized: "What kind of part it is", comment: "Tooltip"))
-            // The slides name the parts themselves, in the app's language,
-            // unless told not to. A name of its own still goes into the files.
-            if kind == .other || !songSectionLabelsInAppLanguage || isNaming {
+            // The slides name the parts themselves unless told not to. A name of its own still goes into the files.
+            if kind == .other || SongPartWords.current == .file || isNaming {
                 TextField(String(localized: "Etichetă", comment: "Field"), text: $section.label).textFieldStyle(.roundedBorder).frame(maxWidth: 180)
             }
             Spacer(minLength: 0)
@@ -162,7 +161,7 @@ private struct SongPartCard: View {
         Button(String(localized: "Mută în sus", comment: "Menu"), systemImage: "arrow.up") { version.move(section, to: sorted[index - 1]) }.disabled(index == 0)
         Button(String(localized: "Mută în jos", comment: "Menu"), systemImage: "arrow.down") { version.move(section, to: sorted[index + 1]) }.disabled(index >= sorted.count - 1)
         Button(String(localized: "Duplicate", comment: "Menu"), systemImage: "plus.square.on.square") { session.duplicate(section) }
-        if kind != .other, songSectionLabelsInAppLanguage {
+        if kind != .other, SongPartWords.current != .file {
             Toggle(String(localized: "Own name for files", comment: "Menu — of a part of a song: a field for its name"), systemImage: "character.cursor.ibeam", isOn: $isNaming)
         }
         if let writeChords {

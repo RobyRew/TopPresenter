@@ -173,7 +173,8 @@ final class Cues {
         }
     }
 
-    private func row(of source: CueSource) -> [UUID] { source == chosen ? chosenRow : row }
+    /// What stands around it, for going on from there.
+    func row(of source: CueSource) -> [UUID] { source == chosen ? chosenRow : row }
 
     /// Past those that were deleted meanwhile: the first of them ended the row.
     private func neighbour(of id: UUID, _ step: Int, in row: [UUID], isThere: (UUID) -> Bool) -> UUID? {
@@ -198,18 +199,20 @@ final class Cues {
         let rows = (inOrder(row), inOrder(chosenRow))
         if rows.0 != row { row = rows.0 }
         if rows.1 != chosenRow { chosenRow = rows.1 }
+        for (id, own) in pm.screens.own { pm.screens.reorder(inOrder(own.row.filter { !own.gone.contains($0) }), on: id) }
     }
 
     /// The quiet button beside the next slide: back to what follows, when
     /// something else was chosen, or on to the next item of the service.
     enum Jump {
-        case back(CueSource), on(CueSource)
-        var source: CueSource { switch self { case .back(let source), .on(let source): source } }
+        /// `resume`: to the service, from something that is not of it.
+        case back(CueSource), resume(CueSource), on(CueSource)
+        var source: CueSource { switch self { case .back(let source), .resume(let source), .on(let source): source } }
     }
 
     var jump: Jump? {
         if chosen != nil, let following, following != next { return .back(following) }
-        if let due, due != next { return .back(due) }
+        if let due, due != next { return .resume(due) }
         guard let (id, place) = next?.service, let schedule = schedule(id),
               let item = runner.firstPlace(after: place.item, in: schedule, context: context) else { return nil }
         return .on(.service(id, item))
@@ -666,7 +669,8 @@ final class Cues {
 extension LiveContent {
     /// As it was cut when it was shown.
     var songSlide: SongSlide {
-        SongSlide(label: slide.subtitle, type: slide.sectionType, text: slide.mainText, index: slide.slideIndex, total: slide.slideCount, place: slide.place)
+        SongSlide(label: slide.subtitle, type: slide.sectionType, text: slide.mainText, index: slide.slideIndex, total: slide.slideCount, place: slide.place,
+                  part: slide.part, language: slide.songLanguage)
     }
 }
 

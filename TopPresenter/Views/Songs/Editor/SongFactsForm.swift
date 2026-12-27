@@ -97,7 +97,7 @@ private struct FactFields: View {
             .help(String(localized: "Cum se scrie pe ecran că o strofă se repetă", comment: "Tooltip"))
         }
         Section {
-            LabeledContent(String(localized: "Note", comment: "Field")) { MultilineField(text: $facts.notes) }
+            LabeledContent(String(localized: "Notes", comment: "Form label")) { MultilineField(text: $facts.notes) }
         }
     }
 }

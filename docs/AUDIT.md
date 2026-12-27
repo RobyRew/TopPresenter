@@ -1689,6 +1689,34 @@ reader of old files; 24 findings, one refuted.
 - Texts of the catalogue that no code asks for.
 - `DuplicatePolicy.suggested`, `DuplicateResolver.bestVerdict`, `AppState.showError` with its alert, `PinStore.partition`, `ChordTransposer.shapeChord`, `classifyExpanded`, `songSectionTypes`: nothing in the app called them, some had tests (`partitionPreservesOrderAndExcludesPinnedFromRest`, `everyKindIsOfferedInTheEditorPicker`).
 
+### What was unfinished (2026-12-26)
+
+Found by going through every menu, setting and page for something that is offered
+and does nothing, says something else, or is called something else elsewhere.
+
+- Looks: the live media box given a file got a second box with its id, which was drawn in its place; "Reset the position" made it small; a box copied from another presenter kept "only with a song"; "Live media" was offered where there is none; the chords had a source that changed nothing; the numbers of verses with the words of Jesus were left out; "First" and "Last" had no meaning for a reading.
+- Looks: what was changed on one was gone when another was put on; the ones in use were deleted from Settings ▸ Advanced, which named the reason with the inner keys "song" and "text".
+- Menus: the items of "+" in the editor were signs without names; a box that was added stood above the edge of the list.
+- History: "Show all" emptied a filter that was empty; a song's page had the numbers of the chosen time over the list of all time.
+- Settings: values of the ranking were called "manual" and "ro"; the switch for the category was gone while it was on; the note of "Reindex everything" came after the work.
+- Import: files whose songs were there already looked like imported ones.
+- Screens: a presentation dropped on one could not go on; "Not connected" where the app was on the display; "On screen" under a service whose slide was not on; "Show again" without a window did nothing.
+- Songs: the key of a song in minor was chosen among major ones; `{{song:…}}` took the first of two songs with one title (now with the author as the option); the facts of an arrangement of its own were those of the original; names in a service and in ⌘K stayed after a song was renamed.
+- Live: the sign-in ended itself as its code appeared; cameras allowed in System Settings were seen only after a restart; "Take over the places" was offered by cameras that cannot list them; a camera that is away was a spinner.
+- Texts: "Fade" was called "Blur", "Fall" was autumn, "Exit" was "Output", a translation was a "module"; the Romanian pages for streaming said "dumneavoastră".
+
+### From the review of the above (2026-12-26)
+
+- Looks: the menu of the Room on the Screens page put the saved look back over the changed one; "Back to how it was saved" gave every presenter text and a background of its own; an imported look that was on stayed on in its old state, which then counted as a change of the new one; ⌘Z did not know the changes of the looks that were not on; the switch for a look each took back text the look has for one presenter; what was made of the Bible while a look for the songs was on was kept nowhere; an exported look was the one without the changes.
+- Look cards opened each background at full size on the main thread. They take the small picture of `MediaThumbnailer`.
+- Names of parts: an arrangement in another language was named in that of the original; the history counted "Refren" and "Chorus" as two; a change of the setting that changed no word offered "Update the screen".
+- "Jud" in Spanish and German is the short form of two books, and the one typed was Judges.
+- ⌘K showed the names of the file, which may be in another language than its text.
+- The songbook and style of an arrangement of its own listed songs without this one.
+- Screens: moving the app's window to another display told nobody; slides added to a presentation did not reach a screen that goes round in it.
+- Import: a song left out because it is open in the editor was called "already in the library".
+- Cameras were called "Not connected" until they had been looked for; a fault stayed after the camera had answered.
+
 ### Tests replaced in pass 8
 
 These tested behaviour that this pass changed or code that it removed; each has a

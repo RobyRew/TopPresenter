@@ -32,6 +32,8 @@ nonisolated struct CameraPowers: Equatable, Sendable {
     var focuses = false
     /// It goes back to a place it was told to remember.
     var remembers = false
+    /// It can say which places it has.
+    var listsPlaces = false
     var dials: [CameraDial: Range] = [:]
     var switches: Set<CameraSwitch> = []
     var pushes: Set<CameraPush> = []

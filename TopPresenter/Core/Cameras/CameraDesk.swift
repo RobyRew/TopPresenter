@@ -162,6 +162,8 @@ final class CameraDesk {
 
     func isThere(_ camera: StudioCamera) -> Bool { camera.device.map { id in devices.cameras.contains { $0.id == id } } ?? true }
 
+    func isAway(_ camera: StudioCamera) -> Bool { devices.hasLooked && !isThere(camera) }
+
     /// `password`: nil leaves the one that is there.
     @discardableResult
     func add(_ camera: StudioCamera, password: String? = nil) -> Bool {
@@ -496,7 +498,14 @@ final class CameraDesk {
     /// Those that are in the camera already, by its remote control or another
     /// program.
     func adopt(_ id: UUID) async {
-        guard let control = controls[id], let found = try? await control.known() else { return }
+        guard let control = controls[id] else { return }
+        let found: [(name: String, place: CameraPlace)]
+        do { found = try await control.known().map { ($0.name, $0.place) } } catch { return tell(id, error) }
+        // It answered: what was said of the time before is over.
+        (faults[id], silences[id]) = (nil, nil)
+        guard !found.isEmpty else {
+            return AppNotices.shared.refused(String(localized: "The camera has no places of its own", comment: "Notice"), self[id]?.name ?? "")
+        }
         change(id) { camera in
             for one in found where !camera.presets.contains(where: { $0.place == one.place }) { camera.presets.append(CameraPreset(name: one.name, place: one.place)) }
         }

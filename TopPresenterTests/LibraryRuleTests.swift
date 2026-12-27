@@ -377,8 +377,8 @@ struct SongSectionLabelingTests {
 
     /// The shape the operator asked for: a verse says where it is in the song.
     @Test func versesAreNumberedAgainstTheVerseCount() {
-        let labels = SongSectionLabeling.labels(
-            forTypes: ["verse", "chorus", "verse", "chorus", "verse", "verse"])
+        let labels = SongSectionLabeling.names(
+            forTypes: ["verse", "chorus", "verse", "chorus", "verse", "verse"]).map { $0.text() }
         #expect(labels[0] == "1/4")
         #expect(labels[2] == "2/4")
         #expect(labels[4] == "3/4")
@@ -388,19 +388,19 @@ struct SongSectionLabelingTests {
     /// Choruses are counted among CHORUSES, not among all sections — a song
     /// with one chorus must not label it "1/1".
     @Test func aSingleChorusIsNamedNotNumbered() {
-        let labels = SongSectionLabeling.labels(forTypes: ["verse", "chorus", "verse"])
+        let labels = SongSectionLabeling.names(forTypes: ["verse", "chorus", "verse"]).map { $0.text() }
         #expect(labels[1] == SongSectionKind.chorus.localizedName)
     }
 
     @Test func twoChorusesAreNumbered() {
-        let labels = SongSectionLabeling.labels(forTypes: ["chorus", "chorus"])
+        let labels = SongSectionLabeling.names(forTypes: ["chorus", "chorus"]).map { $0.text() }
         #expect(labels[0] == "\(SongSectionKind.chorus.localizedName) 1")
         #expect(labels[1] == "\(SongSectionKind.chorus.localizedName) 2")
     }
 
     /// A one-verse song has no position to report, so it gets the word.
     @Test func aLoneVerseIsNamed() {
-        #expect(SongSectionLabeling.labels(forTypes: ["verse"]) == [SongSectionKind.verse.localizedName])
+        #expect(SongSectionLabeling.names(forTypes: ["verse"]).map { $0.text() } == [SongSectionKind.verse.localizedName])
     }
 }
 

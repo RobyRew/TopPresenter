@@ -24,6 +24,10 @@ extension PresentationManager {
         var footnote = "", crossReference = "", heading = "", gloss = "", strongs = ""
 
         var songAuthor = "", songCopyright = "", songCCLI = "", songbook = "", songStyle = "", songKey = "", songTempo = ""
+        /// What `subtitle` was made from, for a box that writes it another way.
+        var part: SongPartName?
+        /// The song is sung in; empty when nobody knows.
+        var songLanguage = ""
         /// The words with their chords, to be drawn as they are.
         var songLines: [SongLine] = []
         /// "chorus", "verse"… as chosen in the editor; empty when it was not.
@@ -70,6 +74,7 @@ extension PresentationManager {
 
         /// The kind chosen in the editor; for a song without kinds, its label.
         var isChorusSlide: Bool {
+            if let part { return part.kind == .chorus }
             if !sectionType.isEmpty { return sectionType == "chorus" }
             let label = subtitle.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: nil).trimmingCharacters(in: .whitespaces)
             return ["refren", "chorus", "cor"].contains { label.hasPrefix($0) }
@@ -102,7 +107,7 @@ extension PresentationManager {
             case "mainText": mainText
             case "reference": reference
             case "translation": translationName
-            case "subtitle": subtitle
+            case "subtitle": part?.text(.init(rawValue: format) ?? .place) ?? subtitle
             case "footnote": footnote
             case "crossReference": crossReference
             case "heading": heading
@@ -115,6 +120,7 @@ extension PresentationManager {
             case "style": songStyle
             case "songKey": songKey
             case "songTempo": songTempo
+            case "amen": SongLanguage.amen(songLanguage)
             case "static": staticText
             case "date", "time", "countdown", "elapsed": PresentationManager.formattedClock(source: raw, format: format, now: now)
             case "slideTimer":
@@ -227,6 +233,7 @@ extension PresentationManager {
                 ("style", String(localized: "Stil (live)", comment: "Box source")),
                 ("songKey", String(localized: "Tonalitate (live)", comment: "Box source")),
                 ("songTempo", String(localized: "Tempo (live)", comment: "Box source")),
+                ("amen", String(localized: "“Amen” in the song's language", comment: "Box source")),
             ]
         case "text":
             return []

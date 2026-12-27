@@ -89,7 +89,7 @@ nonisolated enum StoreRecovery {
                 return String(localized: "Un fișier auxiliar rămas după o închidere bruscă a împiedicat deschiderea. A fost mutat deoparte și biblioteca s-a deschis. Ultimele modificări dinaintea închiderii ar putea lipsi.",
                               comment: "Store recovery message")
             case .startedFreshAfterQuarantine(_, let reason):
-                let text = String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ Import / Export.",
+                let text = String(localized: "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ \(String(localized: "Files", comment: "Settings tab")).",
                                   comment: "Store recovery message")
                 return reason.isEmpty ? text : "\(text)\n\n\(reason)"
             case .returnedDidNotOpen(_, let reason):

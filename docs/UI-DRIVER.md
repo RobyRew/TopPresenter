@@ -57,6 +57,7 @@ Coordinates are points from the top-left of the window's picture.
 | `shot` | A PNG of every visible window in `$TP_UI_WORK/ui/` (`shot-<n>-<window>.png`), one pixel per point; `shot\t2` with two |
 | `windows` | Lists the app's windows |
 | `click\twindow\tx\ty` | Click. `dclick` double, `rclick` right, `vclick` straight to the view under the point |
+| `pop\twindow\tx\ty` | Opens the menu under a point, lists its items (`✓` ticked, `·` without a sign, `(off)`) and takes `menu-<n>.png`, then closes it. A fifth field presses an item: `pop\tmain\t250\t117\tMove to>Easter`. `rpop` for a right click. A menu opened with `click` holds the driver, which reads no command until it is closed |
 | `drag\twindow\tx1\ty1\tx2\ty2` | Drag |
 | `scroll\twindow\tx\ty\tlines` | Scroll wheel |
 | `type\twindow\ttext` | Inserts text where the cursor is (`\\n` for a line break) |

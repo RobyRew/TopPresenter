@@ -103,11 +103,14 @@ private struct SignInRow: View {
                     Spacer()
                     Button(String(localized: "Cancel", comment: "Button")) { work?.cancel(); self.code = nil }
                 }
+                .onDisappear { work?.cancel() }
             } else {
+                // Not on the group: each of its rows has it then, and this one
+                // leaves as the code comes. That ended every sign-in.
                 Button(String(localized: "Sign in…", comment: "Button"), action: begin).disabled(!isReady || work != nil)
+                    .onDisappear { if code == nil { work?.cancel() } }
             }
         }
-        .onDisappear { work?.cancel() }
     }
 
     /// Only a page of the platform is opened, whatever the answer says.
@@ -156,7 +159,7 @@ private struct YouTubeAccount: View {
                     }
                 }
             } else {
-                Picker(String(localized: "Way", comment: "Setting — how a platform is connected"), selection: $onlyReads) {
+                Picker(String(localized: "Connection", comment: "Setting — how a platform is connected"), selection: $onlyReads) {
                     Text(String(localized: "Sign in: everything", comment: "Setting — how a platform is connected")).tag(false)
                     Text(String(localized: "With a key: only read", comment: "Setting — how a platform is connected")).tag(true)
                 }

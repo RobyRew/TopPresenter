@@ -365,12 +365,16 @@ private struct ImportProgressStrip: View {
 private struct ImportResultStrip: View {
     @Bindable var plan: ImportPlanModel
 
+    /// Under "Imported" stood "12 already in the library".
+    private var isNothingNew: Bool { plan.summary.map { $0.imported + $0.merged + $0.replaced == 0 && !$0.wasCancelled } ?? false }
+
     var body: some View {
         HStack(alignment: .top, spacing: 14) {
             Image(systemName: plan.missed == 0 ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                 .font(.system(size: 26)).foregroundStyle(plan.missed == 0 ? Palette.ink : Palette.warning)
-            ImportHeading(title: plan.missed == 0 ? String(localized: "Imported", comment: "Title of the import sheet, at the end")
-                          : String(localized: "\(plan.missed) files were not imported", comment: "Title of the import sheet, at the end"), text: plan.summary?.headline ?? "")
+            ImportHeading(title: plan.missed == 0 ? (isNothingNew ? String(localized: "Nothing new", comment: "Title of the import sheet, at the end — all of it was there already")
+                                                     : String(localized: "Imported", comment: "Title of the import sheet, at the end"))
+                          : String(localized: "\(plan.missed) files were not imported in full", comment: "Title of the import sheet, at the end"), text: plan.summary?.headline ?? "")
                 .textSelection(.enabled)
             if plan.missed > 0 {
                 FilterChip(title: String(localized: "Only these", comment: "Filter — files that were not imported"), count: plan.missed, isOn: plan.showsOnlyMissed) { plan.showsOnlyMissed.toggle() }

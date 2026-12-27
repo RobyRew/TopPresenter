@@ -50,7 +50,7 @@ struct ServicePage: View {
         .onChange(of: items.map(\.id), initial: true) { cues.offer(service) }
         .sheet(item: $editing) { TextItemSheet(item: $0, service: service) }
         .sheet(isPresented: $addsText) { TextItemSheet(item: nil, service: service) }
-        .confirmDestructive(String(localized: "Șterge din sesiune", comment: "Alert title — an item of a session"), item: $toDelete, name: { $0.displayTitle }, perform: delete)
+        .confirmDestructive(String(localized: "Șterge din sesiune", comment: "Alert title — an item of a session"), item: $toDelete, name: { $0.currentTitle(in: context) }, perform: delete)
         .modifier(ServiceDialogs(service: service, isEditing: $isEditingService, toDelete: $serviceToDelete))
         .pageKeys(PageKeys(choosePart: { choosePart($0, in: items) }, step: { by, _ in step(by: by, in: items) }, delete: { toDelete = items.first { $0.id == open } }))
         .onLibraryAction(of: .schedule) { if $0 == .addToSession { add() } }
@@ -81,7 +81,7 @@ struct ServicePage: View {
         return List {
             ForEach(items) { item in
                 let count = runner.slideCount(of: item, context: context), isLive = live?.schedule == service.id && live?.place.item == item.id
-                ListRow(systemImage: item.systemImage, title: item.displayTitle, detail: detail(item, count),
+                ListRow(systemImage: item.systemImage, title: item.currentTitle(in: context), detail: detail(item, count),
                         isOpen: open == item.id,
                         livePlace: isLive ? Cue.position(live?.place.slide ?? 0, of: count) : nil) {
                     if missing.contains(item.id) {
@@ -102,7 +102,8 @@ struct ServicePage: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 1)
+        // Of a row: put in at the top with less, it was not seen.
+        .environment(\.defaultMinListRowHeight, 46)
         .contentMargins(.bottom, 10, for: .scrollContent)
         // Not as a margin: a list of macOS keeps none at its top until a row
         // changes, and then all rows moved down by it.
@@ -132,7 +133,7 @@ struct ServicePage: View {
                 }
                 .font(.system(size: 13, weight: .medium))
                 .padding(.horizontal, 10)
-                .frame(height: 40)
+                .frame(height: 44)
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
@@ -164,10 +165,11 @@ struct ServicePage: View {
     @ViewBuilder private func edit(_ item: ScheduleItem) -> some View {
         if item.itemType == "text" {
             Button(String(localized: "Editează", comment: "Edit button"), systemImage: "pencil") { editing = item }
-        } else if case .song(let song, _) = SessionService.resolve(item, context: context) {
-            Button(String(localized: "Editează", comment: "Edit button"), systemImage: "pencil") { library.editSong(song) }
+        } else if case .song(let song, let version) = SessionService.resolve(item, context: context) {
+            Button(String(localized: "Editează", comment: "Edit button"), systemImage: "pencil") { library.editSong(song, version: version) }
             Button(String(localized: "Open in Songs", comment: "Menu"), systemImage: "music.note.list") {
                 library.openSong(song)
+                if let version { library.selectSongVersion(version) }
                 appState.selectedSidebarItem = .songs
             }
         } else if case .slides(let slides) = SessionService.resolve(item, context: context) {
@@ -214,7 +216,7 @@ struct ServicePage: View {
             SlideWall(parts: items, width: width, count: { runner.slideCount(of: $0, context: context) },
                       live: place(cues.live), next: place(cues.next), opened: $goTo) { item in
                 VStack(spacing: 0) {
-                    StageHeader(title: item.displayTitle) {
+                    StageHeader(title: item.currentTitle(in: context)) {
                         FactLine(facts(item))
                     } actions: {
                         edit(item).labelStyle(.titleOnly)
@@ -271,7 +273,8 @@ struct ServicePage: View {
     private func facts(_ item: ScheduleItem) -> [String] {
         switch SessionService.resolve(item, context: context) {
         case .song(let song, let version):
-            [song.author, (version ?? song.activeVersion)?.key ?? "", version?.name ?? "", song.songbook?.name ?? ""]
+            // As the slides and the song's own page have them.
+            [song.shown(\.author, \.author, in: version), song.shown(\.key, \.key, in: version), version?.shownName ?? "", song.shownBook(in: version).name]
         case .bible(let passage): [passage.module?.name ?? ""]
         case .savedPassage(_, _, let translation): [translation]
         case .media(let media): [media.kindName]

@@ -31,7 +31,7 @@ its source. This is where each group of them is found. What was given up is at t
 | Search palette: find, preview, open, show at once, add to a service, pin, recents, show more | ⌘K or the search button in the toolbar; Return = make it next, ⌘⏎ = show now, ⌥⏎ = add to a service, ⌘O = open; right-click on a row for the rest |
 | Bible references, verse full text, ranking, media and services by name | Typed in the ⌘K search |
 | Priority of the results | Settings ▸ Songs |
-| Search index, Spotlight, counters, clear recents, delete history, hidden developer switch | Automatic; Settings ▸ Advanced; 10 quick clicks on the version number in Settings ▸ Updates |
+| Search index, Spotlight, counters, clear recents, delete history, hidden developer switch | Automatic; Settings ▸ Advanced, which is a page like the others |
 | History: sessions, songs, Bible, searches, filter, song details, CSV/JSON export | Sidebar ▸ History or ⌘Y; tabs on the page and the button Export… |
 | Import sheet: choose or drop files and folders, tick rows, duplicate rules, unrecognised files, status, stop, report (without the time estimate beforehand) | File menu ⌘I / ⇧⌘I, import buttons on the pages, drop on the window, opening a file from Finder; about how long it will take stands beside Import |
 | Bible formats (TopPresenter, OSIS, Zefania, MySword, USFM, Unbound), format and language detection, identical translation skipped | Automatic in the import sheet; list of formats under the drop zone and in Settings ▸ Files |
@@ -74,7 +74,7 @@ its source. This is where each group of them is found. What was given up is at t
 | Export sessions, slides, themes, history | Right-click on a service; + menu or right-click on a slide in Presentations; right-click on a look or the look editor menu; Export… on the History page (CSV or JSON chosen in the save panel) |
 | Library task strip, stop, one job at a time, result note | Strip at the bottom of the main window; notices at the foot of the page |
 | Delete the open Bible module | Button with the translation name under the chapter title ▸ ... or right-click ▸ Delete Bible Module |
-| Hidden Advanced settings: statistics, reindex, delete songs, Bibles, history, themes, clear ⌘K recents | Settings ▸ Updates, ten quick clicks on the version row, then the tab Advanced |
+| Hidden Advanced settings: statistics, reindex, delete songs, Bibles, history, themes, clear ⌘K recents | Settings ▸ Advanced |
 
 ## Media
 
@@ -112,7 +112,7 @@ its source. This is where each group of them is found. What was given up is at t
 | Session files (.tpschedule), duplicates, missing media, Spotlight, window title | Export in the service's menu; import sheet with the choice for what is already there and the result per file; macOS Spotlight; the title of the window or tab |
 | Quick Search: open, show, add to a session, recent items, pin a song | ⌘K or the toolbar's search. Return makes it next, ⌘O opens, ⌘⏎ shows, ⌥⏎ adds; right-click for another service and pin; recent items when nothing is typed |
 | Import: files, folders, drop, Finder, ticking, filter, progress, stop, report | Import sheet from the File menu, the "+" menus or a drop on the window. One layout in place of Simple/Advanced; a tick per kind replaces All/None |
-| Task bar, notices, Advanced settings, tabs | Strip at the foot of the window and notices over it; ten clicks on the version under Settings, Updates; new tab with ⌘T |
+| Task bar, notices, Advanced settings, tabs | Strip at the foot of the window and notices over it; Settings ▸ Advanced; new tab with ⌘T |
 
 ## The output, looks, the window
 
@@ -139,7 +139,7 @@ its source. This is where each group of them is found. What was given up is at t
 | General settings: accent, appearance, language, start page, confirm delete, deep press | Settings ▸ General: accent, colour of the open row, language, start page, confirmations; the deep press also in the right-click menu of Hide text |
 | Projection screen, list of screens, video end and fit | Output column ▸ Room menu ("Look for screens again") ▸ Screen setup; video end and fit in the dock on the Media page, and in a service while a file is next |
 | Bible, song and import settings | Settings ▸ Bible, Songs, Files; lines per slide also in the dock on the Songs page |
-| Updates, version history, advanced and maintenance tools, the old Account page | Settings ▸ Updates and its versions window; ten clicks on the version number open Settings ▸ Advanced |
+| Updates, version history, advanced and maintenance tools, the old Account page | Settings ▸ Updates and its versions window; Settings ▸ Advanced |
 | Menu commands and keyboard shortcuts, font size, export of Bibles and songs | File, View, Presentation and Help menus; font size is now ⌥⌘ +, - and 0; Help ▸ Keyboard Shortcuts lists the keys |
 | Verse list and media: arrows, several verses, present by Return or double-click | On the slides of the page: click makes a slide next, double-click or Return shows it, ⌘-click adds a verse |
 | Toolbar actions: translation, import, collections, new and add, delete | On the pages: translation button in the Bible header, + beside the filter field, collection menu above the song list, "Add to the service" row in a service; the toolbar keeps search and can still be customised |

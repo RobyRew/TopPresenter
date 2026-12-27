@@ -12,9 +12,9 @@ struct BibleSettings: View {
     @AppStorage(BibleApparatus.footnotes) private var showFootnotes = false
     @AppStorage("showBookCategoryColors") private var showsColors = true
     @AppStorage("showBookCategoryLabels") private var showsLabels = true
-    @AppStorage("bibleBooksAbbreviated") private var isAbbreviated = false
+    @AppStorage("bibleBooksAbbreviated") private var isAbbreviated = true
     @AppStorage("bibleBooksLargeText") private var isLarge = false
-    @AppStorage("bibleViewMode") private var booksMode = "list"
+    @AppStorage("bibleViewMode") private var booksMode = "grid"
     @AppStorage(BibleBookLocalization.NameMode.settingKey) private var bookNameMode = BibleBookLocalization.NameMode.translation.rawValue
 
     var body: some View {
@@ -48,8 +48,8 @@ struct BibleSettings: View {
         }
         Section(String(localized: "Categorii Cărți", comment: "Settings section")) {
             Toggle(String(localized: "Colorează cărțile pe categorii", comment: "Setting label"), isOn: $showsColors)
+            Toggle(String(localized: "Afișează eticheta categoriei", comment: "Setting label"), isOn: $showsLabels)
             if showsColors {
-                Toggle(String(localized: "Afișează eticheta categoriei", comment: "Setting label"), isOn: $showsLabels)
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .leading), count: 2), spacing: 6) {
                     ForEach(BibleBookCategory.allCases, id: \.self) { category in
                         Label { Text(category.localizedName).lineLimit(1) } icon: {

@@ -2,10 +2,9 @@
 //  AdvancedSettings.swift
 //  TopPresenter
 //
-//  Settings ▸ Avansat — hidden behind the 10-click unlock on the sidebar
-//  Settings row (SidebarView.registerSettingsClick). Power/rescue operations:
-//  full reindex plus the destructive delete-alls, every destructive action
-//  behind its own confirmation.
+//  Settings ▸ Advanced: what helps when something is wrong, and deleting a lot
+//  at once. It was hidden behind ten clicks, so nobody found it; what cannot
+//  be undone asks first.
 //
 
 import SwiftUI
@@ -15,7 +14,6 @@ struct AdvancedSettings: View {
     @Environment(\.modelContext) private var modelContext
     @Environment(SearchIndex.self) private var index
     @Environment(HistoryStore.self) private var history
-    let close: () -> Void
     @Environment(LibraryTaskRunner.self) private var libraryTasks
     @Environment(PresentationManager.self) private var presentationManager
 
@@ -24,10 +22,10 @@ struct AdvancedSettings: View {
     /// a bad import means removing a dozen at once.
     @State private var themesToDelete: Set<UUID> = []
     @State private var confirmThemeDelete = false
-    @State private var themeDeleteBlockers: [String] = []
 
     @State private var pendingAction: DestructiveAction?
     @State private var isWorking = false
+    @State private var isReindexing = false
     @State private var lastActionNote = ""
 
     private enum DestructiveAction: String, Identifiable {
@@ -57,6 +55,14 @@ struct AdvancedSettings: View {
             case .deleteBibles: return String(localized: "Șterge Bibliile", comment: "Advanced confirm button")
             case .deleteHistory: return String(localized: "Șterge istoricul", comment: "Advanced confirm button")
             }
+        }
+    }
+
+    /// Of the ticked ones, where each that is in use is.
+    private var notDeleted: [String] {
+        presentationManager.themes.filter { themesToDelete.contains($0.id) }.compactMap { theme in
+            let wearers = presentationManager.wearers(of: theme.id).formatted(.list(type: .and))
+            return wearers.isEmpty ? nil : String(localized: "“\(theme.name)” stays, it is still used by: \(wearers).", comment: "Advanced note — a look that is ticked to be deleted")
         }
     }
 
@@ -131,17 +137,15 @@ struct AdvancedSettings: View {
                         Spacer()
                     }
 
-                    if !themeDeleteBlockers.isEmpty {
-                        Text(String(localized: "Încă folosite de: \(themeDeleteBlockers.joined(separator: ", "))",
-                                    comment: "Advanced note"))
-                            .font(.system(size: 12)).foregroundStyle(Palette.warning)
+                    ForEach(notDeleted, id: \.self) { note in
+                        Text(note).font(.system(size: 12)).foregroundStyle(Palette.warning)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             } header: {
                 Text(String(localized: "Teme", comment: "Advanced section"))
             } footer: {
-                SettingsNote(String(localized: "Șterge teme salvate fără să treci prin galeria din editor. O temă folosită de un prezentator nu se șterge — îți spune care.", comment: "Advanced footer"))
+                SettingsNote(String(localized: "Deletes saved looks without opening the look editor. One that is still in use stays, and it says where.", comment: "Advanced footer"))
             }
 
             Section {
@@ -167,13 +171,8 @@ struct AdvancedSettings: View {
                     Text(lastActionNote).font(.system(size: 12)).foregroundStyle(Palette.secondary)
                 }
             }
-
-            Section {
-                Button(String(localized: "Hide this page", comment: "Advanced button"), systemImage: "eye.slash", action: close)
-            } footer: {
-                SettingsNote(String(localized: "It is hidden again when the settings are closed. Ten quick clicks on the version number under Updates bring it back.", comment: "Advanced footer"))
-            }
         }
+        .onChange(of: index.isBuilding || index.isIndexingVerses) { sayIndexed() }
         .alert(
             pendingAction?.title ?? "",
             isPresented: Binding(
@@ -200,24 +199,13 @@ struct AdvancedSettings: View {
         }
     }
 
-    /// Deletes what is ticked, keeping any theme a presenter still points at.
-    ///
-    /// `deleteTheme` refuses those and names the presenters; a refusal leaves
-    /// the theme ticked so the reason stays attached to something visible.
+    /// Deletes what is ticked. One that is on somewhere stays, ticked, with the
+    /// reason under the list.
     private func deleteSelectedThemes() {
-        var blockers: [String] = []
-        for id in themesToDelete {
-            let refused = presentationManager.deleteTheme(id: id)
-            if refused.isEmpty {
-                themesToDelete.remove(id)
-            } else {
-                blockers.append(contentsOf: refused)
-            }
-        }
-        themeDeleteBlockers = Array(Set(blockers)).sorted()
-        if blockers.isEmpty {
-            lastActionNote = String(localized: "Temele bifate au fost șterse.", comment: "Advanced note")
-        }
+        let free = themesToDelete.filter { presentationManager.wearers(of: $0).isEmpty }
+        for id in free { _ = presentationManager.deleteTheme(id: id) }
+        themesToDelete.subtract(free)
+        if themesToDelete.isEmpty { lastActionNote = String(localized: "Temele bifate au fost șterse.", comment: "Advanced note") }
     }
 
     private func destructiveRow(_ title: String, icon: String, action: DestructiveAction) -> some View {
@@ -234,12 +222,20 @@ struct AdvancedSettings: View {
     private func reindexAll() {
         guard !isWorking else { return }
         isWorking = true
-        lastActionNote = ""
+        isReindexing = true
+        lastActionNote = String(localized: "Reindexare pornită — se termină în fundal.", comment: "Advanced note")
         Task {
             await index.reindexEverything(activeModuleID: index.activeVerseModuleID)
             isWorking = false
-            lastActionNote = String(localized: "Reindexare pornită — se termină în fundal.", comment: "Advanced note")
+            sayIndexed()
         }
+    }
+
+    /// The songs may be done while the verses are still read.
+    private func sayIndexed() {
+        guard isReindexing, !isWorking, !index.isBuilding, !index.isIndexingVerses else { return }
+        isReindexing = false
+        lastActionNote = String(localized: "Everything was indexed again.", comment: "Advanced note")
     }
 
     private func perform(_ action: DestructiveAction) {
@@ -252,6 +248,8 @@ struct AdvancedSettings: View {
                                     comment: "Alert message")
             return
         }
+        // It is refused, and that is no fault of the disk.
+        if action == .deleteSongs, !SongEditing.open.isEmpty { return lastActionNote = String(localized: "Close the song editor first", comment: "Refusal title") }
         isWorking = true
         defer { isWorking = false }
         switch action {

@@ -108,4 +108,15 @@ extension Song {
     /// is marked so, else the original, as on the output. An arrangement keeps
     /// the key it was imported with also after the original's was corrected.
     func facts(of version: SongVersion?) -> SongVersion? { version?.overridesMetadata == true ? version : (activeVersion ?? version) }
+
+    /// One of them, with that of the song where the arrangement has none.
+    func shown(_ own: KeyPath<SongVersion, String>, _ shared: KeyPath<Song, String>, in version: SongVersion?) -> String {
+        facts(of: version).map { $0[keyPath: own] }.flatMap { $0.isEmpty ? nil : $0 } ?? self[keyPath: shared]
+    }
+
+    /// The number belongs to the book: that of another one said nothing.
+    func shownBook(in version: SongVersion?) -> (name: String, number: String) {
+        if let facts = facts(of: version), !facts.songbookName.isEmpty { return (facts.songbookName, facts.songbookNumber) }
+        return (songbook?.name ?? "", songbookNumber)
+    }
 }

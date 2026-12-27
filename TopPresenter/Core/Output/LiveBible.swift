@@ -36,8 +36,8 @@ struct BibleLiveAnchor: Hashable {
 extension PresentationManager {
     /// `anchor`: where → and ← go on from; without one, from these verses by as
     /// many as they are.
-    func show(_ passage: BiblePassage, anchor: BibleLiveAnchor? = nil) {
-        show(verses: SlideValues(passage, layout: bibleMultiVerse), place: anchor ?? self.anchor(of: passage), words: passage.words,
+    func show(_ passage: BiblePassage, anchor: BibleLiveAnchor? = nil, index: Int = 0, count: Int = 1) {
+        show(verses: SlideValues(passage, layout: bibleMultiVerse, index: index, count: count), place: anchor ?? self.anchor(of: passage), words: passage.words,
              bookName: passage.book.name)
     }
 

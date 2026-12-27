@@ -121,13 +121,15 @@ extension PresentationManager {
 
     func text(for key: String? = nil) -> CommonText { look(in: key).text }
 
+    /// Of a presenter the look that is on says nothing of, only that one: a look
+    /// for the songs took the size of the verses with it, and with the next one
+    /// it was gone.
     func setText(for key: String? = nil, _ change: (inout CommonText) -> Void) {
-        if readChrome(in: key, \.text) != nil {
-            mutateChrome(key) { layout in
-                var text = layout.text ?? CommonText()
-                change(&text)
-                layout.text = text
-            }
+        let look = resolvedThemeID(for: key).flatMap(savedTheme)?.payload.profiles ?? [:]
+        if readChrome(in: key, \.text) != nil || !look.isEmpty && look[resolvedKey(key)] == nil {
+            var text = text(for: key)
+            change(&text)
+            mutateChrome(key) { $0.text = text }
         } else {
             var text = commonText
             change(&text)
@@ -262,6 +264,9 @@ extension PresentationManager {
     func updateMediaBox(_ box: MediaBox, in key: String? = nil) {
         mutateBox(Self.mediaToken(box.id), in: key) { layout in
             guard let place = layout.mediaBoxes.firstIndex(where: { $0.id == box.id }) else { return }
+            // With a file of its own it is not the one for the media any more, and
+            // another was put in its place.
+            if layout.mediaBoxes[place].isLive != box.isLive { layout.liveMediaRemoved = !box.isLive }
             layout.mediaBoxes[place] = box
             layout.mediaBoxes[place].frame = box.frame.clamped()
         }
@@ -404,6 +409,7 @@ extension PresentationManager {
         let now = Date.now, pause = now.timeIntervalSince(lastUndoRegistration)
         lastUndoRegistration = now
         guard pause > 0.8 else { return }
+        keepChanges()
         undoSteps.append(currentStep)
         if undoSteps.count > 30 { undoSteps.removeFirst() }
         redoSteps.removeAll()
@@ -413,12 +419,14 @@ extension PresentationManager {
     var canRedoLayout: Bool { !redoSteps.isEmpty }
 
     func undoLayout() {
+        keepChanges()
         guard let step = undoSteps.popLast() else { return }
         redoSteps.append(currentStep)
         restore(step)
     }
 
     func redoLayout() {
+        keepChanges()
         guard let step = redoSteps.popLast() else { return }
         undoSteps.append(currentStep)
         restore(step)
@@ -431,10 +439,13 @@ extension PresentationManager {
         var activeTheme: UUID?
         var usesPerPresenter: Bool
         var assignments: [String: UUID]
+        /// Of the looks that are not on, too: "Back to how it was saved" can be
+        /// chosen for any of them.
+        var changedLooks: [UUID: ThemePayload]
     }
 
     private var currentStep: LookStep {
-        LookStep(payload: currentLook, activeTheme: activeThemeID, usesPerPresenter: usesPerPresenterThemes, assignments: themeAssignments)
+        LookStep(payload: currentLook, activeTheme: activeThemeID, usesPerPresenter: usesPerPresenterThemes, assignments: themeAssignments, changedLooks: changedLooks)
     }
 
     private func restore(_ step: LookStep) {
@@ -443,6 +454,7 @@ extension PresentationManager {
         activeThemeID = step.activeTheme.flatMap(theme)?.id
         usesPerPresenterThemes = step.usesPerPresenter
         themeAssignments = step.assignments.filter { theme($0.value) != nil }
+        changedLooks = step.changedLooks.filter { savedTheme($0.key) != nil }
         lastUndoRegistration = .distantPast
     }
 

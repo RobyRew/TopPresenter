@@ -230,20 +230,20 @@ struct OpenSongFormatTests {
 @Suite("Section labels — repeats reuse their label")
 struct SectionLabelRepeatTests {
     @Test func aRepeatedChorusIsOneChorus() {
-        let labels = SongSectionLabeling.labels(
+        let labels = SongSectionLabeling.names(
             forTypes: ["verse", "chorus", "verse", "chorus", "verse", "chorus"],
             keys: ["v1", "c", "v2", "c", "v3", "c"],
-            storedLabels: ["", "", "", "", "", ""])
+            storedLabels: ["", "", "", "", "", ""]).map { $0.text() }
         let chorus = SongSectionKind.chorus.localizedName
         #expect(labels == ["1/3", chorus, "2/3", chorus, "3/3", chorus],
                 "each repeat of the one chorus was numbered as another chorus")
     }
 
     @Test func aRepriseKeepsItsPositionAndOtherKeepsItsName() {
-        let labels = SongSectionLabeling.labels(
+        let labels = SongSectionLabeling.names(
             forTypes: ["other", "verse", "verse", "verse"],
             keys: ["i", "v1", "v2", "v1"],
-            storedLabels: ["Intro", "", "", ""])
+            storedLabels: ["Intro", "", "", ""]).map { $0.text() }
         #expect(labels == ["Intro", "1/2", "2/2", "1/2"])
     }
 }

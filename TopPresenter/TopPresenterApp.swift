@@ -54,7 +54,9 @@ struct TopPresenterApp: App {
         Typing.watch()
         let video = VideoPlayerService()
         let history = HistoryStore()
+        let isNew = PresentationManager.isNew(.standard)
         let pm = PresentationManager()
+        if isNew { pm.wearFirstLook() }
         pm.videoService = video
         pm.history.store = history
         SongSlideCache.showsChords = { [weak pm] in pm?.look(in: "song").showsChords ?? false }

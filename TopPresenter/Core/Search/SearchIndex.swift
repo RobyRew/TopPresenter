@@ -309,12 +309,12 @@ final class SearchIndex {
     /// `verseModule`: the translation the caller shows. When the published
     /// verses belong to another module (a switch still decoding), the snapshot
     /// carries none, rather than another translation's text.
-    func snapshot(verseModule wanted: UUID?) -> PaletteSnapshot {
+    func snapshot(verseModule wanted: UUID?, language: String = "") -> PaletteSnapshot {
         let rules = SongPriorityStore.shared.rules
         let current = wanted != nil && wanted == publishedVerseModuleID
         return PaletteSnapshot(songs: songs, songTokens: songTokens,
                                verses: current ? verses : [], verseTokens: current ? verseTokens : .empty,
-                               media: media, sessions: sessions, books: current ? books : [],
+                               media: media, sessions: sessions, books: current ? books : [], language: language,
                                presentCounts: presentCounts,
                                priority: rules, ranks: rankTable(for: rules))
     }

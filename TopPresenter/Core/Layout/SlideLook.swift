@@ -95,8 +95,10 @@ struct SlideLook {
     func staticText(of section: TextBoxSection) -> String { self.section(section) { $0.staticTexts[$1] } ?? "" }
 
     func text(of section: TextBoxSection, _ slide: PresentationManager.SlideValues, now: Date = .now) -> String {
-        slide.text(source: source(of: section), format: sourceFormat(of: section), auto: slide.text(of: section),
-                   staticText: staticText(of: section), now: now)
+        let source = source(of: section)
+        // The part of a song is written as the box says also when nobody chose a source.
+        return slide.text(source: source == "auto" && section == .subtitle ? "subtitle" : source, format: sourceFormat(of: section),
+                          auto: slide.text(of: section), staticText: staticText(of: section), now: now)
     }
 
     func customBox(_ id: UUID) -> PresentationManager.CustomTextBox? {

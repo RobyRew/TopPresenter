@@ -43,7 +43,7 @@ struct SongOrder: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 1)
+            .environment(\.defaultMinListRowHeight, 34)
         }
         .background(Palette.panel)
         .onAppear { load(version.playOrder) }
@@ -93,9 +93,8 @@ extension SongVersion {
         let sections = stored.sorted { one, other in
             (order.firstIndex(of: one.sectionKey) ?? .max, one.order) < (order.firstIndex(of: other.sectionKey) ?? .max, other.order)
         }
-        let labels = SongSectionLabeling.labels(forTypes: sections.map(\.type), keys: sections.map(\.sectionKey), storedLabels: sections.map(\.label))
-        return Dictionary(zip(sections, labels).map { section, label in
-            (section.sectionKey, SongSlide(label: label, type: section.type, text: "", index: 0, total: 1).partName)
-        }, uniquingKeysWith: { first, _ in first })
+        let names = SongSectionLabeling.names(forTypes: sections.map(\.type), keys: sections.map(\.sectionKey), storedLabels: sections.map(\.label),
+                                              language: SongPartWords.current == .file ? nil : "")
+        return Dictionary(zip(sections, names).map { ($0.sectionKey, $1.spoken) }, uniquingKeysWith: { first, _ in first })
     }
 }

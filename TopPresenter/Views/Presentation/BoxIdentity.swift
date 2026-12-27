@@ -118,7 +118,7 @@ extension PresentationManager {
             updateCustomTextBox(box)
         case .media(let id):
             guard var box = mediaBox(id: id) else { return }
-            box.frame = MediaBox().frame
+            box.frame = box.isLive ? MediaBox.live().frame : MediaBox().frame
             updateMediaBox(box)
         }
     }
@@ -265,7 +265,7 @@ func boxLabel(for identity: BoxIdentity, pm: PresentationManager) -> String {
             return String(localized: "Casetă text", comment: "Generic custom text box name")
         }
         if !box.name.isEmpty { return box.name }
-        if box.sourceRaw != "static" { return box.sourceLabel }
+        if box.sourceRaw != "static" { return PresentationManager.sourceOptionLabel(box.sourceRaw, for: pm.activeProfileKey) }
         let text = box.text.trimmingCharacters(in: .whitespacesAndNewlines)
         if text.isEmpty { return String(localized: "Casetă text", comment: "Generic custom text box name") }
         return text.count > 16 ? String(text.prefix(16)) + "…" : text
@@ -286,15 +286,16 @@ func boxSourceDescription(for identity: BoxIdentity, pm: PresentationManager) ->
         let raw = pm.sourceRaw(for: section)
         return raw == "auto" ? section.sourceDescription : PresentationManager.sourceOptionLabel(raw, for: pm.activeProfileKey)
     case .custom(let id):
-        return pm.customTextBox(id: id)?.sourceLabel ?? ""
+        return pm.customTextBox(id: id).map { PresentationManager.sourceOptionLabel($0.sourceRaw, for: pm.activeProfileKey) } ?? ""
     case .media(let id):
         guard let box = pm.mediaBox(id: id) else { return "" }
+        if box.isLive { return String(localized: "Media în direct", comment: "Media box source") }
         let type: String
         switch box.mediaTypeRaw {
         case "video": type = String(localized: "Video (buclă, fără sunet)", comment: "Media type")
         case "gif": type = "GIF"
         default: type = String(localized: "Imagine", comment: "Media type")
         }
-        return "\(type) — \(box.fileName)"
+        return box.fileName.isEmpty ? type : "\(type) — \(box.fileName)"
     }
 }

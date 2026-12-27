@@ -64,6 +64,8 @@ final class OutputScreens {
         var first: CueSource
         /// The pictures or slides it stands among.
         var row: [UUID]
+        /// Those of it that were deleted since: the way on goes by their place.
+        var gone: Set<UUID> = []
         /// Without sound: that of the Room is heard.
         var video: FilmPlayer?
     }
@@ -277,6 +279,9 @@ final class OutputScreens {
         return shown.slide != nil && !shown.isBlack
     }
 
+    /// The window of the app is on its display.
+    func isCovered(_ screen: OutputScreen) -> Bool { screen.display != nil && screen.display == pm?.displays.operators }
+
     /// Its display is not plugged in, or the app is on it.
     func isMissing(_ screen: OutputScreen) -> Bool {
         guard let id = screen.display, let pm else { return false }
@@ -384,6 +389,27 @@ final class OutputScreens {
 
     private func stopWaiting(_ id: ID) { waiting.removeValue(forKey: id)?.cancel() }
 
+    /// The slides a screen of its own goes round in, after some were moved or
+    /// added. It went on in the old order until they were put on it again.
+    func reorder(_ row: [UUID], on id: ID) {
+        guard var it = own[id] else { return }
+        let old = it.row
+        var row = row
+        if case .slide(let first) = it.first, first == old.first(where: { !it.gone.contains($0) }), let new = row.first { it.first = .slide(new) }
+        // The one it shows, or began with, was deleted. Without its place in the
+        // row nothing came after it, and the screen stood still.
+        it.gone = []
+        for id in [it.first.ownID, it.cue.source.ownID].compactMap(\.self) where !row.contains(id) {
+            guard let place = old.firstIndex(of: id) else { continue }
+            let before = old[..<place].last { row.contains($0) }
+            row.insert(id, at: before.flatMap { row.firstIndex(of: $0) }.map { $0 + 1 } ?? 0)
+            it.gone.insert(id)
+        }
+        guard row != old || it.gone != own[id]?.gone else { return }
+        it.row = row
+        own[id] = it
+    }
+
     private func put(_ cue: Cue, among row: [UUID], on id: ID, first: CueSource?, isByItself: Bool) {
         guard let screen = self[id], let pm, cue.kind != .sound else { return }
         var slide = cue.values
@@ -396,7 +422,7 @@ final class OutputScreens {
             video.tellIfUnplayable()
         }
         video?.play()
-        let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook(for: slide)), first: first ?? cue.source, row: row, video: video)
+        let new = Own(cue: cue, slide: slide, look: look(of: screen, cue.key) ?? pm.held(pm.currentLook(for: slide)), first: first ?? cue.source, row: row, gone: old?.row == row ? old?.gone ?? [] : [], video: video)
         withAnimation(.easeInOut(duration: SlideLook(pm: pm, key: cue.key, held: new.look).duration(of: old == nil ? .appear : .change))) {
             own[id] = new
             // Nobody asked for the next one of a screen that goes on by itself.
@@ -423,7 +449,11 @@ final class OutputScreens {
     func turn(_ id: ID, by step: Int = 1, isByItself: Bool = false) {
         // Not over the slide somebody has chosen, which is still on its way.
         guard let own = own[id], !isByItself || waiting[id] == nil else { return }
-        guard let cue = cue(after: own, by: step, isPressed: !isByItself) else { return }
+        guard let cue = cue(after: own, by: step, isPressed: !isByItself) else {
+            // All of them were deleted: the next one that is written follows.
+            if isByItself { turnLater(id) }
+            return
+        }
         // One picture alone stays: shown again and again, it faded every ten
         // seconds. So does a film alone, which is repeated.
         guard cue.source != own.cue.source else {
@@ -454,7 +484,8 @@ final class OutputScreens {
         stopTurning(id)
         guard let own = own[id] else { return }
         let pace = self[id]?.pace ?? 0
-        own.video?.repeats = pace > 0 && cue(after: own)?.source == own.cue.source
+        // Also a film that was taken out of the library since: nothing follows it.
+        own.video?.repeats = pace > 0 && cue(after: own).map { $0.source == own.cue.source } ?? true
         guard pace > 0 else { return }
         // A passage that was put there is what is meant to stand there: it went
         // on through the whole book.
@@ -499,7 +530,7 @@ extension OutputScreens.Kind {
         switch self {
         case .stage: String(localized: "Words with chords, the next line and the time", comment: "What a screen for the stage shows")
         case .room: String(localized: "The same as the Room", comment: "What a second screen shows")
-        case .foyer: String(localized: "Slides of its own, one after another", comment: "What a screen in the foyer shows")
+        case .foyer: String(localized: "Like the Room, until you drop slides of its own on it", comment: "What a screen in the foyer shows")
         }
     }
     var systemImage: String {

@@ -248,33 +248,45 @@ final class BibleBook {
     /// Ordinal prefixes are kept ("1 Împărați" → "1Împ", not "Împ"), because
     /// dropping them would collide 1/2 Samuel, 1/2/3 Ioan and the rest.
     ///
-    /// The file's own abbreviation is kept while it still reads as a short form of
-    /// what is on screen: "Gen" beside "Genesis" is fine, „Cânt.C" beside
-    /// "Song of Solomon" is a puzzle.
+    /// In the language `displayName` is in. It was that of the app: beside a
+    /// Romanian translation the names were Romanian and the buttons English.
     var displayAbbreviation: String {
-        displayAbbreviation(language: BibleBookLocalization.uiLanguage)
+        displayAbbreviation(language: BibleBookLocalization.nameMode == .app ? BibleBookLocalization.uiLanguage : module?.language ?? "")
     }
 
+    /// The file's own while it reads as a short form of the name on screen: "Gen"
+    /// beside "Genesis" is fine, „Cânt.C" beside "Song of Solomon" is a puzzle.
+    /// Else that of the table, else one made from the name.
     func displayAbbreviation(language: String) -> String {
-        let localized = displayName(language: language)
-        let trimmed = abbreviation.trimmingCharacters(in: .whitespaces)
-        if !trimmed.isEmpty, localized == name || Self.abbreviationFits(trimmed, localized) {
-            return trimmed
-        }
-        return Self.deriveAbbreviation(from: localized)
+        let shown = displayName(language: language), own = abbreviation.trimmingCharacters(in: .whitespaces)
+        let known = BibleBookLocalization.shortName(of: shown, language: language)
+        if !own.isEmpty, Self.abbreviationFits(own, shown) || shown == name && (known == nil || Self.isWithin(own, shown)) { return own }
+        return known ?? Self.deriveAbbreviation(from: shown)
     }
 
-    /// Whether a file-supplied short form still belongs beside `name`.
-    ///
     /// Prefix match after folding case, diacritics, dots and spaces away, so
     /// "1Sam" fits "1 Samuel" and "Gen" fits "Genesis", while „Fac" (Facerea)
     /// does not fit "Genesis".
     nonisolated static func abbreviationFits(_ abbreviation: String, _ name: String) -> Bool {
-        let compact = { (s: String) in
-            BibleBookLocalization.matchKey(s).replacingOccurrences(of: " ", with: "")
-        }
         let short = compact(abbreviation)
         return !short.isEmpty && compact(name).hasPrefix(short)
+    }
+
+    /// Its letters are those of the name, with some left out: "Flm" of "Filimon".
+    /// "1Kgs" is not one of "1 Împărați", though a file may say so.
+    private nonisolated static func isWithin(_ abbreviation: String, _ name: String) -> Bool {
+        let short = compact(abbreviation)
+        var rest = compact(name)[...]
+        guard let first = short.first, rest.first == first else { return false }
+        return short.allSatisfy { letter in
+            guard let place = rest.firstIndex(of: letter) else { return false }
+            rest = rest[rest.index(after: place)...]
+            return true
+        }
+    }
+
+    private nonisolated static func compact(_ text: String) -> String {
+        BibleBookLocalization.matchKey(text).replacingOccurrences(of: " ", with: "")
     }
 
     /// nonisolated: called from @Model accessors, which are nonisolated under

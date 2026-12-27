@@ -42,6 +42,10 @@ struct ThemeActionsMenu: View {
             }
             .pickerStyle(.menu)
         }
+        if pm.isChanged(theme.id) {
+            Button(isOwn ? String(localized: "Back to how it was saved", comment: "Menu — of a look that was changed since") : String(localized: "Back to the original", comment: "Menu — of a look of the app that was changed"),
+                   systemImage: "arrow.uturn.backward") { pm.undoChanges(of: theme.id) }
+        }
         Button(String(localized: "Exportă…", comment: "Context menu"), systemImage: "square.and.arrow.up") { pm.askAndExport(theme, by: tasks) }
         if isOwn {
             Divider()
@@ -79,7 +83,9 @@ extension PresentationManager {
     /// the card: the one that is edited may be another by now, chosen in the
     /// window of the look or by the page of another tab.
     func wear(_ theme: Theme, for key: String) {
-        guard !applyTheme(id: theme.id, for: key) else { return }
+        // What is on stays as it is: a click on its card took back what had been
+        // changed in it.
+        guard resolvedThemeID(for: key) != theme.id, !applyTheme(id: theme.id, for: key) else { return }
         AppNotices.shared.failed(
             String(localized: "Tema „\(theme.name)” nu se poate aplica aici", comment: "Notice"),
             String(localized: "Nu are niciun aspect pentru \(Self.contentKeyLabel(key)).", comment: "Notice — presenter name"))
@@ -95,15 +101,13 @@ extension PresentationManager {
         tasks.exportTheme(theme, of: self, to: url)
     }
 
-    /// A theme somebody wears stays: that presenter would lose its look with
-    /// nothing to say why.
+    /// A look that is on stays: a screen would lose it with nothing to say why.
     fileprivate func deleteOrSayWhyNot(_ theme: Theme) {
-        let wearers = deleteTheme(id: theme.id)
-        guard !wearers.isEmpty else { return }
-        let who = wearers.map(Self.contentKeyLabel).formatted(.list(type: .and))
-        AppNotices.shared.failed(
+        let wearers = wearers(of: theme.id)
+        guard !wearers.isEmpty else { return _ = deleteTheme(id: theme.id) }
+        AppNotices.shared.refused(
             String(localized: "„\(theme.name)” este în uz", comment: "Theme delete refused — title"),
-            String(localized: "Este tema pentru \(who). Schimbă tema acelor prezentatoare înainte de a o șterge.", comment: "Theme delete refused — body"))
+            String(localized: "Still used by: \(wearers.formatted(.list(type: .and))). Put another look on there first.", comment: "Refusal message — a look is not deleted"))
     }
 }
 

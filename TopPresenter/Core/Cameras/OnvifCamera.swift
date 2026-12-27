@@ -139,7 +139,7 @@ actor OnvifCamera: CameraControl {
         source = chosen.text("VideoSourceConfiguration", "SourceToken") ?? ""
         var out = CameraPowers()
         let isMotor = motors != nil && !chosen.all("PTZConfiguration").isEmpty
-        (out.moves, out.zooms, out.remembers) = (isMotor, isMotor, isMotor)
+        (out.moves, out.zooms, out.remembers, out.listsPlaces) = (isMotor, isMotor, isMotor, isMotor)
         if let info = try? await ask(device, "http://www.onvif.org/ver10/device/wsdl/GetDeviceInformation", "<tds:GetDeviceInformation/>") {
             out.model = [info.text("Manufacturer"), info.text("Model")].compactMap { $0 }.joined(separator: " ")
         }

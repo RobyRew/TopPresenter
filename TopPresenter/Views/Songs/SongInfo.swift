@@ -29,11 +29,9 @@ private struct SongInfo: View {
     @Environment(HistoryStore.self) private var history
     @Environment(AppState.self) private var appState
 
-    private func first(_ values: String?...) -> String { values.compactMap { $0 }.first { !$0.isEmpty } ?? "" }
-
     var body: some View {
-        let facts = song.facts(of: version)
-        let language = first(facts?.language, song.language), tempo = first(facts?.tempo, song.tempo)
+        let language = song.shown(\.language, \.language, in: version), tempo = song.shown(\.tempo, \.tempo, in: version)
+        let style = song.shown(\.style, \.style, in: version), licence = song.shown(\.ccliNumber, \.ccliNumber, in: version), capo = song.facts(of: version)?.capo ?? 0
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 14, verticalSpacing: 9) {
             if let shown = history.summary(forSongKey: song.chordKey) {
                 row(String(localized: "Shown", comment: "Field — how often a song was")) {
@@ -42,16 +40,17 @@ private struct SongInfo: View {
                     }
                 }
             }
-            if !language.isEmpty { row(String(localized: "Limbă", comment: "Language")) { lists(.language(language)) } }
-            if !song.style.isEmpty { row(String(localized: "Stil", comment: "Field")) { lists(.style(song.style)) } }
+            if !language.isEmpty { row(String(localized: "Limbă", comment: "Language")) { lists(.language(language), ofSong: language == song.language) } }
+            if !style.isEmpty { row(String(localized: "Stil", comment: "Field")) { lists(.style(style), ofSong: style == song.style) } }
             if !song.themes.isEmpty {
                 row(String(localized: "Topics", comment: "Field — what a song is about")) {
                     VStack(alignment: .leading, spacing: 4) { ForEach(song.themes, id: \.self) { lists(.theme($0)) } }
                 }
             }
             if !tempo.isEmpty { text(String(localized: "Tempo", comment: "Field"), "\(tempo) BPM") }
+            if capo > 0 { text(String(localized: "Capo", comment: "Capo"), "\(capo)") }
             if let version, !version.sections.isEmpty { text(String(localized: "Parts", comment: "Field — how many a song has"), "\(version.sections.count)") }
-            if !song.ccliNumber.isEmpty { text("CCLI", song.ccliNumber) }
+            if !licence.isEmpty { text("CCLI", licence) }
             if let collection = song.collection, !collection.name.isEmpty {
                 row(String(localized: "Collection", comment: "Field")) { button(collection.name) { library.songCollectionFilter = collection.id } }
             }
@@ -73,7 +72,11 @@ private struct SongInfo: View {
         }
     }
     private func text(_ name: String, _ value: String) -> some View { row(name) { Text(value).textSelection(.enabled) } }
-    private func lists(_ trait: SongTrait) -> some View { button(trait.label) { library.listSongs(with: trait) } }
+    /// `ofSong`: false for what this arrangement alone says. The list goes by the
+    /// song, and this one would not be in it.
+    @ViewBuilder private func lists(_ trait: SongTrait, ofSong: Bool = true) -> some View {
+        if ofSong { button(trait.label) { library.listSongs(with: trait) } } else { Text(trait.label) }
+    }
     private func button(_ name: String, _ list: @escaping () -> Void) -> some View {
         FactButton(name) {
             close()

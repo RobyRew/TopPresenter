@@ -60,6 +60,9 @@ struct HistoryView: View {
         var songs: [SongHistorySummary] = []
         var bible: [BibleHistorySummary] = []
         var searches: [SearchHistorySummary] = []
+        /// The time it was read for: with "Show all" pressed, the empty list of
+        /// thirty days was taken for that of all time until that one was read.
+        var period = Period.all
         var isEmpty: Bool { days.isEmpty && searches.isEmpty }
     }
 
@@ -78,7 +81,7 @@ struct HistoryView: View {
 
     var body: some View {
         Group {
-            if let log, log.isEmpty, period == .all {
+            if let log, log.isEmpty, log.period == .all {
                 VStack(spacing: 0) {
                     HistoryRecoveryNote(result: store.recovery)
                     EmptyStage(title: String(localized: "Nothing was shown yet", comment: "History empty"),
@@ -100,7 +103,10 @@ struct HistoryView: View {
         .task(id: Request(revision: store.revision, period: period)) {
             let start = period.start
             let read = try? await store.read { Log(days: $0.occasions(since: start), songs: $0.songSummaries(since: start), bible: $0.bibleSummaries(since: start), searches: $0.searchSummaries()) }
-            if !Task.isCancelled { log = read ?? Log() }
+            guard !Task.isCancelled else { return }
+            var new = read ?? Log()
+            new.period = period
+            log = new
         }
         .onLibraryAction(of: .history) { if $0 == .exportHistory { export() } }
     }
@@ -125,13 +131,31 @@ struct HistoryView: View {
 
     @ViewBuilder private func content(_ log: Log) -> some View {
         switch page {
-        case .days: DaysList(days: log.days.compactMap(filtered), openSong: open)
+        case .days:
+            let days = log.days.compactMap(filtered)
+            DaysList(days: days, openSong: open).overlay { if days.isEmpty { nothing } }
         case .songs: songs(log.songs.filter { matches($0.title) })
         // A row saved as „Geneza 1:1" is found by "geneza" and by "genesis",
         // whichever the operator reads on screen.
         case .bible: bible(log.bible.filter { matches($0.reference, BibleBookLocalization.localizedReference($0.reference), $0.translation) })
         case .searches: searches(log.searches.filter { matches($0.query, $0.lastResultTitle) })
         }
+    }
+
+    /// Why the page is empty, and the way back: the words of the filter, the
+    /// time that is chosen, or there is nothing yet. "Show all" emptied a field
+    /// that was empty.
+    @ViewBuilder private var nothing: some View {
+        Group {
+            if !searchTokens(query).isEmpty {
+                NothingFound { query = "" }
+            } else if log?.period != .all, page != .searches {
+                NothingFound(title: String(localized: "Nothing in this time", comment: "Empty list — history")) { period = .all }
+            } else {
+                Text(String(localized: "Nothing here yet", comment: "Empty list — history")).font(.system(size: 13)).foregroundStyle(Palette.secondary).padding(16).frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        .padding(.top, 60)
     }
 
     private func open(_ song: String) { openSong = song }
@@ -162,7 +186,7 @@ struct HistoryView: View {
             TableColumn(String(localized: "First time", comment: "History column"), value: \.firstPresented) { day($0.firstPresented) }.width(130)
             TableColumn(String(localized: "Last time", comment: "History column"), value: \.lastPresented) { day($0.lastPresented) }.width(130)
         }
-        .modifier(HistoryTable(isEmpty: rows.isEmpty) { query = "" })
+        .modifier(HistoryTable()).overlay { if rows.isEmpty { nothing } }
     }
 
     private func bible(_ rows: [BibleHistorySummary]) -> some View {
@@ -173,7 +197,7 @@ struct HistoryView: View {
             TableColumn(String(localized: "Slides", comment: "History column"), value: \.shows) { number($0.shows) }.width(70)
             TableColumn(String(localized: "Last time", comment: "History column"), value: \.lastPresented) { day($0.lastPresented) }.width(130)
         }
-        .modifier(HistoryTable(isEmpty: rows.isEmpty) { query = "" })
+        .modifier(HistoryTable()).overlay { if rows.isEmpty { nothing } }
     }
 
     private func searches(_ rows: [SearchHistorySummary]) -> some View {
@@ -185,7 +209,7 @@ struct HistoryView: View {
             TableColumn(String(localized: "Times", comment: "History column"), value: \.count) { number($0.count) }.width(70)
             TableColumn(String(localized: "Last time", comment: "History column"), value: \.lastUsed) { day($0.lastUsed) }.width(130)
         }
-        .modifier(HistoryTable(isEmpty: rows.isEmpty) { query = "" })
+        .modifier(HistoryTable()).overlay { if rows.isEmpty { nothing } }
     }
 
     private func number(_ value: Int) -> some View { Text(verbatim: "\(value)").monospacedDigit() }
@@ -204,14 +228,10 @@ struct HistoryView: View {
 }
 
 private struct HistoryTable: ViewModifier {
-    let isEmpty: Bool
-    let clear: () -> Void
-
     func body(content: Content) -> some View {
         content
             .tableStyle(.inset(alternatesRowBackgrounds: false)).scrollContentBackground(.hidden)
             .font(.system(size: 13)).lineLimit(1)
-            .overlay { if isEmpty { NothingFound(clear: clear).padding(.top, 60) } }
     }
 }
 
@@ -246,7 +266,6 @@ private struct DaysList: View {
             .padding(.horizontal, inset).padding(.vertical, 20)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .overlay { if days.isEmpty { Text(String(localized: "Nothing in this time", comment: "Empty list — history")).foregroundStyle(Palette.secondary) } }
     }
 
     private func hours(_ day: HistoryOccasion) -> String {
@@ -290,6 +309,10 @@ private struct SongHistoryPage: View {
 
     private struct Request: Equatable { let key: String; let revision: Int }
 
+    /// Of all time, like the lists under it: `song` is of the time that is
+    /// chosen on the page before.
+    private var whole: SongHistorySummary { store.summary(forSongKey: song.songKey) ?? song }
+
     var body: some View {
         Stage { header } content: { width in
             ScrollView {
@@ -323,9 +346,9 @@ private struct SongHistoryPage: View {
     private var header: some View {
         StageHeader(title: song.title) {
             BackButton(title: String(localized: "History", comment: "Title of the page"), action: close)
-            FactLine(String(localized: "\(song.timesPresented) times", comment: "How often a song was shown"),
-                     String(localized: "\(song.verseShows) slides", comment: "Slide count"),
-                     String(localized: "first on \(song.firstPresented.formatted(date: .abbreviated, time: .omitted))", comment: "Fact — of a song in the history")).padding(.leading, 8)
+            FactLine(String(localized: "\(whole.timesPresented) times", comment: "How often a song was shown"),
+                     String(localized: "\(whole.verseShows) slides", comment: "Slide count"),
+                     String(localized: "first on \(whole.firstPresented.formatted(date: .abbreviated, time: .omitted))", comment: "Fact — of a song in the history")).padding(.leading, 8)
         } actions: {
             EmptyView()
         } tile: {

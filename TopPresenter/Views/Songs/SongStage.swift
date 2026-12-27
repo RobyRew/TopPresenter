@@ -95,20 +95,25 @@ struct SongStage: View {
             Image(systemName: "checkmark.seal.fill").foregroundStyle(Palette.secondary).padding(.trailing, 6)
                 .help(String(localized: "Verificat", comment: "Verified"))
         }
-        let key = song.facts(of: version)?.key ?? "", book = song.songbook?.name ?? "", versions = song.sortedVersions
+        let key = song.shown(\.key, \.key, in: version), author = song.shown(\.author, \.author, in: version), versions = song.sortedVersions
+        let (book, number) = song.shownBook(in: version), inBook = [book, number].filter { !$0.isEmpty }.joined(separator: " ")
         // What it has in common with others lists them.
         FactRow {
             if isOpenedFile {
-                if !song.author.isEmpty { Text(song.author) }
-                if !book.isEmpty { Text([book, song.songbookNumber].filter { !$0.isEmpty }.joined(separator: " ")) }
+                if !author.isEmpty { Text(author) }
+                if !book.isEmpty { Text(inBook) }
             }
-            if !song.author.isEmpty, !isOpenedFile {
-                FactButton(song.author) {
+            if !author.isEmpty, !isOpenedFile {
+                FactButton(author) {
                     library.songTrait = nil
-                    library.songLibraryQuery = song.author
+                    library.songLibraryQuery = author
                 }
             }
-            if !book.isEmpty, !isOpenedFile { FactButton([book, song.songbookNumber].filter { !$0.isEmpty }.joined(separator: " ")) { library.listSongs(with: .songbook(book)) } }
+            // The list has the songs by their own book: that of another
+            // arrangement listed those of the book without this one.
+            if !book.isEmpty, !isOpenedFile {
+                if book == song.songbook?.name { FactButton(inBook) { library.listSongs(with: .songbook(book)) } } else { Text(inBook) }
+            }
             if !key.isEmpty { Text(key).help(String(localized: "Ton: \(key)", comment: "Key")) }
             if versions.count > 1 { VersionMenu(song: song, shown: version, versions: versions) }
         }

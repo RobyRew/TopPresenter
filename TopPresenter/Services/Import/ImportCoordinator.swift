@@ -270,10 +270,15 @@ final class ImportCoordinator {
                 // Files the run never reached (Stop) stay pending.
                 for (offset, file) in group.enumerated() where batch.files.indices.contains(offset) {
                     let outcome = batch.files[offset]
-                    if let reason = outcome.failure {
+                    if let reason = outcome.refusal {
                         onUpdate(file.id, .failed(reason))
                     } else {
-                        onUpdate(file.id, outcome.reached ? .success(file.fileName) : .pending)
+                        // Every song of it was there already.
+                        let isKnown = !outcome.songs.isEmpty && outcome.songs.allSatisfy { if case .skipped = $0.outcome { true } else { false } }
+                        let text = isKnown ? String(localized: "\(file.fileName) — already in the library", comment: "Batch import status") : file.fileName
+                        // Marked, so that it is among those to look at.
+                        onUpdate(file.id, !outcome.reached ? .pending : outcome.held.isEmpty ? .success(text)
+                            : .failed("\(outcome.held.formatted(.list(type: .and))) — \(SongImportReport.File.isHeld)"))
                     }
                 }
 

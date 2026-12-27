@@ -138,6 +138,7 @@ final class OutputDisplays {
         chosen = defaults.string(forKey: Self.chosenKey)
         onChange = defaults.string(forKey: Self.actionKey).flatMap(ChangeAction.init) ?? .ask
         if let size = defaults.string(forKey: Self.sizeKey).map(NSSizeFromString), size.width > 0, size.height > 0 { lastSize = size }
+        lastOperators = source.operatorDisplay()
     }
 
     private func read() {
@@ -147,7 +148,21 @@ final class OutputDisplays {
     }
 
     /// The display with the app's own window.
-    var operators: OutputDisplay.ID? { source.operatorDisplay() }
+    var operators: OutputDisplay.ID? {
+        _ = lastOperators
+        return source.operatorDisplay()
+    }
+    /// The window is asked where it is, and a view that did was not told when it
+    /// was moved: "TopPresenter is on this display" stayed there.
+    private var lastOperators: OutputDisplay.ID?
+
+    /// Whether the app's window is on another display than when this was asked last.
+    func appMoved() -> Bool {
+        let now = source.operatorDisplay()
+        guard now != lastOperators else { return false }
+        lastOperators = now
+        return true
+    }
     /// Those with neither the app nor the output nor another screen on them.
     var free: [OutputDisplay] { all.filter { $0.id != operators && !hasRoom($0.id) } }
     /// The slides are kept in a window, and cover none of them.

@@ -56,21 +56,6 @@ nonisolated enum SongSectionKind: String, CaseIterable, Sendable {
         (.tag, ["tag"]),
     ]
 
-    /// The kind's name in the APP's language.
-    var localizedName: String {
-        switch self {
-        case .verse:     return String(localized: "Strofă", comment: "Section type")
-        case .chorus:    return String(localized: "Refren", comment: "Section type")
-        case .bridge:    return String(localized: "Punte", comment: "Section type")
-        case .prechorus: return String(localized: "Pre-refren", comment: "Section type")
-        case .intro:     return String(localized: "Intro", comment: "Section type")
-        case .ending:    return String(localized: "Final", comment: "Section type")
-        case .tag:       return String(localized: "Tag", comment: "Section type")
-        case .interlude: return String(localized: "Interludiu", comment: "Section type")
-        case .other:     return String(localized: "Altul", comment: "Section type")
-        }
-    }
-
     var color: Color {
         switch self {
         case .verse: Palette.verse
@@ -82,63 +67,34 @@ nonisolated enum SongSectionKind: String, CaseIterable, Sendable {
     }
 }
 
-/// Names a version's sections in the APP's language, with their position.
+/// Which one of its kind each part of a song is.
 ///
 /// The stored `label` is whatever the source file said, so a Romanian service
-/// could project "Chorus" and an English one „Strofa 2" — the label followed the
-/// file, not the operator. These are derived from the section's KIND instead:
-/// verses are numbered against how many verses the song has („2/4"), every other
-/// kind against its own kind („Refren", „Refren 2" when there are two).
-@MainActor
+/// could project "Chorus" and an English one „Strofa 2". The name is made from
+/// the section's KIND instead: verses are numbered against how many verses the
+/// song has („2/4"), every other kind against its own kind („Refren", „Refren 2"
+/// when there are two). Whose words it is said in is chosen in Settings.
 enum SongSectionLabeling {
-    /// Position-aware labels for one version's sections, in the SAME order.
-    ///
-    /// Takes the types as plain strings so it can be called from the version
-    /// model, the flattened verse cache, or a test fixture without any of them
-    /// having to agree on a type first.
-    static func labels(forTypes types: [String]) -> [String] {
-        let kinds = types.map(SongSectionKind.classify)
-        var totals: [SongSectionKind: Int] = [:]
-        for kind in kinds { totals[kind, default: 0] += 1 }
-
-        var seen: [SongSectionKind: Int] = [:]
-        return kinds.map { kind in
-            let n = (seen[kind] ?? 0) + 1
-            seen[kind] = n
-            return label(kind: kind, position: n, total: totals[kind] ?? 1)
-        }
+    /// In the SAME order, for one version's sections or the flattened verses.
+    static func names(forTypes types: [String], storedLabels: [String] = [], language: String? = "") -> [SongPartName] {
+        names(forTypes: types, keys: types.indices.map(String.init), storedLabels: storedLabels, language: language)
     }
 
     /// The same, for an ARRANGEMENT, where one section can be sung several
     /// times: each distinct key is numbered once and its repeats reuse that
-    /// label. Numbering every occurrence labelled the one chorus of
+    /// name. Numbering every occurrence labelled the one chorus of
     /// "v1 c v2 c v3 c" „Refren 1", „Refren 2", „Refren 3", and a reprise of
-    /// verse 1 read „3/3". A section of kind `other` keeps the label it was
-    /// given (an Intro part, a custom tag) instead of „Altul".
-    static func labels(forTypes types: [String], keys: [String], storedLabels: [String]) -> [String] {
-        guard keys.count == types.count else { return labels(forTypes: types) }
+    /// verse 1 read „3/3". A section of kind `other` keeps the name it was given.
+    static func names(forTypes types: [String], keys: [String], storedLabels: [String], language: String? = "") -> [SongPartName] {
         let kinds = types.map(SongSectionKind.classify)
-        var position: [String: Int] = [:]
-        var totals: [SongSectionKind: Int] = [:]
-        for (i, kind) in kinds.enumerated() where position[keys[i]] == nil {
+        var position: [String: Int] = [:], totals: [SongSectionKind: Int] = [:]
+        for (key, kind) in zip(keys, kinds) where position[key] == nil {
             totals[kind, default: 0] += 1
-            position[keys[i]] = totals[kind]
+            position[key] = totals[kind]
         }
         return kinds.enumerated().map { i, kind in
-            if kind == .other, i < storedLabels.count, !storedLabels[i].isEmpty { return storedLabels[i] }
-            return label(kind: kind, position: position[keys[i]] ?? 1, total: totals[kind] ?? 1)
-        }
-    }
-
-    /// One section's label. Verses read as a position in the song („2/4"), which
-    /// is what an operator glancing at the projector needs; other kinds read as
-    /// their name, numbered only when the song has more than one of them.
-    static func label(kind: SongSectionKind, position: Int, total: Int) -> String {
-        switch kind {
-        case .verse:
-            return total > 1 ? "\(position)/\(total)" : kind.localizedName
-        default:
-            return total > 1 ? "\(kind.localizedName) \(position)" : kind.localizedName
+            SongPartName(kind: kind, number: i < keys.count ? position[keys[i]] ?? 1 : 1, count: totals[kind] ?? 1,
+                         written: i < storedLabels.count && (kind == .other || language == nil) ? storedLabels[i] : "", language: language)
         }
     }
 }

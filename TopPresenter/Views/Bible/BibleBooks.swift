@@ -50,8 +50,8 @@ struct BibleBooks: View {
 
     @Environment(LibraryManager.self) private var library
     @Environment(\.modelContext) private var context
-    @AppStorage("bibleViewMode") private var mode = "list"
-    @AppStorage("bibleBooksAbbreviated") private var isAbbreviated = false
+    @AppStorage("bibleViewMode") private var mode = "grid"
+    @AppStorage("bibleBooksAbbreviated") private var isAbbreviated = true
     @State private var typed = ""
     @State private var testament = 1
 
@@ -112,9 +112,11 @@ struct BibleBooks: View {
     }
 
     private func found(_ match: BibleReferenceMatch) -> some View {
-        VStack(spacing: 0) {
+        // As in the list: a file may have its names in another language than its text.
+        let name = library.selectedBibleModule?.books.first { $0.bookNumber == match.bookNumber }?.displayName ?? match.bookDisplayName
+        return VStack(spacing: 0) {
             Button { open(match) } label: {
-                ListRow(systemImage: "book", title: match.label(book: match.bookDisplayName),
+                ListRow(systemImage: "book", title: match.label(book: name),
                         detail: match.verses == nil ? String(localized: "Open the chapter", comment: "Row under the field of the Bible") : String(localized: "Make it next", comment: "Menu — the first slide of an item"), isOpen: true)
             }
             .buttonStyle(.plain)
@@ -224,9 +226,11 @@ private struct BookGrid: View {
     let open: (BibleBook) -> Void
     @Environment(LibraryManager.self) private var library
     @AppStorage("showBookCategoryColors") private var showsColors = true
-    @AppStorage("bibleBooksLargeText") private var isLarge = false
+    @AppStorage("bibleBooksLargeText") private var wantsLarge = false
 
     var body: some View {
+        // Offered for the short names only: a whole one would not fit.
+        let isLarge = wantsLarge && isAbbreviated
         VStack(spacing: 14) {
             LazyVGrid(columns: [GridItem(.adaptive(minimum: isAbbreviated ? (isLarge ? 66 : 50) : (isLarge ? 124 : 96)), spacing: 5)], spacing: 5) {
                 ForEach(books) { book in

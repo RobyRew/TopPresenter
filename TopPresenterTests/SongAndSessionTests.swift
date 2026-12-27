@@ -631,6 +631,21 @@ struct HistoryStoreTests {
         let sugg = ChordTransposer.capoSuggestions(forSoundingKey: "F")
         #expect(sugg.contains { $0.capo == 1 && $0.shapeKey == "E" })
         #expect(sugg.allSatisfy { $0.capo >= 1 && $0.capo <= 7 })
+        // A song in minor has the open shapes in minor.
+        let minor = ChordTransposer.capoSuggestions(forSoundingKey: "F#m")
+        #expect(minor.contains { $0.capo == 2 && $0.shapeKey == "Em" })
+        #expect(minor.allSatisfy { ChordTransposer.isMinor($0.shapeKey) })
+    }
+
+    /// "D" chosen over a song in Am made it Dm, and nothing in the list was ticked.
+    @Test func theKeysOfASongInMinorAreMinor() {
+        #expect(ChordTransposer.isMinor("Am") && ChordTransposer.isMinor(" Ebm ") && !ChordTransposer.isMinor("C") && !ChordTransposer.isMinor("Bdim"))
+        #expect(ChordTransposer.minorWheel.allSatisfy(ChordTransposer.isMinor))
+        #expect(ChordTransposer.minorWheel.compactMap(ChordTransposer.pitchClass) == Array(0..<12))
+        #expect(ChordTransposer.keyWheel.compactMap(ChordTransposer.pitchClass) == Array(0..<12))
+        // However it is spelled, one of them is meant.
+        let up = ChordTransposer.transpose("Am", by: 6, preferFlats: ChordTransposer.preferFlats(forKey: "Am"))
+        #expect(ChordTransposer.minorWheel.contains { ChordTransposer.pitchClass(of: $0) == ChordTransposer.pitchClass(of: up) })
     }
 
     @Test func parsesRecommendedKeysFromExtensions() {

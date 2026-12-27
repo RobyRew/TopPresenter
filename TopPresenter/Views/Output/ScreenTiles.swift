@@ -80,11 +80,12 @@ struct LinkSign: View {
     @Environment(PresentationManager.self) private var pm
 
     var body: some View {
-        let isLinked = pm.screens.isLinked(screen.id) && !pm.screens.isWaiting(screen.id), isMissing = pm.screens.isMissing(screen)
-        let words = isMissing ? String(localized: "Not connected", comment: "Output state — there is no screen for it")
+        let isLinked = pm.screens.isLinked(screen.id) && !pm.screens.isWaiting(screen.id), isMissing = pm.screens.isMissing(screen), isCovered = pm.screens.isCovered(screen)
+        let words = isCovered ? String(localized: "TopPresenter is on this display", comment: "State of a screen — the window of the app is where it should be")
+            : isMissing ? String(localized: "Not connected", comment: "Output state — there is no screen for it")
             : isLinked ? String(localized: "Linked", comment: "A screen that follows the service") : String(localized: "On its own", comment: "A screen that does not follow the service")
         HStack(spacing: 4) {
-            Image(systemName: isMissing ? "cable.connector.slash" : isLinked ? "link" : "arrow.triangle.branch")
+            Image(systemName: isCovered ? "macwindow" : isMissing ? "cable.connector.slash" : isLinked ? "link" : "arrow.triangle.branch")
             if hasWords { Text(words) }
         }
         .font(.system(size: 11, weight: .medium))
@@ -119,7 +120,7 @@ struct ScreenMenu: View {
                 Button(String(localized: "Slide before here", comment: "Menu — of a screen on its own"), systemImage: "backward.end") { screens.turn(screen.id, by: -1) }.disabled(screens.isLinked(screen.id))
             }
             Button(String(localized: "Show the next slide only here", comment: "Menu — the screen is on its own from then on"), systemImage: "arrow.triangle.branch") {
-                if let next = cues.next { cues.show(next, on: screen.id) }
+                if let next = cues.next { cues.show(next, on: screen.id, among: cues.row(of: next)) }
             }
             .disabled(cues.next == nil)
         }
@@ -155,7 +156,8 @@ struct ScreenPlaces: View {
 
     var body: some View {
         Text(String(localized: "Nowhere", comment: "A screen that is not shown on any display")).tag(OutputScreen.Place.nowhere)
-        ForEach(pm.displays.plugged.filter { $0.id != pm.displays.operators && !pm.displays.hasRoom($0.id) }) {
+        // Its own also while the app is on it: the menu had nothing chosen then.
+        ForEach(pm.displays.plugged.filter { $0.id == screen.display || $0.id != pm.displays.operators && !pm.displays.hasRoom($0.id) }) {
             Text($0.name).tag(OutputScreen.Place.display($0.id))
         }
         if let id = screen.display, !pm.displays.plugged.contains(where: { $0.id == id }) {
@@ -192,7 +194,9 @@ struct TakesOntoScreen: ViewModifier {
     func body(content: Content) -> some View {
         content.dropDestination(for: DraggedContent.self) { dropped, _ in
             guard let draft = dropped.first?.drafts.first, let source = cues.source(of: draft) else { return false }
-            cues.show(source, on: id)
+            // The slides after its first one: the screen goes on by itself.
+            let row: [UUID] = if case .slides(let deck) = draft { deck.slides.map(\.id) } else { [] }
+            cues.show(source, on: id, among: row)
             return true
         } isTargeted: { isAimedAt = $0 }
     }

@@ -24,6 +24,8 @@ nonisolated struct BibleReferenceMatch: Sendable, Equatable {
     /// The query was JUST a book name ("apocalipsa") — chapter defaults to 1;
     /// the palette renders it as „Deschide cartea".
     var isBookOnly: Bool = false
+    /// Of the translation: a file may have its names in another one than its text.
+    var language = ""
 
     /// Whether a verse of this chapter is asked for: all are, without a number.
     func includes(_ verse: VerseIndexEntry) -> Bool { verses?.includes(verse.verse, verse.lastVerse) ?? true }
@@ -33,9 +35,10 @@ nonisolated struct BibleReferenceMatch: Sendable, Equatable {
         isBookOnly ? book : "\(book) \(chapter)" + (verses.map { ":\($0.text)" } ?? "")
     }
 
-    /// `bookName` in the app's language — for the palette row the OPERATOR
-    /// reads. Falls back to `bookName` for a book we cannot identify.
-    var bookDisplayName: String { BibleBookLocalization.localizedName(for: bookName) }
+    /// For the rows the OPERATOR reads, as the setting for the names of books
+    /// says. It was always the app's language: "Genesis 1" was found under a list
+    /// that said "Geneza".
+    var bookDisplayName: String { BibleBookLocalization.nameMode == .app ? BibleBookLocalization.localizedName(for: bookName) : BibleBookLocalization.localizedName(for: bookName, language: language) }
 }
 
 nonisolated enum BibleReferenceParser {

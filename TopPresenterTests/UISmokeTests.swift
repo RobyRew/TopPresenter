@@ -390,6 +390,56 @@ enum UIRemote {
         return note
     }
 
+    /// Opens the menu under a point, says what is in it, and presses one of its
+    /// items or closes it again. An open menu runs a loop of its own, in which the
+    /// next command was never read: a timer in that loop reads and closes it.
+    static func pop(_ window: NSWindow, _ point: CGPoint, right: Bool, press path: [String], picture file: URL) async -> String {
+        var found: [String] = [], note = ""
+        let opened = NotificationCenter.default.addObserver(forName: NSMenu.didBeginTrackingNotification, object: nil, queue: nil) { event in
+            nonisolated(unsafe) let menu = event.object as? NSMenu
+            MainActor.assumeIsolated {
+                guard let menu, found.isEmpty else { return }
+                found = ["(open)"]
+                let look = Timer(timeInterval: 0.5, repeats: false) { _ in
+                    MainActor.assumeIsolated {
+                        if let shown = NSApp.windows.last(where: { $0.isVisible && "\(Swift.type(of: $0))".contains("Menu") }), let data = png(of: shown, scale: 2) { try? data.write(to: file) }
+                        found = popLines(menu)
+                        var level: NSMenu? = menu, chosen: (NSMenu, Int)?
+                        for title in path {
+                            guard let list = level, let place = list.items.firstIndex(where: { $0.title.caseInsensitiveCompare(title) == .orderedSame }) else { chosen = nil; note = "no item \"\(title)\""; break }
+                            chosen = (list, place)
+                            level = list.items[place].submenu
+                            level?.update()
+                        }
+                        menu.cancelTrackingWithoutAnimation()
+                        guard let (list, place) = chosen else { return }
+                        guard list.items[place].isEnabled else { note = "it is disabled"; return }
+                        note = "pressed"
+                        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { list.performActionForItem(at: place) } }
+                    }
+                }
+                RunLoop.main.add(look, forMode: .common)
+            }
+        }
+        defer { NotificationCenter.default.removeObserver(opened) }
+        let clicked = await click(window, point, right: right)
+        await settle(1100)
+        return found.isEmpty ? "no menu opened (\(clicked))" : (found + [note]).filter { !$0.isEmpty }.joined(separator: "\n")
+    }
+
+    /// `-` a line, `✓` ticked, `·` without a sign, `(off)` cannot be pressed.
+    private static func popLines(_ menu: NSMenu, depth: Int = 0) -> [String] {
+        menu.items.flatMap { item -> [String] in
+            let indent = String(repeating: "  ", count: depth)
+            guard !item.isSeparatorItem else { return [indent + "-"] }
+            let name = item.title.isEmpty ? item.attributedTitle?.string ?? "" : item.title
+            let line = indent + (item.state == .on ? "✓ " : "") + (item.image == nil ? "· " : "") + (name.isEmpty ? "(NO NAME)" : name) + (item.isEnabled ? "" : " (off)")
+            guard let sub = item.submenu, depth < 2 else { return [line] }
+            sub.update()
+            return [line + " >"] + popLines(sub, depth: depth + 1)
+        }
+    }
+
     /// The chain of views under a point, deepest first.
     static func chain(_ window: NSWindow, _ point: CGPoint) -> String {
         var out: [String] = []
@@ -651,6 +701,11 @@ enum UIRemote {
                         toHitView: verb == "vclick")
             await settle(250)
             return "\(verb) #\(w.windowNumber) at \(Int(number(2))),\(Int(number(3))) → \(note)"
+        case "pop", "rpop":
+            guard let w = window(arg(1)) else { return "no window \(arg(1))" }
+            let file = dir.appending(path: "menu-\(index).png")
+            let path = arg(4).isEmpty ? [] : arg(4).components(separatedBy: ">").map { $0.trimmingCharacters(in: .whitespaces) }
+            return await pop(w, CGPoint(x: number(2), y: number(3)), right: verb == "rpop", press: path, picture: file)
         case "hit":
             guard let w = window(arg(1)) else { return "no window \(arg(1))" }
             return chain(w, CGPoint(x: number(2), y: number(3)))

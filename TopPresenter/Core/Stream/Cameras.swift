@@ -47,6 +47,9 @@ final class CaptureDevices {
     var cameras: [CaptureDevice] { attached + networks.sorted { ($0.value.name, $0.key) < ($1.value.name, $1.key) }.map { CaptureDevice(id: $0.key, name: $0.value.name, isNetwork: true) } }
     /// How the picture of each is changed.
     @ObservationIgnored private var looks: [String: CameraLook] = [:]
+    /// The cameras were looked for once. Until then none is known, and none is
+    /// missing.
+    private(set) var hasLooked = false
     private(set) var microphones: [CaptureDevice] = []
     private(set) var cameraAccess = access(.video)
     private(set) var microphoneAccess = access(.audio)
@@ -58,6 +61,21 @@ final class CaptureDevices {
     @ObservationIgnored private var microphoneFeeds: [String: WeakMicrophone] = [:]
     private struct WeakMicrophone { weak var feed: MicrophoneFeed? }
     @ObservationIgnored private var watching: [any NSObjectProtocol] = []
+    @ObservationIgnored private var returning: (any NSObjectProtocol)?
+
+    init() {
+        // The cameras can be allowed in the settings of the Mac meanwhile.
+        returning = NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.returned() }
+        }
+    }
+
+    /// Compared first: asking for the list wakes the phones near by.
+    private func returned() {
+        let now = (Self.access(.video), Self.access(.audio))
+        guard now != (cameraAccess, microphoneAccess) else { return }
+        if watching.isEmpty, now.0 == .granted || now.1 == .granted { watch() } else { read() }
+    }
 
     /// Only from the moment the operator has to do with cameras: asking for the
     /// list wakes the phones near by.
@@ -85,6 +103,7 @@ final class CaptureDevices {
                 if cameraAccess == .granted {
                     let new = await Self.found(.video, [.builtInWideAngleCamera, .external, .continuityCamera])
                     if new != attached { attached = new }
+                    if !hasLooked { hasLooked = true }
                 }
                 let new = await Self.found(.audio, [.microphone, .external])
                 if new != microphones { microphones = new }

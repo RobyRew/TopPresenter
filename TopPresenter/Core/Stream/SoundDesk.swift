@@ -153,6 +153,9 @@ final class SoundDesk {
         didSet {
             guard isListening != oldValue else { return }
             isWaiting = false
+            // Nobody hears it any more, and the next one that is pressed is
+            // meant alone.
+            if !isListening { soloed = [] }
             listen()
         }
     }

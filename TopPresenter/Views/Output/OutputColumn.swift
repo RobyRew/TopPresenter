@@ -93,14 +93,15 @@ private struct OutputHeader: View {
 /// Back onto the screen it was taken off.
 struct ShowAgainButton: View {
     @Environment(PresentationManager.self) private var pm
+    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         Button(String(localized: "Show again", comment: "Button — the output was taken off its screen"), systemImage: "rectangle.on.rectangle") {
             guard !pm.showAgain() else { return }
             // Where to is asked in a main window: from the menu bar of macOS it
-            // may not be in sight.
+            // may not be in sight, or be closed.
             NSApp.activate()
-            MainWindows.front?.makeKeyAndOrderFront(nil)
+            if let window = MainWindows.front { window.makeKeyAndOrderFront(nil) } else { openWindow(id: WindowIdentifiers.main) }
         }
     }
 }
@@ -135,7 +136,7 @@ struct RoomMenu: View {
         @Bindable var pm = pm
         let display = pm.displays.target
         Menu {
-            Section(pm.displays.hasNone ? String(localized: "No second screen", comment: "Room menu — heading")
+            Section(pm.position == .window ? pm.position.name : pm.displays.hasNone ? String(localized: "No second screen", comment: "Room menu — heading")
                                         : "\(display.name) · \(Int(display.resolution.width)) × \(Int(display.resolution.height))") {
                 Picker(String(localized: "Screen", comment: "Room menu"), selection: $pm.chosenDisplay) { DisplayChoices() }
                     .pickerStyle(.inline).labelsHidden()
@@ -463,12 +464,19 @@ struct JumpButton: View {
             .buttonStyle(TileButtonStyle(height: 24, hugs: true))
             .accessibilityLabel([whole, part].filter { !$0.isEmpty }.joined(separator: " · "))
             .help((isSign ? [whole, part].filter { !$0.isEmpty }.joined(separator: " · ") + "\n" : "")
-                  + (isBack(jump) ? String(localized: "What follows the slide on the screen comes next again", comment: "Tooltip")
-                                  : String(localized: "Go on with the next item (⌘→)", comment: "Tooltip")))
+                  + purpose(jump))
         }
     }
 
-    private func isBack(_ jump: Cues.Jump) -> Bool { if case .back = jump { true } else { false } }
+    private func isBack(_ jump: Cues.Jump) -> Bool { if case .on = jump { false } else { true } }
+
+    private func purpose(_ jump: Cues.Jump) -> String {
+        switch jump {
+        case .back: String(localized: "What follows the slide on the screen comes next again", comment: "Tooltip")
+        case .resume: String(localized: "Go on with the service", comment: "Tooltip — back to it from something else")
+        case .on: String(localized: "Go on with the next item (⌘→)", comment: "Tooltip")
+        }
+    }
 
     /// Where it goes: the item that follows, or the slide to come back to, with
     /// its song when that is another one. The next film was called "Video" here.
@@ -624,7 +632,11 @@ private struct HideTextButton: View {
     @State private var deepPressedAt: Date?
 
     private var isOn: Bool { pm.hidden != nil && !pm.liveContent.isLive && !pm.isBlackScreen }
-    private var deepAction: ClearAction { ClearAction(rawValue: deepPress) ?? .clearAll }
+    /// Without a window of the app there is no page to go to.
+    private var deepAction: ClearAction {
+        let chosen = ClearAction(rawValue: deepPress) ?? .clearAll
+        return appState == nil && [.gotoBible, .gotoSongs, .gotoMedia].contains(chosen) ? .clear : chosen
+    }
 
     var body: some View {
         Button {

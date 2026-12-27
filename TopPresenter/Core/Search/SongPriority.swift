@@ -41,6 +41,16 @@ nonisolated enum SongFacet: String, Codable, Sendable, CaseIterable, Identifiabl
         }
     }
 
+    /// What a value is called. The songs keep "ro" and "manual".
+    func label(for value: String) -> String {
+        switch (self, value) {
+        case (.language, _): languageName(value)
+        case (.source, SongFactory.manualSourceFormat): String(localized: "Written in TopPresenter", comment: "Where a song is from")
+        case (.source, "mixed"): String(localized: "Imported", comment: "Title of the import sheet, at the end")
+        default: value
+        }
+    }
+
     /// The values the songs have, most common first. Counted off the main thread:
     /// the settings page went through the whole library as it was drawn, once
     /// for every category that was open.

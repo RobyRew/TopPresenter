@@ -335,7 +335,9 @@ struct SongTokenProvider: SlideDataProvider {
     let scheme = "song"
 
     func resolve(_ token: SlideToken, context: SlideTokenContext) async -> String? {
-        guard let entry = await context.index.searchSongs(token.argument, limit: 1).first else { return nil }
+        // The option: its author, where several have this title.
+        let found = await context.index.searchSongs(token.argument, limit: token.option.isEmpty ? 1 : 0)
+        guard let entry = Self.chosen(token, among: found) else { return nil }
         // Projection-backed fields — no SwiftData.
         if let value = Self.projectionField(token.field, entry: entry) { return value }
         // ccli / slide1 need the real model — one predicate fetch, on demand.
@@ -351,6 +353,12 @@ struct SongTokenProvider: SlideDataProvider {
         default:
             return nil
         }
+    }
+
+    /// The one with its title and author; else the first, as without an author.
+    nonisolated static func chosen(_ token: SlideToken, among songs: [SongIndexEntry]) -> SongIndexEntry? {
+        guard !token.option.isEmpty else { return songs.first }
+        return songs.first { $0.title.caseInsensitiveCompare(token.argument) == .orderedSame && $0.author.caseInsensitiveCompare(token.option) == .orderedSame } ?? songs.first
     }
 
     /// Pure field extraction over the index projection — unit-tested directly.

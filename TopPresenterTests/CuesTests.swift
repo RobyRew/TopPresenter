@@ -269,6 +269,18 @@ struct CuesTests {
         #expect(cues.pm.liveContent.mainText == "refren")
     }
 
+    /// The button said "Next", over the slide the service had stopped at.
+    @Test func fromSomethingElseTheServiceIsResumed() throws {
+        let container = try memoryContainer(), context = container.mainContext
+        let planned = try makeSong("Unu", hymn, in: context), asked = try makeSong("Doi", [("verse", "cerut"), ("verse", "cerut și el")], in: context)
+        let service = try makeService([.song(planned, version: nil)], in: context), cues = makeCues(context)
+        cues.show(service)
+        cues.show(.song(asked.id, version: nil, slide: 0))
+        #expect(cues.next == .song(asked.id, version: asked.activeVersion?.id, slide: 1))
+        guard case .resume(let place)? = cues.jump else { Issue.record("no way back to the service"); return }
+        #expect(place == .service(service.id, .init(item: service.sortedItems[0].id, slide: 1)))
+    }
+
     // MARK: Black, freeze, hidden words
 
     @Test func showingEndsWhatHeldTheScreen() throws {
@@ -373,6 +385,41 @@ struct CuesTests {
         #expect(cues.next == .slide(ids[3]))
         cues.reorder([UUID(), UUID()], was: [UUID()])
         #expect(cues.next == .slide(ids[3]), "the page of something else")
+    }
+
+    /// A screen that goes round by itself: a new slide joined it only when it was
+    /// put on again, and with the one it began with deleted it stood still.
+    @Test func aScreenGoesOnInTheOrderOfThePage() throws {
+        let container = try memoryContainer(), context = container.mainContext, cues = makeCues(context), screens = cues.pm.screens
+        let slides = ["a", "b", "c", "d", "e"].enumerated().map { PresentationSlide(title: $1, content: "text \($1)", order: $0) }
+        slides.forEach(context.insert)
+        try context.save()
+        let ids = slides.map(\.id), foyer = screens.add(.foyer).id
+        func shown() -> UUID? { screens.own[foyer]?.cue.source.ownID }
+        func delete(_ place: Int, from page: [UUID]) throws -> [UUID] {
+            context.delete(slides[place])
+            try context.save()
+            let left = page.filter { $0 != ids[place] }
+            cues.reorder(left, was: page)
+            return left
+        }
+        var page = Array(ids.prefix(4))
+        screens.show(try #require(cues.cue(.slide(ids[1]))), among: page, on: foyer)
+        cues.reorder(ids, was: page)
+        page = ids
+        screens.turn(foyer)
+        #expect(shown() == ids[2])
+        // The one it began with.
+        page = try delete(1, from: page)
+        for place in [3, 4, 2, 3] {
+            screens.turn(foyer)
+            #expect(shown() == ids[place])
+        }
+        // The one that is on it.
+        page = try delete(3, from: page)
+        screens.turn(foyer)
+        #expect(shown() == ids[4])
+        #expect(page == [ids[0], ids[2], ids[4]])
     }
 
     /// Shown among those the filter had left, or alone from the search: opening

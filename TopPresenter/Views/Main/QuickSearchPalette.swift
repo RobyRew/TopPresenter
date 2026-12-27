@@ -215,7 +215,7 @@ struct QuickSearchPalette: View {
             guard !Task.isCancelled else { return }
             await index.prepareRanks()
             guard !Task.isCancelled else { return }
-            let snapshot = index.snapshot(verseModule: library.selectedBibleModule?.id)
+            let snapshot = index.snapshot(verseModule: library.selectedBibleModule?.id, language: library.selectedBibleModule?.language ?? "")
             let result = await Task.detached(priority: .userInitiated) { PaletteSearch.run(trimmed, in: snapshot) }.value
             guard !Task.isCancelled else { return }
             show(result)
@@ -252,7 +252,7 @@ struct QuickSearchPalette: View {
     /// ends that one, and the song was not added.
     private func chosenNow() -> PaletteResult? {
         if isSearching {
-            show(PaletteSearch.run(query.trimmingCharacters(in: .whitespacesAndNewlines), in: index.snapshot(verseModule: library.selectedBibleModule?.id)))
+            show(PaletteSearch.run(query.trimmingCharacters(in: .whitespacesAndNewlines), in: index.snapshot(verseModule: library.selectedBibleModule?.id, language: library.selectedBibleModule?.language ?? "")))
         }
         return selectedResult
     }
@@ -571,18 +571,22 @@ struct QuickSearchPalette: View {
                                   [result.titleText, library.selectedBibleModule?.shortName ?? ""].filter { !$0.isEmpty }.joined(separator: " — "))
     }
 
-    /// What was opened before and is not in the library any more.
-    private func findGone() { gone = Set(recents.items.map { PaletteResult.recent($0) }.filter { !isThere($0) }.map(\.id)) }
-
-    /// Whether the library still has it. A passage is looked for in the open
-    /// translation, which may be another one tomorrow.
-    private func isThere(_ result: PaletteResult) -> Bool {
-        switch result.target {
-        case .song(let id): modelContext.model(Song.self, id: id) != nil
-        case .media(let id): modelContext.model(MediaItem.self, id: id) != nil
-        case .session(let id): modelContext.model(ServiceSchedule.self, id: id) != nil
-        case .passage, nil: true
+    /// What was opened before and is not in the library any more, or is called
+    /// something else by now. A passage is looked for in the open translation,
+    /// which may be another one tomorrow.
+    private func findGone() {
+        var missing: Set<String> = []
+        for recent in recents.items {
+            let result = PaletteResult.recent(recent)
+            let names: (title: String, subtitle: String)? = switch result.target {
+            case .song(let id): modelContext.model(Song.self, id: id).map { ($0.title, $0.author.isEmpty ? $0.collection?.name ?? "" : $0.author) }
+            case .media(let id): modelContext.model(MediaItem.self, id: id).map { ($0.name, $0.kindName) }
+            case .session(let id): modelContext.model(ServiceSchedule.self, id: id).map { ($0.name, $0.date.formatted(date: .abbreviated, time: .omitted)) }
+            case .passage, nil: (recent.title, recent.subtitle)
+            }
+            if let names { recents.name(recent.id, names.title, names.subtitle) } else { missing.insert(result.id) }
         }
+        gone = missing
     }
 
     // MARK: - Doing it

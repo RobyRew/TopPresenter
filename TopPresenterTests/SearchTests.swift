@@ -351,21 +351,24 @@ struct BookAbbreviationTests {
 
         let untagged = BibleBook(name: "Cântarea Cântărilor", bookNumber: 22, testament: "OT")
         #expect(untagged.displayAbbreviation(language: "ro") == "Cânt")
+        // A name no table has: made from its words.
+        let unknown = BibleBook(name: "Cartea Jubileelor", bookNumber: 90, testament: "OT")
+        #expect(unknown.displayAbbreviation(language: "ro") == "Jubi")
     }
 
     @Test func aBlankAbbreviationFallsBackRatherThanShowingNothing() {
         // Some importers write "" or "   " into the field; an empty grid cell
         // would be worse than a derived label.
         let book = BibleBook(name: "Geneza", bookNumber: 1, testament: "OT", abbreviation: "   ")
-        #expect(book.displayAbbreviation(language: "ro") == "Gene")
+        #expect(book.displayAbbreviation(language: "ro") == "Gen")
     }
 
     @Test func aTranslationAbbreviationIsDroppedWhenTheNameIsLocalized() {
         // „Cânt.C" beside "Song of Solomon" is a mismatch the operator has to
-        // decode; a derived short form at least matches the label above it.
+        // decode; the short form of that language matches the name above it.
         let book = BibleBook(name: "Cântarea Cântărilor", bookNumber: 22,
                              testament: "OT", abbreviation: "Cânt.C")
-        #expect(book.displayAbbreviation(language: "en") == "Solo")
+        #expect(book.displayAbbreviation(language: "en") == "Song")
     }
 
     @Test func anAbbreviationThatStillFitsTheLocalizedNameIsKept() {
@@ -384,7 +387,7 @@ struct BookAbbreviationTests {
         // A short form from the other language does not fit and is dropped.
         let facerea = BibleBook(name: "Geneza", bookNumber: 1, testament: "OT",
                                 abbreviation: "Fac")
-        #expect(facerea.displayAbbreviation(language: "en") == "Gene")
+        #expect(facerea.displayAbbreviation(language: "en") == "Gen")
     }
 
     @Test func germanOrdinalsKeepTheirNumber() {

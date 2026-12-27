@@ -18,6 +18,8 @@ nonisolated struct PaletteSnapshot: Sendable {
     let media: [MediaIndexEntry]
     let sessions: [SessionIndexEntry]
     let books: [BookIndexEntry]
+    /// Of the translation the verses and the books are of.
+    var language = ""
     /// songKey → distinct presentation sessions (HistoryStore) — church
     /// staples rank above never-presented songs at equal match quality.
     let presentCounts: [String: Int]
@@ -116,10 +118,12 @@ nonisolated enum PaletteSearch {
         let verses = verseHits(folded, tokens: toks, in: s, carry: carry)
         let mediaAll = s.media.filter { $0.folded.contains(folded) }
         let sessionsAll = s.sessions.filter { $0.folded.contains(folded) }
+        var reference = BibleReferenceParser.parse(trimmed, books: s.books)
+        reference?.language = s.language
         return PaletteHits(
             query: trimmed,
             tokens: toks,
-            reference: BibleReferenceParser.parse(trimmed, books: s.books),
+            reference: reference,
             songsByTitle: songs.title, songsByTitleTotal: songs.titleTotal,
             songsByContent: songs.content, songsByContentTotal: songs.contentTotal,
             verses: verses.picked, versesTotal: verses.total,

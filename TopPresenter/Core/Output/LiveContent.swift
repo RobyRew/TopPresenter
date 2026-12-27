@@ -66,18 +66,20 @@ struct LiveContent: Equatable {
 // MARK: - The values of each kind of content
 
 extension PresentationManager.SlideValues {
-    /// Verses, laid out as the theme says.
-    init(_ passage: BiblePassage, layout: BiblePassage.Layout) {
+    /// Verses, laid out as the theme says. `index` of `count`: a reading that is
+    /// several slides.
+    init(_ passage: BiblePassage, layout: BiblePassage.Layout, index: Int = 0, count: Int = 1) {
         self.init(mainText: passage.words.text(layout), reference: passage.reference,
                   translationName: passage.module?.abbreviation ?? "", mainRuns: passage.runs,
                   footnote: passage.footnotes, crossReference: passage.crossReferences, heading: passage.heading,
-                  gloss: passage.gloss, strongs: passage.strongs)
+                  gloss: passage.gloss, strongs: passage.strongs, slideIndex: index, slideCount: max(count, 1))
     }
 
     /// A slide of a song, with what is known about the song.
     init(_ slide: SongSlide, of song: Song, version: SongVersion?) {
         self.init(mainText: slide.text, reference: song.title, subtitle: slide.label, songLines: slide.lines, sectionType: slide.type,
                   slideIndex: slide.index, slideCount: slide.total, place: slide.place)
+        (part, songLanguage) = (slide.part, slide.language)
         take(song, version: version)
     }
 

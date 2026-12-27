@@ -15,10 +15,10 @@ import os
 
 nonisolated final class TextSettings: Observable, @unchecked Sendable {
     static let linesPerSlide = "song_maxLinesPerSlide", bilingual = "song_bilingual", repeatBracket = "song_repeatBracket",
-               repeatCount = "song_repeatCount", labelsInAppLanguage = "song_sectionLabelsInAppLanguage",
+               repeatCount = "song_repeatCount", labelsInAppLanguage = "song_sectionLabelsInAppLanguage", partWords = "song_partWords",
                bookNames = BibleBookLocalization.NameMode.settingKey
 
-    private static let keys = [linesPerSlide, bilingual, repeatBracket, repeatCount, labelsInAppLanguage, bookNames]
+    private static let keys = [linesPerSlide, bilingual, repeatBracket, repeatCount, labelsInAppLanguage, partWords, bookNames]
     private static let shared = TextSettings()
 
     /// The defaults, for one of these keys.

@@ -313,8 +313,8 @@ struct BibleReferenceParserTests {
         // The MODULE's name is what goes to the output — the audience is reading
         // this translation.
         #expect(match?.bookName == "Ioan")
-        // …and the app's name is what the palette row shows.
-        #expect(match?.bookDisplayName == BibleBookLocalization.localizedName(for: "Ioan"))
+        // …and the palette row shows the name the list of books has.
+        #expect(match?.bookDisplayName == (BibleBookLocalization.nameMode == .app ? BibleBookLocalization.localizedName(for: "Ioan") : "Ioan"))
 
         #expect(BibleReferenceParser.parse("1 corinthians 13:4", books: books)?.bookNumber == 46)
         #expect(BibleReferenceParser.parse("salmos 23", books: books)?.bookNumber == 19)
@@ -645,6 +645,25 @@ struct SlideProviderTests {
         #expect(SongTokenProvider.projectionField("book", entry: entry) == "Cântările Evangheliei")
         #expect(SongTokenProvider.projectionField("number", entry: entry) == "27")
         #expect(SongTokenProvider.projectionField("ccli", entry: entry) == nil)   // model fetch
+    }
+
+    /// Two songs called the same: the first of them came onto the slide,
+    /// whichever had been chosen.
+    @Test func aSongIsToldFromItsNamesakeByTheAuthor() throws {
+        func song(_ author: String) -> SongIndexEntry {
+            SongIndexEntry(id: UUID(), title: "Mare ești Tu", author: author, language: "ro", songNumber: "", songbookName: "", collectionID: nil, collectionName: "",
+                           versionCount: 1, hasMedia: false, verified: false, modifiedDate: .now, firstLine: "", blob: "", songKey: author, sourceFormat: "", webHost: "",
+                           foldedTitle: searchFold("Mare ești Tu"))
+        }
+        func token(_ raw: String) throws -> SlideToken {
+            guard case .token(let token)? = SlideTemplate.parse(raw).first else { throw CocoaError(.formatting) }
+            return token
+        }
+        let songs = [song("Ana"), song("Dan")]
+        #expect(try SongTokenProvider.chosen(token("{{song:Mare ești Tu#title|Dan}}"), among: songs)?.author == "Dan")
+        #expect(try SongTokenProvider.chosen(token("{{song:Mare ești Tu|dan}}"), among: songs)?.author == "Dan")
+        #expect(try SongTokenProvider.chosen(token("{{song:Mare ești Tu}}"), among: songs)?.author == "Ana")
+        #expect(try SongTokenProvider.chosen(token("{{song:Mare ești Tu|Ion}}"), among: songs)?.author == "Ana", "its author was corrected since")
     }
 
     @Test func dateFormatsDeterministically() {

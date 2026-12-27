@@ -66,7 +66,7 @@ struct CamerasPage: View {
                 ForEach(desk.cameras) { camera in
                     Button { studio.chosenCamera = camera.id } label: {
                         HStack(spacing: 6) {
-                            Image(systemName: camera.device == nil ? "network" : "web.camera").foregroundStyle(desk.isThere(camera) ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.warning))
+                            Image(systemName: camera.device == nil ? "network" : "web.camera").foregroundStyle(desk.isAway(camera) ? AnyShapeStyle(Palette.warning) : AnyShapeStyle(.primary))
                             Text(camera.name)
                         }
                     }
@@ -101,9 +101,10 @@ private struct Facts: View {
 
     var body: some View {
         if let camera {
-            let link = studio.cameras.link(camera.id)
+            let link = studio.cameras.link(camera.id), isAway = studio.cameras.isAway(camera)
             HStack(spacing: 14) {
                 switch link {
+                case _ where isAway: Text(String(localized: "Not connected", comment: "Output state — there is no screen for it"))
                 case .none: Text(String(localized: "Moved and coloured in TopPresenter", comment: "How a camera is controlled"))
                 case .asking: Text(String(localized: "Asking the camera what it can do…", comment: "State of a camera"))
                 case .ready(let powers): Text(powers.model.isEmpty ? kind(camera) : "\(powers.model) · \(kind(camera))")
@@ -134,7 +135,7 @@ struct CameraMenu: View {
         let desk = studio.cameras
         Button(String(localized: "Set up…", comment: "Button"), systemImage: "slider.horizontal.3", action: edit)
         if camera.reach != .none { Button(String(localized: "Connect again", comment: "Menu — a camera"), systemImage: "arrow.clockwise") { desk.disconnect(camera.id); desk.connect(camera.id) } }
-        if desk.link(camera.id).powers?.remembers == true { Button(String(localized: "Take over the places in the camera", comment: "Menu"), systemImage: "square.and.arrow.down") { Task { await desk.adopt(camera.id) } } }
+        if desk.link(camera.id).powers?.listsPlaces == true { Button(String(localized: "Take over the places in the camera", comment: "Menu"), systemImage: "square.and.arrow.down") { Task { await desk.adopt(camera.id) } } }
         Divider()
         // One that is plugged in would be there again at once.
         Button(String(localized: "Elimină", comment: "Context menu"), systemImage: "trash", role: .destructive, action: remove).disabled(camera.device != nil && desk.isThere(camera))
@@ -242,7 +243,9 @@ private struct CameraStand: View {
         }
         ZStack {
             Color.black
-            if pm.devices.mayShow(camera.source) { CameraFrame(feed: pm.devices.feed(camera.source)) } else if pm.devices.cameraAccess != .granted {
+            if pm.devices.mayShow(camera.source), desk.isAway(camera) {
+                Label(String(localized: "Not connected", comment: "Output state — there is no screen for it"), systemImage: "cable.connector.slash").font(.system(size: 13)).foregroundStyle(.white.opacity(0.8))
+            } else if pm.devices.mayShow(camera.source) { CameraFrame(feed: pm.devices.feed(camera.source)) } else if pm.devices.cameraAccess != .granted {
                 Button(String(localized: "Allow cameras…", comment: "Menu — macOS asks whether the app may use the cameras")) {
                     if pm.devices.cameraAccess == .denied { CaptureDevices.openSettings(.video) } else { Task { await pm.devices.ask(.video) } }
                 }
@@ -310,7 +313,7 @@ private struct CameraFrame: View {
         ZStack {
             CameraView(feed: feed, fills: false)
             TimelineView(.periodic(from: .now, by: 1)) { _ in
-                if feed.count == 0 {
+                if feed.count == 0 || feed.fault != nil {
                     VStack(spacing: 8) {
                         if let fault = feed.fault { Image(systemName: "video.slash").font(.system(size: 22)); Text(fault).font(.system(size: 13)).multilineTextAlignment(.center) } else { ProgressView().controlSize(.small) }
                     }

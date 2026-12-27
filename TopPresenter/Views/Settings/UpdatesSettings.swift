@@ -11,11 +11,7 @@ import SwiftUI
 
 struct UpdatesSettings: View {
     @EnvironmentObject private var updater: UpdateController
-    /// The page nobody needs before something is wrong.
-    let openAdvanced: () -> Void
     @State private var showVersions = false
-    @State private var clicks = 0
-    @State private var lastClick = Date.distantPast
 
     private var appVersion: String {
         let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
@@ -46,14 +42,6 @@ struct UpdatesSettings: View {
                 Text(String(localized: "Cheia de semnare Sparkle nu e configurată încă. Vezi UPDATES.md pentru pașii unici de configurare.", comment: "Updates not configured detail"))
             }
         }
-    }
-
-    private func countClick() {
-        clicks = Date.now.timeIntervalSince(lastClick) > 2 ? 1 : clicks + 1
-        lastClick = .now
-        guard clicks >= 10 else { return }
-        clicks = 0
-        openAdvanced()
     }
 
     @ViewBuilder private var configured: some View {
@@ -102,8 +90,6 @@ struct UpdatesSettings: View {
             }
             Button(String(localized: "Toate versiunile…", comment: "Button — all versions")) { showVersions = true }
             LabeledContent(String(localized: "Versiune curentă", comment: "Field"), value: appVersion)
-                .contentShape(.rect)
-                .onTapGesture(perform: countClick)
         }
         .sheet(isPresented: $showVersions) {
             VersionsView().environmentObject(updater)

@@ -7,6 +7,7 @@
 //  "Geneza 1:1" in one, "Genesis 1:1" in the other.
 //
 
+import SwiftData
 import SwiftUI
 
 extension ScheduleItem {
@@ -21,6 +22,19 @@ extension ScheduleItem {
             return name.isEmpty ? String(localized: "Untitled", comment: "Placeholder") : name
         default: return title
         }
+    }
+
+    /// What it is called in the library today. The name it was added with is for
+    /// when that is gone.
+    @MainActor func currentTitle(in context: ModelContext) -> String {
+        guard ["song", "slides", "media"].contains(itemType) else { return displayTitle }
+        let name = switch SessionService.resolve(self, context: context) {
+        case .song(let song, _): song.title
+        case .slides(let slides): slides.first?.deckName ?? ""
+        case .media(let media): media.name
+        default: ""
+        }
+        return name.isEmpty ? displayTitle : name
     }
 
     var systemImage: String {

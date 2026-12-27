@@ -316,7 +316,9 @@ extension PresentationManager {
     /// could not be put in it.
     @discardableResult
     func exportTheme(id: UUID, to package: URL) async throws -> [String] {
-        guard let theme = themes.first(where: { $0.id == id }) else { throw ThemeIOError.themeNotFound }
+        // As its card shows it, with what was changed in it.
+        keepChanges()
+        guard let theme = theme(id) else { throw ThemeIOError.themeNotFound }
         var payload = theme.payload, files: [(slot: String, type: String, name: String, bookmark: Data)] = []
         payload.eachFile { slot, type, name, bookmark in
             guard let stored = bookmark else { return }
@@ -327,7 +329,7 @@ extension PresentationManager {
         }
         let (draft, names) = try await ThemePackage.draft(of: package, with: files.map { ($0.name, $0.bookmark) })
         var archive = ThemeArchive()
-        archive.themeID = theme.id.uuidString
+        archive.themeID = exportID(of: id)
         archive.name = theme.name
         archive.format = theme.formatRaw
         archive.payload = payload
@@ -336,6 +338,19 @@ extension PresentationManager {
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
         try await draft.finish(with: encoder.encode(archive))
         return zip(files, names).filter { $1 == nil }.map { file, _ in file.name.isEmpty ? file.type : file.name }
+    }
+
+    /// One of the app's is somebody's own once it was taken in from a file, and
+    /// always the same one: a second file of it, changed since, takes the place
+    /// of the first. Of this Mac, or the files of two people would do that too.
+    private func exportID(of look: UUID) -> String {
+        guard Self.builtInLooks.contains(where: { $0.id == look }) else { return look.uuidString }
+        var known = defaults.dictionary(forKey: "pm_exportedLooks") as? [String: String] ?? [:]
+        if let id = known[look.uuidString] { return id }
+        let id = UUID().uuidString
+        known[look.uuidString] = id
+        defaults.set(known, forKey: "pm_exportedLooks")
+        return id
     }
 
     /// Adds the theme of a package to the gallery, its files copied into the
@@ -403,7 +418,11 @@ extension PresentationManager {
         // copied.
         if isReplaced, let place = themes.firstIndex(where: { $0.id == id }) {
             run?.themeDigests[id] = nil
+            let before = themes[place].payload
             themes[place] = theme
+            // Whoever wears it gets the new one. The old one stayed on, and was
+            // taken for what had been changed in the new one from then on.
+            undoChanges(of: id, from: before)
             lastThemeImportOutcome = .replaced
             removeUnusedMedia(ofTheme: id)
         } else {
@@ -446,7 +465,14 @@ extension PresentationManager {
     func removeUnusedMedia(ofTheme id: UUID) {
         let files = FileManager.default, folder = themeMediaFolder(of: id)
         guard let parts = try? files.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return }
-        let looks = themes.map(\.payload) + [currentLook] + (undoSteps + redoSteps).map(\.payload) + [shownLook, themePreview].compactMap { $0?.payload }
+        var looks: [ThemePayload] = themes.map(\.payload)
+        looks += changedLooks.values
+        looks.append(currentLook)
+        for step in undoSteps + redoSteps {
+            looks.append(step.payload)
+            looks += step.changedLooks.values
+        }
+        looks += [shownLook, themePreview].compactMap { $0?.payload }
         func path(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
         // Deleted while a package of it was copied, the theme came back without
         // the files copied until then.

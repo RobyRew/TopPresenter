@@ -183,8 +183,8 @@ enum SavedSidebar {
 /// Today's and the next ones; the others are under "All services".
 private struct UpcomingServices: View {
     @Query private var services: [ServiceSchedule]
-    @Environment(SessionRunner.self) private var runner
     @Environment(PresentationManager.self) private var pm
+    @Environment(Cues.self) private var cues
 
     init(from day: Date) {
         var next = FetchDescriptor<ServiceSchedule>(predicate: #Predicate { $0.date >= day }, sortBy: [SortDescriptor(\.date), SortDescriptor(\.name)])
@@ -198,7 +198,7 @@ private struct UpcomingServices: View {
                 DateTile(date: service.date)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(service.name)
-                    if runner.activeScheduleID == service.id, pm.liveContent.isLive {
+                    if cues.live?.service?.schedule == service.id {
                         Text(pm.liveWords()).font(.system(size: 11, weight: .semibold)).foregroundStyle(pm.liveColor)
                     } else {
                         Text(service.date.formatted(date: .omitted, time: .shortened)).font(.system(size: 11)).foregroundStyle(Palette.secondary)

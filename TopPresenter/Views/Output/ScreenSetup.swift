@@ -17,7 +17,7 @@ struct ScreenSetup: View {
         let display = pm.displays.target
         VStack(alignment: .leading, spacing: 0) {
             Text(String(localized: "Room", comment: "The main screen, that people look at")).font(.system(size: 17, weight: .bold))
-            Text(pm.displays.hasNone ? String(localized: "There is only this display. Connect a projector or a second screen, or choose this one to have the slides cover it.", comment: "Screen setup")
+            Text(pm.position == .window ? pm.position.name : pm.displays.hasNone ? String(localized: "There is only this display. Connect a projector or a second screen, or choose this one to have the slides cover it.", comment: "Screen setup")
                  : "\(Int(display.resolution.width)) × \(Int(display.resolution.height)) · \(display.aspectRatioLabel) · \(display.pixelsPerInch) PPI")
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true).padding(.bottom, 8)
             SettingRow(title: String(localized: "Display", comment: "Screen setup — which display it is")) {

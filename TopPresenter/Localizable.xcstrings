@@ -886,137 +886,6 @@
         }
       }
     },
-    "%lld files were not imported" : {
-      "comment" : "Title of the import sheet, at the end",
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Datei wurde nicht importiert"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Dateien wurden nicht importiert"
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld file was not imported"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld files were not imported"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld archivo no se importó"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld archivos no se importaron"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld fichier n’a pas été importé"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld fichiers n’ont pas été importés"
-                }
-              }
-            }
-          }
-        },
-        "ro" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld fișiere nu au fost importate"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld fișier nu a fost importat"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld de fișiere nu au fost importate"
-                }
-              }
-            }
-          }
-        },
-        "ru" : {
-          "variations" : {
-            "plural" : {
-              "few" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не импортированы %lld файла"
-                }
-              },
-              "many" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не импортировано %lld файлов"
-                }
-              },
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не импортирован %lld файл"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "Не импортировано %lld файла"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "%lld lines" : {
       "comment" : "How many lines of a song a slide has",
       "localizations" : {
@@ -5493,6 +5362,47 @@
         }
       }
     },
+    "As the song itself says" : {
+      "comment" : "Setting value — the parts of a song",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie es im Lied steht"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As the song itself says"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como lo dice la propia canción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme l’indique le chant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cum scrie în cântec"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как указано в самой песне"
+          }
+        }
+      }
+    },
     "As they are" : {
       "comment" : "Import option — PowerPoint files, shown as they were made",
       "localizations" : {
@@ -5981,6 +5891,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Назад на 10 секунд"
+          }
+        }
+      }
+    },
+    "Back to how it was saved" : {
+      "comment" : "Menu — of a look that was changed since",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zum gespeicherten Stand"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to how it was saved"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver a como se guardó"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à la version enregistrée"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Înapoi la cum a fost salvat"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуть, как было сохранено"
+          }
+        }
+      }
+    },
+    "Back to the original" : {
+      "comment" : "Menu — of a look of the app that was changed",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zurück zum Original"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back to the original"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Volver al original"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Revenir à l’original"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Înapoi la original"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вернуть исходное"
           }
         }
       }
@@ -7457,6 +7449,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Найдите сборник или введите новый…"
+          }
+        }
+      }
+    },
+    "Ce mare ești Tu, Doamne!" : {
+      "comment" : "Layout editor sample song — first line",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie groß bist Du, o Herr!"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How great You are, O Lord!"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¡Qué grande eres, Señor!"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que Tu es grand, Seigneur !"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce mare ești Tu, Doamne!"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как Ты велик, Господь!"
           }
         }
       }
@@ -9336,7 +9369,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectați contul în setările acestei pagini pentru a vedea aici spectatorii."
+            "value" : "Conectează contul în setările acestei pagini ca să vezi aici spectatorii."
           }
         },
         "ru" : {
@@ -9466,6 +9499,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Подключение…"
+          }
+        }
+      }
+    },
+    "Connection" : {
+      "comment" : "Setting — how a platform is connected",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conexión"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connexion"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectare"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Подключение"
           }
         }
       }
@@ -10208,6 +10282,47 @@
         }
       }
     },
+    "Cât de minunate sunt lucrările Tale," : {
+      "comment" : "Layout editor sample song — second line",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie wunderbar sind Deine Werke,"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How wonderful are all Your works,"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Qué maravillosas son Tus obras,"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Que Tes œuvres sont merveilleuses,"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cât de minunate sunt lucrările Tale,"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как чудны все дела Твои,"
+          }
+        }
+      }
+    },
     "Câte o temă pentru fiecare prezentator" : {
       "comment" : "Themes menu",
       "localizations" : {
@@ -10655,6 +10770,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить «%@»…"
+          }
+        }
+      }
+    },
+    "Deletes saved looks without opening the look editor. One that is still in use stays, and it says where." : {
+      "comment" : "Advanced footer",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Löscht gespeicherte Aussehen, ohne den Editor zu öffnen. Eines, das noch verwendet wird, bleibt, und es steht da, wo."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deletes saved looks without opening the look editor. One that is still in use stays, and it says where."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Borra aspectos guardados sin abrir el editor. El que todavía está en uso se queda, y dice dónde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprime des apparences enregistrées sans ouvrir l’éditeur. Celle qui est encore utilisée reste, et il est dit où."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Șterge aspecte salvate fără să deschizi editorul. Unul care încă este folosit rămâne și îți spune unde."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удаляет сохранённые оформления без открытия редактора. То, что ещё используется, остаётся, и сказано, где именно."
           }
         }
       }
@@ -11684,6 +11840,47 @@
         }
       }
     },
+    "Everything was indexed again." : {
+      "comment" : "Advanced note",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alles wurde neu indiziert."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Everything was indexed again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todo se ha vuelto a indexar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tout a été réindexé."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Totul a fost reindexat."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Всё проиндексировано заново."
+          }
+        }
+      }
+    },
     "Export all songs…" : {
       "comment" : "Menu",
       "localizations" : {
@@ -11960,7 +12157,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Facebook, Instagram, TikTok și Telegram nu lasă alte programe să citească chatul sau spectatorii fără o aprobare a lor: imaginea ajunge oricum acolo."
+            "value" : "Facebook, Instagram, TikTok și Telegram nu lasă alte aplicații să citească chatul sau spectatorii fără o aprobare a lor: imaginea ajunge oricum acolo."
           }
         },
         "ru" : {
@@ -13783,6 +13980,47 @@
         }
       }
     },
+    "Go on with the service" : {
+      "comment" : "Tooltip — back to it from something else",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit dem Gottesdienst weitermachen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Go on with the service"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Seguir con el culto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reprendre le culte"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuă cu programul"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Продолжить служение"
+          }
+        }
+      }
+    },
     "Go to" : {
       "comment" : "Shortcut section",
       "localizations" : {
@@ -14521,47 +14759,6 @@
         }
       }
     },
-    "Hide this page" : {
-      "comment" : "Advanced button",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Seite ausblenden"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hide this page"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ocultar esta página"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Masquer cette page"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ascunde această pagină"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Скрыть эту страницу"
-          }
-        }
-      }
-    },
     "High" : {
       "comment" : "A band of the equalizer",
       "localizations" : {
@@ -14722,6 +14919,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Сдерживает выше"
+          }
+        }
+      }
+    },
+    "How a box writes them, “2/4” or “Verse 2”, is chosen in the look editor." : {
+      "comment" : "Setting hint — the parts of a song",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie ein Feld sie schreibt, „2/4“ oder „Strophe 2“, wird im Editor gewählt."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "How a box writes them, “2/4” or “Verse 2”, is chosen in the look editor."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cómo los escribe un cuadro, «2/4» o «Estrofa 2», se elige en el editor de aspecto."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La façon dont un cadre les écrit, « 2/4 » ou « Couplet 2 », se choisit dans l’éditeur d’apparence."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cum le scrie o casetă, „2/4” sau „Strofa 2”, se alege în editorul de aspect."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как их пишет поле, «2/4» или «Куплет 2», выбирается в редакторе оформления."
           }
         }
       }
@@ -15043,7 +15281,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dacă opriți, ce nu a fost încă prelucrat rămâne pe dinafară."
+            "value" : "Dacă o oprești, ce nu a fost încă prelucrat rămâne pe dinafară."
           }
         },
         "ru" : {
@@ -15882,6 +16120,47 @@
         }
       }
     },
+    "In the app's language" : {
+      "comment" : "Setting value — the parts of a song",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Sprache der App"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the app's language"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el idioma de la app"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans la langue de l’app"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În limba aplicației"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На языке приложения"
+          }
+        }
+      }
+    },
     "In the channel: Live Stream, then “Stream with…”. Begin the stream there first." : {
       "comment" : "Note on a streaming platform",
       "localizations" : {
@@ -15960,6 +16239,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "В строке меню macOS"
+          }
+        }
+      }
+    },
+    "In the song's language" : {
+      "comment" : "Setting value — the parts of a song",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In der Sprache des Liedes"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In the song's language"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En el idioma de la canción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dans la langue du chant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "În limba cântecului"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На языке песни"
           }
         }
       }
@@ -16866,47 +17186,6 @@
         }
       }
     },
-    "It is hidden again when the settings are closed. Ten quick clicks on the version number under Updates bring it back." : {
-      "comment" : "Advanced footer",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie wird beim Schließen der Einstellungen wieder ausgeblendet. Zehn schnelle Klicks auf die Versionsnummer unter „Updates“ holen sie zurück."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is hidden again when the settings are closed. Ten quick clicks on the version number under Updates bring it back."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se oculta de nuevo al cerrar los ajustes. Diez clics rápidos en el número de versión, en Actualizaciones, la traen de vuelta."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elle est de nouveau masquée à la fermeture des réglages. Dix clics rapides sur le numéro de version, dans Mises à jour, la font revenir."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se ascunde din nou la închiderea setărilor. Zece clicuri rapide pe numărul versiunii, la Actualizări, o aduc înapoi."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Она снова скроется при закрытии настроек. Десять быстрых щелчков по номеру версии в «Обновлениях» вернут её."
-          }
-        }
-      }
-    },
     "It is open in the song editor." : {
       "comment" : "Alert message — on quitting",
       "localizations" : {
@@ -17745,7 +18024,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Guarda la pregunta para el servicio"
+            "value" : "Guarda la pregunta para el culto"
           }
         },
         "fr" : {
@@ -17757,7 +18036,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Păstrează întrebarea pentru serviciu"
+            "value" : "Păstrează întrebarea pentru program"
           }
         },
         "ru" : {
@@ -18789,6 +19068,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Свет сзади"
+          }
+        }
+      }
+    },
+    "Like the Room, until you drop slides of its own on it" : {
+      "comment" : "What a screen in the foyer shows",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wie der Saal, bis du eigene Folien darauf ziehst"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Like the Room, until you drop slides of its own on it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Como la Sala, hasta que arrastres a ella sus propias diapositivas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comme la Salle, jusqu’à ce que vous y déposiez ses propres diapositives"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La fel ca Sala, până tragi pe el slide-uri proprii"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Как в Зале, пока вы не перетащите сюда отдельные слайды"
           }
         }
       }
@@ -21167,6 +21487,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Выше"
+          }
+        }
+      }
+    },
+    "My look" : {
+      "comment" : "Name of a look that had none and was changed for another",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mein Aussehen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My look"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mi aspecto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mon apparence"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aspectul meu"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Моё оформление"
           }
         }
       }
@@ -23754,6 +24115,47 @@
         }
       }
     },
+    "Nothing here yet" : {
+      "comment" : "Empty list — history",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier ist noch nichts"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing here yet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay nada aquí"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien ici pour l’instant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Încă nu e nimic aici"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Здесь пока ничего нет"
+          }
+        }
+      }
+    },
     "Nothing in it yet. Add songs, verses and pictures from the search, or drag them here from the library." : {
       "comment" : "Empty service",
       "localizations" : {
@@ -23873,6 +24275,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Ничего не слышно"
+          }
+        }
+      }
+    },
+    "Nothing new" : {
+      "comment" : "Title of the import sheet, at the end — all of it was there already",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nichts Neues"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing new"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rien de nouveau"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nimic nou"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ничего нового"
           }
         }
       }
@@ -25055,7 +25498,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "O singură dată: activați acolo „YouTube Data API v3” și creați un client OAuth de tipul „TVs and limited input devices”. Cât timp Google are aplicația ca „Testing”, cere autentificarea din nou la fiecare șapte zile."
+            "value" : "O singură dată: activează acolo „YouTube Data API v3” și creează un client OAuth de tipul „TVs and limited input devices”. Cât timp Google are aplicația ca „Testing”, cere autentificarea din nou la fiecare șapte zile."
           }
         },
         "ru" : {
@@ -27515,7 +27958,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Imagini nedesenate în ultimele zece secunde: %lld. Închideți alte programe sau alegeți o imagine mai mică."
+            "value" : "Imagini nedesenate în ultimele zece secunde: %lld. Închide alte aplicații sau alege o imagine mai mică."
           }
         },
         "ru" : {
@@ -27843,7 +28286,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Conectați una sau adăugați una din rețea."
+            "value" : "Conectează una sau adaugă una din rețea."
           }
         },
         "ru" : {
@@ -28663,7 +29106,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Citiți și răspundeți la ce scriu spectatorii, numărați-i și puneți-le întrebări."
+            "value" : "Citește și răspunde la ce scriu spectatorii, numără-i și pune-le întrebări."
           }
         },
         "ru" : {
@@ -29278,7 +29721,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Înregistrați acolo o singură dată o aplicație de tipul „Public”. Vă autentificați pe pagina Twitch: TopPresenter nu vă vede niciodată parola."
+            "value" : "Înregistrează acolo o singură dată o aplicație de tipul „Public”. Te autentifici pe pagina Twitch: TopPresenter nu îți vede niciodată parola."
           }
         },
         "ru" : {
@@ -30959,7 +31402,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Secunde fără sunet în ultimele zece: %@. Închideți alte programe."
+            "value" : "Secunde fără sunet în ultimele zece: %@. Închide alte aplicații."
           }
         },
         "ru" : {
@@ -33009,7 +33452,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Doar diapozitivele nu ajung aici: adaugă o cameră"
+            "value" : "Slide-urile singure nu sunt de ajuns aici: adaugă o cameră"
           }
         },
         "ru" : {
@@ -33050,7 +33493,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diapozitive și cameră mică"
+            "value" : "Slide-uri și cameră mică"
           }
         },
         "ru" : {
@@ -33098,47 +33541,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Слайды экспортированы"
-          }
-        }
-      }
-    },
-    "Slides of its own, one after another" : {
-      "comment" : "What a screen in the foyer shows",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eigene Folien, eine nach der anderen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slides of its own, one after another"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diapositivas propias, una tras otra"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ses propres diapositives, l’une après l’autre"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Slide-uri proprii, unul după altul"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Свои слайды, один за другим"
           }
         }
       }
@@ -33255,7 +33657,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Doar diapozitive"
+            "value" : "Doar slide-uri"
           }
         },
         "ru" : {
@@ -34250,6 +34652,47 @@
         }
       }
     },
+    "Still used by: %@. Put another look on there first." : {
+      "comment" : "Refusal message — a look is not deleted",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch verwendet von: %@. Setze dort zuerst ein anderes Aussehen."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Still used by: %@. Put another look on there first."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Todavía en uso en: %@. Pon antes otro aspecto ahí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Encore utilisé par : %@. Mettez-y d’abord une autre apparence."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Încă folosit de: %@. Pune mai întâi alt aspect acolo."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ещё используется: %@. Сначала поставьте там другое оформление."
+          }
+        }
+      }
+    },
     "Stop and Quit" : {
       "comment" : "Alert button",
       "localizations" : {
@@ -35152,6 +35595,88 @@
         }
       }
     },
+    "Text after" : {
+      "comment" : "Field — words of one's own after what a box shows",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text danach"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text after"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto después"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texte après"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text după"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текст после"
+          }
+        }
+      }
+    },
+    "Text before" : {
+      "comment" : "Field — words of one's own before what a box shows",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text davor"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text before"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texto antes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Texte avant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Text înainte"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Текст перед"
+          }
+        }
+      }
+    },
     "Text is hidden" : {
       "comment" : "Output state",
       "localizations" : {
@@ -35521,6 +36046,47 @@
         }
       }
     },
+    "The camera has no places of its own" : {
+      "comment" : "Notice",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Kamera hat keine eigenen Positionen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The camera has no places of its own"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cámara no tiene posiciones guardadas"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La caméra n’a aucune position enregistrée"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera nu are locuri proprii salvate"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "В камере нет сохранённых положений"
+          }
+        }
+      }
+    },
     "The camera wants another name or password." : {
       "comment" : "Error — control of a camera",
       "localizations" : {
@@ -35621,7 +36187,7 @@
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El chat se lee a partir de «Emitir». También se puede activar por separado, en el menú de arriba."
+            "value" : "El chat se lee a partir de «Emitir en directo». También se puede activar por separado, en el menú de arriba."
           }
         },
         "fr" : {
@@ -35633,7 +36199,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Chatul se citește de la „Pornește transmisiunea”. Poate fi pornit și separat, din meniul de sus."
+            "value" : "Chatul se citește după ce apeși „Intră în direct”. Poate fi pornit și separat, din meniul de sus."
           }
         },
         "ru" : {
@@ -35920,7 +36486,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Internetul este prea lent pentru această transmisiune. Alegeți o imagine mai mică sau opriți o destinație."
+            "value" : "Internetul este prea lent pentru această transmisiune. Alege o imagine mai mică sau oprește o destinație."
           }
         },
         "ru" : {
@@ -36166,7 +36732,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Linkul e altul la fiecare serviciu, cheia rămâne. Activează acolo „YouTube Data API v3” și creează o cheie API: e gratuită și ajunge pentru două până la cinci ore de chat pe zi."
+            "value" : "Linkul e altul la fiecare program, cheia rămâne. Activează acolo „YouTube Data API v3” și creează o cheie API: e gratuită și ajunge pentru două până la cinci ore de chat pe zi."
           }
         },
         "ru" : {
@@ -36412,7 +36978,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ieșirea din macOS"
+            "value" : "Ieșirea audio a sistemului"
           }
         },
         "ru" : {
@@ -37120,6 +37686,47 @@
         }
       }
     },
+    "The slides name the parts as the song itself does (Settings ▸ Songs), so this changes nothing." : {
+      "comment" : "Tooltip — how the parts of a song are written",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Folien nennen die Teile so wie das Lied selbst (Einstellungen ▸ Lieder), daher ändert das hier nichts."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The slides name the parts as the song itself does (Settings ▸ Songs), so this changes nothing."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las diapositivas nombran las partes como la propia canción (Ajustes ▸ Canciones), así que esto no cambia nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les diapositives nomment les parties comme le chant lui-même (Réglages ▸ Chants) : ceci ne change donc rien."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Slide-urile numesc părțile așa cum o face cântecul (Setări ▸ Cântece), deci aici nu se schimbă nimic."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слайды называют части так, как сама песня (Настройки ▸ Песни), поэтому здесь ничего не меняется."
+          }
+        }
+      }
+    },
     "The song in your library keeps its words and gets these beside them." : {
       "comment" : "Tooltip",
       "localizations" : {
@@ -37403,6 +38010,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Весь экран"
+          }
+        }
+      }
+    },
+    "The words follow the language of the song (Settings ▸ Songs)." : {
+      "comment" : "Tooltip — how the parts of a song are written",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Wörter richten sich nach der Sprache des Liedes (Einstellungen ▸ Lieder)."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The words follow the language of the song (Settings ▸ Songs)."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las palabras siguen el idioma de la canción (Ajustes ▸ Canciones)."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les mots suivent la langue du chant (Réglages ▸ Chants)."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuvintele urmează limba cântecului (Setări ▸ Cântece)."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Слова зависят от языка песни (Настройки ▸ Песни)."
           }
         }
       }
@@ -38503,7 +39151,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pentru a scrie, autentificați-vă în loc să folosiți o cheie."
+            "value" : "Ca să scrii, autentifică-te în loc să folosești o cheie."
           }
         },
         "ru" : {
@@ -38883,43 +39531,84 @@
         }
       }
     },
-    "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ Import / Export." : {
+    "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ %@." : {
       "comment" : "Store recovery message",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter ist mit einer leeren Bibliothek gestartet. Die alte wurde NICHT gelöscht: Sie ist unverändert aufbewahrt und lässt sich unter Einstellungen ▸ Import / Export zurückholen."
+            "value" : "TopPresenter ist mit einer leeren Bibliothek gestartet. Die alte wurde NICHT gelöscht: Sie ist unverändert aufbewahrt und kann unter Einstellungen ▸ %@ zurückgeholt werden."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter started with an empty library. The old one was NOT deleted: it is kept as it was and can be brought back in Settings ▸ Import / Export."
+            "value" : "TopPresenter started with an empty library. The old one was NOT deleted: it is kept as it was and can be brought back in Settings ▸ %@."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter se ha iniciado con una biblioteca vacía. La anterior NO se ha borrado: se conserva intacta y se puede recuperar en Ajustes ▸ Importar / Exportar."
+            "value" : "TopPresenter se ha abierto con una biblioteca vacía. La anterior NO se ha borrado: se conserva intacta y se puede recuperar en Ajustes ▸ %@."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter a démarré avec une bibliothèque vide. L’ancienne n’a PAS été supprimée : elle est conservée intacte et peut être rétablie dans Réglages ▸ Importer / Exporter."
+            "value" : "TopPresenter a démarré avec une bibliothèque vide. L’ancienne n’a PAS été supprimée : elle est conservée telle quelle et peut être rétablie dans Réglages ▸ %@."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ Import / Export."
+            "value" : "TopPresenter a pornit cu o bibliotecă goală. Cea veche NU a fost ștearsă: este păstrată intactă și poate fi adusă înapoi din Setări ▸ %@."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TopPresenter запущен с пустой библиотекой. Старая НЕ удалена: она сохранена без изменений, и её можно вернуть в разделе «Настройки ▸ Импорт / Экспорт»."
+            "value" : "TopPresenter запустился с пустой библиотекой. Старая НЕ удалена: она сохранена без изменений, и её можно вернуть в разделе Настройки ▸ %@."
+          }
+        }
+      }
+    },
+    "TopPresenter is on this display" : {
+      "comment" : "State of a screen — the window of the app is where it should be",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter ist auf diesem Bildschirm"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter is on this display"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter está en esta pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter est sur cet écran"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "TopPresenter este pe acest ecran"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "На этом экране находится TopPresenter"
           }
         }
       }
@@ -39662,6 +40351,47 @@
         }
       }
     },
+    "Unfolded" : {
+      "comment" : "State — a part of the column at the right",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Geöffnet"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abierto"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvert"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deschis"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Открыто"
+          }
+        }
+      }
+    },
     "Until" : {
       "comment" : "Countdown — the time it runs to",
       "localizations" : {
@@ -40027,6 +40757,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Стиха %@ нет"
+          }
+        }
+      }
+    },
+    "Verse and chorus are named" : {
+      "comment" : "Setting — in which language the slides name the parts of a song",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strophe und Refrain heißen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verse and chorus are named"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estrofa y estribillo se llaman"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couplet et refrain sont nommés"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strofa și refrenul se numesc"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Куплет и припев называются"
           }
         }
       }
@@ -41455,7 +42226,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Platformele la care vă autentificați își arată spectatorii și chatul pe această pagină și puteți răspunde de aici."
+            "value" : "Platformele la care te autentifici își arată spectatorii și chatul pe această pagină și poți răspunde de aici."
           }
         },
         "ru" : {
@@ -42081,6 +42852,47 @@
         }
       }
     },
+    "with a key alone the question cannot be written into its chat. Put it on the picture." : {
+      "comment" : "Reason in the note under a poll — after “YouTube did not take the poll:”",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nur mit einem Schlüssel kann die Frage nicht in den Chat geschrieben werden. Zeige sie im Bild."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "with a key alone the question cannot be written into its chat. Put it on the picture."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "solo con una clave no se puede escribir la pregunta en su chat. Ponla en la imagen."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "avec une simple clé, la question ne peut pas être écrite dans son chat. Mettez-la sur l’image."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "doar cu o cheie întrebarea nu poate fi scrisă în chatul ei. Pune-o pe imagine."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "только с ключом вопрос нельзя написать в чат. Покажите его на картинке."
+          }
+        }
+      }
+    },
     "With a key: only read" : {
       "comment" : "Setting — how a platform is connected",
       "localizations" : {
@@ -42655,6 +43467,47 @@
         }
       }
     },
+    "Written in TopPresenter" : {
+      "comment" : "Where a song is from",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In TopPresenter geschrieben"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Written in TopPresenter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escrita en TopPresenter"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Écrit dans TopPresenter"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scris în TopPresenter"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Написано в TopPresenter"
+          }
+        }
+      }
+    },
     "You can change it at any time under the title of the chapter." : {
       "comment" : "No-selection splash message",
       "localizations" : {
@@ -43147,47 +44000,6 @@
         }
       }
     },
-    "Înainte" : {
-      "comment" : "Box prefix label",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Davor"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Before"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Antes"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avant"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Înainte"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Перед"
-          }
-        }
-      }
-    },
     "Încadrare media" : {
       "comment" : "Setting label",
       "localizations" : {
@@ -43471,6 +44283,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Между слайдами"
+          }
+        }
+      }
+    },
+    "Întreg pământul cântă slava Ta." : {
+      "comment" : "Layout editor sample song — third line",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die ganze Erde singt Deine Ehre."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The whole earth sings Your glory."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toda la tierra canta Tu gloria."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toute la terre chante Ta gloire."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Întreg pământul cântă slava Ta."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Вся земля поёт о славе Твоей."
           }
         }
       }
@@ -43799,6 +44652,88 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "«%@» остаётся на диске на своём месте."
+          }
+        }
+      }
+    },
+    "“%@” stays, it is still used by: %@." : {
+      "comment" : "Advanced note — a look that is ticked to be deleted",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@“ bleibt, noch verwendet von: %2$@."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“%1$@” stays, it is still used by: %2$@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» se queda, todavía en uso en: %2$@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« %1$@ » reste, encore utilisé par : %2$@."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„%1$@” rămâne, este încă folosit de: %2$@."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«%1$@» остаётся, ещё используется: %2$@."
+          }
+        }
+      }
+    },
+    "“Amen” in the song's language" : {
+      "comment" : "Box source",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Amen“ in der Sprache des Liedes"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "“Amen” in the song's language"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Amén» en el idioma de la canción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "« Amen » dans la langue du chant"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "„Amin” în limba cântecului"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "«Аминь» на языке песни"
           }
         }
       }
@@ -45837,7 +46772,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordinea unui serviciu, cu referințe stabile către bibliotecă."
+            "value" : "Ordinea unui program, cu referințe stabile către bibliotecă."
           }
         },
         "fr" : {
@@ -48596,7 +49531,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Estompare"
+            "value" : "Neclaritate"
           }
         },
         "ru" : {
@@ -48754,19 +49689,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Automne"
+            "value" : "Chute"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Herbst"
+            "value" : "Fallen"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Осень"
+            "value" : "Падение"
           }
         }
       }
@@ -50213,37 +51148,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordner für exportierte Module wählen"
+            "value" : "Wähle einen Ordner für die exportierten Übersetzungen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose a folder to save exported modules"
+            "value" : "Choose a folder for the exported translations"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige una carpeta para guardar los módulos exportados"
+            "value" : "Elige una carpeta para las traducciones exportadas"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisir un dossier pour les modules exportés"
+            "value" : "Choisissez un dossier pour les traductions exportées"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alege un folder pentru modulele exportate"
+            "value" : "Alege un dosar pentru traducerile exportate"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите папку для экспортированных модулей"
+            "value" : "Выберите папку для экспортируемых переводов"
           }
         }
       }
@@ -50254,37 +51189,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Speicherort für das exportierte Bibelmodul wählen"
+            "value" : "Wähle, wo die exportierte Übersetzung gespeichert wird"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choose where to save the exported Bible module"
+            "value" : "Choose where to save the exported translation"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elige dónde guardar el módulo bíblico exportado"
+            "value" : "Elige dónde guardar la traducción exportada"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Choisir où enregistrer le module biblique exporté"
+            "value" : "Choisissez où enregistrer la traduction exportée"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Alege unde salvezi modulul biblic exportat"
+            "value" : "Alege unde salvezi traducerea exportată"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Выберите, куда сохранить библейский модуль"
+            "value" : "Выберите, куда сохранить экспортируемый перевод"
           }
         }
       }
@@ -52357,7 +53292,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Directorul este gol."
+            "value" : "Dosarul este gol."
           }
         },
         "fr" : {
@@ -53405,60 +54340,19 @@
         }
       }
     },
-    "Este tema pentru %@. Schimbă tema acelor prezentatoare înainte de a o șterge." : {
-      "comment" : "Theme delete refused — body",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es ist das Aussehen für %@. Wählen Sie dort ein anderes, bevor Sie es löschen."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "It is the look for %@. Choose another one there before deleting it."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Es el aspecto de %@. Elija otro allí antes de eliminarlo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "C’est l’aspect pour %@. Choisissez-en un autre là-bas avant de le supprimer."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Este aspectul pentru %@. Alege acolo altul înainte de a-l șterge."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Это вид для %@. Выберите там другой, прежде чем удалять его."
-          }
-        }
-      }
-    },
     "Estompare" : {
       "comment" : "Transition",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Blur"
+            "value" : "Fade"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Desenfoque"
+            "value" : "Fundido"
           }
         },
         "ro" : {
@@ -53470,19 +54364,19 @@
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Flou"
+            "value" : "Fondu"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Weichzeichnen"
+            "value" : "Überblenden"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Размытие"
+            "value" : "Растворение"
           }
         }
       }
@@ -55269,7 +56163,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "folder"
+            "value" : "dosar"
           }
         },
         "fr" : {
@@ -56610,7 +57504,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Output"
+            "value" : "Exit"
           }
         },
         "es" : {
@@ -56634,13 +57528,13 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ausgabe"
+            "value" : "Ausblenden"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Вывод"
+            "value" : "Исчезновение"
           }
         }
       }
@@ -60136,37 +61030,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Bible module selected for export."
+            "value" : "No translation is selected for export."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ningún módulo bíblico seleccionado para exportar."
+            "value" : "No hay ninguna traducción seleccionada para exportar."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Niciun modul biblic selectat pentru export."
+            "value" : "Nicio traducere selectată pentru export."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun module biblique sélectionné pour l’export."
+            "value" : "Aucune traduction sélectionnée pour l’export."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kein Bibelmodul zum Exportieren ausgewählt."
+            "value" : "Keine Übersetzung zum Exportieren ausgewählt."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Не выбран модуль Библии для экспорта."
+            "value" : "Не выбран перевод для экспорта."
           }
         }
       }
@@ -60177,37 +61071,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Bible modules"
+            "value" : "No translations"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay módulos bíblicos"
+            "value" : "No hay traducciones"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Niciun modul biblic"
+            "value" : "Nicio traducere"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun module biblique"
+            "value" : "Aucune traduction"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Bibelmodule"
+            "value" : "Keine Übersetzungen"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нет модулей Библии"
+            "value" : "Нет переводов"
           }
         }
       }
@@ -60218,37 +61112,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No Bible modules available. Import a module first."
+            "value" : "There is no translation yet. Import a translation first."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay módulos bíblicos disponibles. Importa uno primero."
+            "value" : "Todavía no hay ninguna traducción. Importa una primero."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Niciun modul biblic disponibil. Importă întâi un modul."
+            "value" : "Nu există încă nicio traducere. Importă întâi o traducere."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Aucun module biblique disponible. Importez d’abord un module."
+            "value" : "Il n’y a encore aucune traduction. Importez-en une d’abord."
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Keine Bibelmodule verfügbar. Importieren Sie zuerst ein Modul."
+            "value" : "Es gibt noch keine Übersetzung. Importiere zuerst eine."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Нет доступных модулей Библии. Сначала импортируйте модуль."
+            "value" : "Переводов пока нет. Сначала импортируйте перевод."
           }
         }
       }
@@ -61777,37 +62671,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sorting"
+            "value" : "Arrange"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordenación"
+            "value" : "Organizar"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ordonare"
+            "value" : "Aranjare"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tri"
+            "value" : "Disposer"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sortierung"
+            "value" : "Anordnen"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Сортировка"
+            "value" : "Порядок"
           }
         }
       }
@@ -64442,37 +65336,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remember the last module used"
+            "value" : "Remember the last translation used"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Recordar el último módulo usado"
+            "value" : "Recordar la última traducción usada"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reține ultimul modul folosit"
+            "value" : "Reține ultima traducere folosită"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mémoriser le dernier module utilisé"
+            "value" : "Mémoriser la dernière traduction utilisée"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Zuletzt verwendetes Modul merken"
+            "value" : "Zuletzt verwendete Übersetzung merken"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Запоминать последний использованный модуль"
+            "value" : "Запоминать последний использованный перевод"
           }
         }
       }
@@ -65960,37 +66854,37 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Eigene Folien"
+            "value" : "Präsentationen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom slides"
+            "value" : "Presentations"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diapositivas propias"
+            "value" : "Presentaciones"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diapositives personnalisées"
+            "value" : "Présentations"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Slide-uri proprii"
+            "value" : "Prezentări"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Свои слайды"
+            "value" : "Презентации"
           }
         }
       }
@@ -67016,47 +67910,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Куплет"
-          }
-        }
-      }
-    },
-    "Strofa 1" : {
-      "comment" : "Layout editor sample subtitle",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verse 1"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Estrofa 1"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Strofa 1"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couplet 1"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Strophe 1"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Куплет 1"
           }
         }
       }
@@ -68748,37 +69601,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "the same module"
+            "value" : "the same translation"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "el mismo módulo"
+            "value" : "la misma traducción"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "același modul"
+            "value" : "aceeași traducere"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "le même module"
+            "value" : "la même traduction"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "dasselbe Modul"
+            "value" : "dieselbe Übersetzung"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "тот же модуль"
+            "value" : "тот же перевод"
           }
         }
       }
@@ -71097,7 +71950,7 @@
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Unified Standard Format Markers (folder cu fișiere .usfm)"
+            "value" : "Unified Standard Format Markers (dosar cu fișiere .usfm)"
           }
         },
         "fr" : {
@@ -72715,88 +73568,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Снять отметки"
-          }
-        }
-      }
-    },
-    "Încă folosite de: %@" : {
-      "comment" : "Advanced note",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Still used by: %@"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Încă folosite de: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todavía en uso por: %@"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Encore utilisé par : %@"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Noch verwendet von: %@"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ещё используется: %@"
-          }
-        }
-      }
-    },
-    "Șterge teme salvate fără să treci prin galeria din editor. O temă folosită de un prezentator nu se șterge — îți spune care." : {
-      "comment" : "Advanced footer",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Löscht mehrere eigene Aussehen auf einmal. Was benutzt wird, bleibt, und es steht dabei, wo."
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Deletes several of your own looks at once. One that is in use stays, and it says where."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Elimina varios aspectos propios a la vez. El que está en uso se queda, y se dice dónde."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprime plusieurs aspects personnels à la fois. Celui qui est utilisé reste, et l’endroit est indiqué."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Șterge deodată mai multe aspecte proprii. Unul folosit rămâne și se spune unde."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удаляет сразу несколько своих видов. Используемый остаётся, и сообщается, где он нужен."
           }
         }
       }
@@ -74482,47 +75253,6 @@
         }
       }
     },
-    "Etichete de secțiune în limba aplicației" : {
-      "comment" : "Setting — localized section labels",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Section labels in the app’s language"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Etiquetas de sección en el idioma de la app"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Etichete de secțiune în limba aplicației"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Étiquettes de section dans la langue de l’application"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abschnittsbezeichnungen in der App-Sprache"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Названия разделов на языке приложения"
-          }
-        }
-      }
-    },
     "Intră doar cântecele cu una dintre valorile listate." : {
       "comment" : "Hint — restricted band",
       "localizations" : {
@@ -74765,47 +75495,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Веб-сайт"
-          }
-        }
-      }
-    },
-    "Strofele se numerotează („2/4”) și refrenul își ia numele din limba aplicației, în loc de eticheta scrisă în fișierul importat." : {
-      "comment" : "Setting hint — localized section labels",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Verses are numbered (“2/4”) and the chorus takes its name from the app’s language, instead of the label written in the imported file."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Las estrofas se numeran («2/4») y el estribillo toma su nombre del idioma de la app, en lugar de la etiqueta escrita en el archivo importado."
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Strofele se numerotează („2/4”) și refrenul își ia numele din limba aplicației, în loc de eticheta scrisă în fișierul importat."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Les couplets sont numérotés (« 2/4 ») et le refrain prend son nom dans la langue de l’application, au lieu de l’étiquette écrite dans le fichier importé."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Strophen werden nummeriert („2/4“) und der Refrain erhält seinen Namen aus der App-Sprache statt aus der Bezeichnung in der importierten Datei."
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Куплеты нумеруются («2/4»), а припев получает название на языке приложения вместо метки из импортированного файла."
           }
         }
       }
@@ -75267,37 +75956,37 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A module that is no longer in the library"
+            "value" : "A translation that is no longer in the library"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un módulo que ya no está en la biblioteca"
+            "value" : "Una traducción que ya no está en la biblioteca"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un modul care nu mai este în bibliotecă"
+            "value" : "O traducere care nu mai este în bibliotecă"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un module qui n’est plus dans la bibliothèque"
+            "value" : "Une traduction qui n’est plus dans la bibliothèque"
           }
         },
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ein Modul, das nicht mehr in der Bibliothek ist"
+            "value" : "Eine Übersetzung, die nicht mehr in der Bibliothek ist"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Модуль, которого больше нет в библиотеке"
+            "value" : "Перевод, которого больше нет в библиотеке"
           }
         }
       }
@@ -75921,6 +76610,137 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Зал затемнён"
+          }
+        }
+      }
+    },
+    "%lld files were not imported in full" : {
+      "comment" : "Title of the import sheet, at the end",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Datei wurde nicht vollständig importiert"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Dateien wurden nicht vollständig importiert"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not imported in full"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not imported in full"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivo no se importó por completo"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld archivos no se importaron por completo"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fichier n’a pas été importé en entier"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fichiers n’ont pas été importés en entier"
+                }
+              }
+            }
+          }
+        },
+        "ro" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fișiere nu au fost importate în întregime"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fișier nu a fost importat în întregime"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld de fișiere nu au fost importate în întregime"
+                }
+              }
+            }
+          }
+        },
+        "ru" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не полностью импортированы %lld файла"
+                }
+              },
+              "many" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не полностью импортировано %lld файлов"
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не полностью импортирован %lld файл"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Не полностью импортировано %lld файла"
+                }
+              }
+            }
           }
         }
       }

@@ -64,7 +64,7 @@ extension Cue {
     }
 
     init(_ source: CueSource, _ passage: BiblePassage, layout: BiblePassage.Layout, index: Int = 0, count: Int = 1) {
-        self.init(source: source, key: "bible", values: .init(passage, layout: layout), title: passage.localizedReference,
+        self.init(source: source, key: "bible", values: .init(passage, layout: layout, index: index, count: count), title: passage.localizedReference,
                   position: Self.position(index, of: count), origin: passage.module?.name ?? "")
     }
 

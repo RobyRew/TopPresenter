@@ -58,7 +58,7 @@ enum SongFactory {
         version.song = song
         song.originalVersionID = version.id.uuidString
         let section = SongSection(sectionKey: "v1", type: "verse",
-                                  label: SongSectionLabeling.label(kind: .verse, position: 1, total: 1),
+                                  label: SongSectionKind.verse.localizedName,
                                   order: 0, lines: [SongLine(text: "")])
         section.version = version
         context.insert(version)

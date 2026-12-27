@@ -12,13 +12,11 @@ import SwiftUI
 /// the menu of the output.
 struct SettingsWindow: View {
     @State private var page = SettingsPage.interface
-    /// Ten quick clicks on the version number; until the window is closed.
-    @State private var showsAdvanced = false
     @State private var place = ScrollPosition(edge: .top)
 
     var body: some View {
         TabView(selection: $page) {
-            ForEach(SettingsPage.allCases.filter { $0 != .advanced || showsAdvanced }) { page in
+            ForEach(SettingsPage.allCases) { page in
                 Tab(page.title, systemImage: page.systemImage, value: page) {
                     // One page, one form: title, sections, hints in the rows.
                     Form { content(page) }.formStyle(.grouped)
@@ -32,7 +30,6 @@ struct SettingsWindow: View {
         .onChange(of: page) { place.scrollTo(edge: .top) }
         .frame(width: 680)
         .frame(minHeight: 460, idealHeight: 600, maxHeight: 900)
-        .onDisappear { showsAdvanced = false; if page == .advanced { page = .interface } }
     }
 
     @ViewBuilder private func content(_ page: SettingsPage) -> some View {
@@ -41,8 +38,8 @@ struct SettingsWindow: View {
         case .songs: SongsSettings()
         case .bible: BibleSettings()
         case .files: ImportSettings()
-        case .updates: UpdatesSettings { showsAdvanced = true; self.page = .advanced }
-        case .advanced: AdvancedSettings { showsAdvanced = false; self.page = .interface }
+        case .updates: UpdatesSettings()
+        case .advanced: AdvancedSettings()
         }
     }
 }

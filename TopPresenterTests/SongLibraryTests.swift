@@ -512,6 +512,30 @@ private let second = ("v2", ["Al doilea rând pornește iar", "pe drumul dintre 
         #expect(report.wasCancelled && report.files[0].songs.count == 4 && !report.files[0].reached)
     }
 
+    /// It was among the skipped ones, as "already in the library"; then the whole
+    /// file was said not to be imported.
+    @Test func aSongThatIsBeingEditedIsNamed() async throws {
+        let library = try DiskLibrary()
+        func song(_ n: Int, _ word: String) -> String { "{new_song}\n{title: Cântarea \(n)}\n\(word) rând al cântării \(n)\nmerge pe câmpul verde \(n)\npână la marginea satului \(n)\n" }
+        func file(_ name: String, _ songs: [String]) throws -> URL {
+            let url = library.folder.appending(path: name)
+            try songs.joined(separator: "\n").write(to: url, atomically: true, encoding: .utf8)
+            return url
+        }
+        await library.add(try file("vechi.cho", [song(0, "Primul")]))
+        let open = try #require(try ModelContext(library.container).fetch(FetchDescriptor<Song>()).first?.id)
+        SongEditing.begin(open)
+        defer { SongEditing.end(open) }
+        let store = try await StoredSongLibrary(container: library.container)
+        let report = await SongImport(collection: "Test", policy: .replace, library: store)
+            .run([.init(url: try file("nou.cho", [song(0, "Corectat"), song(1, "Primul")]))], isCancelled: { false }, progress: nil)
+        #expect(report.files[0].held == ["Cântarea 0"] && report.importedTitles == ["Cântarea 1"])
+        #expect(report.files[0].refusal == nil, "one of its songs was written")
+        #expect(report.failures.map(\.file) == ["Cântarea 0"] && report.skipped.isEmpty)
+        #expect(SongImportReport.File(name: "eine.cho", songs: [("Eine", .heldByEditor)], reached: true).refusal != nil)
+        #expect(SongImportReport.File(name: "eine.cho", songs: [("Eine", .heldByEditor)]).refusal == nil, "stopped before its end")
+    }
+
     /// All of a group of files was read after Stop, before anything looked.
     @Test func afterStopNoFurtherFileIsRead() async throws {
         let library = try DiskLibrary(), store = try await StoredSongLibrary(container: library.container)

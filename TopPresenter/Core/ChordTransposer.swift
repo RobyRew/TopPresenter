@@ -25,6 +25,8 @@ enum ChordTransposer {
     /// pitch class — the most common in worship lead sheets).
     static let keyWheel = ["C", "Db", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"]
 
+    static let minorWheel = ["Cm", "C#m", "Dm", "Ebm", "Em", "Fm", "F#m", "Gm", "G#m", "Am", "Bbm", "Bm"]
+
     /// Keys conventionally notated with flats (major + relative-minor roots).
     private static let flatKeyRoots: Set<String> = ["F", "Bb", "Eb", "Ab", "Db", "Gb", "Cb"]
     /// Minor keys whose key signature uses flats.
@@ -65,11 +67,16 @@ enum ChordTransposer {
 
     // MARK: - Key flavour
 
+    static func isMinor(_ key: String) -> Bool {
+        let key = key.trimmingCharacters(in: .whitespaces).lowercased()
+        return key.hasSuffix("m") && !key.hasSuffix("dim")
+    }
+
     /// Whether a key should be spelled with flats. Accepts "Eb", "Ebm", "Bbm", etc.
     static func preferFlats(forKey key: String) -> Bool {
         let trimmed = key.trimmingCharacters(in: .whitespaces)
         guard !trimmed.isEmpty else { return false }
-        let isMinor = trimmed.lowercased().hasSuffix("m") && !trimmed.lowercased().hasSuffix("dim")
+        let isMinor = isMinor(trimmed)
         // Root = leading letter + accidental(s).
         var root = String(trimmed.prefix(1))
         for ch in trimmed.dropFirst() where ch == "#" || ch == "b" || ch == "♯" || ch == "♭" {
@@ -155,6 +162,7 @@ enum ChordTransposer {
 
     /// Common open-position keys guitarists capo from.
     static let openShapeKeys = ["G", "E", "D", "A", "C"]
+    static let openMinorShapeKeys = ["Em", "Am", "Dm"]
 
     /// Suggest a capo fret + shape key so a guitarist can play `soundingKey` using
     /// familiar open shapes. Frets 1–7, smallest first.
@@ -162,7 +170,7 @@ enum ChordTransposer {
         guard let soundPC = pitchClass(of: soundingKey) else { return [] }
         var seen = Set<Int>()
         var out: [(Int, String)] = []
-        for shape in openShapeKeys {
+        for shape in isMinor(soundingKey) ? openMinorShapeKeys : openShapeKeys {
             guard let shapePC = pitchClass(of: shape) else { continue }
             let fret = ((soundPC - shapePC) % 12 + 12) % 12
             guard fret >= 1, fret <= 7, !seen.contains(fret) else { continue }

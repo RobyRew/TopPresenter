@@ -97,12 +97,11 @@ private struct AllServices: View {
 private struct ServiceRow: View {
     let service: ServiceSchedule
     @Environment(LibraryManager.self) private var library
-    @Environment(SessionRunner.self) private var runner
-    @Environment(PresentationManager.self) private var pm
+    @Environment(Cues.self) private var cues
     @State private var isHovered = false
 
     var body: some View {
-        let isLive = runner.activeScheduleID == service.id && pm.liveContent.isLive
+        let isLive = cues.live?.service?.schedule == service.id
         Button { library.selectedSchedule = service } label: {
             HStack(spacing: 12) {
                 DateTile(date: service.date, size: 36)

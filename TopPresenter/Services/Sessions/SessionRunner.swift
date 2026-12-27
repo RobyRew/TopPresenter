@@ -361,9 +361,9 @@ final class SessionRunner {
         if pm.cueBeingShown == nil, let activeScheduleID { pm.cueBeingShown = .service(activeScheduleID, .init(item: item.id, slide: slide)) }
         switch SessionService.resolve(item, context: context) {
         case let .bible(passage):
-            let slides = pm.slides(of: passage), shown = slides[min(max(slide, 0), slides.count - 1)]
+            let slides = pm.slides(of: passage), place = min(max(slide, 0), slides.count - 1), shown = slides[place]
             shownVerses = (item.id, shown.book.bookNumber, shown.chapter.chapterNumber, shown.firstNumber...max(shown.firstNumber, shown.lastNumber))
-            pm.show(shown)
+            pm.show(shown, index: place, count: slides.count)
         case let .savedPassage(text, reference, translation):
             let p = SessionService.payload(for: item)
             pm.showBibleVerse(text: text, reference: reference, translationName: translation,

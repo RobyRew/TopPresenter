@@ -209,6 +209,24 @@ struct ScreenTests {
         #expect(pm.screens.shown(on: screen)?.look.showsChords == true)
     }
 
+    /// "Not connected" stood there with the cable in the display.
+    @Test func aDisplayTheAppIsOnIsNotCalledUnplugged() {
+        let displays = TestDisplays("laptop", "projector", "monitor"), pm = makeTestManager(displays: displays)
+        let screen = pm.screens.add(.stage)
+        pm.screens.change(screen.id) { $0.place = .display("monitor") }
+        #expect(!pm.screens.isCovered(pm.screens.all[0]))
+        // The window of the app was moved there.
+        var isTold = false
+        withObservationTracking { _ = pm.screens.isCovered(pm.screens.all[0]) } onChange: { MainActor.assumeIsolated { isTold = true } }
+        displays.all = ["monitor", "laptop", "projector"].map(TestDisplays.display)
+        pm.appWindowMoved()
+        #expect(isTold, "the sign stayed when the window was moved away")
+        #expect(pm.screens.isMissing(pm.screens.all[0]) && pm.screens.isCovered(pm.screens.all[0]))
+        displays.unplug("monitor")
+        pm.displaysChanged()
+        #expect(pm.screens.isMissing(pm.screens.all[0]) && !pm.screens.isCovered(pm.screens.all[0]))
+    }
+
     @Test func theRoomKeepsOffTheDisplaysOfOthers() {
         let displays = TestDisplays("laptop", "projector"), store = makeTestDefaults(), pm = makeTestManager(store, displays: displays)
         pm.displays.onChange = .ask

@@ -48,8 +48,9 @@ struct CameraChoices: View {
             Button(String(localized: "Allow cameras in System Settings…", comment: "Menu"), systemImage: "video.slash") { CaptureDevices.openSettings(.video) }
         case .granted:
             if devices.cameras.isEmpty { Text(String(localized: "No camera is connected", comment: "Menu — in place of the cameras")) }
-            ForEach(devices.cameras) { camera in Button(camera.name) { chosen(camera) } }
         }
+        // Those of the network need no leave of macOS.
+        ForEach(devices.cameras) { camera in Button(camera.name) { chosen(camera) } }
     }
 }
 

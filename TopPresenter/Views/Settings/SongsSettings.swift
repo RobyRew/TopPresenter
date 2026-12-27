@@ -10,7 +10,6 @@ import SwiftUI
 struct SongsSettings: View {
     @Environment(SongPriorityStore.self) private var priority
 
-    @AppStorage("song_sectionLabelsInAppLanguage") private var labelsInAppLanguage = true
     @State private var asksToReset = false
 
     var body: some View {
@@ -18,9 +17,7 @@ struct SongsSettings: View {
 
         Section(String(localized: "Slide-uri", comment: "Settings section")) {
             SongSlideOptions()
-            SettingToggle(String(localized: "Etichete de secțiune în limba aplicației", comment: "Setting — localized section labels"),
-                          hint: String(localized: "Strofele se numerotează („2/4”) și refrenul își ia numele din limba aplicației, în loc de eticheta scrisă în fișierul importat.", comment: "Setting hint — localized section labels"),
-                          isOn: $labelsInAppLanguage)
+            PartWordsRow()
         }
         Section(String(localized: "Prioritatea rezultatelor", comment: "Settings section — result priority")) {
             SettingToggle(String(localized: "Ordonează rezultatele pe categorii", comment: "Setting label"),
@@ -124,7 +121,7 @@ struct SongsSettings: View {
                 HStack(spacing: 6) {
                     Text("\(i + 1)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.secondary)
                         .frame(width: 16, alignment: .trailing)
-                    Text(value).lineLimit(1)
+                    Text(band.wrappedValue.facet.label(for: value)).lineLimit(1)
                     Spacer()
                     orderButtons(isFirst: i == 0, isLast: i >= band.wrappedValue.values.count - 1) { swapValue(band, i, i + $0) } remove: {
                         band.wrappedValue.values.remove(at: i)
@@ -154,6 +151,23 @@ struct SongsSettings: View {
     }
 }
 
+/// "Refren" over a Romanian song and "Chorus" over an English one.
+private struct PartWordsRow: View {
+    @AppStorage(TextSettings.partWords) private var chosen = ""
+
+    var body: some View {
+        // Nothing chosen: what the switch of the earlier versions says.
+        Picker(selection: Binding(get: { SongPartWords(rawValue: chosen) ?? .current }, set: { chosen = $0.rawValue })) {
+            Text(String(localized: "In the song's language", comment: "Setting value — the parts of a song")).tag(SongPartWords.song)
+            Text(String(localized: "In the app's language", comment: "Setting value — the parts of a song")).tag(SongPartWords.app)
+            Text(String(localized: "As the song itself says", comment: "Setting value — the parts of a song")).tag(SongPartWords.file)
+        } label: {
+            Text(String(localized: "Verse and chorus are named", comment: "Setting — in which language the slides name the parts of a song"))
+            Text(String(localized: "How a box writes them, “2/4” or “Verse 2”, is chosen in the look editor.", comment: "Setting hint — the parts of a song"))
+        }
+    }
+}
+
 /// Offered from the LIBRARY rather than typed: a book name that does not match
 /// the songs exactly ranks nothing, and there is no way to tell from the settings
 /// screen that it silently did nothing.
@@ -174,7 +188,7 @@ private struct ValueMenu: View {
         let options = options
         Menu {
             ForEach(options, id: \.self) { option in
-                Button(option) { band.values.append(option) }
+                Button(band.facet.label(for: option)) { band.values.append(option) }
             }
         } label: {
             Label(String(localized: "Adaugă valoare", comment: "Button"), systemImage: "plus.circle")

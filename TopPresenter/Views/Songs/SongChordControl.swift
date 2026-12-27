@@ -102,10 +102,14 @@ struct SongChordControl: View {
                 if !originalKey.isEmpty {
                     SettingRow(title: String(localized: "Ton original", comment: "Original key")) { Text(originalKey).fontWeight(.semibold) }
                     SettingRow(title: String(localized: "Tonul de acum", comment: "Chords — the key it is played in now")) {
-                        Picker(String(localized: "Tonul de acum", comment: "Chords — the key it is played in now"), selection: Binding(get: { soundingKey }, set: { setSounding($0) })) {
-                            // Its own spelling may not be one of the wheel.
-                            if !ChordTransposer.keyWheel.contains(soundingKey) { Text(soundingKey).tag(soundingKey) }
-                            ForEach(ChordTransposer.keyWheel, id: \.self) { Text($0).tag($0) }
+                        // The minor ones for a song in minor: "D" over a song in
+                        // Am made it Dm. The key it is in is spelled as above.
+                        let wheel = ChordTransposer.isMinor(originalKey) ? ChordTransposer.minorWheel : ChordTransposer.keyWheel
+                        let now = wheel.first { ChordTransposer.pitchClass(of: $0) == ChordTransposer.pitchClass(of: soundingKey) } ?? soundingKey
+                        Picker(String(localized: "Tonul de acum", comment: "Chords — the key it is played in now"), selection: Binding(get: { now }, set: { setSounding($0) })) {
+                            // Written in a way that is none of the wheel: "Hm".
+                            if !wheel.contains(now) { Text(now).tag(now) }
+                            ForEach(wheel, id: \.self) { Text($0 == now ? soundingKey : $0).tag($0) }
                         }
                         .fixedSize()
                     }
@@ -133,7 +137,7 @@ struct SongChordControl: View {
             }
             if !recommendedKeys.isEmpty {
                 chipRow(String(localized: "Tonalități recomandate", comment: "Recommended keys"),
-                        items: recommendedKeys.map { k in (label: k, isOn: k == soundingKey, action: { setSounding(k) }) })
+                        items: recommendedKeys.map { k in (label: k, isOn: ChordTransposer.pitchClass(of: k) == ChordTransposer.pitchClass(of: soundingKey), action: { setSounding(k) }) })
             }
             Text(String(localized: "Doar afișare — nu modifică acordurile salvate.", comment: "Display-only note"))
                 .font(.system(size: 12)).foregroundStyle(Palette.secondary)

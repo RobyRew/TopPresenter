@@ -138,7 +138,7 @@ struct OpenPageTests {
         version.song = song
         SongSection(sectionKey: "c", type: "chorus", label: "Refren", order: 0, lines: (1...6).map { SongLine(text: "Rândul \($0)") }).version = version
         let book = BibleBook(name: "Geneza", bookNumber: 1, testament: "OT", nameEnglish: "Genesis")
-        for (key, value) in [(TextSettings.linesPerSlide, 2), (TextSettings.labelsInAppLanguage, false), (TextSettings.repeatCount, "none"), (TextSettings.bookNames, "app")] as [(String, Any)] {
+        for (key, value) in [(TextSettings.linesPerSlide, 2), (TextSettings.partWords, "file"), (TextSettings.repeatCount, "none"), (TextSettings.bookNames, "app")] as [(String, Any)] {
             let before = defaults.object(forKey: key)
             defer { defaults.set(before, forKey: key) }
             let told = watch { if key == TextSettings.bookNames { _ = book.displayName } else { _ = SongSlideCache.slides(for: song, version: version) } }

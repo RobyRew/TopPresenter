@@ -46,6 +46,10 @@ struct SongSlide: Identifiable, Hashable {
     let index: Int
     let total: Int
     var place = SlidePlace()
+    /// What `label` was made from; nil when only that is known.
+    var part: SongPartName?
+    /// The song is sung in: "ro"; empty when nobody knows.
+    var language = ""
 }
 
 /// A section as it is sung, on its way to the slides.
@@ -53,8 +57,9 @@ private struct SlidePart {
     var key: String { place.part }
     /// Which part of the song it is; `splitToSlides` adds the lines.
     var place = SlidePlace()
-    var label: String
+    let label: String
     let type: String
+    var name = SongPartName()
     /// As they are shown, with their translation and repeat marks.
     var lines: [String]
     /// Words and chords, line for line as in `lines`; empty when there are none.
@@ -75,7 +80,7 @@ private struct SlidePart {
 /// Split pre-rendered sections into slides, auto-splitting any section that overflows
 /// `maxLines`. The plain `lines` (display strings) and `richLines` (text + chords) are
 /// chunked together so slide N's text and chords always correspond.
-private func splitToSlides(_ parts: [SlidePart], maxLines: Int) -> [SongSlide] {
+private func splitToSlides(_ parts: [SlidePart], maxLines: Int, language: String) -> [SongSlide] {
     var raw: [(part: SlidePart, lines: Range<Int>)] = []
     for part in parts {
         guard maxLines > 0, part.lines.count > maxLines else {
@@ -94,10 +99,38 @@ private func splitToSlides(_ parts: [SlidePart], maxLines: Int) -> [SongSlide] {
         place.lineInPart = piece.lines.lowerBound
         place.line += piece.lines.lowerBound
         (place.lines, place.linesOfPart) = (piece.lines.count, piece.part.lines.count)
-        return SongSlide(label: piece.part.label, type: piece.part.type, text: piece.part.lines[piece.lines].joined(separator: "\n"),
+        return SongSlide(label: piece.part.name.text(), type: piece.part.type, text: piece.part.lines[piece.lines].joined(separator: "\n"),
                          lines: rich, index: index, total: total,
-                         place: place)
+                         place: place, part: piece.part.name, language: language)
     }
+}
+
+/// The parts with their names, in the words that Settings say.
+private func named(_ parts: [SlidePart], sharesKeys: Bool, language: String) -> [SlidePart] {
+    let words: String? = switch SongPartWords.current {
+    // Those of the app under their name: where they are the same words, the slide
+    // is the same, and the one on the screen is not called out of date.
+    case .song: SongLanguage.code(language) ?? BibleBookLocalization.uiLanguage
+    case .app: BibleBookLocalization.uiLanguage
+    case .file: nil
+    }
+    let types = parts.map(\.type), labels = parts.map(\.label)
+    let names = sharesKeys ? SongSectionLabeling.names(forTypes: types, keys: parts.map(\.key), storedLabels: labels, language: words)
+        : SongSectionLabeling.names(forTypes: types, storedLabels: labels, language: words)
+    var parts = parts
+    for (place, name) in zip(parts.indices, names) { parts[place].name = name }
+    return parts
+}
+
+/// What a song is sung in. The original says it, or the song. Another arrangement
+/// may be its translation: it says so where it has facts of its own, else its
+/// words do, and what it still holds from an import is not asked.
+private func language(of version: SongVersion?, song: Song?, words: () -> String) -> String {
+    let isOriginal = version == nil || version?.id == song?.activeVersion?.id
+    if isOriginal || version?.overridesMetadata == true, let told = version.flatMap({ SongLanguage.code($0.language) }) { return told }
+    let ofSong = song.flatMap { SongLanguage.code($0.language) }
+    if isOriginal, let ofSong { return ofSong }
+    return SongLanguage.code(SongLanguage.guess(words())) ?? ofSong ?? ""
 }
 
 private extension SongLine {
@@ -156,15 +189,8 @@ func buildSongSlides(version: SongVersion, maxLines: Int, bilingual: Bool, langu
                          hasWords: hasWords, hasChords: source.contains { !$0.chords.isEmpty })
     }
     parts = SlidePart.shown(parts, withChords: withChords)
-    // Section labels are written by whoever made the file, in that file's
-    // language, so a Romanian service could project "Chorus". These are derived
-    // from the section KIND in the app's language instead, and verses say where
-    // they are in the song („2/4").
-    if songSectionLabelsInAppLanguage {
-        let labels = SongSectionLabeling.labels(forTypes: parts.map(\.type), keys: parts.map(\.key), storedLabels: parts.map(\.label))
-        for (place, label) in zip(parts.indices, labels) { parts[place].label = label }
-    }
-    return splitToSlides(parts, maxLines: maxLines)
+    let sungIn = TopPresenter.language(of: version, song: version.song) { sung.map(\.plainText).joined(separator: "\n") }
+    return splitToSlides(named(parts, sharesKeys: true, language: sungIn), maxLines: maxLines, language: sungIn)
 }
 
 /// Build slides for a song. Uses the rich version when present; otherwise falls back to the
@@ -181,10 +207,8 @@ func buildSongSlides(song: Song, version: SongVersion?, maxLines: Int, bilingual
                   hasWords: !verse.text.allSatisfy(\.isWhitespace))
     }
     parts = SlidePart.shown(parts, withChords: withChords)
-    if songSectionLabelsInAppLanguage {
-        for (place, label) in zip(parts.indices, SongSectionLabeling.labels(forTypes: parts.map(\.type))) { parts[place].label = label }
-    }
-    return splitToSlides(parts, maxLines: maxLines)
+    let sungIn = TopPresenter.language(of: version, song: song) { sung.map(\.text).joined(separator: "\n") }
+    return splitToSlides(named(parts, sharesKeys: false, language: sungIn), maxLines: maxLines, language: sungIn)
 }
 
 /// The bilingual pairing language for a version — the first translation any of
@@ -318,7 +342,7 @@ enum SongSlideCache {
         /// or repeat count, or editing the arrangement left the filmstrip, the
         /// preview and the projector on the old slides.
         let content: Int
-        let labelsInAppLanguage: Bool
+        let partWords: SongPartWords
         let maxLines: Int
         let bilingual: Bool
         let bracket: String
@@ -340,12 +364,12 @@ enum SongSlideCache {
     static var repeatBracket: String { TextSettings.defaults.string(forKey: TextSettings.repeatBracket) ?? "none" }
     static var repeatCount: String { TextSettings.defaults.string(forKey: TextSettings.repeatCount) ?? "times" }
     /// All of them.
-    static var settings: [String] { [String(maxLines), String(bilingual), repeatBracket, repeatCount, String(songSectionLabelsInAppLanguage)] }
+    static var settings: [String] { [String(maxLines), String(bilingual), repeatBracket, repeatCount, SongPartWords.current.rawValue] }
 
     static func slides(for song: Song, version: SongVersion?) -> [SongSlide] {
         let stamp = Stamp(song: song.id, version: version?.id,
                           content: contentHash(song: song, version: version),
-                          labelsInAppLanguage: songSectionLabelsInAppLanguage,
+                          partWords: .current,
                           maxLines: maxLines, bilingual: bilingual,
                           bracket: repeatBracket, countStyle: repeatCount, withChords: showsChords())
         if let hit = cache[song.id], hit.stamp == stamp { return hit.slides }
@@ -362,10 +386,13 @@ enum SongSlideCache {
     /// Another one when the words, the order or the names of the parts are others.
     static func contentHash(song: Song, version: SongVersion?) -> Int {
         var h = Hasher()
+        h.combine(song.language)
         if let version, !version.sections.isEmpty {
             h.combine(version.arrangementJSON)
             h.combine(version.shownRepeatStyle)
             h.combine(version.language)
+            h.combine(version.overridesMetadata)
+            h.combine(song.originalVersionID)
             for s in version.sortedSections {
                 h.combine(s.id)
                 h.combine(s.order)
@@ -385,16 +412,6 @@ enum SongSlideCache {
         }
         return h.finalize()
     }
-}
-
-/// Whether section labels are shown in the APP's language rather than as the
-/// source file wrote them (Settings ▸ Cântece).
-///
-/// Read straight from `UserDefaults` because the slide builders are free
-/// functions called from services and session playback as well as from views,
-/// where there is no `@AppStorage` to read.
-@MainActor var songSectionLabelsInAppLanguage: Bool {
-    TextSettings.defaults.object(forKey: TextSettings.labelsInAppLanguage) as? Bool ?? true
 }
 
 /// Best-effort rich (chorded) lines for a slide that only carries plain text:

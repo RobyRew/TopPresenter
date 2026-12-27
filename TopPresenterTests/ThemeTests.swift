@@ -700,7 +700,8 @@ import SwiftData
         let theme = pm.saveCurrentAsTheme(named: "Bible only", onlyProfile: "bible")
 
         pm.setUsesPerPresenterThemes(true)
-        pm.setStaticText("changed", for: .reference, in: "bible")
+        pm.applyTheme(id: PresentationManager.plainLookID, toProfileOnly: "bible")
+        #expect(pm.staticText(for: .reference, in: "bible") != "bible-look")
         pm.applyTheme(id: theme.id, toProfileOnly: "bible")
 
         #expect(pm.staticText(for: .reference, in: "bible") == "bible-look")

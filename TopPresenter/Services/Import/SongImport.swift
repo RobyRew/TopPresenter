@@ -20,6 +20,9 @@ nonisolated struct SongImportReport: Sendable {
         case imported, merged, replaced
         /// Not written, with why: already there, or the policy said skip.
         case skipped(String)
+        /// Not written although it has something new: the song is open in the
+        /// editor, which writes all of it when it is saved.
+        case heldByEditor
     }
     struct File: Sendable {
         var name: String
@@ -27,6 +30,16 @@ nonisolated struct SongImportReport: Sendable {
         var failure: String?
         /// False for the files after a Stop or a failed save.
         var reached = false
+
+        /// Those left out because they are open in the editor. Among the skipped
+        /// ones they were called "already in the library".
+        var held: [String] { songs.filter { $0.outcome == .heldByEditor }.map(\.title) }
+        /// Why nothing of it was taken in.
+        var refusal: String? {
+            if let failure { return failure }
+            return !reached || held.isEmpty || songs.contains { [.imported, .merged, .replaced].contains($0.outcome) } ? nil : Self.isHeld
+        }
+        static let isHeld = String(localized: "the same song, which is open in the editor", comment: "Duplicate match reason")
     }
     var files: [File]
     var wasCancelled = false
@@ -44,7 +57,7 @@ nonisolated struct SongImportReport: Sendable {
         }
     }
     var failures: [(file: String, reason: String)] {
-        files.compactMap { file in file.failure.map { (file.name, $0) } }
+        files.flatMap { file in file.failure.map { [(file.name, $0)] } ?? file.held.map { ($0, File.isHeld) } }
     }
 }
 
@@ -248,8 +261,6 @@ nonisolated struct SongImport {
         // Left as they are: the editor holds the arrangements it opened, and
         // saving it writes them over whatever the import put there.
         let edited = SongEditing.open
-        let isEdited = SongImportReport.Outcome.skipped(
-            String(localized: "the same song, which is open in the editor", comment: "Duplicate match reason"))
         var changes: [SongChange] = []
         var outcomes: [(file: Int, title: String, outcome: SongImportReport.Outcome)] = []
         let (now, later) = policy == .replace && !isLast ? sorted(batch, pool) : (batch, [])
@@ -369,7 +380,7 @@ nonisolated struct SongImport {
                 case .skip: outcome = .skipped(Self.reason(song, missing.isEmpty ? "the same words" : "the same song with other words"))
                 case .keepBoth: outcome = add()
                 case .replace, .addAsVersion:
-                    outcome = edited.contains(song.id) ? isEdited
+                    outcome = edited.contains(song.id) ? .heldByEditor
                         : (policy == .replace ? replace(song, missing: missing, chords: chords) : nil) ?? merge(missing, chords: chords, into: song)
                 }
             }

@@ -148,7 +148,6 @@ extension PresentationManager {
             return supportsAffixes && !value.isEmpty ? prefix + value + suffix : value
         }
 
-        var sourceLabel: String { PresentationManager.sourceOptionLabel(sourceRaw) }
     }
 
     struct MediaBox: Identifiable, Codable, Equatable {
@@ -214,10 +213,22 @@ extension PresentationManager {
         /// The one the Media module's content is drawn in: the whole screen,
         /// the picture fitted into it. Its id is always the same, or a layout
         /// made twice from the defaults would be two different ones.
+        private static let defaultLiveName = String(localized: "Media (live)", comment: "Default live media box name")
+        /// In every language of the app.
+        private static let defaultLiveNames = Set(Bundle.main.localizations.compactMap { language in
+            Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:))?.localizedString(forKey: "Media (live)", value: nil, table: nil)
+        })
+
+        /// The name nobody gave it is in the language the app runs in: after a
+        /// change of that a look counted as changed.
+        mutating func nameAnew() {
+            if isLive, name != Self.defaultLiveName, Self.defaultLiveNames.contains(name) { name = Self.defaultLiveName }
+        }
+
         static func live() -> MediaBox {
             var box = MediaBox()
             box.id = UUID(uuidString: "00000000-0000-4000-8000-0000000CA5E7")!
-            box.name = String(localized: "Media (live)", comment: "Default live media box name")
+            box.name = defaultLiveName
             box.sourceRaw = "live"
             box.frame = TextBoxFrame(x: 0, y: 0, width: 1, height: 1)
             return box
@@ -553,17 +564,33 @@ extension PresentationManager {
             guard !hasLiveMediaBox else { return }
             let live = MediaBox.live()
             liveMediaRemoved = false
+            // It was that box, and has a file of its own since.
+            if let place = mediaBoxes.firstIndex(where: { $0.id == live.id }) { giveNewID(toMediaBoxAt: place) }
             mediaBoxes.insert(live, at: 0)
             boxOrder.insert(mediaToken(live.id), at: 0)
+        }
+
+        private mutating func giveNewID(toMediaBoxAt place: Int) {
+            let old = mediaToken(mediaBoxes[place].id), id = UUID(), new = mediaToken(id)
+            mediaBoxes[place].id = id
+            if let last = boxOrder.lastIndex(of: old) { boxOrder[last] = new }
+            boxColors[new] = boxColors.removeValue(forKey: old)
+            boxTransitionOverrides[new] = boxTransitionOverrides.removeValue(forKey: old)
         }
 
         /// Fit for `key`. A layout for media saved before there was a box for
         /// them has nothing to draw them in; one the operator took it out of
         /// says so itself.
         func fitted(for key: String) -> LayoutProfile {
-            guard key == "media", !liveMediaRemoved, !hasLiveMediaBox else { return self }
             var layout = self
-            layout.addLiveMediaBox()
+            for place in layout.mediaBoxes.indices { layout.mediaBoxes[place].nameAnew() }
+            // Two boxes with one id were stored: the first was drawn in the place
+            // of both, and a file that was chosen was never seen.
+            if Set(mediaBoxes.map(\.id)).count < mediaBoxes.count {
+                var seen: Set<UUID> = []
+                for place in layout.mediaBoxes.indices where !seen.insert(layout.mediaBoxes[place].id).inserted { layout.giveNewID(toMediaBoxAt: place) }
+            }
+            if key == "media", !liveMediaRemoved, !hasLiveMediaBox { layout.addLiveMediaBox() }
             return layout
         }
 
@@ -588,6 +615,15 @@ extension PresentationManager {
             }
             let defaults = Self.defaultProfile(for: key)
             for raw in allowed where copy.visibility[raw] == nil { copy.visibility[raw] = defaults.visibility[raw] }
+            // Of the other presenter: "only with a song", "only on the chorus".
+            // Drawn in the editor, such a box was never on the screen.
+            let scopes = Set(displayScopeOptions(for: key).map(\.raw))
+            for place in copy.mediaBoxes.indices {
+                if copy.mediaBoxes[place].showOnRaw != "always" { copy.mediaBoxes[place].showOnRaw = key }
+                if !scopes.contains(copy.mediaBoxes[place].displayOnRaw) { copy.mediaBoxes[place].displayOnRaw = "all" }
+            }
+            for place in copy.customTextBoxes.indices where !scopes.contains(copy.customTextBoxes[place].displayOnRaw) { copy.customTextBoxes[place].displayOnRaw = "all" }
+            copy.displayOn = copy.displayOn.mapValues { scopes.contains($0) ? $0 : "all" }
             return copy.fitted(for: key)
         }
     }

@@ -136,7 +136,11 @@ final class PollDesk {
     }
 
     private func ask(_ poll: Poll, on platform: ChatPlatform) async -> RunningPoll.Way {
-        guard accounts.rights(platform.stream).contains(.polls) else { return .counted(nil) }
+        let rights = accounts.rights(platform.stream)
+        guard rights.contains(.polls) else {
+            // Nobody there would know that there is something to answer.
+            return .counted(rights.contains(.write) ? nil : String(localized: "with a key alone the question cannot be written into its chat. Put it on the picture.", comment: "Reason in the note under a poll — after “YouTube did not take the poll:”"))
+        }
         do {
             switch platform {
             case .youtube: return .own(try await accounts.youtube().open(poll, in: accounts.youtubeChat()))

@@ -15,9 +15,12 @@ enum EditorSample {
         if let next, next.key == key { return withChords(next.values, key) }
         switch key {
         case "song":
-            return withChords(.init(mainText: exampleLines.map(\.text).joined(separator: "\n"),
-                                    reference: String(localized: "Ce mare ești Tu", comment: "Layout editor sample song title"),
-                                    subtitle: String(localized: "Strofa 1", comment: "Layout editor sample subtitle"), slideCount: 4), key)
+            let part = SongPartName(kind: .verse, count: 4, language: SongPartWords.current == .app ? "" : songLanguage)
+            var slide = PresentationManager.SlideValues(mainText: exampleLines.map(\.text).joined(separator: "\n"),
+                                                        reference: String(localized: "Ce mare ești Tu", comment: "Layout editor sample song title"),
+                                                        subtitle: part.text(), slideCount: 4)
+            (slide.part, slide.songLanguage) = (part, songLanguage)
+            return withChords(slide, key)
         case "text":
             return .init(mainText: String(localized: "Bine ați venit!\nVă așteptăm duminică la ora 10:00.", comment: "Layout editor sample slide text"),
                          reference: String(localized: "Anunțuri", comment: "Layout editor sample slide title"),
@@ -40,9 +43,20 @@ enum EditorSample {
         return slide
     }
 
+    /// The words of the example are those of the app.
+    static let songLanguage = BibleBookLocalization.uiLanguage
+
     private static let exampleLines = [
-        SongLine(text: "Ce mare ești Tu, Doamne!", chords: [SongChord(sym: "G", pos: 0), SongChord(sym: "D", pos: 11)]),
-        SongLine(text: "Cât de minunate sunt lucrările Tale,", chords: [SongChord(sym: "Em", pos: 0), SongChord(sym: "C", pos: 17)]),
-        SongLine(text: "Întreg pământul cântă slava Ta.", chords: [SongChord(sym: "G", pos: 0), SongChord(sym: "D", pos: 16), SongChord(sym: "G", pos: 23)]),
+        line(String(localized: "Ce mare ești Tu, Doamne!", comment: "Layout editor sample song — first line"), "G", "D"),
+        line(String(localized: "Cât de minunate sunt lucrările Tale,", comment: "Layout editor sample song — second line"), "Em", "C"),
+        line(String(localized: "Întreg pământul cântă slava Ta.", comment: "Layout editor sample song — third line"), "G", "D", "G"),
     ]
+
+    /// The first chord over the first word, the others over words spread evenly.
+    private static func line(_ text: String, _ chords: String...) -> SongLine {
+        let words = text.split(separator: " "), places = words.map { text.distance(from: text.startIndex, to: $0.startIndex) }
+        return SongLine(text: text, chords: chords.enumerated().map { index, chord in
+            SongChord(sym: chord, pos: places[min(index * words.count / chords.count, places.count - 1)])
+        })
+    }
 }

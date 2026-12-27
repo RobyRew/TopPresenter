@@ -169,7 +169,7 @@ private struct DockLine<Value: View, Content: View>: View {
                 }
             }
             .buttonStyle(DockLineStyle())
-            .accessibilityValue(isOpen ? String(localized: "Open", comment: "State — a part of the column that is unfolded") : "")
+            .accessibilityValue(isOpen ? String(localized: "Unfolded", comment: "State — a part of the column at the right") : "")
             if isOpen { content().padding(.horizontal, 8).padding(.top, 4).padding(.bottom, 14).transition(.opacity) }
         }
     }
@@ -242,7 +242,10 @@ private struct ScreensLine: View {
         if !screens.all.isEmpty {
             DockLine(part: .screens, title: AppState.SidebarItem.screens.localizedName) {
                 // Which of them is missing says its tile.
-                if screens.all.contains(where: screens.isMissing) {
+                let missing = screens.all.filter(screens.isMissing)
+                if !missing.isEmpty, missing.allSatisfy(screens.isCovered) {
+                    Label(String(localized: "TopPresenter is on this display", comment: "State of a screen — the window of the app is where it should be"), systemImage: "macwindow").labelStyle(TightLabelStyle()).foregroundStyle(Palette.warning)
+                } else if !missing.isEmpty {
                     Label(String(localized: "Not connected", comment: "The display of a screen is unplugged"), systemImage: "cable.connector.slash").labelStyle(TightLabelStyle()).foregroundStyle(Palette.warning)
                 } else {
                     let others = screens.all.compactMap(state)
@@ -301,7 +304,10 @@ private struct LookLines: View {
     var body: some View {
         let key = LookKey(page: page).of(cues, pm)
         DockLine(part: .look, title: heading(key)) {
-            Text(pm.resolvedThemeID(for: key).flatMap(pm.theme)?.name ?? String(localized: "Own", comment: "A look that has no name"))
+            HStack(spacing: 8) {
+                LookPicture(key: key, corner: 3).frame(width: 43, height: 24)
+                Text(pm.resolvedThemeID(for: key).flatMap(pm.theme)?.name ?? String(localized: "Own", comment: "A look that has no name"))
+            }
         } content: { LookPicker(key: key) }
         SlidesLine(key: key)
     }
@@ -344,28 +350,20 @@ private struct LookPicker: View {
     }
 }
 
-/// "Aa" in the letters of a look, on its background.
+/// A look to choose.
 struct LookCard: View {
     @Environment(PresentationManager.self) private var pm
     let theme: PresentationManager.Theme
     let key: String
     let isWorn: Bool
     @Binding var dialog: ThemeDialog?
-    @State private var picture: NSImage?
     @State private var resting: Task<Void, Never>?
 
     var body: some View {
         let layout = theme.payload.profiles[key]
         Button { resting?.cancel(); pm.wear(theme, for: key) } label: {
             VStack(spacing: 5) {
-                Color.clear.aspectRatio(16 / 9, contentMode: .fit)
-                    .overlay { background }
-                    .overlay {
-                        let text = layout?.text ?? theme.payload.text
-                        Text(verbatim: "Aa").font(.custom(text.fontName, size: 17).weight(.bold)).foregroundStyle(text.textColor)
-                    }
-                    .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+                LookPicture(key: key, theme: theme, corner: Corner.small)
                     .overlay {
                         if isWorn { RoundedRectangle(cornerRadius: Corner.small + 3, style: .continuous).strokeBorder(Color.primary, lineWidth: 2).padding(-3) }
                     }
@@ -394,25 +392,6 @@ struct LookCard: View {
         }
         .onDisappear { resting?.cancel(); pm.endThemeHoverPreview() }
         .motion(Motion.quick, value: isWorn)
-        .task(id: shown.useImage ? shown.imageBookmark : nil) {
-            picture = await MediaThumbnailer.thumbnail(forBookmark: shown.useImage ? shown.imageBookmark : nil, mediaType: shown.mediaTypeRaw)
-        }
-    }
-
-    /// The presenter's own background when it has one, as on the output.
-    private var shown: PresentationManager.BackgroundConfig {
-        if let own = theme.payload.profiles[key]?.background, own.enabled { own } else { theme.payload.background }
-    }
-
-    @ViewBuilder private var background: some View {
-        Color.black
-        if shown.showColor { BackgroundColors(colors: shown.colors) }
-        if let picture { Image(nsImage: picture).resizable().scaledToFill().opacity(shown.opacity) }
-        if shown.useImage, shown.mediaTypeRaw != "image" {
-            Image(systemName: shown.mediaTypeRaw == "video" ? "play.fill" : "photo.stack")
-                .font(.system(size: 8)).foregroundStyle(.white).shadow(radius: 2).padding(4)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-        }
     }
 }
 

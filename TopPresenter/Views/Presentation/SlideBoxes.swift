@@ -154,14 +154,21 @@ private struct SectionBox: View {
         // its own has none to draw.
         let isVerse = section == .verseContent && look.key == "bible" && ["auto", "mainText"].contains(look.source(of: section))
         let options = look.options, style = look.style(of: section), frame = look.frame(of: section), common = look.text
+        let runs = options.multiVerseShowNumbers && !runs.isEmpty ? number + runs : runs
         if isVerse, look.showsInterlinear, interlinearHasContent(runs, options: options) {
             InterlinearText(columns: interlinearColumns(from: runs), style: style, options: options,
-                            wocColor: common.wocColor, rect: frame.rect(in: canvas.size), fontScale: canvas.fontScale)
+                            wocColor: common.wocStyleEnabled ? common.wocColor : style.color, rect: frame.rect(in: canvas.size), fontScale: canvas.fontScale)
                 .opacity(opacity)
         } else {
             BoxTextView(text: text, style: style, frame: frame, canvas: canvas,
                         runs: isVerse && common.wocStyleEnabled ? runs : [], wocColor: common.wocColor, opacity: opacity)
         }
+    }
+
+    /// "(17) " before the words. It is in the text alone, and the runs are those of
+    /// the bare verse: a verse of Jesus was shown without its number.
+    private var number: [VerseRun] {
+        text.prefixMatch(of: #/\([^()]*\d[^()]*\) /#).map { [VerseRun(text: String($0.output), kind: "plain")] } ?? []
     }
 }
 

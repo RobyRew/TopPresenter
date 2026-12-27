@@ -335,7 +335,7 @@ struct LibraryUpkeepTests {
         let run = SongImport(collection: "Cor", policy: .replace, library: store)
         let first = await run.run([.init(url: file)], isCancelled: { false }, progress: nil)
         SongEditing.end(id)
-        #expect(first.replacedTitles.isEmpty && first.skipped.count == 1)
+        #expect(first.replacedTitles.isEmpty && first.skipped.isEmpty && first.failures.map(\.file) == ["Mare ești"])
         #expect(!SongEditing.open.contains(id))
         let second = await run.run([.init(url: file)], isCancelled: { false }, progress: nil)
         #expect(second.replacedTitles == ["Mare ești"])

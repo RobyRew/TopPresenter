@@ -47,7 +47,9 @@ struct BoxList<Last: View>: View {
             }
             .listStyle(.plain)
             .scrollContentBackground(.hidden)
-            .environment(\.defaultMinListRowHeight, 1)
+            // Of a row, 32 and its edges. With less, a box put in at the top got that
+            // height, over the edge of the list, and was not seen.
+            .environment(\.defaultMinListRowHeight, 34)
         }
         .renameBoxAlert($renaming)
     }
@@ -57,10 +59,10 @@ struct BoxList<Last: View>: View {
     // MARK: Adding
 
     private var add: some View {
-        Menu(String(localized: "Adaugă o casetă", comment: "Add box menu"), systemImage: "plus") {
+        Menu {
             Button(String(localized: "Casetă Text", comment: "Add box button"), systemImage: "textbox") { selection = .custom(pm.addCustomTextBox().id) }
             // Follows the Media module: one box for every clip.
-            if pm.canAddLiveMediaBox() {
+            if pm.activeProfileKey == "media", pm.canAddLiveMediaBox() {
                 Button(String(localized: "Media în direct", comment: "Add media menu section — live"), systemImage: "play.rectangle") {
                     if let box = pm.addLiveMediaBox() { selection = .media(box.id) }
                 }
@@ -88,8 +90,10 @@ struct BoxList<Last: View>: View {
                     }
                 }
             }
+        } label: {
+            // Said of the menu it reached what is in it: icons without a name.
+            Label(String(localized: "Adaugă o casetă", comment: "Add box menu"), systemImage: "plus").labelStyle(.iconOnly)
         }
-        .labelStyle(.iconOnly)
         .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden)
         .fixedSize()
     }

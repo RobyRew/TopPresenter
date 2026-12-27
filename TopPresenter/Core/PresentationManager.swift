@@ -98,6 +98,9 @@ final class PresentationManager {
 
     var themes: [Theme] { didSet { storeThemes() } }
     var activeThemeID: UUID? { didSet { defaults.set(activeThemeID?.uuidString, forKey: "pm_activeThemeID") } }
+    /// What was made of a look since it was saved, one's own or one of the app
+    /// (see "What was made of a look").
+    var changedLooks: [UUID: ThemePayload] { didSet { storeChangedLooks() } }
     /// Each presenter may wear a theme of its own.
     /// Shows the Greek or Hebrew of a verse in a grid, where the theme has one.
     /// How it looks belongs to the theme. Like the look it reaches the screen
@@ -110,6 +113,8 @@ final class PresentationManager {
     }
     /// The look with the theme the pointer rests on.
     var themePreview: HeldLook?
+    /// What was on when its theme was deleted.
+    @ObservationIgnored var deletedLooks: [ThemePayload] = []
     @ObservationIgnored var isImportingThemes = false
     /// The folder an import is copying into; no theme has its files yet.
     @ObservationIgnored var mediaBeingCopied: URL?
@@ -156,6 +161,7 @@ final class PresentationManager {
         profiles = Self.storedLayouts(in: defaults)
         themes = Self.storedThemes(in: defaults)
         activeThemeID = defaults.string(forKey: "pm_activeThemeID").flatMap(UUID.init(uuidString:))
+        changedLooks = Self.storedChangedLooks(in: defaults)
         usesPerPresenterThemes = defaults.bool(forKey: "pm_usesPerPresenterThemes")
         showsInterlinear = defaults.object(forKey: "interlinearLiveEnabled") as? Bool ?? true
         themeAssignments = defaults.data(forKey: "pm_themeAssignments")
@@ -190,6 +196,7 @@ final class PresentationManager {
             })
         }
         watch(NSApplication.didChangeScreenParametersNotification) { [weak self] in self?.displaysChanged() }
+        watch(NSWindow.didChangeScreenNotification) { [weak self] in self?.appWindowMoved() }
         watch(NSApplication.willTerminateNotification) { [weak self] in
             self?.storeLookNow()
             // Held back while themes are imported (`suspendThemePersistence`):
@@ -200,6 +207,12 @@ final class PresentationManager {
         watch(NSApplication.didResignActiveNotification) { [weak self] in self?.storeLookNow() }
         window.others = { [weak self] in self?.screens.windows?.shown ?? [] }
         window.watchSlideShows()
+    }
+
+    /// To another display, maybe. A screen whose display it was on gets its slides,
+    /// and one it is on now does not cover it.
+    func appWindowMoved() {
+        if displays.appMoved() { screens.arrange() }
     }
 
     isolated deinit {
@@ -234,6 +247,7 @@ final class PresentationManager {
             defaults.set(backgroundStaysOnHide, forKey: "pm_backgroundStaysOnHide")
         }
         if unsavedParts.contains(.layouts), let data = try? JSONEncoder().encode(profiles) { defaults.set(data, forKey: "pm_layoutProfiles") }
+        if !unsavedParts.isEmpty { keepChanges() }
         unsavedParts = []
     }
 
@@ -763,7 +777,7 @@ extension PresentationManager {
     func show(_ slide: SongSlide, of song: Song, version: SongVersion?) {
         put(LiveContent(.song(id: song.id, version: version?.id), SlideValues(slide, of: song, version: version)),
             history: .init(contentType: "song", sessionKey: song.chordKey, songKey: song.chordKey, songTitle: song.title,
-                           versionName: version?.name ?? "", verseLabel: slide.label, slideIndex: slide.index))
+                           versionName: version?.name ?? "", verseLabel: slide.part?.recorded ?? slide.label, slideIndex: slide.index))
     }
 
     /// Words with a title that belong to no song of the library.

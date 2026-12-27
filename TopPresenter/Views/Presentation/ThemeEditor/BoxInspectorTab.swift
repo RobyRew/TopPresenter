@@ -66,6 +66,11 @@ private struct BoxContentRows: View {
     var body: some View {
         let content = Binding(get: { read() }, set: { write($0) })
         let source = content.wrappedValue.source
+        // The chords are drawn from the song and nothing else.
+        if identity == .section(.chords) { ScopeRow(scope: content.scope) } else { rows(content, source) }
+    }
+
+    @ViewBuilder private func rows(_ content: Binding<BoxContent>, _ source: String) -> some View {
         if !identity.isBuiltIn {
             InspectorRow(String(localized: "Nume", comment: "Rename field")) { TextField("", text: content.name, prompt: Text(boxLabel(for: identity, pm: pm))) }
         }
@@ -78,13 +83,14 @@ private struct BoxContentRows: View {
         }
         .help(boxSourceDescription(for: identity, pm: pm))
         ClockRows(source: source, raw: content.format)
+        if source == "subtitle" || source == "auto" && identity == .section(.subtitle), pm.activeProfileKey == "song" { PartStyleRow(raw: content.format) }
         if source == "static" {
             MultilineField(text: content.text, prompt: String(localized: "Text…", comment: "Static text placeholder"), lines: 2...5)
         } else if !identity.isBuiltIn, source != "auto" {
-            InspectorRow(String(localized: "Înainte", comment: "Box prefix label")) {
+            InspectorRow(String(localized: "Text before", comment: "Field — words of one's own before what a box shows")) {
                 TextField("", text: content.prefix, prompt: Text(String(localized: "ex. „Ref: ”", comment: "Box prefix placeholder")))
             }
-            InspectorRow(String(localized: "După", comment: "Box suffix label")) {
+            InspectorRow(String(localized: "Text after", comment: "Field — words of one's own after what a box shows")) {
                 TextField("", text: content.suffix, prompt: Text(String(localized: "ex. „ (NTR)”", comment: "Box suffix placeholder")))
             }
         }
@@ -140,6 +146,25 @@ private struct ScopeRow: View {
             }
         }
         .help(String(localized: "Pe ce slide-uri apare caseta — ex. titlul cântecului doar pe primul, „Amin.” doar pe ultimul", comment: "Tooltip"))
+    }
+}
+
+/// How the part of a song is written, each way shown on a verse and a chorus.
+private struct PartStyleRow: View {
+    @Binding var raw: String
+
+    var body: some View {
+        // In the words of the app: the songs of a service may be in several languages.
+        let language = SongPartWords.current == .app ? "" : EditorSample.songLanguage
+        let verse = SongPartName(kind: .verse, number: 2, count: 3, language: language), chorus = SongPartName(kind: .chorus, language: language)
+        InspectorRow(String(localized: "Format", comment: "Setting label — of a date or clock")) {
+            Picker("", selection: Binding(get: { SongPartName.Style(rawValue: raw) ?? .place }, set: { raw = $0.rawValue })) {
+                ForEach(SongPartName.Style.allCases, id: \.self) { Text(verbatim: "\(verse.text($0)) · \(chorus.text($0))").tag($0) }
+            }
+        }
+        .help(SongPartWords.current == .file ? String(localized: "The slides name the parts as the song itself does (Settings ▸ Songs), so this changes nothing.", comment: "Tooltip — how the parts of a song are written")
+              : String(localized: "The words follow the language of the song (Settings ▸ Songs).", comment: "Tooltip — how the parts of a song are written"))
+        .disabled(SongPartWords.current == .file)
     }
 }
 
@@ -211,7 +236,8 @@ private struct MediaBoxRows: View {
             InspectorRow(String(localized: "Nume", comment: "Rename field")) {
                 TextField("", text: box.name, prompt: Text(boxLabel(for: .media(id), pm: pm)))
             }
-            if !editsOneSlide {
+            // Only the look for media has any to draw.
+            if !editsOneSlide, pm.activeProfileKey == "media" || box.wrappedValue.isLive {
                 InspectorRow(String(localized: "Sursă", comment: "Box source")) {
                     Picker("", selection: box.sourceRaw) {
                         Text(String(localized: "Media în direct", comment: "Media box source")).tag("live")

@@ -116,7 +116,13 @@ private struct SongTokenForm: View {
         Task { if let song = await index.searchSongs(typed, limit: 1).first, typed == query { put(song) } }
     }
 
-    private func put(_ song: SongIndexEntry) { insert("{{song:\(song.title)\(field == "first" ? "" : "#\(field)")}}") }
+    /// With its author where another one has the title too: the first of them
+    /// came onto the slide, whichever was chosen.
+    private func put(_ song: SongIndexEntry) {
+        let hasNamesake = index.songs.contains { $0.id != song.id && $0.title.caseInsensitiveCompare(song.title) == .orderedSame }
+        let author = hasNamesake && !song.author.contains(where: "{}#|".contains) ? song.author : ""
+        insert("{{song:\(song.title)\(field == "first" ? "" : "#\(field)")\(author.isEmpty ? "" : "|\(author)")}}")
+    }
 
     var body: some View {
         PopoverFrame(title: String(localized: "Inserează din cântec", comment: "Wizard title"), width: 380) {

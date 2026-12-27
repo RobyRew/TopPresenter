@@ -14,10 +14,43 @@ extension PresentationManager {
         look(1, String(localized: "Noapte", comment: "Built-in look — dark blue"), from: "0B1B3A", to: "24487F"),
         look(2, String(localized: "Zori", comment: "Built-in look — violet to red, like dawn"), from: "3A1D3F", to: "B65A4A"),
         look(3, String(localized: "Hârtie", comment: "Built-in look — light paper"), from: "F7F3EA", to: "EFE6D3", ink: "2A2520", font: "Georgia"),
-        look(4, String(localized: "Simplu", comment: "Built-in look — white on black"), from: "000000"),
+        plain,
         stage,
         lowerThird,
     ]
+
+    static let plainLookID = UUID(uuidString: "00000000-0000-4000-8000-00000000A004")!
+
+    /// What a new installation wears: the words large and from the edge, over
+    /// most of the slide. Above a song its part, its title, and "Amen" at the end;
+    /// above a verse where it is from.
+    private static let plain: Theme = {
+        var theme = look(4, String(localized: "Simplu", comment: "Built-in look — white on black"), from: "000000")
+        let words = TextBoxSection.verseContent.rawValue, title = TextBoxSection.reference.rawValue, translation = TextBoxSection.translationName.rawValue
+        let left = TextBoxFrame(x: 0, y: 0, width: 0.2, height: 0.1), middle = TextBoxFrame(x: 0.2, y: 0, width: 0.6, height: 0.1),
+            right = TextBoxFrame(x: 0.8, y: 0, width: 0.2, height: 0.1)
+        var large = BoxTextStyle()
+        (large.isCustomized, large.fontSize, large.hAlignRaw, large.vAlignRaw, large.padding) = (true, 100, "leading", "top", 0)
+        for key in ["song", "bible"] {
+            theme.payload.profiles[key]?.frames[words] = TextBoxFrame(x: 0.05, y: 0.15, width: 0.9, height: 0.8)
+            theme.payload.profiles[key]?.styles[words] = large
+        }
+        if var layout = theme.payload.profiles["song"] {
+            layout.removedSections = [title]
+            layout.visibility[title] = false
+            var amen = box(5, "amen", right, .init())
+            amen.displayOnRaw = "last"
+            layout.customTextBoxes = [box(4, "subtitle", left, .init()), amen, box(6, "reference", middle, .init())]
+            (layout.transitionInRaw, layout.transitionOutRaw) = ("blurZoom", "zoomOut")
+            theme.payload.profiles["song"] = layout
+        }
+        theme.payload.profiles["bible"]?.frames[title] = TextBoxFrame(x: 0.1, y: 0, width: 0.8, height: 0.1)
+        theme.payload.profiles["bible"]?.frames[translation] = TextBoxFrame(x: 0, y: 0, width: 0.1, height: 0.1)
+        theme.payload.profiles["bible"]?.visibility[translation] = true
+        theme.payload.profiles["text"]?.frames[words] = TextBoxFrame(x: 0.05, y: 0.05, width: 0.9, height: 0.9)
+        theme.payload.profiles["text"]?.removedSections = [title]
+        return theme
+    }()
 
     static let stageLookID = UUID(uuidString: "00000000-0000-4000-8000-00000000A005")!
 
@@ -114,7 +147,11 @@ extension PresentationManager {
     func isBuiltIn(_ id: UUID) -> Bool { Self.builtInLooks.contains { $0.id == id } }
 
     /// All there are to choose from: one's own, and those of the app.
-    var looks: [Theme] { themes + Self.builtInLooks }
+    var looks: [Theme] { (themes + Self.builtInLooks).map(withChanges) }
+
+    /// Whether anything of a look was ever stored: an installation that was
+    /// used before keeps what its people see.
+    static func isNew(_ defaults: UserDefaults) -> Bool { !defaults.dictionaryRepresentation().keys.contains { $0.hasPrefix("pm_") } }
 
     /// With a look for each presenter: those meant for others come last.
     func looks(for key: String) -> [Theme] {

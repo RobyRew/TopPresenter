@@ -121,6 +121,7 @@ private struct RoomCard: View {
 private struct ScreenCard: View {
     let screen: OutputScreen
     @Environment(PresentationManager.self) private var pm
+    private var holdsVerses: Bool { if case .verses = pm.screens.own[screen.id]?.cue.source { true } else { false } }
     @State private var name = ""
     @State private var isAimedAt = false
     @State private var asksToRemove = false
@@ -178,12 +179,13 @@ private struct ScreenCard: View {
                 Picker(String(localized: "Display", comment: "Screen setup — which display it is"), selection: ScreenPlaces.binding(screen, pm)) { ScreenPlaces(screen: screen) }
             } }
             if !isLinked {
-                CardRow(String(localized: "Goes on after", comment: "Setting of a screen on its own")) {
+                // Verses have nothing after them.
+                if !holdsVerses { CardRow(String(localized: "Goes on after", comment: "Setting of a screen on its own")) {
                     Picker(String(localized: "Goes on after", comment: "Setting of a screen on its own"), selection: value(\.pace)) {
                         Text(String(localized: "By hand", comment: "Setting value — a screen goes on when it is told to")).tag(0.0)
                         ForEach(paces, id: \.self) { Text(Duration.seconds($0).formatted(.units(allowed: [.minutes, .seconds], width: .abbreviated))).tag($0) }
                     }
-                }
+                } }
                 Button(String(localized: "Link to the Room again", comment: "Menu — a screen that was on its own"), systemImage: "link") { screens.link(screen.id) }
                     .buttonStyle(.smallTile)
             }
@@ -284,8 +286,6 @@ private struct LookCell: View {
     /// nil: the Room.
     let screen: OutputScreen?
     @Environment(PresentationManager.self) private var pm
-    /// With its files open: not while the table is drawn.
-    @State private var held: PresentationManager.HeldLook?
 
     var body: some View {
         let id = screen == nil ? pm.resolvedThemeID(for: key) : screen?.looks[key], theme = id.flatMap(pm.theme)
@@ -297,10 +297,7 @@ private struct LookCell: View {
             ForEach(pm.looks(for: key)) { choice($0.name, $0.id, isOn: $0.id == theme?.id) }
         } label: {
             HStack(spacing: 8) {
-                SlidePicture(key: key, slide: EditorSample.slide(for: key, pm: pm, next: nil, picture: nil), look: SlideLook(pm: pm, key: key, held: held))
-                    .frame(width: 58, height: 33)
-                    .clipShape(.rect(cornerRadius: 4, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.hairline) }
+                LookPicture(key: key, theme: screen == nil ? nil : theme).frame(width: 58, height: 33)
                 Text(theme?.name ?? (screen == nil ? String(localized: "Own", comment: "A look that has no name") : String(localized: "As in the Room", comment: "Look of a screen")))
                     .font(.system(size: 13)).foregroundStyle(theme == nil && screen != nil ? AnyShapeStyle(Palette.secondary) : AnyShapeStyle(.primary)).lineLimit(1)
                 Image(systemName: "chevron.down").font(.system(size: 9, weight: .semibold)).foregroundStyle(Palette.secondary)
@@ -308,7 +305,6 @@ private struct LookCell: View {
             .contentShape(.rect)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .task(id: screen == nil ? nil : theme) { held = screen == nil ? nil : theme.flatMap(look) }
         .accessibilityLabel("\(screen?.name ?? String(localized: "Room", comment: "The main screen, that people look at")), \(PresentationManager.contentKeyLabel(key))")
     }
 
@@ -322,13 +318,7 @@ private struct LookCell: View {
         // One cell is one kind of content: with a look for all of them, the
         // whole column would change.
         pm.setUsesPerPresenterThemes(true)
-        pm.applyTheme(id: id, toProfileOnly: key)
-    }
-
-    private func look(_ theme: PresentationManager.Theme) -> PresentationManager.HeldLook? {
-        guard let layout = theme.payload.standalone(key) else { return nil }
-        var payload = theme.payload
-        payload.profiles = [key: layout]
-        return pm.held(payload)
+        // The one it has already stays as it is, with what was changed in it.
+        if pm.themeAssignments[key] != id { pm.applyTheme(id: id, toProfileOnly: key) }
     }
 }
