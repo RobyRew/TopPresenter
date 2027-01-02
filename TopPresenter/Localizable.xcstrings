@@ -9750,7 +9750,7 @@
       }
     },
     "Correct" : {
-      "comment" : "Button — replaces old Romanian letters",
+      "comment" : "Button — replaces old Romanian letters, separates lines and stanzas, takes chords and credits out of the words",
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -43426,43 +43426,43 @@
         }
       }
     },
-    "Writes ș and ț where older files have ş and ţ. In PowerPoint songs that an earlier version imported, it separates lines and stanzas that run together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported." : {
+    "Writes ș and ț where older files have ş and ţ. Takes out of the words what nobody sings: chords go over their line, “Chorus:” and “Refren” begin a part, and credits go to the copyright and the notes. In PowerPoint songs that an earlier version imported, it also separates lines and stanzas that run together. New files are corrected as they are imported." : {
       "comment" : "Settings info",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Schreibt ș und ț, wo ältere Dateien ş und ţ haben. In PowerPoint-Liedern, die eine frühere Version importiert hat, trennt es zusammengezogene Zeilen und Strophen und entfernt, was PowerPoint in ein leeres Feld schreibt („Click to edit Master title style“). Neue Dateien werden beim Import korrigiert."
+            "value" : "Schreibt ș und ț, wo ältere Dateien ş und ţ haben. Nimmt aus dem Text, was niemand singt: Akkorde kommen über ihre Zeile, „Refrain:“ und „Chorus“ beginnen einen Teil, und Angaben zu den Rechten kommen zum Copyright und in die Notizen. In PowerPoint-Liedern, die eine frühere Version importiert hat, trennt es auch zusammengezogene Zeilen und Strophen. Neue Dateien werden beim Import korrigiert."
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Writes ș and ț where older files have ş and ţ. In PowerPoint songs that an earlier version imported, it separates lines and stanzas that run together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported."
+            "value" : "Writes ș and ț where older files have ş and ţ. Takes out of the words what nobody sings: chords go over their line, “Chorus:” and “Refren” begin a part, and credits go to the copyright and the notes. In PowerPoint songs that an earlier version imported, it also separates lines and stanzas that run together. New files are corrected as they are imported."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Escribe ș y ț donde los archivos antiguos tienen ş y ţ. En las canciones de PowerPoint que importó una versión anterior, separa las líneas y las estrofas que quedaron juntas y quita lo que PowerPoint escribe en un cuadro vacío («Click to edit Master title style»). Los archivos nuevos se corrigen al importarlos."
+            "value" : "Escribe ș y ț donde los archivos antiguos tienen ş y ţ. Quita de la letra lo que nadie canta: los acordes pasan encima de su línea, «Estribillo:» y «Chorus» empiezan una parte y los créditos pasan al copyright y a las notas. En las canciones de PowerPoint que importó una versión anterior, separa también las líneas y las estrofas que quedaron juntas. Los archivos nuevos se corrigen al importarlos."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Écrit ș et ț là où d’anciens fichiers ont ş et ţ. Dans les chants PowerPoint importés par une version antérieure, sépare les lignes et les strophes collées et retire ce que PowerPoint écrit dans une zone vide (« Click to edit Master title style »). Les nouveaux fichiers sont corrigés à l’importation."
+            "value" : "Écrit ș et ț là où d’anciens fichiers ont ş et ţ. Retire des paroles ce que personne ne chante : les accords passent au-dessus de leur ligne, « Refrain : » et « Chorus » commencent une partie, et les crédits vont au copyright et aux notes. Dans les chants PowerPoint importés par une version antérieure, sépare aussi les lignes et les strophes collées. Les nouveaux fichiers sont corrigés à l’importation."
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Scrie ș și ț unde fișierele mai vechi au ş și ţ. În cântecele din PowerPoint importate de o versiune anterioară, desparte rândurile și strofele lipite între ele și scoate ce scrie PowerPoint într-o casetă goală („Click to edit Master title style”). Fișierele noi sunt corectate la import."
+            "value" : "Scrie ș și ț unde fișierele mai vechi au ş și ţ. Scoate dintre cuvinte ce nu cântă nimeni: acordurile trec deasupra rândului lor, „Refren:” și „Chorus” încep o parte, iar creditele trec la copyright și la note. În cântecele din PowerPoint importate de o versiune anterioară, desparte și rândurile și strofele lipite între ele. Fișierele noi sunt corectate la import."
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Пишет ș и ț там, где в старых файлах ş и ţ. В песнях PowerPoint, которые импортировала прежняя версия, разделяет слитые строки и строфы и убирает то, что PowerPoint пишет в пустом поле («Click to edit Master title style»). Новые файлы исправляются при импорте."
+            "value" : "Пишет ș и ț там, где в старых файлах ş и ţ. Убирает из текста то, что никто не поёт: аккорды ставятся над своей строкой, «Припев:» и «Chorus» начинают часть, а сведения о правах переходят в авторские права и заметки. В песнях PowerPoint, которые импортировала прежняя версия, разделяет и слитые строки и строфы. Новые файлы исправляются при импорте."
           }
         }
       }

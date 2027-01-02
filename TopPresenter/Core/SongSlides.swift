@@ -134,8 +134,8 @@ private func language(of version: SongVersion?, song: Song?, words: () -> String
 }
 
 private extension SongLine {
-    /// Of a line of chords, "- | -" too is nothing to sing.
-    var isWordless: Bool { chords.isEmpty ? text.allSatisfy(\.isWhitespace) : !text.contains { $0.isLetter || $0.isNumber } }
+    /// Of a line of chords, "- | - x2" too is nothing to sing.
+    var isWordless: Bool { chords.isEmpty ? text.allSatisfy(\.isWhitespace) : !text.contains { $0.isLetter || $0.isNumber } || ChordLine.isPlayed(text) }
 }
 
 /// Where each part stands among all that are sung, shown or not.

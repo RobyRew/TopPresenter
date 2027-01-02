@@ -67,7 +67,7 @@ private struct SlidesWall: View {
     @Environment(LibraryManager.self) private var library
     @Environment(Cues.self) private var cues
     @AppStorage("customSlidesOnlyDynamic") private var onlyDynamic = false
-    @State private var renamed: String?
+    @State private var renamed: SlideDecks.Deck?
     @State private var toDelete: SlideDecks.Deck?
 
     var body: some View {
@@ -93,15 +93,7 @@ private struct SlidesWall: View {
             }
         }
         .onChange(of: row.first, initial: true) { if let first = row.first { cues.offer(.slide(first), among: row) } }
-        .alert(String(localized: "Name of the presentation", comment: "Dialog title"), isPresented: Binding(get: { renamed != nil }, set: { if !$0 { renamed = nil } })) {
-            TextField(String(localized: "Name", comment: "Field"), text: Binding(get: { renamed ?? "" }, set: { renamed = $0 }))
-            Button(String(localized: "Save", comment: "Button")) { if let deck, let renamed { SlideDecks.rename(deck, to: renamed) } }
-            Button(String(localized: "Cancel", comment: "Button"), role: .cancel) {}
-        }
-        .confirmDestructive(String(localized: "Delete the presentation?", comment: "Dialog title"), item: $toDelete, name: \.name) { deck in
-            library.openDeck = nil
-            SlideDecks.delete(deck)
-        }
+        .modifier(MadeDeckDialogs(renamed: $renamed, toDelete: $toDelete))
     }
 
     private var header: some View {
@@ -109,7 +101,7 @@ private struct SlidesWall: View {
             if !slides.isEmpty { FactLine(String(localized: "\(slides.count) slides", comment: "Slide count")) }
         } actions: {
             if let deck {
-                more(deck)
+                MoreMenu { MadeDeckMenu(deck: deck, rename: { renamed = deck }, delete: { toDelete = deck }) }
             } else {
                 let dynamic = slides.count { $0.tokenCount > 0 }
                 if dynamic > 0 { FilterChip(title: String(localized: "With live data", comment: "Filter — slides that fill in verses, dates, news"), systemImage: "bolt.fill", count: dynamic, isOn: onlyDynamic) { onlyDynamic.toggle() } }
@@ -120,25 +112,6 @@ private struct SlidesWall: View {
                 if !slides.isEmpty { Button { add() } label: { Label(String(localized: "Slide nou", comment: "Tooltip"), systemImage: "plus") }.buttonStyle(.smallTile) }
                 if let deck { AddToServiceButton { .slides(deck) } }
             }
-        }
-    }
-
-    private func more(_ deck: SlideDecks.Deck) -> some View {
-        let dressed = slides.filter { $0.designData != nil }
-        return MoreMenu {
-            Button(String(localized: "Rename…", comment: "Menu"), systemImage: "pencil") { renamed = deck.name }
-            if !dressed.isEmpty {
-                Toggle(String(localized: "With the look of the file", comment: "Menu — slides made from a PowerPoint file; off, they have the look of the app"),
-                       isOn: Binding(get: { dressed.allSatisfy(\.wearsDesign) }, set: { isOn in
-                           for slide in dressed { slide.wearsDesign = isOn }
-                           dressed[0].modelContext?.saveOrReport()
-                           for slide in dressed { cues.wordsChanged(of: slide) }
-                       }))
-            }
-            Divider()
-            Button(String(localized: "Export the slides…", comment: "Menu"), systemImage: "square.and.arrow.up") { SlideFile.save(slides, as: deck) }
-            Divider()
-            Button(String(localized: "Delete", comment: "Context menu"), systemImage: "trash", role: .destructive) { toDelete = deck }
         }
     }
 
@@ -156,6 +129,55 @@ private struct SlidesWall: View {
         SlideDecks.number(order)
         slide.modelContext?.saveOrReport()
         if deck != nil { Notification.Name.postLibraryChange(.slides) }
+    }
+}
+
+/// What can be done with a presentation made of slides: at its head, and with a
+/// right click in the list.
+struct MadeDeckMenu: View {
+    let deck: SlideDecks.Deck
+    let rename: () -> Void
+    let delete: () -> Void
+    @Environment(Cues.self) private var cues
+
+    var body: some View {
+        let dressed = deck.slides.filter { $0.designData != nil }
+        Button(String(localized: "Rename…", comment: "Menu"), systemImage: "pencil", action: rename)
+        if !dressed.isEmpty {
+            Toggle(String(localized: "With the look of the file", comment: "Menu — slides made from a PowerPoint file; off, they have the look of the app"),
+                   isOn: Binding(get: { dressed.allSatisfy(\.wearsDesign) }, set: { isOn in
+                       for slide in dressed { slide.wearsDesign = isOn }
+                       dressed[0].modelContext?.saveOrReport()
+                       for slide in dressed { cues.wordsChanged(of: slide) }
+                   }))
+        }
+        Divider()
+        Button(String(localized: "Export the slides…", comment: "Menu"), systemImage: "square.and.arrow.up") { SlideFile.save(deck.slides, as: deck) }
+        Divider()
+        Button(String(localized: "Delete", comment: "Context menu"), systemImage: "trash", role: .destructive, action: delete)
+    }
+}
+
+/// The questions that come with it.
+struct MadeDeckDialogs: ViewModifier {
+    @Binding var renamed: SlideDecks.Deck?
+    @Binding var toDelete: SlideDecks.Deck?
+    @Environment(LibraryManager.self) private var library
+    /// nil: as it is called.
+    @State private var typed: String?
+
+    func body(content: Content) -> some View {
+        content
+            .alert(String(localized: "Name of the presentation", comment: "Dialog title"),
+                   isPresented: Binding(get: { renamed != nil }, set: { if !$0 { (renamed, typed) = (nil, nil) } }), presenting: renamed) { deck in
+                TextField(String(localized: "Name", comment: "Field"), text: Binding(get: { typed ?? deck.name }, set: { typed = $0 }))
+                Button(String(localized: "Save", comment: "Button")) { SlideDecks.rename(deck, to: typed ?? deck.name) }
+                Button(String(localized: "Cancel", comment: "Button"), role: .cancel) {}
+            }
+            .confirmDestructive(String(localized: "Delete the presentation?", comment: "Dialog title"), item: $toDelete, name: \.name) { deck in
+                if library.openDeck == deck.id { library.openDeck = nil }
+                SlideDecks.delete(deck)
+            }
     }
 }
 
@@ -187,9 +209,7 @@ private struct OneSlideCard: View {
             .onHover { isHovered = $0 }
             .draggedOntoServices { [draft] }
             .contextMenu {
-                Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source, among: row) }
-                Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source, among: row) }
-                ShowOnScreen { source } row: { row }
+                CueMenu(source: source, row: row)
                 Button(edit, systemImage: "pencil") { library.openSlide = slide.id }
                 AddToServiceMenu { draft }
                 Divider()

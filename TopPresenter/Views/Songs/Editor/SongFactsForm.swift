@@ -42,15 +42,37 @@ struct SongFactsForm: View {
 private struct ArrangementFields: View {
     let session: SongEditSession
     @Bindable var version: SongVersion
+    /// What is being typed: also "Versiunea 1" on the way to a longer name.
+    @State private var typed: String?
+    @FocusState private var isNaming
+
+    /// Empty where nobody gave it a name: the number a file gave it is not the
+    /// one in the menu above.
+    private var name: Binding<String> {
+        Binding(get: { typed ?? (version.isNamed ? version.name : "") },
+                set: { new in
+                    guard new != name.wrappedValue else { return }
+                    typed = new
+                    session.rename(version, to: new)
+                })
+    }
 
     var body: some View {
         Section {
             LabeledContent(String(localized: "Arrangement", comment: "Heading — which one of a song is edited")) { ArrangementMenu(session: session).frame(width: 240) }
-            TextField(String(localized: "Numele versiunii", comment: "Field"), text: $version.name, prompt: Text(version.shownName))
+            TextField(String(localized: "Numele versiunii", comment: "Field"), text: name, prompt: Text(version.shownName))
+                .focused($isNaming)
+                .onChange(of: isNaming) { typed = nil }
+                .onChange(of: version.id) { typed = nil }
             if !session.isOriginal {
                 Toggle(isOn: Binding(get: { version.overridesMetadata }, set: { session.setOwnFacts($0) })) {
                     Text(String(localized: "Date proprii pentru versiune", comment: "Toggle"))
                     Text(String(localized: "Fără ele sunt cele ale versiunii originale.", comment: "Hint under the toggle „Date proprii pentru versiune”"))
+                }
+                // Said of this arrangement alone, as its fingerings are. With
+                // facts of its own they are in the form below.
+                if !version.overridesMetadata, !version.notes.isEmpty {
+                    LabeledContent(String(localized: "Notes", comment: "Form label")) { MultilineField(text: $version.notes) }
                 }
             }
         }

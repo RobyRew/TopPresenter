@@ -58,9 +58,7 @@ struct SongStage: View {
     }
 
     @ViewBuilder private func menu(_ slide: SongSlide, _ index: Int) -> some View {
-        Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source(index), slide: slide) }
-        Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source(index)) }
-        ShowOnScreen { source(index) }
+        CueMenu(source: source(index), slide: slide)
         if !isOpenedFile {
             Divider()
             Button(String(localized: "Edit “\(slide.partName)”…", comment: "Menu — a part of a song"), systemImage: "pencil") { library.editSong(song, version: version, section: slide.sectionKey) }
@@ -171,7 +169,7 @@ private struct VersionMenu: View {
                 if let version = song.versions.first(where: { $0.id == id }) { library.selectSongVersion(version) }
             })) {
                 ForEach(versions) { version in
-                    Text(verbatim: (version.id == song.activeVersion?.id ? "★ " : "") + version.shownName).tag(Optional(version.id))
+                    Text(verbatim: (version.id == song.activeVersion?.id ? "★ " : "") + version.listName).tag(Optional(version.id))
                 }
             }
             .pickerStyle(.inline)

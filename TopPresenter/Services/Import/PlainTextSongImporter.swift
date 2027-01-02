@@ -73,6 +73,7 @@ nonisolated final class PlainTextSongImporter: SongImporter {
                 if kind == .verse, let number = heading.number { verse = number }
                 var unit = SongOutline.Unit(lines: [])
                 (unit.kind, unit.number, unit.part, unit.repeats) = (kind, heading.number, heading.part, heading.repeats)
+                (unit.isVariant, unit.isAgain) = (heading.isVariant, heading.isAgain)
                 if !heading.rest.isEmpty {
                     let cut = line.text.count - heading.rest.count
                     unit.lines = [SongLine(text: heading.rest, chords: line.chords.map { SongChord(sym: $0.sym, pos: max($0.pos - cut, 0)) })]
@@ -116,7 +117,7 @@ nonisolated final class PlainTextSongImporter: SongImporter {
                 chords = read
                 continue
             }
-            let leading = line.prefix(while: \.isWhitespace).count
+            let leading = ChordLine.opened(line).prefix(while: \.isWhitespace).count
             let words = line.trimmingCharacters(in: .whitespaces)
             out.append(SongLine(text: words, chords: chords.map {
                 SongChord(sym: $0.sym, pos: min(max($0.pos - leading, 0), words.count))

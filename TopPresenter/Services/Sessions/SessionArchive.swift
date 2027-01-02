@@ -103,6 +103,12 @@ enum SessionArchiveService {
             a.subtitle = item.subtitle
             a.order = item.order
             a.payload = SessionService.payload(for: item)
+            // An item from before the place was kept, for a library where the
+            // arrangement has another id.
+            if a.payload.versionPlace == nil, !a.payload.versionName.isEmpty, let context = item.modelContext,
+               case .song(_, let version) = SessionService.resolve(item, context: context) {
+                a.payload.versionPlace = version?.order
+            }
             return a
         }
         // Manifest: what media the receiving library needs for full resolution.

@@ -24,6 +24,8 @@ struct PresentationsView: View {
 
     @State private var filter = ""
     @State private var fileToDelete: MediaItem?
+    @State private var renamed: SlideDecks.Deck?
+    @State private var toDelete: SlideDecks.Deck?
 
     var body: some View {
         let count = files.count + made.count + (own.isEmpty ? 0 : 1)
@@ -54,6 +56,7 @@ struct PresentationsView: View {
         // A slide can quote the translation this window shows.
         .onAppear { if let id = library.selectedBibleModule?.id { index.indexVerses(moduleID: id) } }
         .modifier(DeletesMedia(item: $fileToDelete))
+        .modifier(MadeDeckDialogs(renamed: $renamed, toDelete: $toDelete))
     }
 
     // MARK: - The list
@@ -81,8 +84,10 @@ struct PresentationsView: View {
                         heading(String(localized: "Presentations", comment: "Sidebar item"), shownMade.count)
                         ForEach(shownMade) { slide in
                             if let deck = slide.deckID {
+                                let whole = { SlideDecks.Deck(id: deck, name: slide.deckName, slides: SlideDecks.slides(of: deck, in: context)) }
                                 Button { open(deck) } label: { MadeDeckRow(deck: deck, name: slide.deckName, isOpen: library.openDeck == deck) }.buttonStyle(.plain)
-                                    .draggedOntoServices { [.slides(.init(id: deck, name: slide.deckName, slides: SlideDecks.slides(of: deck, in: context)))] }
+                                    .contextMenu { RowMenu(deck: whole, rename: { renamed = $0 }, delete: { toDelete = $0 }) }
+                                    .draggedOntoServices { [.slides(whole())] }
                             }
                         }
                     }
@@ -132,6 +137,20 @@ struct PresentationsView: View {
         } else {
             SlideFile.save(own)
         }
+    }
+}
+
+/// Its slides are read when it opens, not with every row of the list.
+private struct RowMenu: View {
+    let deck: () -> SlideDecks.Deck
+    let rename: (SlideDecks.Deck) -> Void
+    let delete: (SlideDecks.Deck) -> Void
+
+    var body: some View {
+        let deck = deck()
+        AddToServiceMenu { .slides(deck) }
+        Divider()
+        MadeDeckMenu(deck: deck, rename: { rename(deck) }, delete: { delete(deck) })
     }
 }
 
@@ -290,6 +309,7 @@ private struct DeckCard: View {
             CueCard(cue: Cue(source: first, key: "media", values: .init(deck, picture: deck.picture(page: own.pages.upperBound - 1)), title: contents.title(of: own.pages.lowerBound),
                              position: own.clicks > 0 ? String(localized: "\(own.clicks) clicks", comment: "A slide of a PowerPoint file — how many times Show brings another line") : ""),
                     row: [deck.id], known: isHere(cues.live) ? .live : isHere(cues.next) ? .next : .idle)
+                .contextMenu { CueMenu(source: first, row: [deck.id]) }
                 .overlay(alignment: .topTrailing) {
                     if !own.notes.isEmpty {
                         Image(systemName: "text.bubble.fill").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white).frame(width: 22, height: 22).background(.black.opacity(0.55), in: .circle).padding(8)

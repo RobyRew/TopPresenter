@@ -83,8 +83,10 @@ struct SlideLook {
     /// From the back to the front.
     var tokens: [String] { structure { $0.tokens(for: key) } }
 
+    /// The chart stands in for the words: until it is moved, where they are.
     func frame(of section: TextBoxSection) -> PresentationManager.TextBoxFrame {
-        self.section(section) { $0.frames[$1] } ?? PresentationManager.defaultFrame(for: section)
+        let usual = PresentationManager.defaultFrame(for: section), frame = self.section(section) { $0.frames[$1] } ?? usual
+        return section == .chords && frame == usual ? self.frame(of: .verseContent) : frame
     }
 
     func isVisible(_ section: TextBoxSection) -> Bool { self.section(section) { layout, _ in layout.isVisible(section, for: key) } }
@@ -116,11 +118,19 @@ struct SlideLook {
     var text: PresentationManager.CommonText { chrome(\.text) ?? held?.payload.text ?? pm.commonText }
     var options: PresentationManager.ContentOptions { chrome(\.options) }
 
+    /// What the box says itself. The words of a chart look like the words it
+    /// stands in for, where it says nothing else: it had half the common size, so
+    /// in a look with large words they shrank as soon as chords were shown.
+    private func own(_ section: TextBoxSection, _ style: PresentationManager.BoxTextStyle?) -> PresentationManager.BoxTextStyle {
+        let own = style ?? self.section(section) { $0.styles[$1] } ?? .init()
+        return section == .chords ? own.over(self.own(.verseContent, nil)) : own
+    }
+
     /// `own` in place of what the box says itself: with an empty one, how it
     /// would look without.
     func style(of section: TextBoxSection, own: PresentationManager.BoxTextStyle? = nil) -> PresentationManager.ResolvedBoxStyle {
         let defaults = PresentationManager.styleDefaults(for: section), text = text, options = options
-        return text.style(own ?? self.section(section) { $0.styles[$1] } ?? .init(), sizeFactor: defaults.sizeFactor,
+        return text.style(self.own(section, own), sizeFactor: defaults.sizeFactor,
                           weight: defaults.weight, opacity: defaults.opacity,
                           transform: section == .reference && options.referenceUppercase ? "upper" : options.textTransformRaw,
                           autoFit: section == .verseContent && text.autoFitVerseFont)
@@ -130,10 +140,15 @@ struct SlideLook {
         text.style(own, sizeFactor: PresentationManager.customBoxSizeFactor, transform: options.textTransformRaw)
     }
 
-    /// The letters of the chords.
+    /// The letters of the chords: in the font and the colour of the words under
+    /// them, and smaller by a third, where they say nothing else. Not in their
+    /// opacity: dimmed words let the chords stand out.
     func chordStyle(own: PresentationManager.BoxTextStyle? = nil) -> PresentationManager.ResolvedBoxStyle {
         let stored = box(PresentationManager.sectionToken(.chords)) { $0.styles[PresentationManager.chordRowStyleKey] }
-        return text.style(own ?? stored ?? .init(), sizeFactor: 0.55, weight: .semibold)
+        let words = self.own(.chords, nil), text = text
+        var base = PresentationManager.BoxTextStyle()
+        if words.isCustomized { (base.isCustomized, base.fontName, base.colorHex, base.opacity) = (true, words.fontName, words.colorHex, text.globalTextOpacity) }
+        return text.style((own ?? stored ?? .init()).over(base), sizeFactor: 0.66 * style(of: .chords).fontSize / max(text.fontSize, 1), weight: .semibold)
     }
 
     /// With the words of the next slide, where a box shows them.

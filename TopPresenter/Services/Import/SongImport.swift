@@ -208,8 +208,11 @@ nonisolated struct SongImport {
         do {
             // One file may hold many songs (a collection, a ChordPro songbook).
             let records = try await importer.parseAll(fileURL: source.url).map { result in
+                // Said first: what may stand among the words goes by the kind
+                // of file.
+                var result = result
+                if result.sourceFile.isEmpty { result.sourceFile = source.url.lastPathComponent }
                 var record = SongRecord(result)
-                if record.sourceFile.isEmpty { record.sourceFile = source.url.lastPathComponent }
                 // The folder of a song that says its collection is that one's
                 // name: read back in, an export had it as theme and tag.
                 if let folder = source.folder, !folder.isEmpty, record.collection == nil {
@@ -391,8 +394,9 @@ nonisolated struct SongImport {
             // write. It lets go of them, and takes the song again after it.
             let replaced: Set<UUID> = Set(changes.compactMap {
                 switch $0 {
-                case .replace(let id, _, _, _): id
-                case .add, .append, .setChords, .place: nil
+                // Chords are put over parts that may be cut anew for them.
+                case .replace(let id, _, _, _), .setChords(let id, _, _): id
+                case .add, .append, .place: nil
                 }
             })
             func tell(_ name: Notification.Name) async {

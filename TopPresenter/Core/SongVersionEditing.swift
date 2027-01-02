@@ -16,23 +16,35 @@ extension SongVersion {
     }
 
     /// What the operator reads in a list of arrangements. Imports store
-    /// "Original" and "Versiunea 2", in Romanian whatever the app's language.
+    /// "Original" and "Versiunea 1", in Romanian whatever the app's language, and
+    /// each file counts from one: in a song put together from three of them two
+    /// had the same name. Its place in the song is the number that is shown.
     var shownName: String {
         if name.isEmpty || name == "Original" {
             let isOriginal = song?.activeVersion?.id == id
             return isOriginal ? String(localized: "Original", comment: "Version") : Self.defaultName(order + 1)
         }
-        if let stored = name.wholeMatch(of: /Versiunea (\d+)/), let number = Int(stored.1) { return Self.defaultName(number) }
-        return name
+        return isNamed ? name : Self.defaultName(order + 1)
     }
 
-    /// For a new arrangement of a song, one that none of the others shows:
-    /// after one was removed, two were called the same.
-    static func freeName(in song: Song) -> String {
-        let taken = Set(song.versions.map(\.shownName))
-        let number = ((song.versions.count + 1)...).first { !taken.contains(defaultName($0)) } ?? 1
-        // The form `shownName` reads, whatever the app's language.
+    /// What is stored for one without a name: the form `shownName` reads, whatever
+    /// the app's language. No other has it, since a service finds its arrangement
+    /// by it in another library.
+    static func storedName(at place: Int, beside others: [SongVersion]) -> String {
+        let names = Set(others.map(\.name))
+        let number = (place + 1...place + 1 + names.count).first { !names.contains("Versiunea \($0)") } ?? place + 1
         return "Versiunea \(number)"
+    }
+
+    /// Somebody gave it its name.
+    var isNamed: Bool { Self.isGiven(name) }
+
+    static func isGiven(_ name: String) -> Bool { !name.isEmpty && name != "Original" && name.wholeMatch(of: /Versiunea \d+/) == nil }
+
+    /// In a menu of arrangements, with the key it is in.
+    var listName: String {
+        let key = song?.shown(\.key, \.key, in: self) ?? ""
+        return key.isEmpty ? shownName : "\(shownName) (\(key))"
     }
 
     private func freeKey(_ base: String) -> String {

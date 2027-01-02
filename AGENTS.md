@@ -308,7 +308,7 @@ TopPresenter/
 - `pm.outputProfileKey` = the presenter of what is live, and of what was last live once it is cleared, so that it goes with its own effect. The output reads `pm.outputLook`, never the edited presenter
 - ALL box accessors take a trailing `in key: String? = nil` (nil → activeProfileKey): `boxFrame(for:in:)`, `setSourceRaw(_:for:in:)`, `isSectionVisible(_:in:)`, custom/media CRUD, `orderedBoxTokens(in:)`, … Changes go through `mutateBox` / `mutateChrome` / `mutateProfile`, which register the undo step, tell the views and save. A change that changes nothing is no step
 - `relevantSections(for:)` decides which built-in boxes a presenter offers (song = verse+reference+subtitle+**chords**, NO translation; text = verse+reference). `LayoutProfile.tokens(for:)` enforces it, so songs never see Bible-only casete (and bible/text never see the chords box — `default` filters out `.chords`)
-- **Chords casetá + transpose (v10)**: `TextBoxSection.chords` is a song-only built-in box (default OFF, default frame = `.defaultChords` = the verse area, so it's "tied to the verse"). It renders a chord-over-lyric chart, NOT plain text — `LayoutBox` (used by the projector, the preview card and the editor) draws `section == .chords` with `ChordChartText` (monospaced layout so a chord at `pos` lands above lyric char `pos`). Chord data flows: `SongSlide.lines` (rich `[SongLine]`, chunked in lockstep with `text` by `splitToSlides`) → `SlideValues.songLines`; paths that only carry text use `richLines(forSlideText:in:)` to recover chords by line-text match. Transpose/capo are **display-only PM state, per song** (`chordSettings[songKey]`, read with `chordSetting(for:)` and written with `setChordTranspose(semitones:capo:forSongKey:)`, by `Song.chordKey`; never mutate the stored song). `ChordTransposer` (pure, tested) does root/quality/bass parsing, enharmonic spelling per target key, semitone math, capo shapes + suggestions, and `recommendedKeys(fromExtensionsJSON:)`. Operator UI = `SongChordControl` (popover in the song detail header, shown when `songHasChords`): ±transpose, key picker, capo + suggested shapes, recommended-key chips, and an "Arată pe ecran" toggle that flips `.chords` visibility in the song profile. The chart reads `songLines` directly. **No overlap**: when the chords box is active (`SlideLook.chordsReplaceVerse(_:)`) the verse box is suppressed in every render path (the chart already shows the lyrics). **Independent chord font (v10.1)**: the lyrics use the box's main `BoxTextStyle`; the chord LETTERS use a SECOND style stored under the reserved key `chordRow` in `LayoutProfile.styles` (`chordRowStyle`/`setChordRowStyle`/`SlideLook.chordStyle()`). The editor's `selectedBoxStyleGroup` shows TWO `textStyleGroup`s for `.chords` (Versuri + Acorduri litere). `ChordChartText` takes `lyricStyle` + `chordStyle`, **measures** the lyric prefix width (AppKit `NSString.size`) to position each chord, so alignment holds for ANY lyric font + any chord size; it auto-fits via one scale factor
+- **Chords casetá + transpose (v10)**: `TextBoxSection.chords` is a song-only built-in box (default OFF). It stands in for the words, so until it says something itself it has their frame (`SlideLook.frame(of:)`, while its own is `.defaultChords`) and their style (`BoxTextStyle.over(_:)`), and the letters of the chords have their font and colour at two thirds of their size (`chordStyle`), with the common opacity. ⌘0 resets the size of the words too where the chart follows them. It renders a chord-over-lyric chart, NOT plain text — `LayoutBox` (used by the projector, the preview card and the editor) draws `section == .chords` with `ChordChartText` (monospaced layout so a chord at `pos` lands above lyric char `pos`). Chord data flows: `SongSlide.lines` (rich `[SongLine]`, chunked in lockstep with `text` by `splitToSlides`) → `SlideValues.songLines`; paths that only carry text use `richLines(forSlideText:in:)` to recover chords by line-text match. Transpose/capo are **display-only PM state, per song** (`chordSettings[songKey]`, read with `chordSetting(for:)` and written with `setChordTranspose(semitones:capo:forSongKey:)`, by `Song.chordKey`; never mutate the stored song). `ChordTransposer` (pure, tested) does root/quality/bass parsing, enharmonic spelling per target key, semitone math, capo shapes + suggestions, and `recommendedKeys(fromExtensionsJSON:)`. Operator UI = `SongChordControl` (popover in the song detail header, shown when `songHasChords`): ±transpose, key picker, capo + suggested shapes, recommended-key chips, and an "Arată pe ecran" toggle that flips `.chords` visibility in the song profile. The chart reads `songLines` directly. **No overlap**: when the chords box is active (`SlideLook.chordsReplaceVerse(_:)`) the verse box is suppressed in every render path (the chart already shows the lyrics). **Independent chord font (v10.1)**: the lyrics use the box's main `BoxTextStyle`; the chord LETTERS use a SECOND style stored under the reserved key `chordRow` in `LayoutProfile.styles` (`chordRowStyle`/`setChordRowStyle`/`SlideLook.chordStyle()`). The editor's `selectedBoxStyleGroup` shows TWO `textStyleGroup`s for `.chords` (Versuri + Acorduri litere). `ChordChartText` takes `lyricStyle` + `chordStyle`, **measures** the lyric prefix width (AppKit `NSString.size`) to position each chord, so alignment holds for ANY lyric font + any chord size; it auto-fits via one scale factor
 - **Song repeat markers (v10.1) — combinable bracket + count**: `applyRepeatMarker(_:count:bracket:countStyle:)` + `applyRepeatMarkerRich(...)` apply a BRACKET (`song_repeatBracket`: none/slash/bar/pipe — wraps first/last line, shifting first-line chord positions) AND a COUNT (`song_repeatCount`: none/times/bister — `(×N)`/bis/ter appended INLINE to the last line), so they combine: "‖: … :‖ (×2)". Both gate on `section.repeatCount > 1`; line count is unchanged so `text`+`richLines` chunk identically in `splitToSlides`. Count defaults to `times` so a ×N section shows immediately. `resolveRepeat(versionStyle:globalBracket:globalCount:)` maps the single per-version `repeatStyle` override (slash/bar/pipe→bracket, times/bister→count, none→both off, ""→inherit). **All paths** decorate: the filmstrip/`buildSongSlides(…bracket:countStyle:)` and the live verse-navigation path (`SongsPreviewPanel`), which builds its slides through the same `SongSlideCache.slides(for:version:)`. Settings UI = two pickers (Paranteze + Repetări) in the song-options panel
 - **Per-profile transitions — THREE phases**: `transitionInRaw` (first appearance), `transitionChangeRaw` (Intermediar — slide → slide), `transitionOutRaw` (clear), + `transitionDurationOverride` (−1 = global duration). `pm.lastChange` (`SlideChange`) decides which of them `SlideLook.transition(of:for:)` builds. Catalog in `transitionOptions` (14: none/fade/zoomIn/zoomOut/slide×4/riseSoft/dropSoft/blur/blurZoom/fall/flip). `LayoutBox` has `.id("\(token)|\(text)")` and the transition. Editor UI lives in the **Tranziții** tab — selecting any effect (or its play button) plays it on the canvas (`TransitionDemo` in `EditorCanvas`)
 - **Slide scope ("Afișare")**: every box can show on all/first/last slides (`LayoutProfile.displayOn` per section, `displayOnRaw` on CustomTextBox + MediaBox). `SlideValues` carries `slideIndex`/`slideCount`; `SlideValues.matches(scope:)` says whether a box is on that slide — single-slide content counts as BOTH first and last. Use case: song title only on the first slide, "Amin." only on the last
@@ -433,7 +433,7 @@ TopPresenter/
 - **Bible page**: books and chapters on the left, the open chapter on the right as text with the cuts of its slides drawn in it. A click on a slide makes it next, a double click shows it; ⌘ or ⇧ with a click marks verses, which make one slide. ⌥← ⌥→ go to another chapter, ⌥↑ ⌥↓ to another book
 - **Tabs name themselves**: `WindowTitle` derives the title per module (bible: "(RO) EDC100 – ref", songs, media, schedule: session name + date through `WindowTitle.scheduleTabDetail`). There is no rename command
 - **Media is a PRESENTABLE module (v10.4)**: MediaView = type tabs (Toate|Foto|Video|Audio) + rich grid (video/audio `durationSeconds` badges, artwork thumbnails via async `MediaThumbnailFactory`) + search on `libraryManager.mediaLibraryQuery`; selection = `libraryManager.selectedMediaItem` (NO notifications). What follows a picture is the one beside it in the grid as it is filtered (`MediaLibrary.filter(...)`, handed to `Cues` as the row). ALL "present media" paths go through `MediaPresenter.present` (fullscreen image = `pm.showMedia(kind:"image")` decodes the NSImage inside the caller's security scope → `LiveContent.mediaImage`; video = shared `VideoPlayerService`; audio = plays only, never claims the output). New media kinds = a `MediaKind` case + classify rule + icon
-- **Sessions (v10.4)**: `ScheduleItem.payloadJSON` (= `SessionItemPayload`, resilient Codable) stores STABLE refs — song `HistoryStore.songKey` (+ optional versionID/versionName), bible translation-abbrev + book/chapter/verse numbers, media id + name fallback; `title/content/subtitle` remain display SNAPSHOTS. Resolution via `SessionService.resolve` (registry of `SessionItemResolving` per itemType — extend there, don't grow a switch); misses → `.missing` (greyed row + ⚠, runner skips). `SessionRunner` (app-global @Observable) is THE ONLY presenter for schedule items — slide-by-slide next/prev (songs expand via `buildSongSlides` with the CURRENT song options at present time), jump-to-item, `presentOnce` for one-shots. „Adaugă la sesiune" = shared `AddToSessionMenu` fragment in the Bible verse / song / media context menus („Sesiune nouă…" creates instantly, no sheet). `.tpschedule` = FLAT JSON (`SessionArchive`, schemaVersion 1, format "TopPresenter Session" REQUIRED on import) + `requiredMedia` manifest; media re-links by id→name on import — media files are NOT embedded
+- **Sessions (v10.4)**: `ScheduleItem.payloadJSON` (= `SessionItemPayload`, resilient Codable) stores STABLE refs — song `HistoryStore.songKey` (+ optional versionID, and versionName with versionPlace: several arrangements can have one name), bible translation-abbrev + book/chapter/verse numbers, media id + name fallback; `title/content/subtitle` remain display SNAPSHOTS. Resolution via `SessionService.resolve` (registry of `SessionItemResolving` per itemType — extend there, don't grow a switch); misses → `.missing` (greyed row + ⚠, runner skips). `SessionRunner` (app-global @Observable) is THE ONLY presenter for schedule items — slide-by-slide next/prev (songs expand via `buildSongSlides` with the CURRENT song options at present time), jump-to-item, `presentOnce` for one-shots. „Adaugă la sesiune" = shared `AddToSessionMenu` fragment in the Bible verse / song / media context menus („Sesiune nouă…" creates instantly, no sheet). `.tpschedule` = FLAT JSON (`SessionArchive`, schemaVersion 1, format "TopPresenter Session" REQUIRED on import) + `requiredMedia` manifest; media re-links by id→name on import — media files are NOT embedded
 - **Sidebar destinations**: `SidebarItem.numbered` are ⌘1–⌘5
 - **Single output window**: `OutputWindow` has it (see "The output's window and its display"). Its `WindowGroup` is `.restorationBehavior(.disabled)`: macOS opened the one of the last time beside the one opened at launch, and there were two outputs over each other
 - **Song verified flag + edit log (v10.2)**: `Song.verified` (Bool, round-trips through GOAT — `songDictV2` writes `"verified"`, `TopPresenterSongImporter` reads it), `Song.modifiedDate` (drives the Recente sort), `Song.editLogJSON`→`editLog: [SongEditEntry]` (coarse change log, INTERNAL — not exported). Library: verified badge, "Doar verificate" filter + `verificat`/✓ search token, sort by `SongSortKey` (A-Z/Artist/Carte/Limbă/Recente). Deleting a slide in the strip removes the section behind it, after a question
@@ -816,6 +816,93 @@ template (`TemplateText`), all stanzas in one part (`StanzaSplit`, only for numb
 That one finds its rows with GLOB in SQL, joins a songbook that exists under both spellings, and sets a changed
 Bible's `importDate`, which is what its verse index goes by. `scrapers/lib/text.mjs` (`romanian`, `letters`)
 has the same rules, and a few more for what only pages hold (ṭ and ṣ, words a page lost letters of). Change both.
+
+### Lines that are not sung (2027-01)
+
+Files have them among the words, and they were projected: in the library of 54,047 songs, 8,500 of 78,500
+arrangements. `SongRecord.Version.takeOutWhatIsNotSung(title:isDeck:)` is the one way in, and it goes through
+these readers in this order:
+
+- **`PartNames.ofDeck`** (only `isDeck`, songs that an earlier version read from PowerPoint): the number of the
+  stanza, of the hymn and "R" from the corners of a slide, its title on every slide, two lines left in a
+  template. `SlideDeckSong` leaves them out by itself today. Bare numbers in other files stay: people count.
+  Slides in front that carry the number of the hymn before go too, when that number does not come back.
+- **`WebCode`**: what a web page left. Known tags and signs ("<br />", "&#259;") leave the words, other "<…>" stays;
+  "G]<div class="chord">D" in the name of a chord is two chords, and `joined` gives a chord that was cut in two
+  ("As", with "us4" behind the last word) its other half back; where the letters there may be words, they stay: what
+  stands behind a space or begins the line ("Amin"), and "Isus". A line break inside a line comes from a page that
+  was read to its end into one stanza: what is behind it goes where the stanza has a program in it, or where all of
+  it stands in the song (in a song with a program: whatever it is) and it holds the whole of another part. A part of
+  one line proves that only with another directly behind it: a stanza may end with the words of a short chorus. It runs before the other readers and once more after them: a tag round the name of a part is what tells
+  `PartNames` that it is one. The fields go through `name(_:)` (everything up to the last `">` is the end of a
+  link, and "Theme(s):", "Tempo:", "Key:" at the end the name of the next field) and `words(_:)`, in `SongRecord.init` and in `LetterCorrection.correct(song:)`. What only the stored lines
+  show (`marksInJSON`) is looked for there, since `plainText` has no chords.
+- **`ChordSheet.head`**: a first part that is the title and who wrote it. A line in capitals, or "By Your side",
+  is sung.
+- **`SheetLetters`**: what one letter says in Romanian sheets. "[C4]", "[T]" are names; under "[S]" stands a text
+  from the Bible, which becomes a part of kind `other`. "I:" is about the song, until the words begin. "O: 1 R 2 R"
+  is the play order: it is used when every step finds its part and every part is sung, and goes to the notes
+  otherwise. "B:" is the bridge, and "C:" the coda, or the chorus where the song has no other.
+- **`ChordSheet`**: chords go over the line under them, those between bars or after "Intro" stay as a line
+  without words, "Capo" and "Key" go to their fields, credits to the copyright, other remarks to the notes.
+  A line that is unsure (one letter, a small minor, "A e") is a chord only in a song that has a sure one.
+  "Amin" is Amen. Solfège needs two lines of it. Chords that a part ends with go over the first line of the
+  next one, when that has none and has chords further down: a blank line had cut them apart. Fingerings, tabs
+  and "Original +2" are remarks. "Key: F (Capo 1)" is how it sounds and not what is played: the capo is taken and
+  the key goes to the notes. A line with an address, a site, "youtube" or "tabbed by" is never sung, wherever it stands, and a
+  line above an address that ends in ":" goes with it. A song that
+  is tablature and nothing else stays as it is. A key or a capo that the song has already stays, and the line that says
+  another goes to the notes.
+- **A part that is only "|2x|"**: the one sung before it once more. As the part of a chorus it is the chorus.
+- **`PartNames.read`**: "Refren:" or "[Chorus]" begins a part, and where the words of that part are there
+  already, it asks for them again. One letter is a name as "R" and "V2", and "B:", "C:", "S2:" through
+  `SheetLetters.named`, which leaves them alone where "S:", "F:" or "A." stand too: there they say who sings, or
+  count.
+  - A stanza that no blank line kept apart from the chorus before it is cut off (`endChorus`): where the chorus
+    comes again after that and is shorter (not a "Half-Chorus", nor one that breaks off with "…"; the longest copy
+    that is in it whole decides, or else one whose last lines are nearly the same, `goOn`), before words that a
+    stanza has, before "2." after the first stanza, at a drawn rule, or as its chords tell (`stanzaInside`). Written out again it is sung again; where the order repeats the same part it is not.
+    "2.", "2:" and "2 Text" count in a chorus or a bridge also in a song that names no part among its words
+    (`mayHoldStanza`), and there a copy cuts only where it is in the longer one whole, where no other copy goes on
+    as that one does, and where what follows is no line of the chorus. The number has to follow the last one written
+    in the stanza before (`Before`, kept by the key of the chorus: it ends at the same line each time it is sung),
+    no later stanza may have it, and without a sign ("2 Pești") the stanza before has to have its own written so too.
+    Where that stanza holds "1" and "2", and the chorus goes on with "3", `apart` makes each a part, and likewise where
+    the number of the next stanza is the only one inside a stanza (`holdsNext`).
+  - The same request twice is meant twice, and "|2x|" counts against the repeats that the part has itself.
+  - "Repeat Chorus", "REPITEN CORO 2" (`isAgain`) is always a request and keeps its number, which is the one in
+    the file: `counted` finds the new one. A request for a verse that was not sung yet asks for nothing.
+  - Half, alt, down, post and the like (`isVariant`) are parts of their own, and "Chorus" alone is not them.
+  - The same words in another key are another part (`isMoved`): their chords are nowhere else. Other small
+    differences in the chords are not one.
+  - Names of what is played ("Giro", "Turnaround") are taken out, and their chords stay as they are sung.
+  - The chorus that the order has after a verse is left out only where that verse ended in the same chorus. After
+    "Half-Chorus" or other words it is sung.
+- **`takeNumbersOff`**: "1." before the first words of a stanza or a chorus (`stanza` has the spellings: "1:",
+  "1}", "1 Text", "1Text", "1 /:", "1|", and "1A.", "1B." for halves). Earlier versions read them from PowerPoint, and
+  today's `SlideDeckSong` leaves them out by itself: there each one with a sign goes, in any line. In other files
+  two parts have to count on, or the number has to be the stanza's own place; one without a sign may be sung ("12
+  Ucenici"), so the number before or after it has to be there, and without a sign too. A part with more than one number is a psalm with its
+  verses, "1 R 2 R C" an order, and "1 Ioan 4" a place in the Bible.
+- **Parts are taken out by their key**, and some files have two parts of one: the later ones get a key of their
+  own first.
+- **Taking a part out of the order** goes through `remove(_:)`: the chorus that stood after it goes with it
+  where it would follow itself.
+
+The signs of a name as `ChordSheet` keeps it ("Intro:", "x2") are symbols of chords: `ChordTransposer` leaves
+them as they are, and `ChordLine.isPlayed` says that a line has nothing else to sing.
+
+The original arrangement is read first. What it says is the song's (`Told`), and another arrangement with another
+key, capo or copyright gets facts of its own, filled from the original as `SongFacts.setOwn` does.
+
+Called in `SongRecord.init` (every import; set `sourceFile` before it, `isDeck` is told by it), in
+`LetterCorrection` (Settings ▸ Files ▸ Correct), and on what the library has before a file is compared with it (`songs(_:)` and `.setChords` of both libraries), or the same file
+would be a second song there. `maySayMore` is the quick look at each line that finds the songs for it, and
+`PartNames.mayHoldStanza` the one at the choruses of an arrangement together: what the readers change, one of them
+has to find. `asWritten` has the digests of the words before, by which the catalogue finds a
+song that is stored with them. `LetterCorrection` tells of the songs it rewrites with `.songsWillBeReplaced` and
+`.songsWereReplaced`, as an import does. Before changing a rule, run it over a whole library: read what is gone,
+and run it over its own result, which has to stay as it is.
 
 ### Reading files (2026-12)
 

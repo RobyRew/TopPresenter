@@ -103,7 +103,7 @@ enum ChordTransposer {
     }
 
     /// Parse a chord symbol. Returns nil when the leading token isn't a note
-    /// (e.g. "N.C.", "%", a stray annotation) so callers can leave it untouched.
+    /// (e.g. "N.C.", "%", "Intro:") so callers can leave it untouched.
     static func parse(_ symbol: String) -> ParsedChord? {
         let sym = symbol.trimmingCharacters(in: .whitespaces)
         guard !sym.isEmpty else { return nil }
@@ -115,8 +115,17 @@ enum ChordTransposer {
 
         guard let (rootPC, qualityStart) = parseRoot(main) else { return nil }
         let quality = String(main[qualityStart...])
+        guard !isWord(quality) else { return nil }
         let bassPC = bassStr.flatMap { pitchClass(of: $0) }
         return ParsedChord(rootPC: rootPC, quality: quality, bassPC: bassStr == nil ? nil : (bassPC ?? rootPC))
+    }
+
+    /// "Final Chord" stands over the words as chords do (`ChordSheet`), and
+    /// begins with an F.
+    private static func isWord(_ quality: String) -> Bool {
+        var letters = quality.lowercased().prefix(while: \.isLetter).description
+        for part in ["major", "minor", "moll", "dur", "maj", "min", "sus", "add", "dim", "aug", "omit", "no", "m"] { letters = letters.replacingOccurrences(of: part, with: "") }
+        return letters.count > 1
     }
 
     /// Read a root note off the front of a chord body, returning its pitch class

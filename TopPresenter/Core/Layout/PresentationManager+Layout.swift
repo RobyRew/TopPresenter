@@ -149,9 +149,13 @@ extension PresentationManager {
 
     func boxFrame(for section: TextBoxSection, in key: String? = nil) -> TextBoxFrame { look(in: key).frame(of: section) }
     func setBoxFrame(_ frame: TextBoxFrame, for section: TextBoxSection, in key: String? = nil) {
-        change(section, in: key) { $0.frames[$1] = frame.clamped() }
+        var frame = frame.clamped()
+        // The usual frame says that nobody moved the chart (`SlideLook.frame`).
+        // Put there by hand it is a place of its own: less than a point away.
+        if section == .chords, frame == .defaultChords, frame != boxFrame(for: section, in: key) { frame.height -= 0.0001 }
+        change(section, in: key) { $0.frames[$1] = frame }
     }
-    func resetBoxFrame(for section: TextBoxSection, in key: String? = nil) { setBoxFrame(Self.defaultFrame(for: section), for: section, in: key) }
+    func resetBoxFrame(for section: TextBoxSection, in key: String? = nil) { change(section, in: key) { $0.frames[$1] = Self.defaultFrame(for: section) } }
     func resetAllBoxFrames(in key: String? = nil) {
         mutateProfile(key) { layout in for section in TextBoxSection.allCases { layout.frames[section.rawValue] = Self.defaultFrame(for: section) } }
     }

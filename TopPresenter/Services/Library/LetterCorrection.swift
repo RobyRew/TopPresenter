@@ -7,7 +7,9 @@
 //  SQL, and only those are read and written, so a second run finds nothing to
 //  do and one that was stopped goes on where it was. Of the songs earlier
 //  versions read from PowerPoint, also the lines, the text of the template and
-//  the stanzas (`TemplateText`, `StanzaSplit`).
+//  the stanzas (`TemplateText`, `StanzaSplit`). And what stands among the words
+//  of any song and is not sung: chords, names of parts, credits
+//  (`takeOutWhatIsNotSung`), and what a web page left in it (`WebCode`).
 //
 
 import CoreData
@@ -119,7 +121,8 @@ nonisolated struct LetterCorrection {
         for field in fields {
             guard let old = row.value(forKey: field) as? String else { continue }
             let new = (areNames ? letters.name(old) : letters(old)).replacingOccurrences(of: "\u{0B}", with: ["text", "plainText", "notes", "searchText"].contains(field) ? "\n" : " ")
-            if !new.utf8.elementsEqual(old.utf8) { row.setValue(new, forKey: field); isChanged = true }
+            let words = areNames ? WebCode.name(new) : ["title", "displayTitle", "notes"].contains(field) ? WebCode.words(new) : new
+            if !words.utf8.elementsEqual(old.utf8) { row.setValue(words, forKey: field); isChanged = true }
         }
         return isChanged
     }
@@ -129,7 +132,7 @@ nonisolated struct LetterCorrection {
 
     // MARK: Songs
 
-    private static let ofSong = ["title", "tags", "titlesJSON", "themesJSON", "style", "notes", "searchText"]
+    private static let ofSong = ["title", "tags", "titlesJSON", "themesJSON", "style", "notes"]
     private static let ofVersion = ["name", "displayTitle", "titlesJSON", "themesJSON", "style", "notes"]
     private static let names = ["author", "copyright", "authorWords", "authorMusic", "authorTranslation"]
 
@@ -141,7 +144,7 @@ nonisolated struct LetterCorrection {
         func columns(_ names: [String], _ table: String) -> [String] { names.map { "\(table).Z\($0.uppercased())" } }
         func query(_ letters: String, _ condition: String) -> String {
             """
-            select s.Z_PK from ZSONG s where \(condition) and (\(Self.has(columns(Self.ofSong + Self.names, "s"), letters))
+            select s.Z_PK from ZSONG s where \(condition) and (\(Self.has(columns(Self.ofSong + ["searchText"] + Self.names, "s"), letters))
             or exists (select 1 from ZSONGVERSE t where t.ZSONG = s.Z_PK and (\(Self.has(columns(["text", "label"], "t"), letters))))
             or exists (select 1 from ZSONGVERSION v where v.ZSONG = s.Z_PK and \(ofVersion(letters))))
             """
@@ -150,40 +153,124 @@ nonisolated struct LetterCorrection {
             """
             (\(Self.has(columns(Self.ofVersion + Self.names, "v"), letters))
             or exists (select 1 from ZSONGSECTION p where p.ZVERSION = v.Z_PK
-                and (\(Self.has(columns(["label", "linesJSON"], "p"), letters)) or instr(p.ZLINESJSON, '\\u000b') > 0 or instr(p.ZPLAINTEXT, char(11)) > 0)))
+                and (\(Self.has(columns(["label", "linesJSON"], "p"), letters)) or instr(p.ZLINESJSON, '\\u000b') > 0 or instr(p.ZPLAINTEXT, char(11)) > 0
+                    or \(WebCode.marksInJSON.map { "instr(p.ZLINESJSON, '\($0)') > 0" }.joined(separator: " or ")))))
             """
         }
+        func hasCode(_ table: String) -> String {
+            (columns([table == "s" ? "title" : "displayTitle", "notes"] + Self.names, table)
+                .map { "instr(\($0), '\">') > 0 or instr(\($0), '</') > 0 or instr(\($0), '<b') > 0 or instr(\($0), '&') > 0 and instr(\($0), ';') > 0" }
+                // A field that was cut in a tag, or in the name of the next one.
+                + columns(Self.names, table).map { name in
+                    "instr(\(name), '<') > 0 or instr(\(name), 'Theme') > 0 or substr(\(name), -1) = ':' or length(\(name)) >= \(WebCode.cutLength) and ("
+                        + WebCode.cutEnds.map { "\(name) glob '*\($0)'" }.joined(separator: " or ") + ")"
+                }).joined(separator: " or ")
+        }
         // A Romanian arrangement of a song in another language too.
-        let found = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'")
+        let marked = try keys(query(Self.all, "s.ZLANGUAGE like 'ro%'") + " union " + query(Self.marks, "s.ZLANGUAGE not like 'ro%'")
             + " union select v.ZSONG from ZSONGVERSION v where v.ZSONG is not null and v.ZLANGUAGE like 'ro%' and \(ofVersion(Self.all))"
             + " union select ZSONG from ZSONGVERSE where ZSONG is not null and \(TemplateText.isIn("ZTEXT"))"
             + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and \(TemplateText.isIn("p.ZPLAINTEXT"))"
+            + " union select s.Z_PK from ZSONG s where \(hasCode("s"))"
+            + " union select v.ZSONG from ZSONGVERSION v where v.ZSONG is not null and (\(hasCode("v")))"
             // Those that may have all their stanzas in one part.
             + " union select v.ZSONG from ZSONGSECTION p join ZSONGVERSION v on p.ZVERSION = v.Z_PK where v.ZSONG is not null and p.ZTYPE = 'verse'"
             + " and instr(p.ZPLAINTEXT, char(10) || '2') > 0 group by p.ZVERSION having (select count(*) from ZSONGSECTION q where q.ZVERSION = p.ZVERSION) = 1")
+        guard let unsung = try await unsung(next: { await next($0 * 0.2) }) else { return (0, false) }
+        let found = Array(Set(marked).union(unsung)).sorted()
         var count = 0
         for start in stride(from: 0, to: found.count, by: 200) {
-            guard await next(Double(start) / Double(found.count)) else { return (count, false) }
+            guard await next(0.2 + 0.8 * Double(start) / Double(found.count)) else { return (count, false) }
             let edited = SongEditing.open
-            let batch = try save { context in
-                var count = 0, renamed: [String: String] = [:]
+            // A window that shows one of them holds the rows that are deleted
+            // here (`SongImport`).
+            let songs = try ids(found[start..<min(start + 200, found.count)])
+            await Self.tell(.songsWillBeReplaced, songs)
+            let result = Result { try save { context in
+                var count = 0, renamed: [String: String] = [:], cut: Set<UUID> = []
                 for song in try rows("Song", found[start..<min(start + 200, found.count)], in: context) {
                     if let id = song.value(forKey: "id") as? UUID, edited.contains(id) { continue }
                     let before = Self.historyKey(song)
+                    // The search has them too.
+                    let hadCode = ["title", "author", "authorWords"].contains { Self.text(song, $0) != WebCode.name(Self.text(song, $0)) }
                     var isChanged = Self.correct(song: song)
-                    if Self.removeTemplates(from: song, in: context) { isChanged = true }
-                    if Self.separateStanzas(of: song) { isChanged = true }
+                    let isShorter = Self.removeTemplates(from: song, in: context), isApart = Self.separateStanzas(of: song), hasLess = song.takeOutWhatIsNotSung()
+                    if hasLess || hadCode { song.flattenSong() }
+                    if isShorter || isApart || hasLess {
+                        isChanged = true
+                        if let id = song.value(forKey: "id") as? UUID { cut.insert(id) }
+                    }
                     guard isChanged else { continue }
                     count += 1
                     let after = Self.historyKey(song)
                     if before != after { renamed[before] = after }
                 }
-                return (count, renamed)
-            }
+                return (count, renamed, cut)
+            } }
+            await Self.tell(.songsWereReplaced, (try? result.get().2) ?? [])
+            let batch = try result.get()
             count += batch.0
             if !batch.1.isEmpty { await onRenamed(batch.1) }
         }
         return (count, true)
+    }
+
+    private static func tell(_ name: Notification.Name, _ songs: Set<UUID>) async {
+        await MainActor.run { NotificationCenter.default.post(name: name, object: nil, userInfo: ["songs": songs]) }
+    }
+
+    private func ids(_ keys: some Sequence<Int64>) throws -> Set<UUID> {
+        var out: Set<UUID> = []
+        try SQLiteDatabase(url: store, readOnly: true).each("select ZID from ZSONG where Z_PK in (\(keys.map(String.init).joined(separator: ",")))", []) { row in
+            if let id = row.uuid(0) { out.insert(id) }
+        }
+        return out
+    }
+
+    /// The songs that may have chords, names of parts or credits among their
+    /// words: SQL cannot tell them, so every line of the library is looked at,
+    /// in four places at once. nil when Stop came first.
+    private func unsung(next: (Double) async -> Bool) async throws -> [Int64]? {
+        var last: Int64 = 0
+        try SQLiteDatabase(url: store, readOnly: true).each("select ifnull(max(Z_PK), 0) from ZSONG") { last = $0.int(0) }
+        let store = store, size: Int64 = 2_000
+        return try await withThrowingTaskGroup(of: [Int64].self) { group in
+            var out: [Int64] = [], start: Int64 = 0
+            func look() {
+                guard start <= last else { return }
+                let songs = start..<(start + size)
+                group.addTask { try Self.unsung(songs, in: store) }
+                start += size
+            }
+            for _ in 0..<4 { look() }
+            while let found = try await group.next() {
+                out += found
+                guard await next(min(Double(start) / Double(last + 1), 1)) else { group.cancelAll(); return nil }
+                look()
+            }
+            return out
+        }
+    }
+
+    private static func unsung(_ songs: Range<Int64>, in store: URL) throws -> [Int64] {
+        var out: [Int64] = []
+        // The choruses of one arrangement are looked at together.
+        var version: (song: Int64, id: Int64) = (0, 0), parts: [(type: String, text: String)] = []
+        func close() {
+            if out.last != version.song, PartNames.mayHoldStanza(parts) { out.append(version.song) }
+            parts = []
+        }
+        try SQLiteDatabase(url: store, readOnly: true).each("""
+            select s.Z_PK, p.ZPLAINTEXT, s.ZSOURCEFILE, v.Z_PK, p.ZTYPE from ZSONG s join ZSONGVERSION v on v.ZSONG = s.Z_PK join ZSONGSECTION p on p.ZVERSION = v.Z_PK
+            where s.Z_PK >= ? and s.Z_PK < ? order by s.Z_PK, v.Z_PK, p.ZORDER
+            """, [.int(songs.lowerBound), .int(songs.upperBound)]) { row in
+            let song = row.int(0), id = row.int(3), text = row.string(1)
+            if version.id != id { close(); version = (song, id) }
+            guard out.last != song else { return }
+            if SongRecord.Version.maySayMore(text, isDeck: SongRecord.isDeck(row.string(2))) { out.append(song) } else { parts.append((row.string(4), text)) }
+        }
+        close()
+        return out
     }
 
     private static func historyKey(_ song: NSManagedObject) -> String {
@@ -195,6 +282,9 @@ nonisolated struct LetterCorrection {
         func sample(_ sections: some Sequence<NSManagedObject>) -> String { sections.map { text($0, "plainText") }.joined(separator: "\n") }
         let letters = RomanianLetters(language: language, sample: sample(sections.joined()))
         var isChanged = correct(song, ofSong, letters)
+        // Made of the words, those of arrangements in other languages too: "Eº"
+        // in an English one was a correction here each time.
+        correct(song, ["searchText"], letters)
         if correct(song, names, letters, areNames: true) { isChanged = true }
         for verse in many(song, "verses") where correct(verse, ["text", "label"], letters) { isChanged = true }
         for (version, sections) in zip(versions, sections) {

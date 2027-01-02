@@ -39,7 +39,7 @@ nonisolated enum SlideDeckSong {
         guard !units.isEmpty else { return nil }
 
         let outline = SongOutline(units.map { unit in
-            .init(kind: unit.type, number: unit.number, part: unit.part, repeats: unit.repeats, lines: unit.lines.map { SongLine(text: $0) })
+            .init(kind: unit.type, number: unit.number, part: unit.part, repeats: unit.repeats, isVariant: unit.isVariant, isAgain: unit.isAgain, lines: unit.lines.map { SongLine(text: $0) })
         })
         guard !outline.sections.isEmpty else { return nil }
 
@@ -192,6 +192,8 @@ nonisolated enum SlideDeckSong {
         var number: Int?
         var part = ""
         var repeats = 1
+        /// As in `SongHeading`.
+        var isVariant = false, isAgain = false
         /// The words, for telling a repeated verse; line breaks and
         /// punctuation differ between two copies of the same chorus.
         var key: String {
@@ -221,7 +223,7 @@ nonisolated enum SlideDeckSong {
             var number: Int?
             var counted: Int?
             var type: SongSectionKind?
-            var repeats = 1
+            var repeats = 1, isVariant = false, isAgain = false
             // Above its verse or below it.
             var half = slide.lazy.filter { $0.lines.count == 1 }.compactMap { Self.half($0.lines[0]) }.first
             for box in slide {
@@ -233,7 +235,7 @@ nonisolated enum SlideDeckSong {
                         if !constant.contains(line) { number = ofVerse(value); counted = number }
                         continue
                     }
-                    if let label = SongHeading(line), label.rest.isEmpty { type = label.kind; number = label.number ?? number; repeats = label.repeats; continue }
+                    if let label = SongHeading(line), label.rest.isEmpty { type = label.kind; number = label.number ?? number; repeats = label.repeats; (isVariant, isAgain) = (label.isVariant, label.isAgain); continue }
                     if hasLyrics {
                         if constant.contains(line) || searchKey(line) == titleKey { continue }
                         // A template's heading next to a book-style page.
@@ -241,11 +243,12 @@ nonisolated enum SlideDeckSong {
                     }
                 }
                 for lines in stanzas(box.lines) {
-                    var unit = Unit(lines: lines, type: type, number: number, repeats: repeats)
+                    var unit = Unit(lines: lines, type: type, number: number, repeats: repeats, isVariant: isVariant, isAgain: isAgain)
                     if let label = SongHeading(lines[0]) {
                         unit.type = label.kind ?? unit.type
                         unit.repeats = max(unit.repeats, label.repeats)
                         unit.number = ofVerse(label.number) ?? unit.number
+                        if label.kind != nil { (unit.isVariant, unit.isAgain) = (label.isVariant, label.isAgain) }
                         if label.rest.isEmpty { unit.lines.removeFirst() } else { unit.lines[0] = label.rest }
                     }
                     if let mark = half, unit.number == nil, unit.type == nil || unit.type == .verse {
@@ -255,8 +258,8 @@ nonisolated enum SlideDeckSong {
                     // A lone number beside a chorus is the song's place in the book.
                     if let kind = unit.type, kind != .verse, unit.number == counted { unit.number = nil }
                     // „R:" with a blank line under it is said of the next one.
-                    if unit.lines.isEmpty { (type, number, repeats) = (unit.type, unit.number, unit.repeats); continue }
-                    (number, counted, type, repeats) = (nil, nil, nil, 1)
+                    if unit.lines.isEmpty { (type, number, repeats, isVariant, isAgain) = (unit.type, unit.number, unit.repeats, unit.isVariant, unit.isAgain); continue }
+                    (number, counted, type, repeats, isVariant, isAgain) = (nil, nil, nil, 1, false, false)
                     let sung = SongRepeats.read(unit.lines.map { SongLine(text: $0) })
                     unit.lines = sung.lines.map(\.text)
                     unit.repeats = max(unit.repeats, sung.times)

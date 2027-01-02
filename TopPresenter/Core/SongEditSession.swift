@@ -56,6 +56,8 @@ final class SongEditSession {
 
     /// The song as it was when the editor opened, for the change log.
     private var opened = ""
+    /// What the arrangements were called before they were renamed here.
+    @ObservationIgnored private var names: [UUID: String] = [:]
 
     /// nil when the song is not in the library any more.
     init?(_ request: SongEditRequest, main: ModelContext) {
@@ -161,6 +163,17 @@ final class SongEditSession {
         SongFacts.setOwn(isOn, for: version, of: song)
     }
 
+    /// Without one it is called by its place, and stored as it was before somebody
+    /// named it: a letter typed and erased is no change.
+    func rename(_ version: SongVersion, to name: String) {
+        let old = names[version.id] ?? version.name
+        names[version.id] = old
+        if name.isEmpty, !SongVersion.isGiven(old) { version.name = old; return }
+        let others = song.versions.filter { $0.id != version.id }
+        let isFirst = version.id == original?.id && !others.contains { $0.name == "Original" }
+        version.name = !name.isEmpty ? name : isFirst ? "Original" : SongVersion.storedName(at: version.order, beside: others)
+    }
+
     func makeOriginal() {
         guard let version, !isOriginal else { return }
         SongFacts.makeOriginal(version, of: song)
@@ -168,7 +181,8 @@ final class SongEditSession {
 
     /// A copy of the arrangement that is shown.
     func addVersion() {
-        let copy = SongVersion(name: SongVersion.freeName(in: song), order: (song.versions.map(\.order).max() ?? -1) + 1)
+        let order = (song.versions.map(\.order).max() ?? -1) + 1
+        let copy = SongVersion(name: SongVersion.storedName(at: order, beside: song.versions), order: order)
         song.versions.append(copy)
         if let source = version {
             // Its facts as well, if they are its own. Those of the original are

@@ -148,11 +148,7 @@ struct ServicePage: View {
 
     @ViewBuilder private func menu(_ items: [ScheduleItem], _ item: ScheduleItem) -> some View {
         let index = items.firstIndex { $0.id == item.id } ?? 0
-        Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(.service(service.id, .init(item: item.id))) }
-            .disabled(missing.contains(item.id))
-        Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(.service(service.id, .init(item: item.id))) }
-            .disabled(missing.contains(item.id))
-        ShowOnScreen { .service(service.id, .init(item: item.id)) }
+        CueMenu(source: .service(service.id, .init(item: item.id))).disabled(missing.contains(item.id))
         Divider()
         edit(item)
         Button(String(localized: "Mută sus", comment: "Context menu"), systemImage: "arrow.up") { move(items, from: [index], to: index - 1) }.disabled(index == 0)
@@ -228,7 +224,13 @@ struct ServicePage: View {
                     }
                 }
             } card: { item, slide in
-                if let cue = runner.cue(of: item, slide: slide, in: service.id, context: context) { CueCard(cue: cue) }
+                if let cue = runner.cue(of: item, slide: slide, in: service.id, context: context) {
+                    CueCard(cue: cue).contextMenu {
+                        CueMenu(source: cue.source)
+                        if item.itemType != "bible", item.itemType != "media" { Divider() }
+                        edit(item)
+                    }
+                }
             }
         }
         .onChange(of: library.serviceItemToOpen, initial: true) { _, item in

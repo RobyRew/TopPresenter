@@ -1717,6 +1717,69 @@ and does nothing, says something else, or is called something else elsewhere.
 - Import: a song left out because it is open in the editor was called "already in the library".
 - Cameras were called "Not connected" until they had been looked for; a fault stayed after the camera had answered.
 
+### Lines that nobody sings (2027-01)
+
+Found in the running app: the chords of "1,000 Names" stood on its slides as words.
+
+- Chords above the words, between bars, in brackets, in small letters or as Do Re Mi were lines of the song, and so were "Capo 2", tablature, how a chord is gripped, addresses and credits: 19,000 to 22,600 lines in about 6,500 arrangements.
+- 3,128 lines in 2,019 songs were names of parts ("Refren:", "Chorus", "R"). The chorus under one was a part of the verse: it could not be chosen, and was not sung again after the next verse.
+- In 835 hymns from older PowerPoint imports each slide had the numbers of the stanza and of the hymn, often its title, and some had two lines of another hymn from the template.
+- The title with a ruled line under it was the first verse of about 360 songs.
+- "(repeat)" and "(x2)" under the words of a part were sung.
+- `ChordTransposer` took "Final Chord" for an F.
+
+From the review of these readers (2027-01-02), before they were in any version:
+
+- "Repeat Verse 1" and "Chorus x4" lost their number and how often; "STR 2:" alone sang verse 1 again.
+- The chorus after a part with credits stayed in the order and was sung twice at the end.
+- A chorus written a key higher was dropped for having the same words, and its chords with it.
+- Chords above a blank line stayed at the end of the part before their words.
+- Lone small letters and "Sol la" stayed as words in songs with chords, "B-0- B-3-" became chords, and "B:" (who sings) the chord B.
+- "REPITEN CORO", "Half-Chorus", "Pre - Coro", "Giro" and "|2x|" stayed on the slides.
+- "Tonalitatea originală: Cm" was thrown away in songs that had a key.
+- In the correction, rows deleted for a template came back into the words when the same song had slide numbers, and open windows were not told that the rows they hold are gone.
+- A song stored with its chords was not found by a file with another title.
+
+From the second review and from reading whole songs (2027-01-02), also before they were in any version:
+
+- "B:", "C:" and "O: 1 R 2 R C R" of a Romanian hymnal stood on the slides of about 1,000 songs. Of 142 lines with an order 120 are used now and the others are in the notes.
+- "[S]" and "[T]" were projected, and "[C4]" became a chord.
+- Title, author and address were the first slide; in 69 songs a line had an address.
+- The first reading of that took sung lines in capitals for a list of names (two songs).
+- "I: Versuri: …" with the words right under it took the words along.
+- "|2x|" under a chorus and where it came again was sung four times; a stanza without a blank line before it was repeated with the chorus.
+- A stanza inside a chorus was left out where the file wrote both out again.
+- Foreign stanzas stood in front of 16 hymns.
+- "Capo II", "Gama Mi major", "Bm7 D (stop)", "Acorduri folosite:" and "Turn" stayed among the words.
+
+From the third review (2027-01-02), before they were in any version:
+
+- In ten songs the first stanza went with the lines about the song: two parts had the same key, and both were taken out.
+- The full chorus after "Half-Chorus", "Down Chorus" or another one was left out of the order (17 songs).
+- A chorus was cut to its first lines by a half chorus elsewhere, by one that breaks off, or by its last lines in a tag (about 20 songs).
+- A ruled line with only a credit under it made the last stanza be sung again.
+
+From correcting the whole library in the running app (2027-01-02):
+
+- 4,267 songs had `copyright/">Copyright` or `copyright">` as their copyright, 28 had `Link">` as an author: the end of a link of the page they were taken from.
+- In about 220 songs the name of a chord was `G]<div class="chord">D/F#` or `[Am7`, and was shown like that over the words.
+- In about 35 songs from the same page one stanza had the page behind it: the other stanzas once more, and in six of them its programs, 25,000 characters in one line. An unclosed bracket ("[E]]") had made the reader go on to the end.
+- "<br />", "&amp;", "&#259;" stood among the words of some 20 songs.
+- About 100 songs had an address, "Resursă preluată de pe youtube" or the name of a site as their last line.
+- The quick look passed over "From: [email protected]" written with a space that does not break.
+- A copyright that the song has with other spaces was put in the notes too.
+- A chorus was cut a line short where its copy ends with "x2" or in other words, and a stanza that begins with "2." stayed in it.
+
+From reading the presentations again and the fifth review (2027-01-02):
+
+- 1,505 songs that earlier versions read from PowerPoint had "1.", "2." in front of their stanzas, and 13 from other files. Today's reader of presentations leaves them out.
+- In 215 songs a chord had been cut in two by `<div class="chord">`: "As" over the words and "us4" behind the last one.
+- About 3,800 songs had "Theme(s):", "Tempo:" or the beginning of a tag behind their author.
+- In 67 songs the second stanza stood inside the chorus, and was shown and repeated with it: the songs name no part among their words, so nothing looked there.
+- "< I love You >" was taken for a tag, a line sung twice behind a line break was left out, and "iube& #351; te" and "[email protected]" inside a line stayed. Before they were in any version.
+
+Left as it is: an order without "O:" before it ("Str1, Ref, Str2", about ten songs), "modulat:", authors without a mark, letters that say who sings, and a part that the file names but leaves empty ("Chorus 2X", 192 songs): it has no slide, and does not ask for the chorus. A stanza that stands in the chorus without a number, in a song whose chorus is written once, stays there.
+
 ### Tests replaced in pass 8
 
 These tested behaviour that this pass changed or code that it removed; each has a
@@ -1727,6 +1790,34 @@ successor where there is still something to test.
 - Themes and import sheet: `identicalContentIsAlwaysSkippedWhateverTheKind` (of a function the app did not use), `themesFilterByFormat`, `advancedModeAppearsOnlyWhenThereIsSomethingToDecide`, `enableStyleCustomizationSeedsCurrentValues`, `importFillsMissingPresentersFromTheirDefaults`, `theMissingPresentersComeBackAsTheirOwnDefaults`, `theSwitchOnlyChangesResolutionNotStoredState`, `themeHoverPreviewAppliesAndRestores`, `aProfileSavedBeforeTheCaseteExistedStillRenders`, `clearingResetsTheType`.
 - Output: `theOutputsHardCodedLayerStandsDownForIt`, `hidingTheCaseteHandsRenderingBackToTheOldPath`, `itDrivesTheClockLikeAnyOtherSpan`, `customBoxResolvesDynamicSources`, the tests of the display index (now `OutputTests.swift`).
 - The song editor's, with the editor.
+
+### Found in the running app on 2027-01-02
+
+- 4,353 of the 21,540 songs with several arrangements had two or more of one name in the menu ("Arrangement 1" twice): each file counts its own from one, and the number in the file was shown. The place in the song is shown now, and the key beside it.
+- "Show chords on screen" in a look with large words at the left: the words of slides with chords were half the common size, in the middle, and in the place the box had from the start, those of slides without stayed large. The chart takes the frame and the style of the words, until it is given its own.
+- In the small pictures of a look on the Media page "What Media is showing" was cut to "What…howing". Where it has no room only the symbol is drawn.
+- A right click did nothing on a presentation made of slides in the list, on the slides of a service, and on the pages of a PDF or PowerPoint file. `CueMenu` has the three entries every slide begins with, `MadeDeckMenu` those of the presentation.
+
+From the sixth review (2027-01-02), none of them in a song of the library but the last:
+
+- A last word that reads like a chord ("Amin", "sus", the end of "Isus") could be taken from the words where a chord over it was broken. Not in any version.
+- In a song with a program of a web page every other stanza lost what stood behind a line break; and a stanza lost its last line where a chorus of one line has the same words.
+- 13 authors ended in "Them", "The", "Th" or "T": the page was cut within the name of its next field.
+- The numbers of stanzas stayed in about 70 songs: written "1A.", "1 /:", "1|" or "1Tu", in front of a part that is a chorus, and in presentations with several stanzas in one part. In 61174, 61918 and 62735 the stanzas went on inside the chorus after two of them in the first part.
+- In 15 songs the next stanza stood under a stanza with its number ("3. Călătoria …" in the second), since no blank line was between them. 4 songs write "1}".
+- A number without a sign was taken off beside others that have one: "3 Crai …" after "1. …" and "2. …". In no song of the library, and not in any version.
+- "7 ZILE …" and "12 UCENICI …" in front of two stanzas, and "1 Corinteni 13", were taken for such numbers. In no song of the library, and not in any version.
+
+From the seventh review (2027-01-02):
+
+- A service finds its arrangement by the name where the song has another id, as on another Mac: of several with that name the first was shown, in up to 4,353 songs. The item keeps the place too (`versionPlace`), and the export adds it to older items.
+- ⌘0 on a slide with chords did nothing where the chart had its size from the words, and the letters of the chords were at full opacity over dimmed words. The chart could not be put where it stands from the start ("55" as the height became "80"). Not in any version.
+- The song editor showed "Arrangement 2" in the menu and "Versiunea 1" in the field under it. The field is empty until somebody gives a name.
+
+From "Correct" on 54,047 songs in the Release copy (2027-01-02: 9,091 songs in 3 min 50 s, at most 343 MB), its store compared with what the readers give:
+
+- 61 songs, most from worshiptogether.com, had their copyright a second time in the notes: the field had been cut at 160 letters, in two of them within a "&#x27;", and the whole line stood among the words. The whole one takes the place of the part.
+- A second run said "Corrected: 1 songs". "Eº" of a chord stood in an English arrangement of a Romanian song and stays there; the search text has the words of all arrangements and was read as Romanian. It is made of the words and no longer counts.
 
 ## Removed as unused in pass 3
 

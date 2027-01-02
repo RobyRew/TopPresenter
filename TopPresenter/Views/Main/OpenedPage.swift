@@ -357,9 +357,7 @@ private struct OpenedSlides: View {
                 let slide = slides[index], source = CueSource.slide(slide.id)
                 CueCard(cue: Cue(source: source, key: "text", values: .init(cues.words(of: slide), slide.extras), title: cues.title(of: slide), position: "\(index + 1)"), row: row)
                     .contextMenu {
-                        Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source, among: row) }
-                        Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source, among: row) }
-                        ShowOnScreen { source } row: { row }
+                        CueMenu(source: source, row: row)
                     }
                     .overlay(alignment: .topLeading) {
                         if !slide.notes.isEmpty {

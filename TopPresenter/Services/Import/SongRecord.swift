@@ -22,6 +22,10 @@ nonisolated struct SongRecord: Sendable {
     var versions: [Version] = []
     /// Which of `versions` is the original, the one the song is shown by.
     var original = 0
+    /// The words as the file has them (`SongText.digest`), of arrangements that
+    /// chords, credits or names of parts were taken out of: an earlier version
+    /// stored the song with them.
+    var asWritten: [Int64] = []
 
     nonisolated struct Songbook: Sendable, Hashable {
         var name: String, publisher = "", language = "", year = ""
@@ -102,6 +106,7 @@ nonisolated struct SongRecord: Sendable {
         }
         for i in versions.indices { versions[i].makeSectionKeysUnique() }
         useTodaysLetters()
+        takeOutWebCode()
 
         // The file's own mark wins; else the first that names a songbook.
         original = result.versions.firstIndex(where: \.isOriginal)
@@ -114,6 +119,18 @@ nonisolated struct SongRecord: Sendable {
         // Guessed only where the file does not say.
         for i in result.versions.indices where i != original && result.versions[i].overridesMetadata == nil {
             versions[i].overridesMetadata = versions[i].describesItself(unlike: versions[original])
+        }
+        takeOutWhatIsNotSung()
+    }
+
+    /// What is left of a link in the fields. Of the words, each arrangement
+    /// takes it out itself (`takeOutWhatIsNotSung`).
+    private mutating func takeOutWebCode() {
+        for field in [\Self.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation] { self[keyPath: field] = WebCode.name(self[keyPath: field]) }
+        for field in [\Self.title, \.notes] { self[keyPath: field] = WebCode.words(self[keyPath: field]) }
+        for i in versions.indices {
+            for field in [\Version.author, \.copyright, \.authorWords, \.authorMusic, \.authorTranslation] { versions[i][keyPath: field] = WebCode.name(versions[i][keyPath: field]) }
+            for field in [\Version.displayTitle, \.notes] { versions[i][keyPath: field] = WebCode.words(versions[i][keyPath: field]) }
         }
     }
 

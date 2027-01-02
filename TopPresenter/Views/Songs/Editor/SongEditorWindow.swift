@@ -166,7 +166,7 @@ struct ArrangementMenu: View {
                 if let version = song.versions.first(where: { $0.id == id }) { session.show(version) }
             })) {
                 ForEach(song.sortedVersions) { version in
-                    Text(verbatim: (version.id == session.original?.id ? "★ " : "") + version.shownName).tag(Optional(version.id))
+                    Text(verbatim: (version.id == session.original?.id ? "★ " : "") + version.listName).tag(Optional(version.id))
                 }
             }
             .pickerStyle(.inline).labelsHidden()

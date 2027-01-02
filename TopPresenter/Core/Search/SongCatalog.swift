@@ -556,6 +556,8 @@ nonisolated enum SongText {
     /// The words of a text, folded: two copies that differ in line breaks,
     /// punctuation, case or diacritics have the same key.
     static func key(_ text: String) -> String { searchTokens(text).joined(separator: " ") }
+    /// "Don't" and "Dont" are one title.
+    static func letters(_ text: String) -> String { searchTokens(text).joined() }
 
     /// What a list shows of the words, with its line breaks as line breaks
     /// (`SongLine.isRunTogether`).

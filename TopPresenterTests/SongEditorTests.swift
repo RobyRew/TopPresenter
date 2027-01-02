@@ -250,6 +250,18 @@ final class SongEditorTests {
         session.removeVersion()
         session.addVersion()
         #expect(Set(session.song.versions.map(\.shownName)).count == 3)
+        // A service finds them by what is stored.
+        #expect(Set(session.song.versions.map(\.name)).count == 3)
+        let last = try #require(session.version), stored = last.name
+        session.rename(last, to: "Acustic")
+        #expect(last.isNamed && last.shownName == "Acustic")
+        session.rename(last, to: "")
+        #expect(last.name == stored && !last.isNamed)
+        // As files number them, each from one.
+        let second = session.song.sortedVersions[1]
+        second.name = "Versiunea 1"
+        for name in ["A", "Ac", "A", ""] { session.rename(second, to: name) }
+        #expect(second.name == "Versiunea 1")
         session.end()
     }
 
@@ -315,6 +327,10 @@ final class SongEditorTests {
         #expect(second.shownName == SongVersion.defaultName(2))
         #expect(third.shownName == SongVersion.defaultName(3))
         #expect(named.shownName == "Acustic")
+        // Two files that each call theirs the first, and the key they are in.
+        (third.name, third.overridesMetadata, third.key) = ("Versiunea 2", true, "D")
+        #expect(named.isNamed && !second.isNamed && !third.isNamed && song.activeVersion?.isNamed == false)
+        #expect(second.shownName != third.shownName && third.listName == "\(SongVersion.defaultName(3)) (D)" && named.listName == "Acustic")
     }
 }
 

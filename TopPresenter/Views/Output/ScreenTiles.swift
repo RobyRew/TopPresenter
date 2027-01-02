@@ -166,6 +166,22 @@ struct ScreenPlaces: View {
     }
 }
 
+/// What a right click on a slide begins with, on every page that has slides.
+struct CueMenu: View {
+    let source: CueSource
+    /// Of a song: what Next shows at once.
+    var slide: SongSlide?
+    /// The slides or pictures it stands among.
+    var row: [UUID]?
+    @Environment(Cues.self) private var cues
+
+    var body: some View {
+        Button(String(localized: "Make it next", comment: "Menu — the first slide of an item"), systemImage: "arrow.right.to.line") { cues.choose(source, slide: slide, among: row) }
+        Button(String(localized: "Show now", comment: "Menu"), systemImage: "play.fill") { cues.show(source, among: row) }
+        ShowOnScreen { source } row: { row ?? [] }
+    }
+}
+
 /// In the menus of slides, songs and files; nothing while there is only the
 /// Room.
 struct ShowOnScreen: View {

@@ -161,6 +161,27 @@ extension PresentationManager {
             tracking = try c.decodeIfPresent(Double.self, forKey: .tracking)
         }
 
+        /// This style, and `other` for what it leaves open.
+        func over(_ other: BoxTextStyle) -> BoxTextStyle {
+            guard isCustomized, other.isCustomized else { return isCustomized ? self : other }
+            var out = self
+            if fontName.isEmpty { out.fontName = other.fontName }
+            if fontSize <= 0 { out.fontSize = other.fontSize }
+            if weightRaw.isEmpty { out.weightRaw = other.weightRaw }
+            if colorHex.isEmpty { out.colorHex = other.colorHex }
+            if hAlignRaw.isEmpty { out.hAlignRaw = other.hAlignRaw }
+            if vAlignRaw.isEmpty { out.vAlignRaw = other.vAlignRaw }
+            if lineSpacing < 0 { out.lineSpacing = other.lineSpacing }
+            if transformRaw.isEmpty { out.transformRaw = other.transformRaw }
+            if padding < 0 { out.padding = other.padding }
+            if shadowMode.isEmpty { out.shadowMode = other.shadowMode }
+            if shadowRadius < 0 { out.shadowRadius = other.shadowRadius }
+            if shadowColorHex.isEmpty { out.shadowColorHex = other.shadowColorHex }
+            if autoFitMode.isEmpty { out.autoFitMode = other.autoFitMode }
+            if tracking == nil { out.tracking = other.tracking }
+            return out
+        }
+
         static func weight(fromRaw raw: String, fallback: Font.Weight) -> Font.Weight {
             switch raw {
             case "regular": return .regular
@@ -222,7 +243,7 @@ extension PresentationManager {
         case .reference: return (0.55, .semibold, 0.9)
         case .translationName: return (0.35, .regular, 0.6)
         case .subtitle: return (0.4, .regular, 0.6)
-        case .chords: return (0.5, .regular, 1.0)
+        case .chords: return (1.0, .regular, 1.0)
         }
     }
 

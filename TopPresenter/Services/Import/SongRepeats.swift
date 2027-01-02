@@ -17,6 +17,15 @@ nonisolated enum SongRepeats {
     /// An opening mark that ends a line was meant to close it.
     nonisolated(unsafe) private static let opensAtEnd = #/(?:/{1,2}|\|{1,2}):(?=\s*(?:\(?\s*(?:[x×]\s*\d{1,2}|\d{1,2}\s*[x×]|bis)\s*\)?)?\s*$)/#.ignoresCase()
 
+    /// How often, in a line that says nothing else.
+    static func times(_ line: String) -> Int? {
+        // "|2x|" and "x2:" too.
+        let words = line.trimmingCharacters(in: .whitespaces.union(.init(charactersIn: "|:.")))
+        guard words.utf8.count < 16 else { return nil }
+        if let hit = words.wholeMatch(of: times) { return count(hit.output) }
+        return ["repeat", "repeta", "se repeta"].contains(SongText.key(words)) ? 2 : nil
+    }
+
     /// The marks written one way, "/: … :/ x3", and how often a stanza is sung
     /// that is repeated whole: that one is without them. Marks around some of
     /// its lines stay in the words. As a repeat of the whole stanza they made

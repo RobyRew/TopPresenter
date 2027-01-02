@@ -193,7 +193,7 @@ nonisolated final class ChordProImporter: SongImporter {
         private mutating func begin(_ heading: SongHeading?, label: String) {
             endSection()
             current = .init(kind: heading?.kind, number: heading?.number, part: heading?.part ?? "", label: label,
-                            repeats: heading?.repeats ?? 1, lines: [])
+                            repeats: heading?.repeats ?? 1, isVariant: heading?.isVariant ?? false, isAgain: heading?.isAgain ?? false, lines: [])
         }
 
         mutating func endSection() {
@@ -280,59 +280,5 @@ nonisolated final class ChordProImporter: SongImporter {
             }
             return out
         }
-    }
-}
-
-// MARK: - Chords written above the words
-
-nonisolated enum ChordLine {
-    /// "G", "F#m7", "Bbsus4", "C/E", "N.C."
-    static func isChord(_ token: String) -> Bool {
-        if token == "N.C." { return true }
-        guard let root = token.first, ("A"..."H").contains(root) else { return false }
-        let halves = token.split(separator: "/", omittingEmptySubsequences: false)
-        guard halves.count <= 3 else { return false }
-        var quality = halves[0].dropFirst()
-        if let sign = quality.first, "#b♯♭".contains(sign) { quality = quality.dropFirst() }
-        for bass in halves.dropFirst() {
-            let isNote = bass.first.map { ("A"..."H").contains($0) } == true && bass.dropFirst().allSatisfy { "#b♯♭".contains($0) }
-            guard isNote || (!bass.isEmpty && bass.allSatisfy(\.isNumber)) else { return false }
-        }
-        // What is left has to be made of the parts chord names are made of.
-        var rest = quality.lowercased()
-        for part in ["maj", "min", "sus", "add", "dim", "aug", "omit", "no", "m"] { rest = rest.replacingOccurrences(of: part, with: "") }
-        return rest.allSatisfy { $0.isNumber || "#b♯♭+-°øδ△()".contains($0) }
-    }
-
-    /// What stands between chords and is none: "-", "///", "\\\\", "||:", "x2".
-    private static func isBetween(_ token: Substring) -> Bool {
-        token.allSatisfy { "/\\-–—.:*%[]()•".contains($0) } || token.wholeMatch(of: /\(?[x×]\d{1,2}\)?/) != nil
-    }
-
-    /// The chords of a line that holds nothing else, each at its column. One
-    /// chord alone is not taken for one: „A" and "Am" are words.
-    static func read(_ line: String) -> [SongChord]? {
-        var chords: [SongChord] = []
-        var token = Substring(), start = 0
-        for (column, character) in (line + " ").enumerated() {
-            guard " \t|,".contains(character) else {
-                if token.isEmpty { start = column }
-                token.append(character)
-                continue
-            }
-            defer { token = "" }
-            guard !token.isEmpty, !isBetween(token) else { continue }
-            // "D///": the beats it is held for.
-            while let last = token.last, "/\\".contains(last) { token.removeLast() }
-            // "C /B Am": the bass goes on alone under the chord before it.
-            if token.first == "/" {
-                let isBass = token.count < 4 && !token.hasSuffix("m"), before = chords.last?.sym.prefix { $0 != "/" }
-                token = if isBass, let before { before + token } else { token.dropFirst() }
-            }
-            guard isChord(String(token)) else { return nil }
-            chords.append(SongChord(sym: String(token), pos: start))
-        }
-        guard chords.count >= 2 || chords.contains(where: { $0.sym.count > 1 && $0.sym != "Am" }) else { return nil }
-        return chords
     }
 }

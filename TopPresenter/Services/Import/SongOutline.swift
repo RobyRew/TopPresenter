@@ -26,22 +26,55 @@ nonisolated struct SongHeading: Equatable, Sendable {
     var repeats = 1
     /// What follows the heading on the same line.
     var rest = ""
+    /// "Repeat Chorus", "Repiten coro": one that was sung already.
+    var isAgain = false
+    /// "Half-Chorus": not the one that "Chorus" alone means.
+    var isVariant = false
+    /// "Refren x2" and no colon: with other words under it, it asks for the
+    /// chorus. "Refren x2:" stands over its own.
+    var isCounted = false
+
+    private static let again: Set<String> = ["repeat", "reepat", "repeta", "repetam", "repite", "repiten", "repitir", "repetir", "repetin", "repitan"]
+    private static let variants: Set<String> = ["last", "final", "ultimul", "half", "mitad", "meio", "medio", "alt", "down", "post", "double", "spontaneous", "modified", "build", "acorde"]
 
     private static let words: [String: SongSectionKind] = {
         let table: [(SongSectionKind, String)] = [
-            (.verse, "v verse vers verset verso versul strofa strophe estrofa couplet cobla stanza strophe versszak zwrotka sloka куплет строфа вірш"),
-            (.chorus, "c r ref refren refrenul refrain refrao refran chorus cor corul coro estribillo tornada refrén kar припев приспів хор"),
-            (.bridge, "b bridge pod punte puntea puente pont ponte brucke most hid мост бридж міст"),
+            (.verse, "v verse vers verset verso versul strofa strophe estrofa couplet estrofe cobla stanza strophe cuplet str srofa strofe versszak zwrotka sloka куплет строфа вірш"),
+            (.chorus, "c r ref refr refre refren reffren efren refrenul refrain refrao refran chorus chrous chourus chours corus cor corul coro estribillo estribilho tornada refrén kar припев приспів хор"),
+            (.bridge, "b bridge brdige pasaj pod punte puntea puente pont ponte brucke most hid мост бридж міст"),
             (.prechorus, "p prechorus prerefren prerefrain prestribillo preestribillo precoro prerefrao предприпев"),
             (.intro, "i intro introducere introduccion introduction introducao einleitung vorspiel вступление вступ"),
-            (.ending, "e ending end outro final finale coda schluss incheiere concluzie конец концовка окончание кінцівка"),
+            (.ending, "e ending end outro final finale coda codda schluss incheiere concluzie конец концовка окончание кінцівка"),
             (.tag, "t tag"),
-            (.interlude, "interlude interludiu interludio interludium instrumental zwischenspiel проигрыш"),
+            (.interlude, "interlude interludiu interludio interludium instrumental intrumental turnaround giro canal channel zwischenspiel проигрыш"),
         ]
         var out: [String: SongSectionKind] = [:]
         for (kind, list) in table { for word in list.split(separator: " ") { out[folded(String(word))] = kind } }
         return out
     }()
+
+    /// By its first word and without reading it, whether a line may be one: of
+    /// a library, every line is asked.
+    static func mayBegin(_ text: String) -> Bool {
+        var text = text
+        return text.withUTF8 { bytes in
+            var word: UInt64 = 0, count = 0
+            for byte in bytes {
+                let small = byte | 0x20
+                if (0x61...0x7A).contains(small) {
+                    count += 1
+                    if count <= 8 { word = word << 8 | UInt64(small) }
+                } else if byte >= 0x80 {
+                    // "» Refren", "– Strofa": other signs, not letters yet.
+                    if count == 0, [0xC2, 0xA0, 0xBB, 0xE2, 0x80, 0x93, 0x94].contains(byte) { continue }
+                    return true
+                } else if count > 0 { break }
+            }
+            return beginnings.contains(word) || count > 3 && count <= 8 && word & 0xFF == 0x78 && beginnings.contains(word >> 8)
+        }
+    }
+    /// Of the names, and of what may stand before one, the first eight letters.
+    private static let beginnings: Set<UInt64> = Set((Array(words.keys) + Array(again) + Array(variants) + ["pre", "pred"]).map { $0.utf8.prefix(8).reduce(0) { $0 << 8 | UInt64($1) } })
 
     private static func folded(_ text: String) -> String {
         text.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
@@ -89,17 +122,40 @@ nonisolated struct SongHeading: Equatable, Sendable {
         var word = text.prefix(while: \.isLetter)
         guard !word.isEmpty, word.count <= 16 else { return nil }
         text = text.dropFirst(word.count)
-        if ["pre", "pred"].contains(Self.folded(String(word))), let gap = text.first, " -".contains(gap) {
-            let second = text.dropFirst().prefix(while: \.isLetter)
-            text = text.dropFirst(1 + second.count)
-            word = Substring("pre" + second)
+        /// The word behind a space or a hyphen: "Pre - Chorus".
+        func second() -> (word: Substring, after: Substring)? {
+            let gap = text.prefix { " -.".contains($0) }, next = text.dropFirst(gap.count).prefix(while: \.isLetter)
+            return (1...4).contains(gap.count) && next.count > 2 ? (next, text.dropFirst(gap.count + next.count)) : nil
         }
-        let key = Self.folded(String(word))
-        if key == "prechorus" || key == "prerefren" { kind = .prechorus } else { kind = Self.words[key] }
-        if kind == nil, key.hasPrefix("pre"), let base = Self.words[String(key.dropFirst(3))], base == .chorus { kind = .prechorus }
+        func joinPre() {
+            guard ["pre", "pred"].contains(Self.folded(String(word))), let (next, after) = second() else { return }
+            (word, text) = (Substring("pre" + next), after)
+        }
+        func meaning(_ key: String) -> SongSectionKind? {
+            if let known = Self.words[key] { return known }
+            return key.hasPrefix("pre") && Self.words[String(key.dropFirst(3))] == .chorus ? .prechorus : nil
+        }
+        joinPre()
+        var key = Self.folded(String(word))
+        // "Refx2".
+        if key.count > 3, key.hasSuffix("x"), text.first?.isNumber == true, Self.words[String(key.dropLast())] != nil { text = Substring(word.suffix(1) + text); key.removeLast() }
+        // "Repeat chorus", "Last Chorus", "Down Half-Chorus".
+        var before: Set<String> = []
+        while Self.again.contains(key) || Self.variants.contains(key), before.count < 3, let (next, after) = second() {
+            before.insert(key)
+            (word, text) = (next, after)
+            joinPre()
+            key = Self.folded(String(word))
+        }
+        kind = meaning(key)
         guard kind != nil else { return nil }
+        isAgain = !before.isDisjoint(with: Self.again)
+        isVariant = !before.isDisjoint(with: Self.variants.subtracting(["last", "final", "ultimul", "double"]))
+        if before.contains("post"), kind == .chorus { kind = .tag }
 
         skipSpaces()
+        // "Strofa #2".
+        if text.first == "#", text.dropFirst().first?.isNumber == true { text = text.dropFirst() }
         let digits = text.prefix(while: \.isNumber)
         if (1...3).contains(digits.count) {
             let after = text.dropFirst(digits.count)
@@ -117,10 +173,16 @@ nonisolated struct SongHeading: Equatable, Sendable {
         skipSpaces()
         var mark: Character?
         func takeMark() {
-            if let next = text.first, ".:".contains(next) { mark = next; text = text.dropFirst(); skipSpaces() }
+            guard let next = text.first, ".:".contains(next) else { return }
+            mark = next
+            text = text.dropFirst()
+            // "Refr.: …", but "Refren: ...slavă" has its dots.
+            if let other = text.first, other != next, ".:".contains(other), text.dropFirst().first != other { mark = ":"; text = text.dropFirst() }
+            skipSpaces()
         }
         takeMark()
-        if let (count, after) = Self.repeatMarker(text) { repeats = count; text = after; skipSpaces(); takeMark() }
+        if let (count, after) = Self.repeatMarker(text) { repeats = count; text = after; skipSpaces(); isCounted = mark != ":"; takeMark(); isCounted = isCounted && mark != ":" }
+        if before.contains("double") { repeats = max(repeats, 2) }
 
         if !text.isEmpty {
             guard mark != nil else { return nil }
@@ -146,11 +208,11 @@ nonisolated struct SongHeading: Equatable, Sendable {
         } else if let digits = Optional(text.prefix(while: \.isNumber)), !digits.isEmpty {
             let after = text.dropFirst(digits.count).drop { $0 == " " }
             if let next = after.first, "xX×".contains(next) { count = Int(digits); text = after.dropFirst() }
-        } else if text.lowercased().hasPrefix("bis"), text.dropFirst(3).first?.isLetter != true {
+        } else if let word = ["bis", "twice"].first(where: { text.lowercased().hasPrefix($0) && text.dropFirst($0.count).first?.isLetter != true }) {
             count = 2
-            text = text.dropFirst(3)
+            text = text.dropFirst(word.count)
         }
-        guard let count, (2...20).contains(count) else { return nil }
+        guard let count, (1...20).contains(count) else { return nil }
         if wrapped {
             text = text.drop { $0 == " " }
             guard text.first == ")" else { return nil }
@@ -171,6 +233,12 @@ nonisolated struct SongOutline {
         var part = ""
         var label = ""
         var repeats = 1
+        /// "Verse 1 x2": this stanza, and not those that stand under it.
+        var isRepeatedAlone = false
+        /// "Chorus" alone does not ask for it (`SongHeading.isVariant`).
+        var isVariant = false
+        /// "Repeat Chorus", and what stands under that line.
+        var isAgain = false
         var lines: [SongLine]
 
         /// The words alone: line breaks and punctuation differ between two
@@ -183,29 +251,77 @@ nonisolated struct SongOutline {
     private(set) var sung: [String] = []
     private var counters: [SongSectionKind: Int] = [:]
     private var numbers: [String: (kind: SongSectionKind, number: Int?)] = [:]
+    private var variants: Set<String> = []
 
     init() {}
 
     /// A song from pieces in the order they are sung. A piece that comes back
     /// is one section sung again, and the chorus when the file does not say
     /// otherwise; a heading with nothing under it („Refren") asks for the
-    /// section it names once more.
-    init(_ units: [Unit]) {
+    /// section it names once more. `keepsPlayed`: a piece with chords and no
+    /// word is one too.
+    init(_ units: [Unit], keepsPlayed: Bool = false) {
         var shown: [String: Int] = [:]
-        for unit in units where !unit.words.isEmpty { shown[unit.words, default: 0] += 1 }
-        var known: [String: String] = [:]
+        /// What is the chorus in one place is it in all: "Intro" was written
+        /// over the first one.
+        var choruses: [String: Int?] = [:]
+        for unit in units where !unit.words.isEmpty {
+            shown[unit.words, default: 0] += 1
+            if unit.kind == .chorus, choruses[unit.words] == nil { choruses[unit.words] = .some(unit.number) }
+        }
+        var known: [String: [String]] = [:]
         for unit in units {
+            var unit = unit
             let words = unit.words
             guard !words.isEmpty else {
-                if let kind = unit.kind { replay(kind, number: unit.number) }
+                if keepsPlayed, !unit.lines.isEmpty {
+                    // The same bars in the same role are one part.
+                    let bars = "\n\(unit.kind?.rawValue ?? "")\n" + unit.lines.map { $0.text + $0.chords.map(\.sym).joined(separator: " ") }.joined(separator: "\n")
+                    if let key = known[bars]?.first { again(key, unit.repeats) } else { known[bars] = [add(unit)] }
+                    continue
+                }
+                if let kind = unit.kind, let key = key(of: kind, number: unit.number) { again(key, unit.repeats) }
                 continue
             }
-            if let key = known[words] { sung.append(key); continue }
-            var unit = unit
+            // Words under "Repeat Chorus" that are others: the chorus again, and
+            // then these.
+            if unit.isAgain, let kind = unit.kind, kind != .verse, let key = key(of: kind, number: unit.number), known[words]?.contains(key) != true {
+                again(key, unit.repeats)
+                (unit.kind, unit.number, unit.label, unit.repeats) = (nil, nil, "", 1)
+            }
+            // A step higher at the end, the chords are others.
+            if let key = known[words]?.first(where: { key in sections.first { $0.sectionKey == key }.map { !Self.isMoved($0.lines, unit.lines) } ?? true }) {
+                again(key, unit.repeats)
+                continue
+            }
+            if let number = choruses[words], [.intro, .verse, .ending, .tag].contains(unit.kind) { (unit.kind, unit.number, unit.label) = (.chorus, number, "") }
             // The number it carried was its place among the verses.
             if unit.kind == nil, shown[words, default: 0] > 1 { unit.kind = .chorus; unit.number = nil }
-            known[words] = add(unit)
+            known[words, default: []].append(add(unit))
         }
+    }
+
+    /// Once more, or as often as the file asks for it here.
+    private mutating func again(_ key: String, _ repeats: Int) {
+        let own = sections.first { $0.sectionKey == key }?.repeatCount ?? 1
+        sung += Array(repeating: key, count: max(1, repeats / max(own, 1)))
+    }
+
+    /// The same chords in another key, by the lines that have as many in both.
+    private static func isMoved(_ lines: [SongLine], _ others: [SongLine]) -> Bool {
+        func roots(_ lines: [SongLine]) -> [[Int]] { lines.map { $0.chords.compactMap { root($0.sym) } }.filter { !$0.isEmpty } }
+        let steps = zip(roots(lines), roots(others)).compactMap { one, other -> Int? in
+            guard one.count == other.count else { return nil }
+            let steps = Set(zip(one, other).map { ($1 - $0 + 12) % 12 })
+            return steps.count == 1 ? steps.first : 0
+        }
+        return steps.count > 1 && steps[0] != 0 && Set(steps).count == 1
+    }
+
+    private static func root(_ symbol: String) -> Int? {
+        guard let letter = symbol.first, let place = Array("C D EF G A B").firstIndex(of: letter) else { return symbol.first == "H" ? 11 : nil }
+        let sign = symbol.dropFirst().first
+        return place + (sign == "#" || sign == "♯" ? 1 : sign == "b" || sign == "♭" ? -1 : 0)
     }
 
     /// Adds a section, sung once here. Returns its key: unique, whatever the
@@ -235,19 +351,21 @@ nonisolated struct SongOutline {
                                           label: unit.label.isEmpty ? name.trimmingCharacters(in: .whitespaces) : unit.label,
                                           order: sections.count, repeatCount: max(1, unit.repeats), lines: unit.lines))
         numbers[free] = (kind, unit.number ?? count)
+        if unit.isVariant { variants.insert(free) }
         sung.append(free)
         return free
     }
 
     /// The section of this kind that is sung again: the one with the number, or
-    /// the last one so far.
+    /// the one sung last.
     mutating func replay(_ kind: SongSectionKind, number: Int? = nil) {
         if let key = key(of: kind, number: number) { sung.append(key) }
     }
 
     func key(of kind: SongSectionKind, number: Int?) -> String? {
         let same = sections.map(\.sectionKey).filter { numbers[$0]?.kind == kind }
-        return number.flatMap { wanted in same.first { numbers[$0]?.number == wanted } } ?? (number == nil ? same.last : nil)
+        if let number { return same.first { numbers[$0]?.number == number } }
+        return sung.last { numbers[$0]?.kind == kind && !variants.contains($0) } ?? same.last
     }
 
     /// A song sheet writes its chorus once, after the first verse or above it,

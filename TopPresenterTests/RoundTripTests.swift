@@ -1184,6 +1184,36 @@ struct BibleVerseSnapshot: Equatable {
         #expect(arrived.subtitle == "Anon · Clasică", "the display snapshot is what shows when the song is not in the destination library")
     }
 
+    /// Every file counts its arrangements from one: a song put together from
+    /// three has the same name three times, and another library other ids.
+    @Test(arguments: [true, false]) func aSongItemFindsItsArrangementAmongThoseOfOneName(isOld: Bool) throws {
+        func song(in context: ModelContext) throws -> Song {
+            let song = Song(title: "Mare ești Tu", author: "Anon")
+            context.insert(song)
+            for (place, name) in ["Original", "Versiunea 1", "Versiunea 1", "Versiunea 1"].enumerated() {
+                song.versions.append(SongVersion(name: name, order: place, language: "ro", key: "G"))
+            }
+            try context.save()
+            return song
+        }
+        let here = try makeContext(), there = try makeContext()
+        let schedule = ServiceSchedule(name: "Duminică", date: .now, notes: "")
+        here.insert(schedule)
+        let chosen = try #require(song(in: here).sortedVersions.last)
+        SessionService.append(.song(try #require(chosen.song), version: chosen), to: schedule, context: here)
+        if isOld {
+            // As an item was stored before the place was kept.
+            let item = try #require(schedule.sortedItems.first)
+            var payload = SessionService.payload(for: item)
+            payload.versionPlace = nil
+            item.payloadJSON = payload.encodedJSON()
+        }
+        _ = try song(in: there)
+        let arrived = try #require(SessionArchiveService.importSession(SessionArchiveService.export(schedule), context: there).schedule.sortedItems.first)
+        guard case .song(_, let version) = SessionService.resolve(arrived, context: there) else { Issue.record("no song"); return }
+        #expect(version?.order == 3 && version?.id != chosen.id)
+    }
+
     /// G4 — plan §4.4. `SessionArchive.swift:135` inserts unconditionally, with
     /// no identity check of any kind, so a `.tpschedule` opened twice is simply
     /// there twice.

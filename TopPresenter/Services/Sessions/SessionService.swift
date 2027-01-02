@@ -165,6 +165,7 @@ enum SessionService {
             payload.songID = song.id.uuidString
             payload.versionID = version?.id.uuidString ?? ""
             payload.versionName = version?.name ?? ""
+            payload.versionPlace = version?.order
             let subtitle = [song.author, version?.name ?? ""]
                 .filter { !$0.isEmpty }.joined(separator: " · ")
             item = ScheduleItem(title: song.title, itemType: "song",
@@ -259,10 +260,13 @@ private struct SongItemResolver: SessionItemResolving {
         guard let song else {
             return .missing(String(localized: "„\(p.songTitle)” nu mai e în bibliotecă", comment: "Missing session item reason"))
         }
-        // Arrangement: exact id → name match → active version.
+        // Arrangement: exact id → name match, at its place before others → active version.
         var version: SongVersion? = nil
         if !p.versionID.isEmpty { version = song.versions.first { $0.id.uuidString == p.versionID } }
-        if version == nil, !p.versionName.isEmpty { version = song.versions.first { $0.name == p.versionName } }
+        if version == nil, !p.versionName.isEmpty {
+            let named = song.sortedVersions.filter { $0.name == p.versionName }
+            version = named.first { $0.order == p.versionPlace } ?? named.first
+        }
         return .song(song, version: version ?? song.activeVersion)
     }
 

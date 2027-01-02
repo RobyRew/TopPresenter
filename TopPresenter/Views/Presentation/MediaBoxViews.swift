@@ -213,9 +213,14 @@ struct MediaBoxContent: View {
         if surface != .output {
             ZStack {
                 Rectangle().fill(.black.opacity(0.5))
-                VStack(spacing: 4) {
+                // In the small picture of a look the words were cut to two halves.
+                // The name of a file is, in a card: its end tells two apart.
+                ViewThatFits {
+                    VStack(spacing: 4) {
+                        Image(systemName: systemImage).font(.title3)
+                        Text(caption).font(.caption2).lineLimit(1).truncationMode(.middle).padding(.horizontal, 4).frame(minWidth: 120, idealWidth: 120, maxWidth: .infinity)
+                    }
                     Image(systemName: systemImage).font(.title3)
-                    Text(caption).font(.caption2).lineLimit(1).truncationMode(.middle).padding(.horizontal, 4)
                 }
                 .foregroundStyle(.white.opacity(0.7))
             }

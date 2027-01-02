@@ -39,6 +39,9 @@ struct SessionItemPayload: Codable, Equatable {
     var songID = ""
     var versionID = ""      // UUID string; "" = the song's active version
     var versionName = ""    // fuzzy re-match fallback after re-import
+    /// Its place in the song, from 0: of several arrangements with that name, as
+    /// songs put together from several files have them, the one that is meant.
+    var versionPlace: Int?
 
     // Media — MediaItem id + name fallback.
     var mediaID = ""
@@ -68,6 +71,7 @@ struct SessionItemPayload: Codable, Equatable {
         songID = try c.decodeIfPresent(String.self, forKey: .songID) ?? ""
         versionID = try c.decodeIfPresent(String.self, forKey: .versionID) ?? ""
         versionName = try c.decodeIfPresent(String.self, forKey: .versionName) ?? ""
+        versionPlace = try c.decodeIfPresent(Int.self, forKey: .versionPlace)
         mediaID = try c.decodeIfPresent(String.self, forKey: .mediaID) ?? ""
         mediaName = try c.decodeIfPresent(String.self, forKey: .mediaName) ?? ""
         deckID = try c.decodeIfPresent(String.self, forKey: .deckID) ?? ""

@@ -170,6 +170,8 @@ struct OpenPageTests {
             try #require(try other.fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first).title = title
             try other.save()
         }
+        // Another test may have begun a job and not ended it.
+        Notification.Name.postLibraryChange(.song)
         #expect(title() == "Unu")
         try write("Doi")
         #expect(title() == "Unu", "nobody said that it changed")

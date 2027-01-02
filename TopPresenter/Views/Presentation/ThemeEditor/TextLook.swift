@@ -220,7 +220,11 @@ extension PresentationManager {
         let isOnOutput = isChart || liveContent.isLive && !isFrozen && live.isVisible(.verseContent) && !live.isRemoved(.verseContent)
         let key = isOnOutput ? outputProfileKey : activeProfileKey
         let targets: [TextTarget] = isChart ? [.box(.section(.chords)), .chordLetters] : [.box(.section(.verseContent))]
-        guard let points else { return targets.forEach { reset(.size, of: $0, in: key) } }
+        guard let points else {
+            // A chart without a size of its own has that of the words.
+            let followed: [TextTarget] = isChart && !isOwn(.size, of: targets[0], in: key) ? [.box(.section(.verseContent))] : []
+            return (targets + followed).forEach { reset(.size, of: $0, in: key) }
+        }
         let sizes = targets.map { look(of: $0, in: key).fontSize }
         let size = min(max(sizes[0] + points, PresentationDefaults.minFontSize), PresentationDefaults.maxFontSize)
         guard size != sizes[0] else { return }

@@ -15,13 +15,13 @@ struct ImportSettings: View {
         PutAsideLibraries(libraries: putAside)
         Section {
             LabeledContent(String(localized: "Songs and Bibles that are here already", comment: "Settings row")) {
-                Button(String(localized: "Correct", comment: "Button — replaces old Romanian letters, separates lines and stanzas, removes template text")) { tasks.correctLetters() }
+                Button(String(localized: "Correct", comment: "Button — replaces old Romanian letters, separates lines and stanzas, takes chords and credits out of the words")) { tasks.correctLetters() }
                     .disabled(tasks.isBusy)
             }
         } header: {
             Label(String(localized: "Letters and lines", comment: "Settings section"), systemImage: "character.textbox")
         } footer: {
-            SettingsNote(String(localized: "Writes ș and ț where older files have ş and ţ. In PowerPoint songs that an earlier version imported, it separates lines and stanzas that run together, and takes out what PowerPoint writes in an empty box (“Click to edit Master title style”). New files are corrected as they are imported.", comment: "Settings info"))
+            SettingsNote(String(localized: "Writes ș and ț where older files have ş and ţ. Takes out of the words what nobody sings: chords go over their line, “Chorus:” and “Refren” begin a part, and credits go to the copyright and the notes. In PowerPoint songs that an earlier version imported, it also separates lines and stanzas that run together. New files are corrected as they are imported.", comment: "Settings info"))
         }
         // From `ImportCatalog`, so the list is what the importer accepts.
         ForEach(ImportKind.allCases) { kind in

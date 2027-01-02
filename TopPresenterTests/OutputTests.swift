@@ -74,12 +74,18 @@ struct OutputDisplayTests {
             window.contentView = NSHostingView(rootView: Color.clear.frame(width: 500, height: 400).modifier(ScreenChangeAlert()).environment(pm))
             window.orderBack(nil)
             defer { window.close() }
-            let end = Date.now.addingTimeInterval(5)
+            // On a busy Mac the keys came after more than five seconds.
+            let end = Date.now.addingTimeInterval(20)
             while window.attachedSheet == nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
             func buttons(_ view: NSView) -> [NSButton] { (view as? NSButton).map { [$0] } ?? view.subviews.flatMap(buttons) }
-            let sheet = try #require(window.attachedSheet), all = buttons(try #require(sheet.contentView))
-            // The keys are given to the buttons a moment after the sheet is there.
-            while !all.contains(where: { $0.keyEquivalent == "\r" }), Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
+            let sheet = try #require(window.attachedSheet)
+            // The keys come a moment after the sheet is there, to these buttons
+            // or to others in their place.
+            var all = buttons(try #require(sheet.contentView))
+            while !all.contains(where: { $0.keyEquivalent == "\r" }), Date.now < end {
+                try await Task.sleep(for: .milliseconds(20))
+                all = sheet.contentView.map(buttons) ?? []
+            }
             let pressed = all.first { $0.keyEquivalent == "\r" }?.title
             pm.displays.prompt = nil
             while window.attachedSheet != nil, Date.now < end { try await Task.sleep(for: .milliseconds(20)) }
@@ -858,6 +864,67 @@ struct MainTextSizeTests {
         pm.stepMainTextSize(by: 2)
         #expect(size("song") == song)
         #expect(size("bible") == bible + 2)
+    }
+
+    /// It stands in for the words: in a look with large ones at the left, chords
+    /// were shown over small ones in the middle.
+    @Test func aChartLooksLikeTheWordsItReplaces() {
+        let pm = makeTestManager(), box = TextTarget.box(.section(.verseContent))
+        pm.setSectionVisible(true, for: .chords, in: "song")
+        pm.change(.size, of: box, in: "song") { $0.fontSize = 100 }
+        pm.change(.color, of: box, in: "song") { $0.color = .green }
+        pm.change(.alignment, of: box, in: "song") { $0.hAlign = .leading }
+        pm.setBoxFrame(PresentationManager.TextBoxFrame(x: 0.1, y: 0.2, width: 0.7, height: 0.7), for: .verseContent, in: "song")
+        func chart() -> PresentationManager.ResolvedBoxStyle { pm.resolvedStyle(for: .chords, in: "song") }
+        #expect(chart().fontSize == 100 && chart().hAlign == .leading && chart().color.toHex() == Color.green.toHex())
+        #expect(pm.resolvedChordRowStyle(in: "song").fontSize == 66 && pm.resolvedChordRowStyle(in: "song").color.toHex() == Color.green.toHex())
+        #expect(pm.boxFrame(for: .chords, in: "song") == pm.boxFrame(for: .verseContent, in: "song"))
+        #expect(!pm.isOwn(.size, of: .box(.section(.chords)), in: "song"))
+        // What is its own stays when the words change.
+        pm.change(.size, of: .box(.section(.chords)), in: "song") { $0.fontSize = 60 }
+        pm.change(.size, of: box, in: "song") { $0.fontSize = 120 }
+        let own = PresentationManager.TextBoxFrame(x: 0, y: 0, width: 0.5, height: 0.5)
+        pm.setBoxFrame(own, for: .chords, in: "song")
+        #expect(chart().fontSize == 60 && chart().hAlign == .leading && pm.boxFrame(for: .chords, in: "song") == own)
+        pm.resetBoxFrame(for: .chords, in: "song")
+        #expect(pm.boxFrame(for: .chords, in: "song") == pm.boxFrame(for: .verseContent, in: "song"))
+    }
+
+    /// The usual frame says that nobody moved it: put there, it jumped back.
+    @Test func aChartStaysWhereItIsPut() {
+        let pm = makeTestManager(), words = PresentationManager.TextBoxFrame(x: 0.05, y: 0.15, width: 0.9, height: 0.8)
+        pm.setBoxFrame(words, for: .verseContent, in: "song")
+        pm.setBoxFrame(.defaultChords, for: .chords, in: "song")
+        let frame = pm.boxFrame(for: .chords, in: "song")
+        #expect(abs(frame.height - 0.55) < 0.001 && frame.width == 0.9)
+        pm.resetAllBoxFrames(in: "song")
+        pm.setBoxFrame(words, for: .verseContent, in: "song")
+        #expect(pm.boxFrame(for: .chords, in: "song") == words)
+    }
+
+    @Test func theLettersOfAChartKeepTheCommonOpacity() {
+        let pm = makeTestManager(), box = TextTarget.box(.section(.verseContent))
+        pm.setText(for: "song") { $0.globalTextOpacity = 0.6 }
+        func letters() -> Double { pm.resolvedChordRowStyle(in: "song").opacity }
+        #expect(abs(letters() - 0.6) < 0.001)
+        pm.change(.size, of: box, in: "song") { $0.fontSize = 100 }
+        #expect(abs(letters() - 0.6) < 0.001)
+        // Dimmed words let the chords stand out.
+        pm.change(.opacity, of: box, in: "song") { $0.opacity = 0.3 }
+        #expect(abs(letters() - 0.6) < 0.001 && !pm.isOwn(.opacity, of: .chordLetters, in: "song"))
+    }
+
+    /// ⌘+ on a slide without chords, and ⌘0 on the next one with them.
+    @Test func theSizeOfAChartThatFollowsGoesBackWithTheWords() {
+        let pm = makeTestManager()
+        pm.setSectionVisible(true, for: .chords, in: "song")
+        let size = pm.resolvedStyle(for: .chords, in: "song").fontSize
+        pm.change(.size, of: .box(.section(.verseContent)), in: "song") { $0.fontSize = size + 30 }
+        pm.showSongVerse(text: "Ce mare ești", title: "Ce mare ești", verseLabel: "Strofa 1",
+                         lines: [SongLine(text: "Ce mare ești", chords: [SongChord(sym: "G", pos: 0)])])
+        #expect(pm.resolvedStyle(for: .chords, in: "song").fontSize == size + 30)
+        pm.stepMainTextSize(by: nil)
+        #expect(pm.resolvedStyle(for: .chords, in: "song").fontSize == size)
     }
 
     @Test func aChartHasItsOwn() {
