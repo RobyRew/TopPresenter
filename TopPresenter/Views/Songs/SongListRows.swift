@@ -71,6 +71,10 @@ final class SongListRows {
     @ObservationIgnored private var toReveal: UUID?
     /// It was opened elsewhere, so what hides it is taken away.
     @ObservationIgnored private var isAsked = false
+    /// What the list was narrowed to then. Words typed since are not in the way
+    /// of it, they are the next search: typed while the list was still being
+    /// made, they were taken away again.
+    @ObservationIgnored private var askedIn: SongListQuery?
     /// The cards come back to it.
     @ObservationIgnored private(set) var lastOpen: UUID?
     @ObservationIgnored private var shown: (tokens: [String], query: SongListQuery, priority: SongPriorityRules)?
@@ -115,6 +119,9 @@ final class SongListRows {
         }
         guard !Task.isCancelled, let made else { return }
 
+        // A search is for something else: it shows what it found first, and not
+        // the song that still waits to be brought into view.
+        if !tokens.isEmpty, let askedIn, searchTokens(askedIn.text) != tokens { toReveal = nil }
         var shape = query
         shape.text = ""
         if shown?.tokens != tokens || shown?.query != shape || shown?.priority != inputs.priority {
@@ -129,6 +136,8 @@ final class SongListRows {
         (count, isRanked, usualLanguage) = (made.count, made.isRanked, made.language)
         serial &+= 1
         isReady = true
+        if let askedIn, askedIn != query { isAsked = false }
+        askedIn = query
         revealWaiting(open: open, index: index)
     }
 
@@ -219,12 +228,12 @@ final class SongListRows {
 
     /// The song that is open now. `asked`: somebody outside the list opened it,
     /// so it is brought back also when the list was scrolled away from it.
-    func reveal(_ id: UUID?, isAsked: Bool = false, index: SearchIndex? = nil) {
+    func reveal(_ id: UUID?, isAsked: Bool = false, in query: SongListQuery? = nil, index: SearchIndex? = nil) {
         guard let id else { return }
         lastOpen = id
         guard isAsked || id != openedHere else { return }
         openedHere = nil
-        (toReveal, self.isAsked) = (id, isAsked)
+        (toReveal, self.isAsked, askedIn) = (id, isAsked, query)
         if isReady { revealWaiting(open: id, index: index) }
     }
 
@@ -234,7 +243,11 @@ final class SongListRows {
         guard id == open else { return toReveal = nil }
         guard place[id] != nil else {
             // One that was just made is not in the index yet: it waits.
-            if isAsked, index?.songs.contains(where: { $0.id == id }) == true { hiddenSerial &+= 1 }
+            if isAsked, index?.songs.contains(where: { $0.id == id }) == true {
+                // What changes next is this being taken away.
+                askedIn = nil
+                hiddenSerial &+= 1
+            }
             return
         }
         toReveal = nil

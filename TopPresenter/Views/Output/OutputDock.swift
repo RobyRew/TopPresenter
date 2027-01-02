@@ -365,7 +365,7 @@ struct LookCard: View {
             VStack(spacing: 5) {
                 LookPicture(key: key, theme: theme, corner: Corner.small)
                     .overlay {
-                        if isWorn { RoundedRectangle(cornerRadius: Corner.small + 3, style: .continuous).strokeBorder(Color.primary, lineWidth: 2).padding(-3) }
+                        if isWorn { RoundedRectangle(cornerRadius: Corner.small + 3, style: .continuous).edge(Color.primary, lineWidth: 2).padding(-3) }
                     }
                 Text(theme.name).font(.system(size: 11, weight: isWorn ? .semibold : .regular))
                     .foregroundStyle(isWorn ? AnyShapeStyle(.primary) : AnyShapeStyle(Palette.secondary)).lineLimit(1)
@@ -443,25 +443,26 @@ struct SongSlideOptions: View {
             }
         }
         SettingRow(title: String(localized: "Repeats", comment: "Setting — how lines sung again are marked")) {
-            Menu {
-                Picker(String(localized: "Paranteze de repetare", comment: "Setting label"), selection: $bracket) {
-                    Text(String(localized: "No signs", comment: "Repeat style")).tag("none")
-                    Text(verbatim: "/: … :/").tag("slash")
-                    Text(verbatim: "‖: … :‖").tag("bar")
-                    Text(verbatim: "|: … :|").tag("pipe")
+            // Each choice as it will stand on the slide: one menu, one answer.
+            Picker(String(localized: "Repeats", comment: "Setting — how lines sung again are marked"), selection: marks) {
+                ForEach(Self.brackets, id: \.self) { bracket in
+                    Section { ForEach(Self.counts, id: \.self) { Text(Self.signs(bracket, $0)).tag([bracket, $0]) } }
                 }
-                Picker(String(localized: "Număr de repetări", comment: "Setting label"), selection: $count) {
-                    Text(String(localized: "No number", comment: "Repeat count")).tag("none")
-                    Text(verbatim: "(×2)").tag("times")
-                    Text(verbatim: "bis").tag("bister")
-                }
-            } label: { MenuLabel(repeats) }
-                .pickerStyle(.inline).menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize().padding(.trailing, -9)
+            }
+            .inkMenu()
         }
     }
 
+    private static let brackets = ["none", "slash", "bar", "pipe"], counts = ["none", "times", "bister"]
+
+    /// A value no version has written is none.
+    private var marks: Binding<[String]> {
+        Binding(get: { [Self.brackets.contains(bracket) ? bracket : "none", Self.counts.contains(count) ? count : "none"] },
+                set: { (bracket, count) = ($0[0], $0[1]) })
+    }
+
     /// "/: … :/ (×2)", as a line that is sung again will stand on the slide.
-    private var repeats: String {
+    private static func signs(_ bracket: String, _ count: String) -> String {
         let line = switch bracket { case "slash": "/: … :/"; case "bar": "‖: … :‖"; case "pipe": "|: … :|"; default: "" }
         let times = switch count { case "times": "(×2)"; case "bister": "bis"; default: "" }
         let signs = [line, times].filter { !$0.isEmpty }.joined(separator: " ")

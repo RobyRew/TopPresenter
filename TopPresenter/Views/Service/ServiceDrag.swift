@@ -126,7 +126,7 @@ struct AddToServiceButton: View {
         }
         .background(Palette.raised, in: shape)
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Palette.hairline, lineWidth: 1) }
+        .overlay { shape.edge(Palette.hairline, lineWidth: 1) }
     }
 
     private func add(to service: ServiceSchedule?) {

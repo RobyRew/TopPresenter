@@ -10487,6 +10487,47 @@
         }
       }
     },
+    "Delete the collection" : {
+      "comment" : "Menu",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Sammlung löschen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Delete the collection"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Eliminar la colección"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Supprimer la collection"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Șterge colecția"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Удалить коллекцию"
+          }
+        }
+      }
+    },
     "Delete the message" : {
       "comment" : "Menu — out of the chat of the platform",
       "localizations" : {
@@ -10729,47 +10770,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Удалить «%@»"
-          }
-        }
-      }
-    },
-    "Delete “%@”…" : {
-      "comment" : "Menu — a part of a song",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "„%@“ löschen …"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete “%@”…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar «%@»…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer « %@ »…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Șterge „%@”…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить «%@»…"
           }
         }
       }
@@ -22721,47 +22721,6 @@
         }
       }
     },
-    "No number" : {
-      "comment" : "Repeat count",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne Zahl"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No number"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin número"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sans nombre"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fără număr"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Без числа"
-          }
-        }
-      }
-    },
     "No other microphone is connected" : {
       "comment" : "Menu — in place of the microphones",
       "localizations" : {
@@ -23045,47 +23004,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Пока нет служений"
-          }
-        }
-      }
-    },
-    "No signs" : {
-      "comment" : "Repeat style",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ohne Zeichen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No signs"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sin signos"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sans signes"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Fără semne"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Без знаков"
           }
         }
       }
@@ -24726,47 +24644,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Название аранжировки"
-          }
-        }
-      }
-    },
-    "Număr de repetări" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Anzahl der Wiederholungen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Number of repeats"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Número de repeticiones"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nombre de reprises"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Număr de repetări"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Число повторов"
           }
         }
       }
@@ -27104,47 +26981,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Страница %lld"
-          }
-        }
-      }
-    },
-    "Paranteze de repetare" : {
-      "comment" : "Setting label",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wiederholungszeichen"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Repeat signs"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signos de repetición"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Signes de reprise"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Paranteze de repetare"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Знаки повтора"
           }
         }
       }
@@ -29773,6 +29609,47 @@
         }
       }
     },
+    "Remove from the library" : {
+      "comment" : "Menu — the file stays where it is",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aus der Mediathek entfernen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove from the library"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitar de la biblioteca"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Retirer de la bibliothèque"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Scoate din bibliotecă"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Убрать из медиатеки"
+          }
+        }
+      }
+    },
     "Remove from the library?" : {
       "comment" : "Alert title",
       "localizations" : {
@@ -29810,47 +29687,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Убрать из медиатеки?"
-          }
-        }
-      }
-    },
-    "Remove from the library…" : {
-      "comment" : "Menu — the file stays where it is",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Aus der Mediathek entfernen …"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Remove from the library…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Quitar de la biblioteca…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer de la bibliothèque…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Scoate din bibliotecă…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Убрать из медиатеки…"
           }
         }
       }
@@ -29937,43 +29773,43 @@
         }
       }
     },
-    "Remove this screen…" : {
+    "Remove this screen" : {
       "comment" : "Menu",
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Diesen Bildschirm entfernen…"
+            "value" : "Diesen Bildschirm entfernen"
           }
         },
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove this screen…"
+            "value" : "Remove this screen"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Quitar esta pantalla…"
+            "value" : "Quitar esta pantalla"
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Retirer cet écran…"
+            "value" : "Retirer cet écran"
           }
         },
         "ro" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Elimină acest ecran…"
+            "value" : "Elimină acest ecran"
           }
         },
         "ru" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Убрать этот экран…"
+            "value" : "Убрать этот экран"
           }
         }
       }
@@ -32725,6 +32561,47 @@
         }
       }
     },
+    "Shut %@ out" : {
+      "comment" : "Menu — for good, of the chat of the platform",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ausschließen"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shut %@ out"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expulsar a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclure %@"
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exclude pe %@"
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Исключить %@"
+          }
+        }
+      }
+    },
     "Shut %@ out?" : {
       "comment" : "Dialog title — of the chat of a platform, for good",
       "localizations" : {
@@ -32762,47 +32639,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Исключить %@?"
-          }
-        }
-      }
-    },
-    "Shut %@ out…" : {
-      "comment" : "Menu — for good, of the chat of the platform",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ ausschließen …"
-          }
-        },
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Shut %@ out…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Expulsar a %@…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exclure %@…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Exclude pe %@…"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Исключить %@…"
           }
         }
       }
@@ -37723,6 +37559,47 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Слайды называют части так, как сама песня (Настройки ▸ Песни), поэтому здесь ничего не меняется."
+          }
+        }
+      }
+    },
+    "The song in your library is written over with this file. Services keep it, and chords and details that the file does not have stay." : {
+      "comment" : "Tooltip",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Lied in deiner Bibliothek wird mit dieser Datei überschrieben. In Gottesdiensten bleibt es, und Akkorde und Angaben, die in der Datei fehlen, bleiben erhalten."
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The song in your library is written over with this file. Services keep it, and chords and details that the file does not have stay."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La canción de tu biblioteca se sustituye por este archivo. Sigue en los servicios, y se conservan los acordes y datos que el archivo no tiene."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le chant de votre bibliothèque est remplacé par ce fichier. Il reste dans les services, et les accords et informations absents du fichier sont conservés."
+          }
+        },
+        "ro" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cântecul din biblioteca ta se înlocuiește cu acest fișier. Rămâne în programe, iar acordurile și datele pe care fișierul nu le are se păstrează."
+          }
+        },
+        "ru" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Песня в библиотеке заменяется этим файлом. В служениях она остаётся, а аккорды и сведения, которых нет в файле, сохраняются."
           }
         }
       }
@@ -44744,7 +44621,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "\"%@\" is in use"
+            "value" : "“%@” is in use"
           }
         },
         "es" : {
@@ -48324,7 +48201,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Are you sure you want to delete \"%@\"? This cannot be undone."
+            "value" : "Are you sure you want to delete “%@”? This cannot be undone."
           }
         },
         "es" : {
@@ -74019,47 +73896,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Переместить в коллекцию"
-          }
-        }
-      }
-    },
-    "Șterge colecția…" : {
-      "comment" : "Menu",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Delete collection…"
-          }
-        },
-        "ro" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Șterge colecția…"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Eliminar la colección…"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Supprimer la collection…"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sammlung löschen …"
-          }
-        },
-        "ru" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Удалить коллекцию…"
           }
         }
       }

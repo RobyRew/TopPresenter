@@ -104,14 +104,15 @@ struct DeckSongTests {
 
     /// "words|words ×2"
     private func repeats(_ lines: String...) -> String {
-        let read = SongRepeats.read(lines.map { SongLine(text: $0) })
+        let read = SongRepeats.read(lines.flatMap { $0.split(separator: "|", omittingEmptySubsequences: false) }.map { SongLine(text: String($0)) })
         return read.lines.map(\.text).joined(separator: "|") + " ×\(read.times)"
     }
 
     @Test func marksAroundAllOfAStanzaAreItsCount() {
         #expect(repeats("/: Slavă Lui", "în veci :/") == "Slavă Lui|în veci ×2")
-        #expect(repeats("|: Slavă Lui", "în veci :| (4x)") == "Slavă Lui|în veci ×4")
-        #expect(repeats("Slavă Lui", "în veci :/") == "Slavă Lui|în veci ×2", "closed and opened nowhere: from the beginning")
+        #expect(SongRepeats.read([SongLine(text: "|: Slavă Lui"), SongLine(text: "în veci :| (4x)")]).times == 4)
+        #expect(repeats("Slavă Lui", "în veci : /") == "Slavă Lui|în veci :/ ×1", "closed and opened nowhere: nobody knows from where")
+        #expect(repeats("Slavă Lui :/") == "Slavă Lui ×2")
         #expect(repeats("/: Slavă Lui", "în veci") == "Slavă Lui|în veci ×2", "opened and never closed: to the end")
         #expect(repeats("Slavă Lui", "în veci", "bis") == "Slavă Lui|în veci ×2")
     }
@@ -122,11 +123,84 @@ struct DeckSongTests {
         #expect(repeats("Primul rând", "Slavă Lui") == "Primul rând|Slavă Lui ×1")
     }
 
+    /// As in scrapers/test/rules.test.mjs.
+    @Test(arguments: ["/ Un rând|alt rând /", "/Un rând|alt rând /:", "/: Un rând|alt rând:  /", ". /: Un rând|alt rând :/", "//: Un rând|alt rând ://", "/; Un rând|alt rând ;/",
+                      "%Un rând|alt rând%", "\\: Un rând|alt rând :\\", ":/ Un rând|alt rând /:", "[: Un rând|alt rând :]", "/:|Un rând|alt rând|:/", "/: Un rând|alt rând / :/", "Un rând|alt rând   x2"])
+    func marksAsPeopleWriteThem(_ written: String) {
+        #expect(repeats(written) == "Un rând|alt rând ×2")
+    }
+
+    @Test(arguments: [("Un rând|/ alt rând / x3", "Un rând|/: alt rând :/ x3 ×1"), ("El zice: /: Vino :/", "El zice: /: Vino :/ ×1"), ("Un rând|alt rând. /X3", "Un rând|alt rând. ×3"),
+                      ("Un rând :/|alt rând", "Un rând :/|alt rând ×1"), ("3x /: cu tine :/ Isuse|mereu", "/: cu tine :/ x3 Isuse|mereu ×1"), ("/: Unu :/: doi :/|trei", "/: Unu :/ /: doi :/|trei ×1"),
+                      ("Unu|/: doi|/: trei :/:/", "Unu|/: doi|/: trei :/ :/ ×1"), ("Un rând (de 3x)|alt rând", "/: Un rând :/ x3|alt rând ×1"), ("Un rând (bis × 4)", "Un rând ×4"), ("Unu. - x2|doi", "/: Unu. :/|doi ×1"),
+                      ("/: Un rând x3|alt rând :/", "/: Un rând :/ x3|alt rând ×2"), ("/: Un rând :/ x2|alt rând", "/: Un rând :/|alt rând ×1"), ("Un rând x3|alt rând|x2", "/: Un rând :/ x3|alt rând ×2"),
+                      ("Un rând|alt rând:  /", "Un rând|alt rând:/ ×1"), ("/: Un rând|/: alt rând ://", "/: Un rând|/: alt rând :/ ×1"), ("(Un rând|alt rând) x3|Amin", "/: Un rând|alt rând :/ x3|Amin ×1"), ("(Un rând|/: alt rând!) :/ x3", "Un rând|alt rând! ×3"), ("Un rând|alt rând|(Repeat x 5)", "Un rând|alt rând ×5"),
+                      ("Un rând|alt rând|/: (Repeat :/ x5", "Un rând|alt rând ×5"), ("/: Un rând (bis :/ x3|alt rând", "/: Un rând :/ x3|alt rând ×1"), ("/: Un rând (o, da) :/|alt rând", "/: Un rând (o, da) :/|alt rând ×1"),
+                      // The count at both ends.
+                      ("Unu|X2/ Un rând,|alt rând. /x2", "Unu|/: Un rând,|alt rând. :/ ×1"), ("Unu|x2/ Un rând|alt rând. /", "Unu|/: Un rând|alt rând. :/ ×1"), ("X3/ Un rând|alt rând/X3", "Un rând|alt rând ×3"),
+                      ("/4X/ Un rând|alt rând!/4x/", "Un rând|alt rând! ×4"), ("Unu|R; /Un rând|alt rând / X2", "Unu|R; /Un rând|alt rând / X2 ×1"), ("Unu|un rând/2|Alt rând, alt rând / x2", "Unu|un rând/2|/: Alt rând, alt rând :/ ×1"),
+                      // Round brackets as marks.
+                      ("(: Un rând, doi!:)|(: Alt rând|trei!:)", "/: Un rând, doi! :/|/: Alt rând|trei! :/ ×1"), ("Unu|(: Un rând|alt rând: ) x2", "Unu|/: Un rând|alt rând :/ ×1"), ("(: Un rând|/: alt rând: ) :/", "Un rând|alt rând ×2"),
+                      ("Unu|/: Un rând.:) :/", "Unu|/: Un rând. :/ ×1"), ("(: Un rând,)|(: Alt rând:)", "/: Un rând, :/|/: Alt rând :/ ×1"), ("/: Un rând|(alt rând,|alt rând) :/|trei", "/: Un rând|(alt rând,|alt rând) :/|trei ×1"),
+                      ("Unu|/: Un rând|alt rând:)|trei", "Unu|/: Un rând|alt rând :/|trei ×1"), ("x3/ Un rând|alt rând x3/|trei", "/: Un rând|alt rând :/ x3|trei ×1"),
+                      ("Unu|×2/ Un rând,|/: alt rând. / :/", "Unu|/: Un rând,|alt rând. :/ ×1"),
+                      // The same two lines a stanza further on: the count is of its line.
+                      ("Unu|doi x3|trei|Unu|doi x3|trei", "Unu|/: doi :/ x3|trei|Unu|/: doi :/ x3|trei ×1"), ("Unu|doi 3x|Unu|doi|trei", "Unu|/: doi :/ x3|Unu|doi|trei ×1"),
+                      // Beside other marks.
+                      ("Zid înalt|la oraș 3x|/: Zid înalt|la oraș,|a căzut. :/", "Zid înalt|la oraș 3x|/: Zid înalt|la oraș,|a căzut. :/ ×1"), ("/: Un rând :/|alt rând, toți      x2|trei", "/: Un rând :/|alt rând, toți      x2|trei ×1"),
+                      ("Un rând  x 2|Alt rând  x 2: /", "/: Un rând :/|/: Alt rând :/ ×1"), ("(Un rând|alt rând) x3|Trei patru! x2", "/: Un rând|alt rând :/ x3|/: Trei patru! :/ ×1")])
+    func howOftenSomeLinesAreSung(_ written: String, _ expected: String) {
+        #expect(repeats(written) == expected)
+    }
+
+    /// Bars, chords, an address, a slash between words, and counts of a word.
+    @Test(arguments: ["/ Un rând|alt rând", "Un rând / alt rând", "Un rând /|alt rând", "Un rând 1/2|alt rând", "/: G D Bm A :/", "https://a.ro/b: /c|Un rând", "Ava 3x Tu ești Tatăl 8x", "N-a putut (nu x3),|cuiul", "/: :/", "R: \\", "Lasă o notă :)|alt rând", "(: Un rând|alt rând"])
+    func whatIsNoRepeatStays(_ written: String) {
+        #expect(repeats(written) == written + " ×1")
+    }
+
+    @Test func barsAreNoRepeat() {
+        let bars = SongLine(text: "| / / / | / / / |"), read = SongRepeats.read([bars, SongLine(text: "|: D / / / :|")])
+        #expect(read.lines.map(\.text) == ["| / / / | / / / |", "|: D / / / :|"] && read.times == 1)
+    }
+
+    /// Opened in one part and closed in the next: each was sung twice before
+    /// the other began.
+    @Test func aRepeatOverTwoPartsStaysInTheWords() {
+        let read = SongRepeats.read([["//: Aleluia"], ["în veci: //"], ["/: Amin :/"]].map { $0.map { SongLine(text: $0) } })
+        #expect(read.map { $0.lines.map(\.text) } == [["/: Aleluia"], ["în veci:/"], ["Amin"]])
+        #expect(read.map(\.times) == [1, 1, 2])
+        // One in between says nothing of it.
+        let over = SongRepeats.read([["/: Aleluia"], ["Amin"], ["în veci :/"]].map { $0.map { SongLine(text: $0) } })
+        #expect(over.map { $0.lines.map(\.text) } == [["/: Aleluia"], ["Amin"], ["în veci :/"]])
+        #expect(over.map(\.times) == [1, 1, 1])
+    }
+
+    /// The part has its count from somewhere else, and its last line says it again.
+    @Test func aCountThatIsThereAlreadyIsNotSaidTwice() {
+        func read(_ lines: [String], _ count: Int) -> String {
+            let read = SongRepeats.read([lines.map { SongLine(text: $0) }], counts: [count])[0]
+            return read.lines.map(\.text).joined(separator: "|") + " ×\(read.times)"
+        }
+        #expect(read(["Un rând", "alt rând x2"], 2) == "Un rând|alt rând ×2")
+        #expect(read(["Un rând", "alt rând x2"], 1) == "Un rând|/: alt rând :/ ×1")
+        #expect(read(["Un rând", "alt rând   x2"], 1) == "Un rând|alt rând ×2")
+        #expect(read(["Un rând", "alt rând   x3"], 2) == "Un rând|alt rând   x3 ×2", "of the stanza or of its last line")
+        #expect(read(["/: Un rând", "alt rând :/"], 3) == "Un rând|alt rând ×3")
+        #expect(read(["Un rând", "alt rând"], 4) == "Un rând|alt rând ×4")
+    }
+
     /// The chords stay over their letters when a mark before them goes.
     @Test func chordsKeepTheirLetters() {
         let read = SongRepeats.read([SongLine(text: "/: Slavă Lui :/", chords: [.init(sym: "G", pos: 3), .init(sym: "D", pos: 9)])])
         #expect(read.lines.map(\.text) == ["Slavă Lui"] && read.times == 2)
         #expect(read.lines.first?.chords.map(\.pos) == [0, 6])
+        // And when one behind them is written another way.
+        let closed = SongRepeats.read([SongLine(text: "/: Te laud"), SongLine(text: "Mântuitor:\\", chords: [.init(sym: "D", pos: 4)]), SongLine(text: "Amin")])
+        #expect(closed.lines.map(\.text) == ["/: Te laud", "Mântuitor :/", "Amin"] && closed.lines[1].chords.map(\.pos) == [4])
+        // Slashes are paired over words with chords too.
+        let bare = SongRepeats.read([SongLine(text: "// Te laud", chords: [.init(sym: "G", pos: 3)]), SongLine(text: "Mântuitor // x3", chords: [.init(sym: "D", pos: 4)])])
+        #expect(bare.lines.map(\.text) == ["Te laud", "Mântuitor"] && bare.times == 3 && bare.lines.map { $0.chords.map(\.pos) } == [[0], [4]])
     }
 }
 

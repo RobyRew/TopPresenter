@@ -98,6 +98,17 @@ struct TaskProgressWeightTests {
         #expect(abs(progress.fraction - 0.5) < 0.001, "jobs that only report item starts never advanced")
     }
 
+    /// The songs of a library are one step, which weighs as much as 180 Bibles.
+    @Test func aCorrectionSaysNoCount() {
+        let progress = LibraryTaskProgress()
+        progress.begin(.correcting, total: 1)
+        progress.setTotal(250)
+        progress.startItem("Songs", weight: 180)
+        progress.setItemFraction(0.5)
+        #expect(abs(progress.fraction - 0.36) < 0.001)
+        #expect(progress.statusLine.hasSuffix("— Songs") && !progress.statusLine.contains("/"))
+    }
+
     /// Two Bibles say nothing about the songs that come after them.
     @Test func noTimeIsSaidWhileOtherKindsAreStillToCome() {
         let progress = LibraryTaskProgress()

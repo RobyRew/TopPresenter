@@ -221,7 +221,7 @@ nonisolated final class TopPresenterSongImporter: SongImporter {
                 type: (s["type"] as? String) ?? "verse",
                 label: (s["label"] as? String) ?? key,
                 order: (s["order"] as? Int) ?? idx,
-                repeatCount: (s["repeat"] as? Int) ?? (s["repeatCount"] as? Int) ?? 1,
+                repeatCount: min(max((s["repeat"] as? Int) ?? (s["repeatCount"] as? Int) ?? 1, 1), 20),
                 lines: parseLines(s["lines"])
             )
         }

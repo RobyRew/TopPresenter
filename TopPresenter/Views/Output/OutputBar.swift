@@ -51,7 +51,7 @@ struct OutputRow: View {
                         PlaceButton(source: cue?.source) { NextPicture(cue: cue) }
                             .frame(width: picture.width, height: picture.height)
                             .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
-                            .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+                            .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(Palette.hairline) }
                             .overlay { if cue != nil { SlideRing(state: .next, corner: Corner.small) } }
                     }
                     NextWords(room: isNarrow ? .signs : width < 1300 ? .some : .plenty)

@@ -143,7 +143,7 @@ struct ServicePage: View {
                 Button(String(localized: "Black", comment: "Control button"), systemImage: "moon.fill") { SessionService.append(.blank, to: service, context: context) }
             }
         }
-        .overlay { if isEmpty { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])) } }
+        .overlay { if isEmpty { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).edge(Palette.secondary.opacity(0.5), style: StrokeStyle(lineWidth: 1, dash: [5, 4])) } }
     }
 
     @ViewBuilder private func menu(_ items: [ScheduleItem], _ item: ScheduleItem) -> some View {

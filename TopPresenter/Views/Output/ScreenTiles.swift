@@ -26,10 +26,10 @@ struct ScreenPicture: View {
             }
         }
         .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(Palette.hairline) }
         .overlay {
             if pm.screens.isShowing(screen), !pm.screens.isMissing(screen) {
-                RoundedRectangle(cornerRadius: Corner.small + 2, style: .continuous).inset(by: -2).strokeBorder(Palette.live, lineWidth: 2)
+                RoundedRectangle(cornerRadius: Corner.small + 2, style: .continuous).inset(by: -2).edge(Palette.live, lineWidth: 2)
             }
         }
         .overlay(alignment: .bottomTrailing) { if pm.screens.isWaiting(screen.id) { ProgressView().controlSize(.small).padding(5) } }
@@ -67,7 +67,7 @@ private struct ScreenTile: View {
             .contentShape(.rect)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .overlay { if isAimedAt { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(appAccent, lineWidth: 2) } }
+        .overlay { if isAimedAt { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(appAccent, lineWidth: 2) } }
         .modifier(TakesOntoScreen(id: screen.id, isAimedAt: $isAimedAt))
         .help(screen.name)
     }

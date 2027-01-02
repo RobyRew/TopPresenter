@@ -27,7 +27,7 @@ struct MenuBarPanel: View {
                 NextPicture(cue: cue)
                     .frame(width: size.width, height: size.height)
                     .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+                    .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(Palette.hairline) }
                     .overlay { if cue != nil { SlideRing(state: .next, corner: Corner.small) } }
                 NextWords()
                 Spacer(minLength: 0)

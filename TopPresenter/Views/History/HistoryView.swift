@@ -259,7 +259,7 @@ private struct DaysList: View {
                             }
                         }
                         .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+                        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
                     }
                 }
             }
@@ -367,7 +367,7 @@ private struct SongHistoryPage: View {
             Text(title).font(.system(size: 13, weight: .semibold))
             VStack(spacing: 1) { rows() }
                 .background(Palette.raised).clipShape(.rect(cornerRadius: Corner.card, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+                .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }

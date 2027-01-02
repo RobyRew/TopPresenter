@@ -583,16 +583,20 @@ nonisolated enum PartNames {
         if let own, let first = slides.firstIndex(where: { $0.hymn == own }), first > 0, slides[first].stanza == 1, slides[..<first].allSatisfy({ $0.hymn == own - 1 }), !slides[first...].contains(where: { $0.hymn == own - 1 }) { slides.removeFirst(first) }
         let main = own.flatMap { own in slides.contains { $0.hymn == own } ? own : nil } ?? slides.lazy.compactMap(\.hymn).first
         var units: [SongOutline.Unit] = [], used: Set<Int> = []
-        for slide in slides {
-            var unit = SongOutline.Unit(kind: slide.isChorus ? .chorus : slide.stanza != nil ? .verse : slide.kind, repeats: slide.repeats, lines: slide.before + slide.after)
-            trim(&unit.lines)
-            guard !unit.words.isEmpty, unit.words != units.last?.words else { continue }
+        // Read before they are compared, or "3x" and "x3" make a stanza two.
+        let sung = SongRepeats.read(slides.map { slide in
+            var lines = slide.before + slide.after
+            trim(&lines)
+            return lines
+        }, counts: slides.map(\.repeats))
+        for (slide, sung) in zip(slides, sung) {
+            var unit = SongOutline.Unit(kind: slide.isChorus ? .chorus : slide.stanza != nil ? .verse : slide.kind, repeats: sung.times, lines: sung.lines)
+            guard !unit.words.isEmpty else { continue }
+            if let last = units.indices.last, unit.words == units[last].words { units[last].repeats = max(units[last].repeats, unit.repeats); continue }
             if let stanza = slide.stanza, !slide.isChorus, slide.hymn == nil || slide.hymn == main {
                 // A stanza on two slides is one of them in two halves.
                 if let last = units.last, last.kind == .verse, last.number == stanza { (unit.number, unit.part) = (stanza, last.part.isEmpty ? "b" : "c") } else if used.insert(stanza).inserted { unit.number = stanza }
             }
-            let sung = SongRepeats.read(unit.lines)
-            (unit.lines, unit.repeats) = (sung.lines, max(unit.repeats, sung.times))
             units.append(unit)
         }
         guard !units.isEmpty else { return nil }
@@ -692,7 +696,7 @@ nonisolated extension SongRecord.Version {
     static func maySayMore(_ text: some StringProtocol, isDeck: Bool) -> Bool {
         text.split(separator: "\n").contains { line in
             let line = String(line)
-            return ChordSheet.maySay(line) || SongRepeats.times(line) != nil || PartNames.maySay(line) || PartNames.counted(SongLine(text: line)) != nil || ChordSheet.maySign(line) || WebCode.maySay(line) || isDeck && line.utf8.count < 6 && line.contains(where: \.isNumber)
+            return ChordSheet.maySay(line) || SongRepeats.maySay(line) || SongRepeats.times(line) != nil || PartNames.maySay(line) || PartNames.counted(SongLine(text: line)) != nil || ChordSheet.maySign(line) || WebCode.maySay(line) || isDeck && line.utf8.count < 6 && line.contains(where: \.isNumber)
         }
     }
 
@@ -745,6 +749,22 @@ nonisolated extension SongRecord.Version {
         return !found.isEmpty
     }
 
+    /// "/: … :/" around all of a part is how often it is sung, and around some of
+    /// its lines it is written one way. In the words, the setting for repeats
+    /// said nothing about it.
+    private mutating func countRepeats() -> Bool {
+        var isChanged = false
+        for (place, sung) in SongRepeats.read(sections.map(\.lines), counts: sections.map(\.repeatCount)).enumerated() where sung.times > sections[place].repeatCount || sung.lines != sections[place].lines {
+            guard !sections[place].lines.contains(where: { !$0.translations.isEmpty }) else { continue }
+            // "(Coro) x2" is a name, and there are no words to count.
+            if sung.lines.count == 1, SongHeading(sung.lines[0].text)?.rest.isEmpty == true { continue }
+            sections[place].lines = sung.lines
+            sections[place].repeatCount = max(sections[place].repeatCount, sung.times)
+            isChanged = true
+        }
+        return isChanged
+    }
+
     /// "|2x|" as a part by itself: the one sung before it once more. As the
     /// part of a chorus, or over the words of one, it is the chorus that is
     /// sung so often, and the words are the next stanza.
@@ -780,10 +800,9 @@ nonisolated extension SongRecord.Version {
         for key in walk {
             if let times = marks[key], let last = order.last, let place = keys.firstIndex(of: last) {
                 if walk.count(where: { $0 == last }) == 1 { sections[place].repeatCount = max(sections[place].repeatCount, times) } else {
-                    // It may have its own under its words, which is read later.
-                    let words = sections[place].lines.filter { !$0.chords.isEmpty || !$0.text.allSatisfy(\.isWhitespace) }
-                    let own = max(sections[place].repeatCount, words.count > 1 && words[words.count - 1].chords.isEmpty ? SongRepeats.times(words[words.count - 1].text) ?? 1 : 1)
-                    order += Array(repeating: last, count: max(times / own, 1) - 1)
+                    // It may have its own in or under its words, which are read later.
+                    let own = max(SongRepeats.read(sections.map { $0.lines.filter { !$0.chords.isEmpty || !$0.text.allSatisfy(\.isWhitespace) } }, counts: sections.map(\.repeatCount))[place].times, 1)
+                    order += Array(repeating: last, count: (times + own - 1) / own - 1)
                 }
             }
             if !gone.contains(key) { order.append(key) }
@@ -858,6 +877,12 @@ nonisolated extension SongRecord.Version {
             isChanged = true
         }
         if takeNumbersOff(isDeck: isDeck) { isChanged = true }
+        if countRepeats() {
+            isChanged = true
+            // "/: 1. Text", "/: Cor: Text": a number or a name stands first only
+            // once the mark is gone.
+            if self.sections.contains(where: { $0.lines.contains { PartNames.maySay($0.text) || PartNames.counted($0) != nil } }) { _ = takeOutWhatIsNotSung(title: title, isDeck: isDeck) }
+        }
         if let line = orders.first {
             if let keys = SheetLetters.order(line).flatMap({ SheetLetters.keys($0, in: self.sections) }) {
                 arrangement = keys == self.sections.map(\.key) ? [] : keys

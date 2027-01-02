@@ -140,7 +140,7 @@ private struct TranslationChoice: View {
             TranslationList { library.selectModule($0) }
                 .frame(maxWidth: 460, maxHeight: 520)
                 .background(Palette.panel, in: .rect(cornerRadius: Corner.card, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+                .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
         }
         .padding(32)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

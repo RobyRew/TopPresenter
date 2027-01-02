@@ -92,7 +92,7 @@ struct OpenPageTests {
         }
         _ = VerseRunsCache.shared.runs(for: chapter.verses[0])
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        let outcome = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        let outcome = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         #expect(outcome.songs == 1 && outcome.bibles == 1)
 
         for window in windows {

@@ -808,6 +808,43 @@ struct PagePartTests {
         #expect(list.count == 4)
     }
 
+    /// "Open in Songs" takes away what hides the song. Words typed while the list
+    /// was still being made were taken for that, and were gone again.
+    @Test func wordsTypedAfterASongWasAskedForStay() async throws {
+        let container = try memoryContainer(), context = container.mainContext
+        let asked = SongFactory.create(title: "Aleluia", context: context)
+        _ = SongFactory.create(title: "Binecuvântat", context: context)
+        try context.save()
+        let index = SearchIndex()
+        index.configure(container: container)
+        await index.rebuildNow()
+        func inputs(_ text: String, by order: SongSortKey = .title) -> SongListRows.Inputs {
+            var query = SongListQuery(text: text)
+            query.sortKey = order
+            return .init(query: query, generation: 1, pinned: [], priority: SongPriorityRules())
+        }
+
+        // Typed before: it goes.
+        let before = SongListRows()
+        before.reveal(asked.id, isAsked: true, in: SongListQuery(text: "binecuvantat"), index: index)
+        await before.update(inputs("binecuvantat"), index: index, presentCounts: [:], open: asked.id)
+        #expect(before.count == 1 && before.hiddenSerial == 1)
+        await before.update(inputs(""), index: index, presentCounts: [:], open: asked.id)
+        #expect(before.count == 2 && before.hiddenSerial == 1 && before.revealSerial == 1)
+
+        // Typed since: it stays.
+        let since = SongListRows()
+        since.reveal(asked.id, isAsked: true, in: SongListQuery(), index: index)
+        await since.update(inputs("binecuvantat"), index: index, presentCounts: [:], open: asked.id)
+        #expect(since.count == 1 && since.hiddenSerial == 0)
+        // The next one finds that song too, and begins with what it found first.
+        await since.update(inputs("a"), index: index, presentCounts: [:], open: asked.id)
+        #expect(since.place[asked.id] != nil && since.revealSerial == 0)
+        // Another order is no search: the open song is brought back.
+        await since.update(inputs("a", by: .author), index: index, presentCounts: [:], open: asked.id)
+        #expect(since.revealSerial == 1)
+    }
+
     /// Back to a song after a verse of the sermon is the same song. Each has a
     /// session of its own there: every song was an entry by itself.
     @Test func theHistoryOfADayHasEachThingOnce() throws {

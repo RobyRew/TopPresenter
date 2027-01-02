@@ -33,7 +33,7 @@ struct LookPicture: View {
         }
         .aspectRatio(16 / 9, contentMode: .fit)
         .clipShape(.rect(cornerRadius: corner, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: corner, style: .continuous).edge(Palette.hairline) }
         .task(id: Wanted(key: key, theme: theme)) {
             let new: PresentationManager.HeldLook? = if let theme { await look(theme) } else { nil }
             // It may have been another look while the picture was read.

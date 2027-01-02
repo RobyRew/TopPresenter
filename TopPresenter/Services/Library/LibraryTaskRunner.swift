@@ -330,7 +330,7 @@ final class LibraryTaskRunner {
             do {
                 let outcome = try await makeMaintenance().correctLetters(
                     onPlanned: { [weak self] in self?.progress.setTotal($0) },
-                    onProgress: { [weak self] in self?.progress.startItem($0) },
+                    onProgress: { [weak self] in self?.progress.startItem($0, weight: $1) },
                     onFraction: { [weak self] in self?.progress.setItemFraction($0) },
                     onRenamed: { [weak self] in self?.history?.rename($0) },
                     isCancelled: { [weak self] in self?.progress.isCancelled ?? false }

@@ -114,7 +114,7 @@ private struct BoxTag: View {
         .font(.system(size: 11, weight: .semibold)).lineLimit(1).fixedSize()
         .padding(.horizontal, 6).frame(height: 18)
         .background(Palette.raised, in: .rect(cornerRadius: 4, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).edge(Palette.hairline) }
         .offset(y: -22)
         .allowsHitTesting(false)
     }
@@ -170,7 +170,7 @@ private struct ChosenBox: View {
     private func handle(_ corner: Corner, _ color: Color) -> some View {
         RoundedRectangle(cornerRadius: 2)
             .fill(.white)
-            .overlay { RoundedRectangle(cornerRadius: 2).strokeBorder(color, lineWidth: 1.5) }
+            .overlay { RoundedRectangle(cornerRadius: 2).edge(color, lineWidth: 1.5) }
             .frame(width: 8, height: 8)
             .contentShape(Rectangle().inset(by: -6))
             .pointerStyle(.frameResize(position: corner.pointer))

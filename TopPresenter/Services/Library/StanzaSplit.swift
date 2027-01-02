@@ -43,8 +43,7 @@ nonisolated enum StanzaSplit {
             units[0].kind = .chorus
         }
         units = withoutCommonEnd(units)
-        for index in units.indices {
-            let sung = SongRepeats.read(units[index].lines)
+        for (index, sung) in SongRepeats.read(units.map(\.lines), counts: units.map(\.repeats)).enumerated() {
             units[index].lines = sung.lines
             units[index].repeats = max(units[index].repeats, sung.times)
         }

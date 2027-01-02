@@ -68,7 +68,7 @@ private struct SoundLines<Content: View>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        VStack(spacing: 0, content: content).background(Palette.raised, in: shape).clipShape(shape).overlay { shape.strokeBorder(Palette.hairline) }
+        VStack(spacing: 0, content: content).background(Palette.raised, in: shape).clipShape(shape).overlay { shape.edge(Palette.hairline) }
     }
 }
 

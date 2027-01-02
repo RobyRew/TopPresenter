@@ -18,6 +18,8 @@ nonisolated struct SongRecord: Sendable {
     var verified = false
     /// The collection the file says it is from; nil: it does not say.
     var collection: String?
+    /// The folder it was found in, when that is among its themes and tags.
+    var folder = ""
     var songbook: Songbook?
     var versions: [Version] = []
     /// Which of `versions` is the original, the one the song is shown by.
@@ -49,6 +51,8 @@ nonisolated struct SongRecord: Sendable {
         var text: String { sections.map(\.plainText).joined(separator: "\n") }
         var chordCount: Int { sections.reduce(0) { $0 + $1.lines.reduce(0) { $0 + $1.chords.count } } }
     }
+
+    init() {}
 
     // MARK: From a parsed file
 

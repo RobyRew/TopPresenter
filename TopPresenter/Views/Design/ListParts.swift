@@ -106,9 +106,9 @@ struct FilterField: View {
         .padding(.horizontal, 8)
         .frame(height: 30)
         .background(.primary.opacity(0.06), in: shape)
-        .overlay { shape.strokeBorder(isFocused ? appAccent : Palette.hairline, lineWidth: isFocused ? 2 : 1) }
+        .overlay { shape.edge(isFocused ? appAccent : Palette.hairline, lineWidth: isFocused ? 2 : 1) }
         .motion(Motion.quick, value: isFocused)
-        .contentShape(shape)
+        .contentShape(.rect)
         .onTapGesture { isFocused = true }
         .typingArea(answers: [.return, .escape])
         .onChange(of: takesKeyboard.wrappedValue, initial: true) { _, wanted in

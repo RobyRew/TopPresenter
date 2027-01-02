@@ -132,6 +132,8 @@ nonisolated struct LetterCorrection {
 
     // MARK: Songs
 
+    func songCount() throws -> Int { Int(try keys("select count(*) from ZSONG").first ?? 0) }
+
     private static let ofSong = ["title", "tags", "titlesJSON", "themesJSON", "style", "notes"]
     private static let ofVersion = ["name", "displayTitle", "titlesJSON", "themesJSON", "style", "notes"]
     private static let names = ["author", "copyright", "authorWords", "authorMusic", "authorTranslation"]
@@ -478,25 +480,28 @@ nonisolated struct LetterCorrection {
 extension LibraryMaintenanceActor {
     func correctLetters(
         onPlanned: @escaping @MainActor @Sendable (Int) -> Void,
-        onProgress: @escaping @MainActor @Sendable (String) -> Void,
+        onProgress: @escaping @MainActor @Sendable (_ name: String, _ weight: Int) -> Void,
         onFraction: @escaping @MainActor @Sendable (Double) -> Void,
         onRenamed: @escaping @MainActor @Sendable ([String: String]) -> Void = { _ in },
         isCancelled: @escaping @MainActor @Sendable () -> Bool
     ) async throws -> LetterCorrection.Outcome {
         let correction = try LetterCorrection(container: modelContainer), bibles = try correction.bibles()
+        // 54 000 songs were one step beside 70 Bibles: the bar stood at 1 % for
+        // three minutes. A Bible takes as long as some hundred songs.
+        let weight = try max(correction.songCount() / 300, 1)
         func next(_ fraction: Double) async -> Bool {
             await onFraction(fraction)
             return await !isCancelled()
         }
         var outcome = LetterCorrection.Outcome()
-        await onPlanned(bibles.count + 1)
-        await onProgress(String(localized: "Songs", comment: "Delete progress"))
+        await onPlanned(bibles.count + weight)
+        await onProgress(String(localized: "Songs", comment: "Delete progress"), weight)
         let songs = try await correction.songs(next: next, onRenamed: { await onRenamed($0) })
         outcome.songs = songs.count
         guard songs.isDone else { outcome.wasCancelled = true; return outcome }
         try correction.booksAndCollections()
         for bible in bibles {
-            await onProgress(bible.name)
+            await onProgress(bible.name, 1)
             guard await next(0), let isChanged = try await correction.correct(bible, next: next) else {
                 outcome.wasCancelled = true
                 break

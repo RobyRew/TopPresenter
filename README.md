@@ -277,7 +277,7 @@ Contributions welcome — see below.
 
 <!-- i18n-coverage:start -->
 
-**1816 translatable strings.** Regenerated on every commit — do not edit by hand.
+**1812 translatable strings.** Regenerated on every commit — do not edit by hand.
 
 | | Language | Progress | Done |
 |---|---|---|---|

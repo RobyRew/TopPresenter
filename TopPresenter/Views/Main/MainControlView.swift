@@ -287,7 +287,7 @@ private struct DropTargetOverlay: View {
     var body: some View {
         ZStack {
             appAccent.opacity(0.08)
-            RoundedRectangle(cornerRadius: Corner.floating).strokeBorder(appAccent, style: StrokeStyle(lineWidth: 3, dash: [8, 4])).padding(6)
+            RoundedRectangle(cornerRadius: Corner.floating).edge(appAccent, style: StrokeStyle(lineWidth: 3, dash: [8, 4])).padding(6)
             VStack(spacing: 10) {
                 Image(systemName: "square.and.arrow.down.on.square").font(.system(size: 44)).foregroundStyle(appAccent)
                 Text(String(localized: "Drop files to import", comment: "Drag overlay")).font(.system(size: 17, weight: .bold))

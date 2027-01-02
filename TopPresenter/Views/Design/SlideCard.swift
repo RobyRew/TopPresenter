@@ -32,7 +32,7 @@ struct SlideCard<Picture: View>: View {
                 .aspectRatio(pm.displays.picture.aspectRatio, contentMode: .fit)
                 .overlay { picture() }
                 .clipShape(.rect(cornerRadius: Corner.slide, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).strokeBorder(Palette.hairline) }
+                .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).edge(Palette.hairline) }
                 .overlay { SlideRing(state: state) }
                 .shadow(color: .black.opacity(isHovered ? 0.3 : 0.12), radius: isHovered ? 7 : 2, y: 1)
             HStack(spacing: 6) {
@@ -82,7 +82,7 @@ struct SlideRing: View {
     var body: some View {
         if state != .idle {
             RoundedRectangle(cornerRadius: corner + 4, style: .continuous)
-                .strokeBorder(state == .live ? pm.liveColor : appAccent, lineWidth: 3)
+                .edge(state == .live ? pm.liveColor : appAccent, lineWidth: 3)
                 .padding(-4)
         }
     }

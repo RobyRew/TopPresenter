@@ -82,16 +82,34 @@ nonisolated struct SongImport {
         var failure: String?
     }
 
+    /// A song of a file, and which one of it.
+    private struct Item {
+        var file: Int, part = 0
+        var record: SongRecord
+    }
+
+    /// Under "Replace": what is like a song here and not the same words.
+    /// Written after all the others, and those most alike first. With the files
+    /// taken in turn, a short arrangement took the place of the long one, whose
+    /// own file was further on and was added as another.
+    ///
+    /// Last of all, with a fit of -1 and without its words, one that the library
+    /// has from another page: that page's own file may be further on. Compared
+    /// with the old text it was "the same words", and the next import added it.
+    /// Of one folder these are twenty thousand, so they are read again.
+    private struct Later {
+        var file: Int, part: Int, fit: Double
+        var record: SongRecord?
+    }
+
     /// What a run has read and not written yet, and what it has written.
     private struct Desk {
         var report: SongImportReport
         var written: Written = [:]
-        var waiting: [(file: Int, record: SongRecord)] = []
-        /// Under "Replace": what is like a song here and not the same words.
-        /// Written after all the others, and those most alike first. With the
-        /// files taken in turn, a short arrangement took the place of the long
-        /// one, whose own file was further on and was added as another.
-        var later: [(file: Int, record: SongRecord, fit: Double)] = []
+        var waiting: [Item] = []
+        var later: [Later] = []
+        /// One song, and no folder of them: somebody has looked at it.
+        var isChosen = false
     }
 
     func run(_ sources: [Source], isCancelled: @Sendable () -> Bool,
@@ -116,9 +134,10 @@ nonisolated struct SongImport {
             for parsed in await Self.parse(sources, range, width: width, keepsCollections: keepsCollections, isCancelled: isCancelled) {
                 desk.report.files[parsed.file].reached = true
                 desk.report.files[parsed.file].failure = parsed.failure
-                desk.waiting += parsed.records.map { (parsed.file, $0) }
+                desk.waiting += parsed.records.enumerated().map { Item(file: parsed.file, part: $0, record: $1) }
             }
             if isCancelled() { desk.report.wasCancelled = true; break }
+            desk.isChosen = sources.count == 1 && sources[0].folder == nil && desk.waiting.count == 1
             while desk.waiting.count >= Self.batchSize || (range.upperBound == sources.count && !desk.waiting.isEmpty) {
                 if isCancelled() { desk.report.wasCancelled = true; break }
                 let batch = Array(desk.waiting.prefix(Self.batchSize))
@@ -131,8 +150,21 @@ nonisolated struct SongImport {
         while !desk.later.isEmpty, !desk.report.wasCancelled {
             if isCancelled() { desk.report.wasCancelled = true; break }
             tell(sources.count, String(localized: "Se importă \(desk.report.files[desk.later[0].file].name)…", comment: "Import progress"))
-            let batch = desk.later.prefix(Self.batchSize).map { (file: $0.file, record: $0.record) }
-            desk.later.removeFirst(batch.count)
+            let next = Array(desk.later.prefix(Self.batchSize))
+            let again = Set(next.filter { $0.record == nil }.map(\.file)).sorted()
+            var read: [Int: Parsed] = [:]
+            for parsed in await Self.parse(again.map { sources[$0] }, 0..<again.count, width: width, keepsCollections: keepsCollections, isCancelled: isCancelled) {
+                read[again[parsed.file]] = parsed
+            }
+            if isCancelled() { desk.report.wasCancelled = true; break }
+            desk.later.removeFirst(next.count)
+            let batch = next.compactMap { item -> Item? in
+                if let record = item.record { return Item(file: item.file, part: item.part, record: record) }
+                if let records = read[item.file]?.records, records.indices.contains(item.part) { return Item(file: item.file, part: item.part, record: records[item.part]) }
+                // It was there a minute ago.
+                desk.report.files[item.file].failure = read[item.file]?.failure ?? SongImportError.noSongsFound.localizedDescription
+                return nil
+            }
             guard await save(batch, isLast: true, &desk) else { return desk.report }
         }
         // Read, and not all of it written when Stop came: such a file had its
@@ -147,9 +179,9 @@ nonisolated struct SongImport {
     /// False when it could not be saved: nothing of the batch is in the library
     /// then. The files after it were not reached: what stopped this save (a full
     /// disk) stops the next one too.
-    private func save(_ batch: [(file: Int, record: SongRecord)], isLast: Bool, _ desk: inout Desk) async -> Bool {
+    private func save(_ batch: [Item], isLast: Bool, _ desk: inout Desk) async -> Bool {
         do {
-            desk.later += try await write(batch, isLast: isLast, written: &desk.written, report: &desk.report)
+            desk.later += try await write(batch, isLast: isLast, isChosen: desk.isChosen, written: &desk.written, report: &desk.report)
             return true
         } catch {
             let reason = String(localized: "Could not be saved: \(error.localizedDescription)", comment: "Import error")
@@ -219,6 +251,7 @@ nonisolated struct SongImport {
                     if !record.themes.contains(folder) { record.themes.append(folder) }
                     let tags = record.tags.components(separatedBy: ",").map { $0.trimmingCharacters(in: .whitespaces) }
                     if !tags.contains(folder) { record.tags = (tags.filter { !$0.isEmpty } + [folder]).joined(separator: ", ") }
+                    record.folder = folder
                 }
                 if !keepsCollections || record.collection?.isEmpty == true { record.collection = nil }
                 return record
@@ -256,10 +289,9 @@ nonisolated struct SongImport {
     private typealias Written = [UUID: [Int: KnownSong.Version]]
 
     /// Gives back what is to be written later (`run`).
-    private func write(_ batch: [(file: Int, record: SongRecord)], isLast: Bool, written: inout Written,
-                       report: inout SongImportReport) async throws -> [(file: Int, record: SongRecord, fit: Double)] {
+    private func write(_ batch: [Item], isLast: Bool, isChosen: Bool, written: inout Written, report: inout SongImportReport) async throws -> [Later] {
         var pool = Pool()
-        for song in try library.songs(await library.lookalikes(of: batch.map(\.record))) { pool.put(song) }
+        for song in try library.songs(await library.lookalikes(of: batch.map(\.record), byPage: policy == .replace)) { pool.put(song) }
 
         // Left as they are: the editor holds the arrangements it opened, and
         // saving it writes them over whatever the import put there.
@@ -267,9 +299,10 @@ nonisolated struct SongImport {
         var changes: [SongChange] = []
         var outcomes: [(file: Int, title: String, outcome: SongImportReport.Outcome)] = []
         let (now, later) = policy == .replace && !isLast ? sorted(batch, pool) : (batch, [])
-        for (file, record) in now {
+        for item in now {
+            let (file, record) = (item.file, item.record)
             let collection = record.collection ?? collection
-            let match = SongMatch.find(record, among: pool.candidates(for: record, in: collection), target: policy == .replace ? collection : nil, written: written)
+            let match = SongMatch.find(record, among: pool.candidates(for: record, in: collection, byPage: policy == .replace), target: policy == .replace ? collection : nil, written: written)
             let incoming = record.versions.map(KnownSong.Version.init)
             let outcome: SongImportReport.Outcome
             func mark(_ place: Int, of song: UUID, before: KnownSong.Version) {
@@ -287,12 +320,16 @@ nonisolated struct SongImport {
             func merge(_ missing: [Int], chords: [(from: Int, version: Int)] = [], into song: KnownSong) -> SongImportReport.Outcome {
                 var known = song, added = missing
                 for (from, version) in chords {
-                    if incoming[from].sections == song.versions[version].sections {
+                    // Not on the words of another page: with the next import they
+                    // were added as an arrangement too, and the file of that page
+                    // found its own one taken.
+                    let isOther = policy == .replace && incoming[from].isOfAnotherPage(than: song.versions[version])
+                    if !isOther, incoming[from].sections == song.versions[version].sections {
                         changes.append(.setChords(song: song.id, version: version, record.chords(of: from)))
                         known.versions[version] = incoming[from]
                         mark(version, of: song.id, before: song.versions[version])
                     } else {
-                        added.append(from)      // cut into other stanzas
+                        added.append(from)      // or cut into other stanzas
                     }
                 }
                 if !added.isEmpty {
@@ -314,6 +351,7 @@ nonisolated struct SongImport {
             func replace(_ song: KnownSong, missing: [Int] = [], chords: [(from: Int, version: Int)] = []) -> SongImportReport.Outcome? {
                 let done = written[song.id] ?? [:]
                 var places = song.places(of: incoming, titled: record.title, written: done)
+                if isChosen, places.allSatisfy({ $0 == nil }) { places = song.places(of: incoming, titled: record.title, written: done, isChosen: true) }
                 // Other words altogether, with the licence number of this one:
                 // mostly a translation. The only arrangement there was went for it.
                 if !song.versions.isEmpty, places.allSatisfy({ $0 == nil }) { return nil }
@@ -340,7 +378,9 @@ nonisolated struct SongImport {
                 var known = isSong ? KnownSong(id: song.id, record: part, collection: song.collection) : song
                 (known.versions, known.original) = (song.versions, song.original)
                 for (index, place) in places.enumerated() {
-                    let new = incoming[kept[index]]
+                    var new = incoming[kept[index]]
+                    // It keeps the chords that are there.
+                    if let place, new.chords == 0, song.versions[place].chords > 0 { (new.chords, new.harmony, new.key) = (song.versions[place].chords, song.versions[place].harmony, song.versions[place].key) }
                     if isSong, index == original { known.original = place ?? known.versions.count }
                     mark(place ?? known.versions.count, of: song.id, before: place.map { song.versions[$0] } ?? new)
                     if let place { known.versions[place] = new } else { known.versions.append(new) }
@@ -348,6 +388,15 @@ nonisolated struct SongImport {
                 pool.put(known)
                 if late.isEmpty { keepPlace(known) } else { _ = merge([], chords: late, into: known) }
                 return .replaced
+            }
+            /// Of the arrangements with chords, those from a page that the song
+            /// has none of, when it has the words with other chords only. They
+            /// were written over the chords of another page before.
+            func otherChords(than song: KnownSong) -> [Int] {
+                incoming.indices.filter { index in
+                    let version = incoming[index]
+                    return version.chords > 0 && !version.page.isEmpty && !song.versions.contains { $0.isOfPage(version) || $0.sameWords(as: version) && $0.harmony == version.harmony }
+                }
             }
             /// These words are here. The book they are in may not be, nor their
             /// number in it: skipped with the words, a song that stands in two
@@ -375,6 +424,8 @@ nonisolated struct SongImport {
                 } else if policy == .replace, !edited.contains(song.id), let replaced = replace(song) {
                     // The words are the same; the key, the author may not be.
                     outcome = replaced
+                } else if policy == .replace, !edited.contains(song.id), case let other = otherChords(than: song), !other.isEmpty {
+                    outcome = merge(other, into: song)
                 } else {
                     outcome = keepPlace(song) ? .merged : .skipped(Self.reason(song, "the same words"))
                 }
@@ -413,24 +464,32 @@ nonisolated struct SongImport {
     }
 
     /// The files with the words of a song here, the best first, then those of
-    /// new songs. And those that are only like one, for the end.
-    private func sorted(_ batch: [(file: Int, record: SongRecord)], _ pool: Pool)
-        -> (now: [(file: Int, record: SongRecord)], later: [(file: Int, record: SongRecord, fit: Double)]) {
-        let fits = batch.map { _, record in
-            let words = record.versions.map(KnownSong.Version.init), target = record.collection ?? collection
+    /// new songs. And those that are only like one, for the end, where those
+    /// come too that are here from another page (`Later`).
+    private func sorted(_ batch: [Item], _ pool: Pool) -> (now: [Item], later: [Later]) {
+        let fits = batch.map { item in
+            let record = item.record, words = record.versions.map(KnownSong.Version.init), target = record.collection ?? collection
             func fit(_ songs: some Sequence<KnownSong>) -> Double {
-                songs.flatMap { song in
+                var own = 0.0, other = 0.0
+                for song in songs {
                     let title = song.sharedTitle(with: record.title)
-                    return song.versions.flatMap { here in words.map { $0.fit(over: here, title: title) } }
-                }.max() ?? 0
+                    for here in song.versions {
+                        for version in words {
+                            let fit = version.fit(over: here, title: title)
+                            if version.isOfAnotherPage(than: here) { other = max(other, fit) } else { own = max(own, fit) }
+                        }
+                    }
+                }
+                return own >= min(other, 2) ? own : -1
             }
             // As `find` does: a song of the collection it goes to, if there is one.
-            let candidates = pool.candidates(for: record, in: target), own = fit(candidates.filter { $0.collection == target })
-            return own > 0 ? own : fit(candidates)
+            let candidates = pool.candidates(for: record, in: target, byPage: true), own = fit(candidates.filter { $0.collection == target })
+            return own != 0 ? own : fit(candidates)
         }
         let order = batch.indices.sorted { fits[$0] == fits[$1] ? $0 < $1 : fits[$0] > fits[$1] }
-        func isLike(_ index: Int) -> Bool { fits[index] > 0 && fits[index] < 2 }
-        return (order.filter { !isLike($0) }.map { batch[$0] }, order.filter(isLike).map { (batch[$0].file, batch[$0].record, fits[$0]) })
+        func isLike(_ index: Int) -> Bool { fits[index] != 0 && fits[index] < 2 }
+        return (order.filter { !isLike($0) }.map { batch[$0] },
+                order.filter(isLike).map { Later(file: batch[$0].file, part: batch[$0].part, fit: fits[$0], record: fits[$0] < 0 ? nil : batch[$0].record) })
     }
 
     private static func reason(_ song: KnownSong, _ kind: String) -> String {
@@ -440,27 +499,32 @@ nonisolated struct SongImport {
         return song.collection.isEmpty ? what : "\(what) (\(song.collection))"
     }
 
-    /// The songs a record could be, by title, licence number and words.
+    /// The songs a record could be, by title, licence number and words, and
+    /// under "Replace" by the web page: of one that had both its title and a word
+    /// corrected, the new text was added as another song.
     private struct Pool {
         private var songs: [UUID: KnownSong] = [:]
         private var titles: [String: Set<UUID>] = [:]
         private var numbers: [String: Set<UUID>] = [:]
         private var words: [Int64: Set<UUID>] = [:]
+        private var pages: [String: Set<UUID>] = [:]
 
         mutating func put(_ song: KnownSong) {
             songs[song.id] = song
             titles[SongText.key(song.title), default: []].insert(song.id)
             if !song.ccli.isEmpty { numbers[song.ccli, default: []].insert(song.id) }
             for digest in song.versions.compactMap(\.digest) { words[digest, default: []].insert(song.id) }
+            for version in song.versions where !version.page.isEmpty { pages[version.page, default: []].insert(song.id) }
         }
 
         /// Those of the collection the songs go to first: of two that match, the
         /// other one was found about half the time, and "Keep both" added the
         /// same song to the collection once more.
-        func candidates(for record: SongRecord, in collection: String) -> [KnownSong] {
+        func candidates(for record: SongRecord, in collection: String, byPage: Bool = false) -> [KnownSong] {
             var ids = titles[SongText.key(record.title)] ?? []
             ids.formUnion(numbers[record.ccliNumber] ?? [])
             for digest in record.versions.compactMap({ SongText.digest($0.text) }) { ids.formUnion(words[digest] ?? []) }
+            if byPage { for version in record.versions { ids.formUnion(pages[KnownSong.Version.page(of: version.source)] ?? []) } }
             // A steady order: the same import gives the same library.
             let found = ids.sorted { $0.uuidString < $1.uuidString }.compactMap { songs[$0] }
             return found.filter { $0.collection == collection } + found.filter { $0.collection != collection }

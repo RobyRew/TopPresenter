@@ -147,7 +147,7 @@ struct SongCollectionsMenu<Filters: View>: View {
                     }
                     .disabled(tasks.isBusy || collections.count < 2 || count == 0)
                     Divider()
-                    Button(String(localized: "Șterge colecția…", comment: "Menu"), systemImage: "trash", role: .destructive) { delete(collection) }
+                    Button(String(localized: "Delete the collection", comment: "Menu"), systemImage: "trash", role: .destructive) { delete(collection) }
                         .disabled(tasks.isBusy)
                 } label: {
                     Text(verbatim: "\(collection.name) (\(count.formatted()))")

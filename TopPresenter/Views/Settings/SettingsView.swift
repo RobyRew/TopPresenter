@@ -19,7 +19,7 @@ struct SettingsWindow: View {
             ForEach(SettingsPage.allCases) { page in
                 Tab(page.title, systemImage: page.systemImage, value: page) {
                     // One page, one form: title, sections, hints in the rows.
-                    Form { content(page) }.formStyle(.grouped)
+                    Form { content(page) }.formStyle(.grouped).environment(\.isInSettings, true)
                         .scrollPosition($place)
                 }
             }

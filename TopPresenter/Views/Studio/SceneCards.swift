@@ -47,7 +47,7 @@ struct SceneCards: View {
                 ScenePicture(scene: scene)
                     .aspectRatio(16 / 9, contentMode: .fit)
                     .clipShape(shape)
-                    .overlay { shape.strokeBorder(isOn ? Palette.ink : Palette.hairline, lineWidth: isOn ? 2 : 1) }
+                    .overlay { shape.edge(isOn ? Palette.ink : Palette.hairline, lineWidth: isOn ? 2 : 1) }
                 Text(scene.name).font(.system(size: 12, weight: isOn ? .semibold : .regular)).lineLimit(1)
             }
             .contentShape(.rect)

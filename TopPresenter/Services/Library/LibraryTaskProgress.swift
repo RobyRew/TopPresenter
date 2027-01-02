@@ -209,7 +209,8 @@ final class LibraryTaskProgress {
     var statusLine: String {
         guard isRunning else { return "" }
         let position = min(completed + 1 + Int((itemFraction >= 0 ? itemFraction : 0) * Double(itemWeight - 1)), total)
-        var parts = ["\(kind.verb) \(position.formatted())/\(total.formatted())"]
+        // What a correction counts is no number of songs or Bibles.
+        var parts = [kind == .correcting ? kind.verb : "\(kind.verb) \(position.formatted())/\(total.formatted())"]
         if !currentItem.isEmpty { parts.append(currentItem) }
         return parts.joined(separator: " — ")
     }

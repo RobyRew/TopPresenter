@@ -303,8 +303,11 @@ nonisolated struct SongOutline {
 
     /// Once more, or as often as the file asks for it here.
     private mutating func again(_ key: String, _ repeats: Int) {
-        let own = sections.first { $0.sectionKey == key }?.repeatCount ?? 1
-        sung += Array(repeating: key, count: max(1, repeats / max(own, 1)))
+        // Its marks may still be in its words. "x3" of one that is sung twice
+        // each time is twice: once would be one too few.
+        guard repeats > 1, let place = sections.firstIndex(where: { $0.sectionKey == key }) else { return sung.append(key) }
+        let own = max(SongRepeats.read(sections.map(\.lines), counts: sections.map(\.repeatCount))[place].times, 1)
+        sung += Array(repeating: key, count: (repeats + own - 1) / own)
     }
 
     /// The same chords in another key, by the lines that have as many in both.

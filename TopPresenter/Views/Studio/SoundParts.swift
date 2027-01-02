@@ -108,7 +108,7 @@ struct Fader: View {
                 Capsule().fill(.primary.opacity(0.14)).frame(height: 4)
                 Capsule().fill(Palette.secondary).frame(width: way * at + half, height: 4)
                 Rectangle().fill(Palette.secondary).frame(width: 1, height: 12).offset(x: way * Decibels.fader(0) + half)
-                Circle().fill(.white).overlay { Circle().strokeBorder(.black.opacity(0.12)) }.shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
+                Circle().fill(.white).overlay { Circle().edge(.black.opacity(0.12)) }.shadow(color: .black.opacity(0.3), radius: 1.5, y: 0.5)
                     .frame(width: Self.knob, height: Self.knob).offset(x: way * at)
             }
             .frame(maxHeight: .infinity)

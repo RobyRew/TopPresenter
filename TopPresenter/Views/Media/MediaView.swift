@@ -227,7 +227,7 @@ struct MediaMenu: View {
         }
         .disabled(item.resolvedURL == nil)
         Divider()
-        Button(String(localized: "Remove from the library…", comment: "Menu — the file stays where it is"), systemImage: "trash", role: .destructive, action: delete)
+        Button(String(localized: "Remove from the library", comment: "Menu — the file stays where it is"), systemImage: "trash", role: .destructive, action: delete)
     }
 }
 

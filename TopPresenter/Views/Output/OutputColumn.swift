@@ -206,13 +206,13 @@ struct LivePicture: View {
             }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(Palette.hairline) }
+        .overlay { shape.edge(Palette.hairline) }
         .overlay {
             // Red round it: people see it. Without a screen the words above say
             // what is wrong.
             switch state {
             case .live: SlideRing(state: .live, corner: corner)
-            case .frozen: shape.inset(by: isSmall ? -2 : -4).strokeBorder(Palette.held, lineWidth: isSmall ? 2 : 3)
+            case .frozen: shape.inset(by: isSmall ? -2 : -4).edge(Palette.held, lineWidth: isSmall ? 2 : 3)
             case .nothing, .black, .wordsHidden, .noScreen, .putAway: EmptyView()
             }
         }
@@ -371,7 +371,7 @@ private struct NextSlide: View {
             PlaceButton(source: cue?.source) { NextPicture(cue: cue) }
                 .frame(width: size.width, height: size.height)
                 .clipShape(.rect(cornerRadius: Corner.slide - 1, style: .continuous))
-                .overlay { RoundedRectangle(cornerRadius: Corner.slide - 1, style: .continuous).strokeBorder(Palette.hairline) }
+                .overlay { RoundedRectangle(cornerRadius: Corner.slide - 1, style: .continuous).edge(Palette.hairline) }
                 .overlay { if cue != nil { SlideRing(state: .next, corner: Corner.slide - 1) } }
                 .contentTransition(.opacity)
             VStack(alignment: .leading, spacing: isLow ? 0 : 1) {

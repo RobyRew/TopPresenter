@@ -54,7 +54,7 @@ struct EditorCanvas: View {
                 }
             }
             .clipShape(RoundedRectangle(cornerRadius: Corner.small))
-            .overlay { RoundedRectangle(cornerRadius: Corner.small).strokeBorder(Palette.hairline) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.small).edge(Palette.hairline) }
             // Not cut off at the edge of the slide: a box can reach to it.
             .overlay { GeometryReader { TextBoxEditOverlay(canvasSize: $0.size, selection: $selection) } }
             .focusable()

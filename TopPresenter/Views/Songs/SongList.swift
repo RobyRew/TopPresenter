@@ -62,7 +62,7 @@ struct SongList: View {
         .onChange(of: library.songRevealSerial, initial: true) {
             guard let song = library.songToReveal else { return }
             library.songToReveal = nil
-            list.reveal(song, isAsked: true, index: index)
+            list.reveal(song, isAsked: true, in: inputs.query, index: index)
         }
         .onChange(of: list.hiddenSerial) { showHidden() }
         .popover(isPresented: $picksSongbook, attachmentAnchor: .point(UnitPoint(x: 0.3, y: 0.1)), arrowEdge: .bottom) {
@@ -320,8 +320,8 @@ private struct SongCard: View {
         .padding(12)
         .frame(maxWidth: .infinity, minHeight: 92, maxHeight: 92, alignment: .topLeading)
         .background(isHovered ? Palette.raisedHover : Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(isLive ? pm.liveColor : Palette.hairline, lineWidth: isLive ? 2 : 1) }
-        .contentShape(shape)
+        .overlay { shape.edge(isLive ? pm.liveColor : Palette.hairline, lineWidth: isLive ? 2 : 1) }
+        .contentShape(.rect)
         .onHover { isHovered = $0 }
         .help(entry.title)
         .accessibilityElement(children: .combine)

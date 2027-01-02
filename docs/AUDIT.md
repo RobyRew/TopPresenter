@@ -1798,6 +1798,11 @@ successor where there is still something to test.
 - In the small pictures of a look on the Media page "What Media is showing" was cut to "What…howing". Where it has no room only the symbol is drawn.
 - A right click did nothing on a presentation made of slides in the list, on the slides of a service, and on the pages of a PDF or PowerPoint file. `CueMenu` has the three entries every slide begins with, `MadeDeckMenu` those of the presentation.
 
+- The ✕ of a message did nothing when it was clicked at the height of 862 in the window, and did at 861 and 863: the line round the message took the click. SwiftUI asks the drawn line whether a point is in it, and for about one size in fourteen it says so of its exact middle. 65 such lines lie over buttons, fields, sliders and cards; in the filter field of a list (30 high, a line of 2 while it has the keyboard) a click in its middle did not set the cursor. In all versions. They take no clicks now (`edge`).
+- Words typed into the filter of Songs right after the page opened were gone again when a song had been asked for from another page ("Open in Songs", ⌘K, a service) and the list was still being made: what hides the song that was asked for is taken away, and the new words counted as that. Only what the list was narrowed to when the song was asked for is taken away.
+- In the sheet of an import the words beside the signs did not begin under each other. Items of a menu that only ask for a yes ended in "…" on five pages and not on nine; none does now.
+- Settings: "Repeats" was a menu of two lists with a look of its own beside the menus of macOS; it is one list now, each choice as it will stand on the slide. The rows on the page of the songs were a third higher than on the other pages, only the page of the files had signs in its headings, and the counts of songs and verses had no separators.
+
 From the sixth review (2027-01-02), none of them in a song of the library but the last:
 
 - A last word that reads like a chord ("Amin", "sus", the end of "Isus") could be taken from the words where a chord over it was broken. Not in any version.
@@ -1818,6 +1823,52 @@ From "Correct" on 54,047 songs in the Release copy (2027-01-02: 9,091 songs in 3
 
 - 61 songs, most from worshiptogether.com, had their copyright a second time in the notes: the field had been cut at 160 letters, in two of them within a "&#x27;", and the whole line stood among the words. The whole one takes the place of the part.
 - A second run said "Corrected: 1 songs". "Eº" of a chord stood in an English arrangement of a Romanian song and stays there; the search text has the words of all arrangements and was read as Romanian. It is made of the words and no longer counts.
+- The bar stood at 1 % for three minutes: all songs were one step of 71, beside 70 Bibles. They weigh as much as they take now, and the strip says no "1/71".
+
+Repeat marks (2027-01-02), from a look at the page of the songs:
+
+- "//: Ține-mă …" and "… ://" stood on the slides of songs imported as `.tpsong`, and the setting for repeats had no effect on them: only the import of a presentation read the marks. 10,942 arrangements of the library read otherwise (after the two reviews below); in 10,040 parts the marks are a count now, and where they stay they had been written in one of some twenty other ways ("|:", ": /", "/;", ":\\", "%", "x2" alone) and have them one way. The words that are sung are the same in all of them.
+- "/:" on one slide and ":/" on the next (29 songs) were read each by itself: the first part was sung twice, and then the second.
+- Left alone: a slash without its other half (about 500 lines), "2X :/:" (44594), "R; /Doar … / X2" (61411).
+- A review of it: a part with only a closing mark was counted as a whole, one opened twice and closed once too, and
+  "x2" in a last line by the number of spaces before it. The pages these songs came from are saved, and say otherwise:
+  ":/" that nothing opens was from the beginning in 578 of 683 choruses and bridges and in 163 of 997 verses. All three
+  stay in the words now. Also changed: "[: … : ]", slashes on lines with chords, a repeat over three parts, chords that
+  moved with a mark behind them, "Refren x2" at the end of a song whose chorus is marked too (it was sung four times),
+  and a stanza on two slides with "(3x)" (it was two stanzas).
+- A second review: "x2/ … /x2" around the last lines of a stanza counted all of it, and the sign stayed in the words
+  (13 parts); "( … ) x3" and "(Repeat x 5)" are read, and "(: … :)", which 256 songs of two hymnals have for "/: … :/";
+  a count behind a line is read beside other marks too; the chords of "3x /: … :/" stayed where they were while the
+  words moved; a part with the count 0 in a `.tpsong` ended the app in `repeatMarked`, and the count of a file is kept
+  between 1 and 20 now.
+- **Stanzas stored as sung twice that are not.** An earlier version of the scraper took the marks out of a stanza
+  wherever they stood, and wrote 2. Of 32,300 such stanzas that can be looked up, 7,144 are repeated as a whole on
+  their page, 25,150 in some of their lines. Of 24,000 verses 1,622 are. The files of 24 December have the
+  marks; a library imported before them keeps the wrong counts until they are imported with "Replace". Nothing in the
+  library itself says which are wrong, so "Correct" leaves them.
+- **"Replace" wrote over the wrong arrangement.** Seen in that import, on a copy of the library: of two arrangements
+  with the same words, one from resursecrestine.ro and one from melodia.ro, the file of the first was written over the
+  second in 17,219 songs, and the one it corrects stayed. The words and the key are the same in both, and the name
+  decided: "Versiunea 1" in the file, and in the library for whatever was added second. The web page decides first now
+  (`KnownSong.Version.page`), without "www." and the title behind its number, which 1,920 pages had changed; a name that
+  is only a number counts for nothing.
+- A review of that change, on the same library, found what "Replace" took besides: with the files of three sites each
+  site wrote over the arrangements of the others (22,337 by the folder of cantaricrestine.ro alone, 21,541 of them the
+  original of their song, with its author); a file without chords took the chords, the key and the capo (632 in the
+  trial, 205 with the page first); 36 songs whose title and words were both corrected were not found by their page; 23
+  were passed over for another song that had the corrected words; "Versiunea 1" was written over a given name. Another
+  page is no place now, what a file does not say stays, and the page is looked up.
+- The same import of 28,620 files with that state, on a copy of the same library, before against after: arrangements that
+  now hold another site's text 0 (17,219 in the first trial), songs without their author 0 (2,389), arrangements without
+  their chords 0 (632), names 0 (7,364); 28,212 replaced, 300 new, 28 added to, 80 left as the same words from another page.
+- A second review of it, by reading and with the files of all five sites: the original of a song kept its old book and
+  notes, which hid the ones the file corrects (8,750 songs); themes went where the song stands in two books; lines and
+  parts of chords alone were lost where the text beside them was cut otherwise, or were not in the play order; a hymn
+  that was there from another page went over the next best arrangement, one of no page (352 files); chords of one page
+  were put on the words of another, and the next import added them again; files compared before the page's own file
+  had corrected the text were added by the next import (64). Changed in `SongKeeping`, `KnownSong.places`, `SongMatch`
+  and `SongImport.Later`, each with a case in `SongLibraryTests`.
+- The list of an import was told of each of 28,620 results by itself, 1.4 s at the end. They are entered together.
 
 ## Removed as unused in pass 3
 

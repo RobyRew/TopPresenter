@@ -33,6 +33,46 @@ private func shown(_ lines: [SongLine]) -> [String] {
 struct UnsungLineTests {
     private func read(_ lines: String...) -> ChordSheet { ChordSheet([lines.map { SongLine(text: $0) }]) }
 
+    /// The setting for repeats had nothing to say about a song with its marks in
+    /// the words, and the number and the name stood behind them.
+    @Test func repeatMarksAreCounted() throws {
+        let song = try #require(tidied(version([("v1", "1", ["/: 1. Un rând", "alt rând :/"]), ("v2", "2", ["Refren: /: Toți cântă", "mereu :/ x3"]), ("v3", "3", ["2. Alt rând x2", "și încă unul"])])))
+        #expect(song.sections.map(\.repeatCount) == [2, 3, 1])
+        #expect(song.sections.map { $0.lines.map(\.text) } == [["Un rând", "alt rând"], ["Toți cântă", "mereu"], ["/: Alt rând :/", "și încă unul"]])
+        #expect(song.sections[1].type == "chorus")
+        var again = song
+        let isChanged = again.takeOutWhatIsNotSung(title: "x", isDeck: false)
+        #expect(!isChanged)
+    }
+
+    /// What the file asks for later is divided by what the marks in the words say.
+    @Test func aChorusWithMarksIsNotCountedTwice() throws {
+        func song(_ times: String) throws -> SongRecord.Version {
+            try #require(tidied(version([("v1", "1", ["Te laud, Isus", "în veci"]), ("v2", "2", ["Refren:", "/: Aleluia, slavă", "Domnul meu :/"]), ("v3", "3", ["Mare ești Tu", "și bun"]), ("v4", "4", ["Refren \(times)"])])))
+        }
+        for (times, last) in [("x2", 1), ("x4", 2), ("x3", 2)] {
+            let song = try song(times), chorus = try #require(song.sections.first { $0.type == "chorus" })
+            #expect(chorus.repeatCount == 2 && chorus.lines.map(\.text) == ["Aleluia, slavă", "Domnul meu"])
+            #expect(song.arrangement.count(where: { $0 == chorus.key }) == 1 + last, "\(times)")
+        }
+    }
+
+    /// The count is written in another way as it is read: the second slide of
+    /// the same words was another stanza then.
+    @Test func aStanzaOnTwoSlidesIsOne() throws {
+        let words = ["E viu", "Un rând mare", "/: alt rând mare :/ (3x)", "2", "519"]
+        let song = try #require(tidied(version([("v1", "1", ["E viu", "Primul rând", "și altul", "1", "519"]), ("v2", "2", words), ("v3", "3", words)]), title: "519 E viu", isDeck: true))
+        #expect(song.sections.map { $0.lines.map(\.text) } == [["Primul rând", "și altul"], ["Un rând mare", "/: alt rând mare :/ x3"]])
+        #expect(song.arrangement.isEmpty)
+    }
+
+    @Test func repeatMarksWithATranslationStay() {
+        var song = version([("v1", "1", ["/: Un rând :/"])])
+        song.sections[0].lines[0].translations = ["en": "/: A line :/"]
+        let isChanged = song.takeOutWhatIsNotSung(title: "x", isDeck: false)
+        #expect(!isChanged)
+    }
+
     @Test func chordsGoOverTheWordsUnderThem() {
         let sheet = read("  G       D", "Mare ești Tu", "Am", "  Doamne", "Fără acorduri")
         #expect(shown(sheet.sections[0]) == ["G@2 D@10|Mare ești Tu", "Am@0|Doamne", "Fără acorduri"])
@@ -383,7 +423,7 @@ struct UnsungLineTests {
     }
 
     @Test func theNumberOfAStanzaInOtherSpellings() {
-        #expect(words("v1: 1 /: Unu & v2: 2 //: Doi") == "v: /: Unu & v: //: Doi")
+        #expect(words("v1: 1 /: Unu & v2: 2 //: Doi") == "v: Unu & v: Doi")
         for song in ["v1: 1| Unu & v2: 2 | Doi", "v1: 1  Unu & v2: 2  Doi", "v1: 1} Unu & v2: 2} Doi", "v1: 1Unu & v2: 2Doi", "v1: 1A. Unu & v2: 1B. Doi"] { #expect(words(song) == "v: Unu & v: Doi", "\(song)") }
         #expect(words("v1: 1A. Unu; a; 1B. Doi; b & v2: 2A. Trei; 2B. Patru") == "v: Unu; a; Doi; b & v: Trei; Patru")
         // Several in a part are a psalm, but not on a slide.
@@ -617,7 +657,7 @@ struct UnsungLibraryTests {
     @Test func theyAreTakenOutOfTheLibraryOnce() async throws {
         let (container, _, id) = try library("unsung")
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false }) }
+        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false }) }
         #expect(try await correct().songs == 1)
         #expect(try await correct() == .init())
         let song = try #require(ModelContext(container).fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first), version = try #require(song.activeVersion)
@@ -641,7 +681,7 @@ struct UnsungLibraryTests {
         song.rebuildFlattenedCache(in: context)
         try context.save()
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false }) }
+        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false }) }
         #expect(try await correct().songs == 1)
         #expect(try await correct() == .init())
         let after = try #require(ModelContext(container).fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
@@ -664,7 +704,7 @@ struct UnsungLibraryTests {
             told.withLock { $0.append(songs) }
         }
         defer { NotificationCenter.default.removeObserver(watch) }
-        _ = try await LibraryMaintenanceActor(modelContainer: container).correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        _ = try await LibraryMaintenanceActor(modelContainer: container).correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         let after = try #require(ModelContext(container).fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
         #expect(after.activeVersion?.sortedSections.map(\.plainText) == ["Primul rând al cântecului", "Cântăm cu toții", "Al doilea rând al cântecului"])
         #expect(after.sortedVerses.map(\.text) == ["Primul rând al cântecului", "Cântăm cu toții", "Al doilea rând al cântecului"])
@@ -694,7 +734,7 @@ struct UnsungLibraryTests {
         song.rebuildFlattenedCache(in: context)
         try context.save()
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false }) }
+        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false }) }
         #expect(try await correct().songs == 1)
         #expect(try await correct() == .init())
         let after = try #require(ModelContext(container).fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)
@@ -712,7 +752,7 @@ struct UnsungLibraryTests {
         for (index, lines) in [first, chorus + stanza, chorus].enumerated() { SongSection(sectionKey: "p\(index + 1)", type: index == 0 ? "verse" : "chorus", label: index == 0 ? "1" : "Refren", order: index, lines: lines.map { SongLine(text: $0) }).version = version }
         try context.save()
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false }) }
+        func correct() async throws -> LetterCorrection.Outcome { try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false }) }
         #expect(try await correct().songs == 1)
         #expect(try await correct() == .init())
         let after = try #require(ModelContext(container).fetch(FetchDescriptor<Song>(predicate: #Predicate { $0.id == id })).first)

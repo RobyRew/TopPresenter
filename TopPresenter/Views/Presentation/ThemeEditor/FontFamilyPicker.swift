@@ -32,9 +32,6 @@ struct FontFamilyPicker: NSViewRepresentable {
         let button = NSPopUpButton(frame: .zero, pullsDown: false)
         button.target = context.coordinator
         button.action = #selector(Coordinator.selectionChanged(_:))
-        // With one item in the menu the intrinsic width is the current font's
-        // name; let the row decide instead, as the Picker's did.
-        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let menu = NSMenu()
         menu.delegate = context.coordinator
         button.menu = menu
@@ -51,7 +48,9 @@ struct FontFamilyPicker: NSViewRepresentable {
 
     func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSPopUpButton, context: Context) -> CGSize? {
         let intrinsic = nsView.intrinsicContentSize
-        return CGSize(width: proposal.width ?? intrinsic.width, height: intrinsic.height)
+        // As wide as the name it shows, at the end of its row like the menus
+        // under it; a long name gets what the row has.
+        return CGSize(width: min(proposal.width ?? intrinsic.width, intrinsic.width), height: intrinsic.height)
     }
 
     final class Coordinator: NSObject, NSMenuDelegate {

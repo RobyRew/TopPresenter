@@ -247,7 +247,7 @@ private struct ChatRow: View {
         }
         .buttonStyle(.quiet)
         .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).edge(Palette.hairline) }
         .padding(3)
         .accessibilityHidden(true)
     }
@@ -266,7 +266,7 @@ private struct ChatRow: View {
         // The owner cannot be shut out.
         if message.role != .owner, !message.authorID.isEmpty {
             Button(String(localized: "Silence \(message.author) for 10 minutes", comment: "Menu — in the chat of the platform"), systemImage: "speaker.slash") { Task { await chat.shutOut(message, for: 600) } }
-            Button(String(localized: "Shut \(message.author) out…", comment: "Menu — for good, of the chat of the platform"), systemImage: "nosign", role: .destructive) { shutOut(message) }
+            Button(String(localized: "Shut \(message.author) out", comment: "Menu — for good, of the chat of the platform"), systemImage: "nosign", role: .destructive) { shutOut(message) }
         }
     }
 
@@ -319,7 +319,7 @@ private struct ChatWriter: View {
                     TextField(prompt(goals), text: $chat.draft, axis: .vertical).lineLimit(1...4).textFieldStyle(.plain).font(.system(size: 13)).focused($isWriting).onSubmit(send)
                         .padding(.horizontal, 10).padding(.vertical, 7)
                         .background(Palette.stage, in: .rect(cornerRadius: Corner.control, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(isWriting ? Palette.secondary : Palette.hairline) }
+                        .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).edge(isWriting ? Palette.secondary : Palette.hairline) }
                         .contentShape(.rect)
                         .onTapGesture { isWriting = true }
                     Button(String(localized: "Send", comment: "Button — a message into the chat"), systemImage: "paperplane.fill", action: send).labelStyle(.iconOnly).buttonStyle(.smallTile)

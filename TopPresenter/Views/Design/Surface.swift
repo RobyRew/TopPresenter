@@ -26,6 +26,15 @@ enum Motion {
     static let standard = Animation.smooth(duration: 0.28)
 }
 
+extension InsettableShape {
+    /// The line round a card, a field, a slide. It takes no clicks: drawn as a
+    /// line, a shape of some sizes has its exact middle for its own too, and a
+    /// click there did not reach the button under it (277 × 47, 30 high with a
+    /// line of 2).
+    func edge(_ colour: some ShapeStyle, lineWidth: CGFloat = 1) -> some View { strokeBorder(colour, lineWidth: lineWidth).allowsHitTesting(false) }
+    func edge(_ colour: some ShapeStyle, style: StrokeStyle) -> some View { strokeBorder(colour, style: style).allowsHitTesting(false) }
+}
+
 extension View {
     /// Liquid Glass where the system has it; the same shape in material, with
     /// a hairline and a shadow, before macOS 26.
@@ -35,7 +44,7 @@ extension View {
             glassEffect(.regular, in: shape)
         } else {
             background(.regularMaterial, in: shape)
-                .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
+                .overlay { shape.edge(.separator, lineWidth: 0.5) }
                 .shadow(color: .black.opacity(0.18), radius: 12, y: 4)
         }
     }
@@ -67,7 +76,7 @@ struct KeyCap: View {
             .padding(.horizontal, 5)
             .padding(.vertical, 2)
             .background(.quaternary, in: shape)
-            .overlay { shape.strokeBorder(.separator, lineWidth: 0.5) }
+            .overlay { shape.edge(.separator, lineWidth: 0.5) }
     }
 }
 

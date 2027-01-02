@@ -111,7 +111,7 @@ private struct AccentRow: View {
                             selection: Binding(get: { store.customAccent }, set: { store.customAccent = $0; store.option = .custom }), supportsOpacity: false)
                     .labelsHidden()
                     .overlay {
-                        RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(.primary, lineWidth: 2).padding(-3).opacity(store.option == .custom ? 1 : 0)
+                        RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(.primary, lineWidth: 2).padding(-3).opacity(store.option == .custom ? 1 : 0)
                     }
                     .help(String(localized: "Personalizat", comment: "Accent option"))
             }
@@ -125,7 +125,7 @@ private struct AccentRow: View {
                 .fill(option.pair.map { AnyShapeStyle(Color(light: $0.fill, dark: $0.line)) }
                       ?? AnyShapeStyle(AngularGradient(colors: [.blue, .purple, .pink, .orange, .yellow, .green, .blue], center: .center)))
                 .frame(width: 20, height: 20)
-                .overlay { Circle().strokeBorder(.primary, lineWidth: 2).padding(-3).opacity(isChosen ? 1 : 0) }
+                .overlay { Circle().edge(.primary, lineWidth: 2).padding(-3).opacity(isChosen ? 1 : 0) }
                 .frame(width: 26, height: 26)
                 .contentShape(.circle)
         }

@@ -100,7 +100,7 @@ private struct SongPartCard: View {
                     SlidePicture(key: "song", slide: .init(slide, of: session.song, version: version))
                         .frame(width: 200, height: 112)
                         .clipShape(.rect(cornerRadius: Corner.slide, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).strokeBorder(Palette.hairline) }
+                        .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).edge(Palette.hairline) }
                 }
             }
         }
@@ -109,8 +109,8 @@ private struct SongPartCard: View {
         .background(Palette.raised, in: shape)
         // Blue only for the place a part is dragged to: a ring in it means "comes
         // next" in the window beside this one.
-        .overlay { shape.strokeBorder(isTarget ? appAccent : isOpen ? Color.primary.opacity(0.45) : Palette.hairline, lineWidth: isTarget ? 2 : isOpen ? 1.5 : 1) }
-        .contentShape(shape)
+        .overlay { shape.edge(isTarget ? appAccent : isOpen ? Color.primary.opacity(0.45) : Palette.hairline, lineWidth: isTarget ? 2 : isOpen ? 1.5 : 1) }
+        .contentShape(.rect)
         .onTapGesture { typed.wrappedValue = section.id }
         .dropDestination(for: DraggedSection.self) { dropped, _ in
             guard let moved = version.sections.first(where: { $0.id == dropped.first?.id }) else { return false }

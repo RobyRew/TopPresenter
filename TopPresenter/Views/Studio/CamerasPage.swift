@@ -274,7 +274,7 @@ private struct CameraStand: View {
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 8) {
                 if camera.framing.zoom > 1.01 { Text(verbatim: "\(camera.framing.zoom.formatted(.number.precision(.fractionLength(1))))×").font(.system(size: 12, weight: .semibold)).monospacedDigit().padding(.horizontal, 10).frame(height: 28).floatingSurface(in: .capsule) }
-                Button { desk.home(camera.id) } label: { Image(systemName: "house").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 28).contentShape(.capsule) }
+                Button { desk.home(camera.id) } label: { Image(systemName: "house").font(.system(size: 13, weight: .medium)).frame(width: 32, height: 28).contentShape(.rect) }
                     .buttonStyle(.plain).floatingSurface(in: .capsule)
                     .help(String(localized: "To the middle, with all of the picture", comment: "Tooltip — a camera")).accessibilityLabel(String(localized: "To the middle, with all of the picture", comment: "Tooltip — a camera"))
             }
@@ -287,7 +287,7 @@ private struct CameraStand: View {
             if let fault = desk.faults[camera.id] { Text(fault).font(.system(size: 12, weight: .medium)).padding(.horizontal, 12).frame(minHeight: 28).floatingSurface(in: .capsule).padding(.bottom, 16) }
         }
         .clipShape(shape)
-        .overlay { shape.strokeBorder(isOnAir ? Palette.live : Palette.hairline, lineWidth: isOnAir ? 3 : 1) }
+        .overlay { shape.edge(isOnAir ? Palette.live : Palette.hairline, lineWidth: isOnAir ? 3 : 1) }
         .environment(\.colorScheme, .dark)
         .onDisappear { desk.pull(camera.id) { $0 = .init() } }
     }
@@ -395,7 +395,7 @@ private struct Rocker: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .floatingSurface(in: .capsule)
-        .contentShape(.capsule)
+        .contentShape(.rect)
         .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
             place = min(max(drag.location.y - Self.size.height / 2, -way), way)
             let part = Double(-place / way)
@@ -485,7 +485,7 @@ private struct CameraPlaces: View {
                 .aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(shape)
                 .overlay(alignment: .topLeading) { Text(verbatim: "\(number)").font(.system(size: 11, weight: .bold)).monospacedDigit().foregroundStyle(.white).frame(minWidth: 20, minHeight: 20).background(.black.opacity(0.55), in: .rect(cornerRadius: 5)).padding(5) }
-                .overlay { shape.strokeBorder(isOn ? Palette.ink : aimed == preset.id ? Palette.secondary : Palette.hairline, lineWidth: isOn || aimed == preset.id ? 2 : 1) }
+                .overlay { shape.edge(isOn ? Palette.ink : aimed == preset.id ? Palette.secondary : Palette.hairline, lineWidth: isOn || aimed == preset.id ? 2 : 1) }
                 HStack(spacing: 5) {
                     Text(preset.name).font(.system(size: 12, weight: isOn ? .semibold : .regular)).lineLimit(1)
                     if preset.dials != nil { Image(systemName: "sun.max").font(.system(size: 9)).foregroundStyle(Palette.secondary).help(String(localized: "With its light", comment: "Tooltip — a place of a camera")) }

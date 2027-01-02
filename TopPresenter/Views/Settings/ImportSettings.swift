@@ -19,7 +19,7 @@ struct ImportSettings: View {
                     .disabled(tasks.isBusy)
             }
         } header: {
-            Label(String(localized: "Letters and lines", comment: "Settings section"), systemImage: "character.textbox")
+            Text(String(localized: "Letters and lines", comment: "Settings section"))
         } footer: {
             SettingsNote(String(localized: "Writes ș and ț where older files have ş and ţ. Takes out of the words what nobody sings: chords go over their line, “Chorus:” and “Refren” begin a part, and credits go to the copyright and the notes. In PowerPoint songs that an earlier version imported, it also separates lines and stanzas that run together. New files are corrected as they are imported.", comment: "Settings info"))
         }
@@ -39,7 +39,7 @@ struct ImportSettings: View {
                         }
                     }
                 } header: {
-                    Label(kind.displayName, systemImage: kind.systemImage)
+                    Text(kind.displayName)
                 }
             }
         }

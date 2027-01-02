@@ -109,7 +109,7 @@ struct LayersTable: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
     }
 
     private func heading(_ name: String) -> some View {
@@ -163,7 +163,7 @@ struct LayerPicture: View {
         }
         .background(.black)
         .clipShape(.rect(cornerRadius: 4, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: 4, style: .continuous).edge(Palette.hairline) }
     }
 }
 

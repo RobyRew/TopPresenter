@@ -74,7 +74,7 @@ private struct FirstScreens: View {
                     .padding(.horizontal, 10)
                     .frame(height: 48)
                     .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+                    .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
                     .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
@@ -102,7 +102,7 @@ private struct RoomCard: View {
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(.rect(cornerRadius: Corner.slide, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).strokeBorder(Palette.hairline) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).edge(Palette.hairline) }
             .overlay { if OutputState(pm) == .live { SlideRing(state: .live) } }
             HStack {
                 Text(String(localized: "Room", comment: "The main screen, that people look at")).font(.system(size: 15, weight: .semibold))
@@ -125,6 +125,7 @@ private struct ScreenCard: View {
     @State private var name = ""
     @State private var isAimedAt = false
     @State private var asksToRemove = false
+    @State private var hasRoom = true
     @FocusState private var isNaming: Bool
 
     var body: some View {
@@ -136,7 +137,7 @@ private struct ScreenCard: View {
             }
             .aspectRatio(16 / 9, contentMode: .fit)
             .clipShape(.rect(cornerRadius: Corner.slide, style: .continuous))
-            .overlay { if isAimedAt { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).strokeBorder(appAccent, lineWidth: 2) } }
+            .overlay { if isAimedAt { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).edge(appAccent, lineWidth: 2) } }
             .modifier(TakesOntoScreen(id: screen.id, isAimedAt: $isAimedAt))
             HStack(spacing: 6) {
                 TextField(String(localized: "Name", comment: "Field"), text: $name)
@@ -145,19 +146,33 @@ private struct ScreenCard: View {
                     .onExitCommand { name = screen.name }
                     .onChange(of: isNaming) { if !isNaming { rename() } }
                     .onChange(of: screen.name, initial: true) { name = screen.name }
-                LinkSign(screen: screen, hasWords: true).fixedSize()
+                LinkSign(screen: screen, hasWords: hasRoom).fixedSize()
                 PictureWindowButton(id: screen.id)
                 Menu {
                     ScreenMenu(screen: screen, opensPage: false)
                     if screen.stream == nil {
                         Divider()
-                        Button(String(localized: "Remove this screen…", comment: "Menu"), systemImage: "trash", role: .destructive) { asksToRemove = true }
+                        Button(String(localized: "Remove this screen", comment: "Menu"), systemImage: "trash", role: .destructive) { asksToRemove = true }
                     }
                 } label: { Image(systemName: "ellipsis") }
                     .menuStyle(.button).buttonStyle(.quiet).menuIndicator(.hidden).fixedSize().padding(.trailing, -9)
                     .accessibilityLabel(String(localized: "Mai multe", comment: "Menu button"))
             }
             .frame(height: 28)
+            // The name comes before the word "Linked": "Stream, upright" was cut
+            // in a narrow window.
+            .background {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) {
+                        Text(name).font(.system(size: 15, weight: .semibold))
+                        LinkSign(screen: screen, hasWords: true)
+                        Color.clear.frame(width: 58)
+                    }
+                    .fixedSize().onAppear { hasRoom = true }
+                    Color.clear.onAppear { hasRoom = false }
+                }
+                .hidden().accessibilityHidden(true)
+            }
             HStack(spacing: 8) {
                 Button(String(localized: "Black", comment: "Control button")) { screens.toggleBlack(screen.id) }
                     .buttonStyle(TileButtonStyle(isOn: screens.black.contains(screen.id), light: .ink, height: 28, hugs: true))
@@ -263,7 +278,7 @@ private struct LooksTable: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
         }
     }
 

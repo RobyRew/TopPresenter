@@ -227,7 +227,7 @@ struct DateTile: View {
             .frame(width: size, height: size)
             .background(.primary.opacity(0.08), in: shape)
             // Around today. Not in the accent: that is what comes next.
-            .overlay { if isToday { shape.strokeBorder(Palette.ink, lineWidth: 1.5) } }
+            .overlay { if isToday { shape.edge(Palette.ink, lineWidth: 1.5) } }
             .accessibilityHidden(true)
     }
 }

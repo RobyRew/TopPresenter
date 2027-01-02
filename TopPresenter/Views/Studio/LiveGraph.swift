@@ -54,7 +54,7 @@ struct LiveGraph: View {
                         .font(.system(size: 11)).monospacedDigit()
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(Palette.panel, in: .rect(cornerRadius: Corner.small, style: .continuous))
-                        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+                        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(Palette.hairline) }
                     }
                 PointMark(x: .value("", read.time), y: .value("", read.value)).foregroundStyle(Palette.ink).symbolSize(46)
             }

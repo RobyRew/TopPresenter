@@ -24,11 +24,11 @@ struct PrimaryButtonStyle: ButtonStyle {
             .frame(maxWidth: hugs ? nil : .infinity, minHeight: height)
             .foregroundStyle(isEnabled ? AnyShapeStyle(.white) : AnyShapeStyle(Palette.secondary))
             .background(isEnabled ? AnyShapeStyle(appAccentFill) : AnyShapeStyle(Palette.raised), in: shape)
-            .overlay { shape.strokeBorder(isEnabled ? AnyShapeStyle(.white.opacity(0.14)) : AnyShapeStyle(Palette.hairline), lineWidth: isEnabled ? 0.5 : 1) }
+            .overlay { shape.edge(isEnabled ? AnyShapeStyle(.white.opacity(0.14)) : AnyShapeStyle(Palette.hairline), lineWidth: isEnabled ? 0.5 : 1) }
             .brightness(configuration.isPressed ? -0.08 : 0)
             .scaleEffect(configuration.isPressed ? 0.985 : 1)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
-            .contentShape(shape)
+            .contentShape(.rect)
     }
 }
 
@@ -63,8 +63,8 @@ struct TileButtonStyle: ButtonStyle {
             .frame(maxWidth: hugs ? nil : .infinity, minHeight: height)
             .foregroundStyle(isOn ? AnyShapeStyle(light.words) : isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
             .background(isOn ? AnyShapeStyle(light.fill) : AnyShapeStyle(isHovered && isEnabled ? Palette.raisedHover : Palette.raised), in: shape)
-            .overlay { shape.strokeBorder(Palette.hairline, lineWidth: 1) }
-            .contentShape(shape)
+            .overlay { shape.edge(Palette.hairline, lineWidth: 1) }
+            .contentShape(.rect)
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.snappy(duration: 0.12), value: configuration.isPressed)
             .onHover { isHovered = $0 }
@@ -87,7 +87,7 @@ struct QuietButtonStyle: ButtonStyle {
             .frame(minWidth: 28, minHeight: height)
             .foregroundStyle(isEnabled ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
             .background(.primary.opacity(!isEnabled ? 0 : configuration.isPressed ? 0.16 : isOn ? 0.12 : isHovered ? 0.08 : 0), in: shape)
-            .contentShape(shape)
+            .contentShape(.rect)
             .onHover { isHovered = $0 }
     }
 }
@@ -115,7 +115,16 @@ extension View {
 
     /// A menu of values beside its name: the value in ink with its arrows. Drawn
     /// by macOS it takes the accent, which here says what comes next.
-    func inkMenu() -> some View { buttonStyle(.borderless).tint(.primary).fixedSize() }
+    func inkMenu() -> some View { modifier(InkMenu()) }
+}
+
+private struct InkMenu: ViewModifier {
+    @Environment(\.isInSettings) private var isInSettings
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        if isInSettings { content.fixedSize() } else { content.buttonStyle(.borderless).tint(.primary).fixedSize() }
+    }
 }
 
 extension ButtonStyle where Self == PrimaryButtonStyle {

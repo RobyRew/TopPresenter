@@ -165,7 +165,7 @@ private struct CameraCard<Content: View, Corner: View>: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .topLeading)
         .background(Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(Palette.hairline) }
+        .overlay { shape.edge(Palette.hairline) }
     }
 }
 

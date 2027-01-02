@@ -446,7 +446,7 @@ struct QuickSearchPalette: View {
                 .frame(width: 264, height: 149)
                 .background(Color.primary.opacity(0.05))
                 .clipShape(shape)
-                .overlay { shape.strokeBorder(Palette.hairline) }
+                .overlay { shape.edge(Palette.hairline) }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(result.titleText).font(.system(size: 14, weight: .semibold)).lineLimit(2)
                     let facts = preview?.facts ?? "", detail = facts.isEmpty ? factsInRow(result) : facts

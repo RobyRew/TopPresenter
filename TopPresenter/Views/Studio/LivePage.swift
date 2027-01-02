@@ -313,7 +313,7 @@ private struct StreamPictures: View {
             }
             .frame(width: shape == .wide ? height * 16 / 9 : height * 9 / 16, height: height)
             .clipShape(corner)
-            .overlay { corner.strokeBorder(isOnAir ? Palette.live : Palette.hairline, lineWidth: isOnAir ? 3 : 1) }
+            .overlay { corner.edge(isOnAir ? Palette.live : Palette.hairline, lineWidth: isOnAir ? 3 : 1) }
             HStack(spacing: 6) {
                 // Beside the chat the upright picture is narrower than its name
                 // and two buttons. What the first one does is in the menu too.

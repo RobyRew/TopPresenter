@@ -285,7 +285,7 @@ private struct RunFrame: ViewModifier {
                 }
             }
             .background(state == .idle ? (isMarked ? Palette.chosen : isHovered ? Palette.hover : .clear) : tint.opacity(0.1), in: shape)
-            .overlay { if state != .idle { shape.strokeBorder(tint, lineWidth: 1.5) } }
+            .overlay { if state != .idle { shape.edge(tint, lineWidth: 1.5) } }
             .padding(.vertical, 1)
             .onHover { isHovered = $0 }
             .help(isGroup ? number.map { String(localized: "Slide \($0)", comment: "Tooltip — verses that stand on one slide") } ?? "" : "")

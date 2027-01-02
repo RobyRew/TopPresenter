@@ -491,8 +491,9 @@ TopPresenter/
 - **Slides are drawn by `SlideCard`** with the look they will have, chequered where a look has no background. Large grids and lists of songs go through `VirtualList`
 - **The id of a row in a wall of slides carries its part** (`SlideWall.Row`). With `ForEach(…, id: \.self)` over places inside several sections, rows with the same number were taken for each other: a song's cards stood under a passage, and the song opened before stayed on the page
 - **Measures and motion**: `Surface.swift`. `Corner.small/control/slide/card/panel/floating`, `Motion.quick` (answers the pointer) and `Motion.standard` (arrives, leaves, resizes), `.motion(_:value:)`, which does nothing with Reduce Motion on, `.floatingSurface(in:)` (Liquid Glass from macOS 26, material before)
+- **A line round something is `shape.edge(colour, lineWidth:)`**, never `.strokeBorder` in an `.overlay`, and a button's `contentShape` is `.rect`. Drawn as a line, 7 % of the rounded shapes between 24×20 and 300×120 count their exact middle as their own (macOS 15.8, `Path.contains`), and a click there went to the line and not to the button or field under it; filled ones have a gap there at a few heights (24 with a radius of 9, 29 with 10, 44 and 48 with 18 or a capsule). `edge` takes no clicks.
 - **Sheets with a list** are a `SheetFrame`: title, a line about it, the list, the buttons at the foot. Editors (song, look) and Settings are windows, so that a service can go on beside them
-- **Deleting** goes through `confirmDestructive`, which names the thing
+- **Deleting** goes through `confirmDestructive`, which names the thing. Its menu item has no "…": that is for an item that asks for something more than a yes (a name, a file, a window)
 - **Text of several lines** is a `MultilineField`. `TextField(axis: .vertical)` takes Return as "done" on the Mac
 - **A failure the operator can do something about** says so in the notice itself (`AppNotices.failed(_:_:action:)`): with the media box hidden, "Show the Box". It stays until it is closed; a click that could not be followed is `refused(_:_:)`, which leaves by itself
 - **Looks**: `ThemeActions.swift` has the one menu for a look and the one for all of them, for the dock and the editor
@@ -760,8 +761,19 @@ the library.
   each import of the same folder added them again).
 - **Of several songs that match, the one the file is most alike** (`fit`) is taken, those of the target
   collection first. By the share of the shorter text, a short song that is all in it came before.
-- **Two arrangements with the same words** (G and D) are told apart by `Version.kinship`: the chords,
+- **Two arrangements with the same words** (G and D, or from two sites) are told apart by `Version.kinship`: the
+  web page both are from (`page(of:)`; under "Replace" it also comes before a closer text), then the chords,
   the key, the name.
+- **"Replace" corrects, and takes nothing away.** An arrangement from another known web page is no place for a file
+  (`isOfAnotherPage`), nor is then the next best (`KnownSong.places`): what is new in the file is added beside that one,
+  its chords too, and the same words are skipped. Only for one song that somebody opened (`isChosen`: one file, of no
+  folder) it is. Such files are written last, read a second time (`Later`), when the files of those pages have been.
+  The song of the file's page is looked for by that page too (`lookalikes(byPage:)`, a table read once per run) and
+  comes before one that has the corrected words already.
+- What a file does not say stays (`SongKeeping.swift`: author, notes, themes beside the folder's name, and the chords
+  with their key and capo when it has none; `SongLineEditing.moving` where words were corrected). The facts of the
+  original go to the song and not to the arrangement: there they hid what the file corrects. A name is written only when
+  the file gives one (`SongVersion.isGiven`). Whoever adds a field to a song adds it there.
 - **Under Replace, a file that is only like a song here waits** until all others are written
   (`SongImport.run`, `later`), and the most alike go first. In turn, or batch by batch, a short
   arrangement took the place of the long one whose own file was further on.
@@ -878,6 +890,17 @@ these readers in this order:
   - Names of what is played ("Giro", "Turnaround") are taken out, and their chords stay as they are sung.
   - The chorus that the order has after a verse is left out only where that verse ended in the same chorus. After
     "Half-Chorus" or other words it is sung.
+- **`SongRepeats`** (last, `countRepeats`): how often something is sung. Marks around all of a part are its
+  `repeatCount`, which the setting for repeats shows; around some lines they stay, written one way: "/: … :/ x3".
+  "(: … :)", "x2/ … /x2" and "( … ) x3" are such marks too, where both halves are there. The rules are those of `repeats` in `scrapers/lib/song-text.mjs` (change both), and also: a line that says "x2" is
+  written with marks; "(Coro) x2", a part of marks only, bars, chords and lines with a translation stay. What opens
+  in one part and closes in a later one stays in both, so the parts are read together (`read([[SongLine]], counts:)`),
+  here, in `ofDeck` and in `StanzaSplit`. Where a mark stood before a number or a name, all readers go over the song
+  once more. What nobody can know stays as it is written, and is no count: ":/" that nothing opens, "/: … /: … :/",
+  and "x3" in the last line of a part whose count is 2 already. Whoever divides by the count of a part (`again`,
+  `repeatMarked`) asks `SongRepeats` for it, as its marks are still in its words then.
+  A rule is a regular expression and slow: `Signs` and `Oddities` ask the bytes of a line first whether there is
+  anything for it. A library has 41,000 lines that are written right already.
 - **`takeNumbersOff`**: "1." before the first words of a stanza or a chorus (`stanza` has the spellings: "1:",
   "1}", "1 Text", "1Text", "1 /:", "1|", and "1A.", "1B." for halves). Earlier versions read them from PowerPoint, and
   today's `SlideDeckSong` leaves them out by itself: there each one with a sign goes, in any line. In other files

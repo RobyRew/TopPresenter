@@ -88,7 +88,7 @@ struct SlidePage: View {
                     .font(.system(size: 15)).scrollContentBackground(.hidden)
                     .padding(8).frame(minHeight: 180)
                     .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-                    .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
+                    .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).edge(Palette.hairline) }
                 SlideTokenToolbar(insert: insert)
             }
             // It puts something in where the cursor is.
@@ -187,7 +187,7 @@ private struct LineField: View {
     var body: some View {
         TextField(title, text: $text).textFieldStyle(.plain).font(.system(size: 15)).focused($isFocused).padding(.horizontal, 10).frame(height: 34)
             .background(Palette.raised, in: .rect(cornerRadius: Corner.control, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).strokeBorder(Palette.hairline) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.control, style: .continuous).edge(Palette.hairline) }
             .contentShape(.rect)
             .onTapGesture { isFocused = true }
             .typingArea()

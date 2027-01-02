@@ -205,7 +205,9 @@ private struct OpenedBar: View {
 
     private func ways(hasNew: Bool) -> [Way] {
         let replace = Way(title: String(localized: "Replace", comment: "Alert button"),
-                          help: String(localized: "What is in your library is written over with this file. Services keep it.", comment: "Tooltip"), policy: .replace)
+                          help: file.form == .songs
+                              ? String(localized: "The song in your library is written over with this file. Services keep it, and chords and details that the file does not have stay.", comment: "Tooltip")
+                              : String(localized: "What is in your library is written over with this file. Services keep it.", comment: "Tooltip"), policy: .replace)
         let new = Way(title: String(localized: "Import the new ones", comment: "Button"), help: String(localized: "What is in your library stays as it is.", comment: "Tooltip"), policy: .skip)
         let beside: Way = switch file.form {
         case .songs: Way(title: String(localized: "Add as another arrangement", comment: "Button — of a song that is in the library"),

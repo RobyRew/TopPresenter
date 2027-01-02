@@ -92,10 +92,10 @@ private struct PartChip: View {
         .padding(.leading, 7).padding(.trailing, 9)
         .frame(height: 28)
         .background(isHovered ? Palette.raisedHover : Palette.raised, in: shape)
-        .overlay { shape.strokeBorder(isLive ? pm.liveColor : isNext ? appAccent : Palette.hairline, lineWidth: isLive || isNext ? 2 : 1) }
+        .overlay { shape.edge(isLive ? pm.liveColor : isNext ? appAccent : Palette.hairline, lineWidth: isLive || isNext ? 2 : 1) }
         // On the screen and sung again: both.
-        .overlay { if isLive, isNext { shape.inset(by: 3).strokeBorder(appAccent, lineWidth: 1.5) } }
-        .contentShape(shape)
+        .overlay { if isLive, isNext { shape.inset(by: 3).edge(appAccent, lineWidth: 1.5) } }
+        .contentShape(.rect)
         .onHover { isHovered = $0 }
         .help(help)
         .accessibilityElement(children: .ignore)

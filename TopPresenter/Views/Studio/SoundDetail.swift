@@ -273,7 +273,7 @@ private struct EqualizerView: View {
         }
         .background(Palette.stage)
         .clipShape(.rect(cornerRadius: Corner.small, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.small, style: .continuous).edge(Palette.hairline) }
     }
 
     private var grid: some View {
@@ -295,7 +295,7 @@ private struct EqualizerView: View {
     private func handle(_ index: Int, _ size: CGSize) -> some View {
         let band = strip.bands[index], isChosen = index == chosen
         return Circle().fill(isChosen ? Palette.ink : Palette.raised).frame(width: 22, height: 22)
-            .overlay { Circle().strokeBorder(Palette.ink, lineWidth: 1.5) }
+            .overlay { Circle().edge(Palette.ink, lineWidth: 1.5) }
             .overlay { Text(verbatim: "\(index + 1)").font(.system(size: 11, weight: .bold)).foregroundStyle(isChosen ? Palette.onInk : Palette.ink) }
             .contentShape(.circle.inset(by: -6))
             .position(x: ToneCurve.x(band.frequency, size.width), y: ToneCurve.y(band.gain, size.height))
@@ -343,7 +343,7 @@ struct SoundSummary: View {
             }
             .padding(.horizontal, 12)
             .background(Palette.raised, in: shape)
-            .overlay { shape.strokeBorder(Palette.hairline) }
+            .overlay { shape.edge(Palette.hairline) }
         }
     }
 

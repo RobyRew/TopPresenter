@@ -25,7 +25,7 @@ struct BoxColorSwatch: View {
                 .frame(width: 10, height: 10)
                 .overlay(
                     RoundedRectangle(cornerRadius: 2)
-                        .strokeBorder(.white.opacity(hovering ? 0.9 : 0), lineWidth: 1)
+                        .edge(.white.opacity(hovering ? 0.9 : 0), lineWidth: 1)
                 )
                 .scaleEffect(hovering ? 1.25 : 1.0)
                 .motion(Motion.quick, value: hovering)

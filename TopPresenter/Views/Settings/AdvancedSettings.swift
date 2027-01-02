@@ -70,13 +70,13 @@ struct AdvancedSettings: View {
         Group {
             Section {
                 LabeledContent(String(localized: "Cântece indexate", comment: "Advanced stat"),
-                               value: "\(index.songs.count)")
+                               value: index.songs.count.formatted())
                 LabeledContent(String(localized: "Versete indexate (traducerea activă)", comment: "Advanced stat"),
-                               value: "\(index.verses.count)")
+                               value: index.verses.count.formatted())
                 LabeledContent(String(localized: "Evenimente în istoric", comment: "Advanced stat"),
-                               value: "\(history.reader.totalEvents())")
+                               value: history.reader.totalEvents().formatted())
                 LabeledContent(String(localized: "Căutări ⌘K înregistrate", comment: "Advanced stat"),
-                               value: "\(history.reader.totalSearches())")
+                               value: history.reader.totalSearches().formatted())
 
                 HStack {
                     Button {

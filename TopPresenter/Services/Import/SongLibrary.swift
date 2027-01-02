@@ -64,7 +64,7 @@ nonisolated enum SongPlace: Sendable, Equatable {
         }
     }
 
-    private static func name(_ book: String, _ number: String) -> String {
+    static func name(_ book: String, _ number: String) -> String {
         "\(book) \(number)".replacingOccurrences(of: ",", with: " ")
     }
 
@@ -106,10 +106,15 @@ nonisolated protocol SongLibrary {
     /// The songs with these ids, with what comparing needs of their lyrics.
     func songs(_ ids: [UUID]) throws -> [KnownSong]
     /// Candidates for being the same as `records`.
-    func lookalikes(of records: [SongRecord]) async throws -> [UUID]
+    /// `byPage`: those from one web page too.
+    func lookalikes(of records: [SongRecord], byPage: Bool) async throws -> [UUID]
     /// Writes a batch into the collection with this name, or into the one a
     /// record names, made when missing.
     func write(_ changes: [SongChange], collection: String) throws
+}
+
+nonisolated extension SongLibrary {
+    func lookalikes(of records: [SongRecord]) async throws -> [UUID] { try await lookalikes(of: records, byPage: false) }
 }
 
 // MARK: - On disk
@@ -118,6 +123,9 @@ nonisolated final class StoredSongLibrary: SongLibrary {
     private let coordinator: NSPersistentStoreCoordinator
     private let catalog: SongCatalog
     private let storeURL: URL
+    /// The songs by the pages they are from: read once, at the first batch that
+    /// asks, and what the run writes is added.
+    private var pages: [String: Set<UUID>]?
 
     /// Throws for a store that has no file.
     init(container: ModelContainer) async throws {
@@ -227,16 +235,41 @@ nonisolated final class StoredSongLibrary: SongLibrary {
         return true
     }
 
-    func lookalikes(of records: [SongRecord]) async throws -> [UUID] {
+    private func note(_ versions: [SongRecord.Version], of song: UUID) {
+        guard pages != nil else { return }
+        for version in versions {
+            let page = KnownSong.Version.page(of: version.source)
+            if !page.isEmpty { pages?[page, default: []].insert(song) }
+        }
+    }
+
+    private func readPages() throws -> [String: Set<UUID>] {
+        if let pages { return pages }
+        var out: [String: Set<UUID>] = [:]
+        let rows = try SQLiteDatabase(url: storeURL, readOnly: true).prepare("select s.ZID, v.ZSOURCE from ZSONGVERSION v join ZSONG s on s.Z_PK = v.ZSONG where v.ZSOURCE like '%://%'")
+        while try rows.step() {
+            let page = KnownSong.Version.page(of: rows.string(1))
+            if !page.isEmpty, let id = rows.uuid(0) { out[page, default: []].insert(id) }
+        }
+        pages = out
+        return out
+    }
+
+    func lookalikes(of records: [SongRecord], byPage: Bool) async throws -> [UUID] {
         // The songs the batch before this one wrote have to be found too.
         try await catalog.follow()
         // What an earlier version stored is found as it is there: with the lines
         // that are taken out now, and a presentation by the name of its file,
         // which was its title.
         let files = records.filter { SongRecord.isDeck($0.sourceFile) }.map { SongText.key(($0.sourceFile as NSString).deletingPathExtension) }
-        return try await catalog.lookalikes(
+        let alike = try await catalog.lookalikes(
             titleKeys: Set(records.map { SongText.key($0.title) } + files), cclis: Set(records.map(\.ccliNumber)),
             digests: Set(records.flatMap { $0.asWritten + $0.versions.compactMap { SongText.digest($0.text) } }))
+        guard byPage else { return alike }
+        let pages = try readPages()
+        return Array(records.reduce(into: Set(alike)) { ids, record in
+            for version in record.versions { ids.formUnion(pages[KnownSong.Version.page(of: version.source)] ?? []) }
+        })
     }
 
     func songs(_ ids: [UUID]) throws -> [KnownSong] {
@@ -248,7 +281,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
         """)
         let sections = try store.prepare("""
         select v.Z_PK, s.ZPLAINTEXT, (length(s.ZLINESJSON) - length(replace(s.ZLINESJSON, '"sym"', ''))) / 5, v.ZID, v.ZKEY, v.ZNAME, s.ZLINESJSON,
-            s.ZSECTIONKEY, s.ZTYPE, s.ZLABEL, s.ZREPEATCOUNT, v.ZARRANGEMENTJSON, v.ZDISPLAYTITLE
+            s.ZSECTIONKEY, s.ZTYPE, s.ZLABEL, s.ZREPEATCOUNT, v.ZARRANGEMENTJSON, v.ZDISPLAYTITLE, v.ZSOURCE
         from ZSONGVERSION v left join ZSONGSECTION s on s.ZVERSION = v.Z_PK where v.ZSONG = ?
         order by v.ZORDER, v.Z_PK, s.ZORDER
         """)
@@ -265,7 +298,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                     current = sections.int(0)
                     if sections.uuid(3)?.uuidString == song.string(7) { original = versions.count }
                     versions.append(([], 0, sections.string(4), sections.string(5), [],
-                                     SongRecord.Version(displayTitle: sections.string(12), key: sections.string(4), arrangement: tpDecodeJSON(sections.string(11), as: [String].self, fallback: []))))
+                                     SongRecord.Version(displayTitle: sections.string(12), key: sections.string(4), source: sections.string(13), arrangement: tpDecodeJSON(sections.string(11), as: [String].self, fallback: []))))
                 }
                 guard !sections.isNull(1) else { continue }
                 versions[versions.count - 1].texts.append(sections.string(1))
@@ -294,7 +327,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                                  themes: tpDecodeJSON(song.string(6), as: [String].self, fallback: []),
                                  versions: versions.map {
                                      if var record = tidied($0.texts, $0.lines, $0.record) { record.name = $0.name; return .init(record) }
-                                     return .init(sections: $0.texts, chords: $0.chords, harmony: harmony($0.lines, $0.chords), key: $0.key, name: $0.name)
+                                     return .init(sections: $0.texts, chords: $0.chords, harmony: harmony($0.lines, $0.chords), key: $0.key, name: $0.name, source: $0.record.source)
                                  }, original: original))
         }
         return out
@@ -363,18 +396,30 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             func replace(_ song: NSManagedObject, with record: SongRecord, at places: [Int?], isSong: Bool) throws {
                 let rows = ordered("versions", of: song), isWhole = Set(places.compactMap { $0 }).count == rows.count
                 let shown = rows.firstIndex { isOriginal($0, of: song) } ?? 0, merged = record.versionsForMerging()
-                var next = nextOrder(of: rows)
+                var next = nextOrder(of: rows), keepsChords = false, had: SongRecord?
+                if isSong, rows.indices.contains(shown) {
+                    _ = song.takeOutWhatIsNotSung(from: rows[shown])
+                    had = song.songFacts().told(by: rows[shown].arrangement())
+                } else if isSong {
+                    had = song.songFacts()
+                }
                 for index in record.versions.indices {
                     // What the file says of ITS song is told by an arrangement
                     // here, but not by the one that is the song here.
-                    let version = isSong || places[index] == shown ? record.versions[index] : merged[index]
+                    var version = isSong || places[index] == shown ? record.versions[index] : merged[index]
                     let row: NSManagedObject
                     if let place = places[index] {
                         row = rows[place]
+                        // It was compared without what is not sung.
+                        _ = song.takeOutWhatIsNotSung(from: row)
+                        var part = record
+                        part.versions[index] = version
+                        version = part.version(at: index, over: row.arrangement(), of: index == record.original ? had : nil)
+                        if index == record.original, part.versions[index].chordCount == 0, version.chordCount > 0 { keepsChords = true }
                         var columns = version.columns(order: place)
                         // Its place is the library's, and mostly its name.
                         columns["order"] = nil
-                        if !isWhole || version.isUnnamed { columns["name"] = nil }
+                        if !isWhole || !SongVersion.isGiven(version.name) { columns["name"] = nil }
                         row.setValuesForKeys(columns)
                         setSections(of: row, version.sections)
                     } else {
@@ -383,7 +428,7 @@ nonisolated final class StoredSongLibrary: SongLibrary {
                     }
                     if isSong, index == record.original { setOriginal(row, of: song) }
                 }
-                if isSong { try setFacts(of: song, record) }
+                if let had { try setFacts(of: song, record.keeping(had, chorded: keepsChords)) }
                 song.flattenSong()
             }
             func nextOrder(of versions: [NSManagedObject]) -> Int { (versions.last?.value(forKey: "order") as? Int ?? -1) + 1 }
@@ -404,6 +449,11 @@ nonisolated final class StoredSongLibrary: SongLibrary {
             }
 
             for change in changes {
+                switch change {
+                case .add(let id, let record), .replace(let id, let record, _, _): note(record.versions, of: id)
+                case .append(let id, let versions): note(versions, of: id)
+                case .place, .setChords: break
+                }
                 switch change {
                 case .add(let id, let record):
                     let row = new("Song", ["modifiedDate": Date.now, "editLogJSON": "[]", "originalVersionID": ""], id: id)
@@ -483,7 +533,7 @@ nonisolated final class ModelSongLibrary: SongLibrary {
 
     init(context: ModelContext) { self.context = context }
 
-    func lookalikes(of records: [SongRecord]) async throws -> [UUID] {
+    func lookalikes(of records: [SongRecord], byPage: Bool) async throws -> [UUID] {
         // A library in memory is small: every song is a candidate.
         try context.fetch(FetchDescriptor<Song>()).map(\.id)
     }
@@ -496,7 +546,7 @@ nonisolated final class ModelSongLibrary: SongLibrary {
                           versions: song.sortedVersions.map { version in
                     var record = SongRecord.Version(version)
                     _ = record.takeOutWhatIsNotSung(title: record.displayTitle.isEmpty ? song.title : record.displayTitle, isDeck: SongRecord.isDeck(song.sourceFile))
-                    return .init(sections: record.sections.map(\.plainText), chords: record.chordCount)
+                    return .init(sections: record.sections.map(\.plainText), chords: record.chordCount, source: record.source)
                 }, original: song.sortedVersions.firstIndex { $0.id.uuidString == song.originalVersionID } ?? 0)
             }
         }
@@ -582,6 +632,16 @@ nonisolated extension SongVersion {
         add(record.sections)
     }
 
+    /// All that it holds, its words as they are sung.
+    fileprivate func arrangementRecord() -> SongRecord.Version {
+        var out = SongRecord.Version(self)
+        _ = out.takeOutWhatIsNotSung(title: displayTitle.isEmpty ? song?.title ?? "" : displayTitle, isDeck: SongRecord.isDeck(song?.sourceFile ?? ""))
+        (out.author, out.language, out.tempo, out.timeSignature, out.ccliNumber, out.source) = (author, language, tempo, timeSignature, ccliNumber, source)
+        (out.repeatStyle, out.authorWords, out.authorMusic, out.authorTranslation, out.style) = (repeatStyle, authorWords, authorMusic, authorTranslation, style)
+        (out.songbookName, out.songbookNumber, out.titles, out.themes, out.overridesMetadata) = (songbookName, songbookNumber, titles, themes, overridesMetadata)
+        return out
+    }
+
     fileprivate func add(_ sections: [SongRecord.Section]) {
         for (index, section) in sections.enumerated() {
             SongSection(sectionKey: section.key, type: section.type, label: section.label, order: index,
@@ -650,15 +710,20 @@ nonisolated extension Song {
     func replace(with record: SongRecord, at places: [Int?], isSong: Bool, in context: ModelContext) {
         let rows = sortedVersions, isWhole = Set(places.compactMap { $0 }).count == rows.count
         let shown = rows.firstIndex { $0.id.uuidString == originalVersionID } ?? 0, merged = record.versionsForMerging()
-        var next = (rows.last?.order ?? -1) + 1
+        var next = (rows.last?.order ?? -1) + 1, keepsChords = false
+        let facts = isSong && rows.indices.contains(shown) ? songFacts().told(by: rows[shown].arrangementRecord()) : isSong ? songFacts() : nil
         for index in record.versions.indices {
-            let version = isSong || places[index] == shown ? record.versions[index] : merged[index]
+            var version = isSong || places[index] == shown ? record.versions[index] : merged[index]
             let row: SongVersion
             if let place = places[index] {
                 row = rows[place]
                 let old = row.sections
+                var part = record
+                part.versions[index] = version
+                version = part.version(at: index, over: row.arrangementRecord(), of: index == record.original ? facts : nil)
+                if index == record.original, part.versions[index].chordCount == 0, version.chordCount > 0 { keepsChords = true }
                 row.fill(with: version)
-                if isWhole, !version.isUnnamed { row.name = version.name }
+                if isWhole, SongVersion.isGiven(version.name) { row.name = version.name }
                 row.sections = []
                 for section in old { context.delete(section) }
                 row.add(version.sections)
@@ -669,9 +734,17 @@ nonisolated extension Song {
             }
             if isSong, index == record.original { originalVersionID = row.id.uuidString }
         }
-        if isSong { setFacts(record, in: context) }
+        if let facts { setFacts(record.keeping(facts, chorded: keepsChords), in: context) }
         rebuildFlattenedCache(in: context)
         modifiedDate = .now
+    }
+
+    private func songFacts() -> SongRecord {
+        var out = SongRecord()
+        (out.author, out.copyright, out.ccliNumber, out.key, out.tempo, out.songNumber, out.tags) = (author, copyright, ccliNumber, key, tempo, songNumber, tags)
+        (out.titles, out.themes, out.language, out.style, out.notes) = (titles, themes, language, style, notes)
+        (out.authorWords, out.authorMusic, out.authorTranslation, out.mediaJSON, out.extensionsJSON) = (authorWords, authorMusic, authorTranslation, mediaJSON, extensionsJSON)
+        return out
     }
 
     private func setFacts(_ record: SongRecord, in context: ModelContext) {
@@ -818,7 +891,32 @@ nonisolated extension NSManagedObject {
         return true
     }
 
+    /// What it says of itself, without its arrangements.
+    fileprivate func songFacts() -> SongRecord {
+        func list(_ key: String) -> [String] { tpDecodeJSON(text(key), as: [String].self, fallback: []) }
+        var out = SongRecord()
+        let fields: [String: WritableKeyPath<SongRecord, String>] = [
+            "author": \.author, "copyright": \.copyright, "ccliNumber": \.ccliNumber, "key": \.key, "tempo": \.tempo, "songNumber": \.songNumber, "tags": \.tags,
+            "language": \.language, "style": \.style, "authorWords": \.authorWords, "authorMusic": \.authorMusic, "authorTranslation": \.authorTranslation,
+            "notes": \.notes, "mediaJSON": \.mediaJSON, "extensionsJSON": \.extensionsJSON]
+        for (key, field) in fields { out[keyPath: field] = text(key) }
+        (out.titles, out.themes) = (list("titlesJSON"), list("themesJSON"))
+        return out
+    }
+
     // MARK: Of an arrangement
+
+    /// All that it holds.
+    fileprivate func arrangement() -> SongRecord.Version {
+        var out = facts()
+        (out.name, out.source, out.titles) = (text("name"), text("source"), tpDecodeJSON(text("titlesJSON"), as: [String].self, fallback: []))
+        out.arrangement = tpDecodeJSON(text("arrangementJSON"), as: [String].self, fallback: [])
+        out.sections = ordered("sections").map {
+            SongRecord.Section(key: $0.text("sectionKey"), type: $0.text("type"), label: $0.text("label"), repeatCount: $0.value(forKey: "repeatCount") as? Int ?? 1,
+                               lines: tpDecodeJSON($0.text("linesJSON"), as: [SongLine].self, fallback: []))
+        }
+        return out
+    }
 
     private static var factKeys: [String: WritableKeyPath<SongRecord.Version, String>] {
         ["displayTitle": \.displayTitle, "author": \.author, "language": \.language, "key": \.key, "tempo": \.tempo, "timeSignature": \.timeSignature,

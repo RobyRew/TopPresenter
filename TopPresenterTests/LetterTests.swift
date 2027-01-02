@@ -113,12 +113,12 @@ struct LetterCorrectionTests {
         #expect(SongText.opening("O, ce veste\u{0B}În Betleem") == "O, ce veste\nÎn Betleem")
 
         let actor = LibraryMaintenanceActor(modelContainer: container)
-        let outcome = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        let outcome = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         #expect(outcome.songs == 1)
         let after = try #require(try ModelContext(container).fetch(FetchDescriptor<SongSection>()).first)
         #expect(!after.linesJSON.contains("\\u000b") && after.plainText == "O, ce veste minunată\nÎn Betleem")
         #expect(after.lines.map(\.text) == apart && after.lines.last?.chords.map(\.sym) == ["G"])
-        let again = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+        let again = try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         #expect(again == .init())
     }
 
@@ -153,7 +153,7 @@ struct LetterCorrectionTests {
 
         let actor = LibraryMaintenanceActor(modelContainer: container)
         func correct() async throws -> LetterCorrection.Outcome {
-            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         }
         #expect(try await correct().songs == 4)
         #expect(try await correct() == .init(), "nothing is left to do")
@@ -198,7 +198,7 @@ struct LetterCorrectionTests {
 
         let actor = LibraryMaintenanceActor(modelContainer: container)
         func correct() async throws -> LetterCorrection.Outcome {
-            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _ in }, onFraction: { _ in }, isCancelled: { false })
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { _, _ in }, onFraction: { _ in }, isCancelled: { false })
         }
         #expect(try await correct().songs == 2)
         #expect(try await correct() == .init(), "nothing is left to do")
@@ -283,7 +283,7 @@ struct LetterCorrectionTests {
         final class Heard { var renamed: [String: String] = [:], bibles = 0 }
         let heard = Heard()
         func correct() async throws -> LetterCorrection.Outcome {
-            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { if $0 == bible.name { heard.bibles += heard.renamed.count } }, onFraction: { _ in },
+            try await actor.correctLetters(onPlanned: { _ in }, onProgress: { name, _ in if name == bible.name { heard.bibles += heard.renamed.count } }, onFraction: { _ in },
                                            onRenamed: { heard.renamed.merge($0) { $1 } }, isCancelled: { false })
         }
         let outcome = try await correct()

@@ -212,7 +212,7 @@ struct FramingPicture: View {
         SlidePicture(key: "media", slide: slide, player: player)
             .aspectRatio(pm.displays.picture.aspectRatio, contentMode: .fit)
             .clipShape(.rect(cornerRadius: Corner.slide, style: .continuous))
-            .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).strokeBorder(Palette.hairline) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.slide, style: .continuous).edge(Palette.hairline) }
             .contentShape(.rect)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
             .gesture(DragGesture(minimumDistance: 2)

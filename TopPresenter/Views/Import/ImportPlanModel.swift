@@ -323,7 +323,8 @@ final class ImportPlanModel {
         ) { [weak self] id, status in
             // The rows do not move while a run is on.
             guard let self, let index = position[id], rows.indices.contains(index), rows[index].id == id else { return }
-            rows[index].status = status
+            arrived.append((index, status))
+            if arrived.count == 1 { Task { self.enterArrived() } }
         }
         // Running only if the runner took the job: another one may hold it.
         guard runSerial != nil else { return }
@@ -331,11 +332,24 @@ final class ImportPlanModel {
         stage = .running
     }
 
+    /// What came in one turn of the main thread, entered together: each row by
+    /// itself told the list about it, 1.4 s for 28,620 songs at the end.
+    @ObservationIgnored private var arrived: [(index: Int, status: ImportFileStatus)] = []
+
+    private func enterArrived() {
+        guard !arrived.isEmpty else { return }
+        var all = rows
+        for (index, status) in arrived where all.indices.contains(index) { all[index].status = status }
+        arrived = []
+        rows = all
+    }
+
     /// The runner's serial for the import THIS sheet started; nil when none.
     private(set) var runSerial: Int?
 
     /// Called by the sheet when the runner reports the job finished.
     func adopt(_ summary: ImportCoordinator.Summary) {
+        enterArrived()
         self.summary = summary
         missed = rows.count { row in
             guard row.isSelected else { return false }

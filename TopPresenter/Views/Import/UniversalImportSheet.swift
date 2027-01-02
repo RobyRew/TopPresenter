@@ -142,7 +142,7 @@ private struct ImportDropZone: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(isTargeted ? AnyShapeStyle(appAccent.opacity(0.1)) : AnyShapeStyle(Color.primary.opacity(0.03)), in: shape)
-            .overlay { shape.strokeBorder(isTargeted ? AnyShapeStyle(appAccent) : AnyShapeStyle(Color.primary.opacity(0.2)), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])) }
+            .overlay { shape.edge(isTargeted ? AnyShapeStyle(appAccent) : AnyShapeStyle(Color.primary.opacity(0.2)), style: StrokeStyle(lineWidth: 1.5, dash: [7, 5])) }
 
             // From `ImportCatalog`, so it is what the classifier accepts.
             VStack(alignment: .leading, spacing: 6) {
@@ -150,7 +150,12 @@ private struct ImportDropZone: View {
                     let formats = ImportCatalog.importable.filter { $0.kind == kind }
                     if !formats.isEmpty {
                         HStack(spacing: 10) {
-                            Label(kind.displayName, systemImage: kind.systemImage).font(.system(size: 12, weight: .medium)).frame(width: 130, alignment: .leading)
+                            // The signs are of different widths; the words begin under each other.
+                            HStack(spacing: 6) {
+                                Image(systemName: kind.systemImage).frame(width: 18).accessibilityHidden(true)
+                                Text(kind.displayName)
+                            }
+                            .font(.system(size: 12, weight: .medium)).frame(width: 130, alignment: .leading)
                             Text(formats.map(\.displayName).joined(separator: ", ")).font(.system(size: 12)).foregroundStyle(Palette.secondary).lineLimit(1).truncationMode(.tail)
                         }
                         .help(formats.map { "\($0.displayName) — " + $0.fileExtensions.map { ".\($0)" }.joined(separator: " ") }.joined(separator: "\n"))
@@ -302,7 +307,7 @@ private struct ImportOptions: View {
         .font(.system(size: 12)).lineLimit(1)
         .padding(.horizontal, 12).frame(height: 52)
         .background(Palette.raised, in: .rect(cornerRadius: Corner.card, style: .continuous))
-        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline) }
+        .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline) }
     }
 
     /// On when at least `wanted` files are ticked: with all of them and with

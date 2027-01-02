@@ -41,12 +41,28 @@ final class ImportCoordinator {
         /// failed. They were in no number at all.
         var notReached = 0
 
-        var imported: Int { results.filter { if case .imported = $0 { return true }; return false }.count }
-        var skipped: Int { results.filter { if case .skippedDuplicate = $0 { return true }; return false }.count }
-        var replaced: Int { results.filter { if case .replaced = $0 { return true }; return false }.count }
-        var merged: Int { results.filter { if case .merged = $0 { return true }; return false }.count }
-        var failed: Int { results.filter { if case .failed = $0 { return true }; return false }.count }
-        var unsupported: Int { results.filter { if case .unsupported = $0 { return true }; return false }.count }
+        /// How many of each, counted in one go: for the line below, a list of
+        /// 28,000 was made anew for every number, twice.
+        private var numbers: (imported: Int, skipped: Int, replaced: Int, merged: Int, failed: Int, unsupported: Int) {
+            var out = (imported: 0, skipped: 0, replaced: 0, merged: 0, failed: 0, unsupported: 0)
+            for result in results {
+                switch result {
+                case .imported: out.imported += 1
+                case .skippedDuplicate: out.skipped += 1
+                case .replaced: out.replaced += 1
+                case .merged: out.merged += 1
+                case .failed: out.failed += 1
+                case .unsupported: out.unsupported += 1
+                }
+            }
+            return out
+        }
+        var imported: Int { numbers.imported }
+        var skipped: Int { numbers.skipped }
+        var replaced: Int { numbers.replaced }
+        var merged: Int { numbers.merged }
+        var failed: Int { numbers.failed }
+        var unsupported: Int { numbers.unsupported }
 
         var isEmpty: Bool { results.isEmpty }
 
@@ -54,6 +70,7 @@ final class ImportCoordinator {
         /// clean import does not read like a report of four zeroes.
         var headline: String {
             var parts: [String] = []
+            let (imported, skipped, replaced, merged, failed, unsupported) = numbers
             if imported > 0 { parts.append(String(localized: "\(imported) imported", comment: "Import summary")) }
             if skipped > 0 { parts.append(String(localized: "\(skipped) already in the library", comment: "Import summary")) }
             if replaced > 0 { parts.append(String(localized: "\(replaced) replaced", comment: "Import summary")) }

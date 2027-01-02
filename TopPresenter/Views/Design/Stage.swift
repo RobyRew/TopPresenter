@@ -215,11 +215,18 @@ extension ListRow where Trailing == EmptyView {
     }
 }
 
+extension EnvironmentValues {
+    /// In the window of the settings, where macOS gives a row its height and a
+    /// menu its look.
+    @Entry var isInSettings = false
+}
+
 /// A line of settings: what it is, and its control at the end.
 struct SettingRow<Control: View>: View {
     let title: String
     var help = ""
     @ViewBuilder let control: () -> Control
+    @Environment(\.isInSettings) private var isInSettings
 
     var body: some View {
         HStack(spacing: 10) {
@@ -227,7 +234,7 @@ struct SettingRow<Control: View>: View {
             Spacer(minLength: 8)
             control().labelsHidden()
         }
-        .frame(minHeight: 32)
+        .frame(minHeight: isInSettings ? nil : 32)
         .help(help)
     }
 }

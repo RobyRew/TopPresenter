@@ -57,7 +57,7 @@ struct StreamCards: View {
         Text(String(localized: "YouTube, Facebook, Twitch and others, as many at once as the internet carries. Each needs its stream key once.", comment: "In place of the destinations of the stream"))
             .font(.system(size: 12)).foregroundStyle(Palette.secondary).fixedSize(horizontal: false, vertical: true)
             .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-            .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).strokeBorder(Palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
+            .overlay { RoundedRectangle(cornerRadius: Corner.card, style: .continuous).edge(Palette.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 4])) }
     }
 
     private func isChosen(_ destination: StreamDestination) -> Bool {
@@ -69,7 +69,7 @@ struct StreamCards: View {
 private extension View {
     func liveCard(_ isChosen: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: Corner.card, style: .continuous)
-        return padding(14).background(Palette.raised, in: shape).overlay { shape.strokeBorder(isChosen ? Palette.ink : Palette.hairline, lineWidth: isChosen ? 1.5 : 1) }.contentShape(shape)
+        return padding(14).background(Palette.raised, in: shape).overlay { shape.edge(isChosen ? Palette.ink : Palette.hairline, lineWidth: isChosen ? 1.5 : 1) }.contentShape(.rect)
     }
 }
 

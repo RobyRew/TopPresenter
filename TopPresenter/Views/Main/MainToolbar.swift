@@ -40,8 +40,8 @@ struct MainToolbar: CustomizableToolbarContent {
                 .padding(.horizontal, 12)
                 .frame(width: 320, height: 28)
                 .background(.primary.opacity(0.07), in: .capsule)
-                .overlay { Capsule().strokeBorder(Palette.hairline) }
-                .contentShape(.capsule)
+                .overlay { Capsule().edge(Palette.hairline) }
+                .contentShape(.rect)
             }
             .buttonStyle(.plain)
             .help(String(localized: "Căutare globală — cântece, versete, media, sesiuni (⌘K)", comment: "Toolbar tooltip"))

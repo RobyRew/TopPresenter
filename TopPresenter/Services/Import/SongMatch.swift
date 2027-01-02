@@ -14,6 +14,10 @@
 //    begin alike became one;
 //  - a file with chords was "already there" because the words were.
 //
+//  Which of its arrangements a file is, the web page says that both are from:
+//  two sites have the same words, and the file of one was written over the
+//  arrangement of the other (17,219 in a library imported from both).
+//
 
 import Foundation
 
@@ -41,8 +45,10 @@ nonisolated struct KnownSong: Sendable {
         var sections: [Int64]
         /// What tells two with the same words apart, one in G and one in D.
         var harmony: Int64?, key = "", name = ""
+        /// The web page it is from, as `page(of:)` writes it.
+        var page = ""
 
-        init(sections texts: [String], chords: Int, harmony: Int64? = nil, key: String = "", name: String = "") {
+        init(sections texts: [String], chords: Int, harmony: Int64? = nil, key: String = "", name: String = "", source: String = "") {
             digest = SongText.digest(texts.joined(separator: "\n"))
             (lines, telling) = ([], [])
             for line in texts.flatMap({ $0.split(separator: "\n") }) {
@@ -53,13 +59,37 @@ nonisolated struct KnownSong: Sendable {
             }
             self.chords = chords
             sections = texts.map { SongText.lineDigest($0) ?? 0 }
-            (self.harmony, self.key, self.name) = (harmony, key, name)
+            (self.harmony, self.key, self.name, page) = (harmony, key, name, Self.page(of: source))
         }
 
         init(_ version: SongRecord.Version) {
             self.init(sections: version.sections.map(\.plainText), chords: version.chordCount,
-                      harmony: Self.harmony(of: version.sections.map(\.lines)), key: version.key, name: version.name)
+                      harmony: Self.harmony(of: version.sections.map(\.lines)), key: version.key, name: version.name, source: version.source)
         }
+
+        /// A web address without what may change in it: "https://www.", and the
+        /// title behind a number ("…/cantece/1003/song" was "…/1003/to-you"
+        /// half a year later). Empty for a site alone and for other words.
+        static func page(of source: String) -> String {
+            guard let scheme = source.range(of: "://") else { return "" }
+            let address = source[scheme.upperBound...].prefix { $0 != "#" }.lowercased()
+            let path = address.prefix { $0 != "?" }, query = address.dropFirst(path.count)
+            var parts = path.split(separator: "/")
+            guard var site = parts.first, parts.count > 1 || query.count > 1 else { return "" }
+            if site.hasPrefix("www.") { site = site.dropFirst(4) }
+            func isNumber(_ part: Substring) -> Bool { part.utf8.allSatisfy { (0x30...0x39).contains($0) } }
+            // "/2014/05/title" is a date, and a year stands right behind the
+            // site: "…/cantece/2044/song" is number 2044.
+            if parts.count > 2, let number = parts.dropLast().last, isNumber(number), parts.count > 3 || !(1900..<2100).contains(Int(number) ?? 0), parts.count < 4 || !isNumber(parts[parts.count - 3]) { parts.removeLast() }
+            return ([site] + parts.dropFirst()).joined(separator: "/") + query
+        }
+
+        /// Both are from one web page.
+        func isOfPage(_ other: Self) -> Bool { !page.isEmpty && page == other.page }
+
+        /// Each is from a web page, and these are two: what the one says is no
+        /// correction of the other.
+        func isOfAnotherPage(than other: Self) -> Bool { !page.isEmpty && !other.page.isEmpty && page != other.page }
 
         /// The chords and where they stand, as a number; nil without any.
         static func harmony(of sections: [[SongLine]]) -> Int64? {
@@ -69,10 +99,11 @@ nonisolated struct KnownSong: Sendable {
         }
 
         /// Of two with the same words, how sure it is that this is the one: by
-        /// the chords, then by the key they are in, then by the name.
+        /// the page they are from, by the chords, then by the key they are in,
+        /// then by the name. "Versiunea 1" is a number and no name.
         func kinship(with other: Self) -> Int {
-            (harmony != nil && harmony == other.harmony ? 4 : 0) + (!key.isEmpty && key == other.key ? 2 : 0)
-                + (!name.isEmpty && name == other.name ? 1 : 0)
+            (isOfPage(other) ? 8 : 0) + (harmony != nil && harmony == other.harmony ? 4 : 0) + (!key.isEmpty && key == other.key ? 2 : 0)
+                + (name == other.name && SongVersion.isGiven(name) ? 1 : 0)
         }
 
         /// The same words, however they are cut into lines and verses.
@@ -106,10 +137,16 @@ nonisolated struct KnownSong: Sendable {
             Double(lines.intersection(other.lines).count) / Double(max(lines.count, other.lines.count, 1))
         }
 
-        /// How well it goes in the place of `other`: the same words, with chords
-        /// or without as that one; the same words; a third of the lines and more
-        /// in common, for a corrected one. 0: not at all.
+        /// How well it goes in the place of `other`: from the same page, and
+        /// alike or called the same; else by its words. 0: not at all.
         func fit(over other: Self, title: Int64? = nil) -> Double {
+            let words = likeWords(over: other, title: title)
+            return isOfPage(other) && (words > 0 || title != nil) ? 4 + words : words
+        }
+
+        /// The same words, with chords or without as that one; the same words; a
+        /// third of the lines and more in common, for a corrected one.
+        private func likeWords(over other: Self, title: Int64?) -> Double {
             let isAlike = (chords > 0) == (other.chords > 0)
             if sameWords(as: other) { return isAlike ? 3 : 2 }
             guard overlap(with: other, title: title) >= 1.0 / 3 else { return 0 }
@@ -154,16 +191,24 @@ nonisolated struct KnownSong: Sendable {
     /// Each is the one it is most alike, or none. The next best, when that one
     /// was taken, is another text: a second copy of the short arrangement took
     /// the place of the long one, which has all of its lines.
-    func places(of incoming: [Version], titled other: String = "", written: [Int: Version] = [:]) -> [Int?] {
+    ///
+    /// One that is from another web page is none of them: with the files of
+    /// three sites, each wrote over the arrangements of the others. Nor is then
+    /// the next best, unless it has the same words: a hymn that was there from
+    /// another page went over a longer one of no page, with its chords.
+    /// `isChosen`: somebody has looked at this one song and said so.
+    func places(of incoming: [Version], titled other: String = "", written: [Int: Version] = [:], isChosen: Bool = false) -> [Int?] {
         let title = sharedTitle(with: other)
         let before = versions.indices.map { written[$0] ?? versions[$0] }
         var pairs: [(index: Int, place: Int, fit: Double, kinship: Int)] = []
         for index in incoming.indices {
             let fits = before.map { incoming[index].fit(over: $0, title: title) }
-            guard let best = fits.max(), best > 0, let first = fits.firstIndex(of: best) else { continue }
+            guard let most = fits.max(), most > 0, let first = fits.firstIndex(of: most) else { continue }
             // Two here with the same words: one for each of two in the file, and
             // the one in G for the one in G.
-            for place in fits.indices where fits[place] == best && before[place].sameWords(as: before[first]) {
+            let same = fits.indices.filter { before[$0].sameWords(as: before[first]) && (isChosen || !incoming[index].isOfAnotherPage(than: before[$0])) }
+            guard let best = same.map({ fits[$0] }).max() else { continue }
+            for place in same where fits[place] == best {
                 pairs.append((index, place, best, incoming[index].kinship(with: before[place])))
             }
         }
@@ -196,7 +241,10 @@ nonisolated enum SongMatch: Sendable {
         var places = [Int?](repeating: nil, count: incoming.count), taken = Set<Int>()
         for (index, version) in incoming.enumerated() {
             let same = song.versions.indices.filter { song.versions[$0].sameWords(as: version) }
-            guard version.chords > 0 else { places[index] = same.first; continue }
+            guard version.chords > 0 else {
+                places[index] = same.max { (version.kinship(with: song.versions[$0]), $1) < (version.kinship(with: song.versions[$1]), $0) }
+                continue
+            }
             pairs += same.map { (index, $0, song.versions[$0].chords > 0, version.kinship(with: song.versions[$0])) }
         }
         for pair in pairs.sorted(by: {
@@ -216,12 +264,31 @@ nonisolated enum SongMatch: Sendable {
     /// `candidates`: those of the collection the song goes to first. Under
     /// "Replace", `target` is that collection, and `written` what this run has
     /// put in the songs here already.
+    ///
+    /// Under "Replace", a song from the page of the file is the one it corrects,
+    /// and not another one that has the corrected words already. In another
+    /// collection it is so only when the file corrects none in its own.
     static func find(_ record: SongRecord, among candidates: [KnownSong], target: String? = nil,
                      written: [UUID: [Int: KnownSong.Version]] = [:]) -> SongMatch {
+        guard let target else { return match(record, among: candidates) }
+        let incoming = record.versions.map(KnownSong.Version.init)
+        let own = candidates.filter { song in incoming.contains { version in song.versions.contains { version.isOfPage($0) } } }
+        func isKnown(_ match: SongMatch) -> Bool { if case .known = match { true } else { false } }
+        let here = match(record, among: own.filter { $0.collection == target }, target: target, written: written)
+        if isKnown(here) { return here }
+        let any = match(record, among: candidates, target: target, written: written)
+        if own.isEmpty { return any }
+        if case .known(let song, _, _) = any, song.collection == target, song.places(of: incoming, titled: record.title).contains(where: { $0 != nil }) { return any }
+        let there = match(record, among: own, target: target, written: written)
+        return isKnown(there) ? there : any
+    }
+
+    private static func match(_ record: SongRecord, among candidates: [KnownSong], target: String? = nil,
+                              written: [UUID: [Int: KnownSong.Version]] = [:]) -> SongMatch {
         let incoming = record.versions.map(KnownSong.Version.init)
         let titleKey = SongText.key(record.title)
         var best: (kind: Int, fit: Double, collection: String, match: SongMatch) = (0, 0, "", .new)
-        var exact: (song: KnownSong, isFree: Bool, kinship: Int)?
+        var exact: (song: KnownSong, isFree: Bool, kinship: Int, isCalled: Bool)?
         for song in candidates {
             // A song of another collection was written over, because it had the
             // words without the mistake that the file corrects in this one.
@@ -234,21 +301,29 @@ nonisolated enum SongMatch: Sendable {
                 chords.append((from, place))
             }
             let sameTitle = !titleKey.isEmpty && SongText.key(song.title) == titleKey
+            // Under "Replace", a song with a place for the file comes before one
+            // that has the words from another page: the copy it corrects stayed as
+            // it was, and the file was "the same words".
+            let used = places.enumerated().compactMap { index, place in place.map { (index: index, place: $0) } }, done = written[song.id] ?? [:]
+            let isFree = used.isEmpty || used.contains { done[$0.place] == nil && (target == nil || !incoming[$0.index].isOfAnotherPage(than: song.versions[$0.place])) }
             if missing.isEmpty {
                 // Short texts carry no digest and are compared by line: then
                 // only the title says it is the same song.
                 guard sameTitle || incoming.contains(where: { $0.digest != nil }) else { continue }
                 guard chords.isEmpty else {
-                    if best.kind < 3 { best = (3, 0, song.collection, .known(song, missing: [], chords: chords)) }
+                    let fit = target != nil && isFree ? 1.0 : 0
+                    if best.kind < 3 || song.collection == best.collection && fit > best.fit { best = (3, fit, song.collection, .known(song, missing: [], chords: chords)) }
                     continue
                 }
                 // The same words twice in one collection, in G and in D: each
                 // file goes to its own, and not both to the first.
-                let used = places.compactMap { $0 }, done = written[song.id] ?? [:]
-                let isFree = used.isEmpty || used.contains { done[$0] == nil }
-                let kinship = places.enumerated().reduce(0) { sum, pair in sum + (pair.element.map { incoming[pair.offset].kinship(with: song.versions[$0]) } ?? 0) }
-                guard let first = exact else { exact = (song, isFree, kinship); continue }
-                if song.collection == first.song.collection, (isFree ? 1 : 0, kinship) > (first.isFree ? 1 : 0, first.kinship) { exact = (song, isFree, kinship) }
+                let kinship = used.reduce(0) { $0 + incoming[$1.index].kinship(with: song.versions[$1.place]) }
+                // Under "Replace" the song gets the title of the file: of two
+                // with these words the one that has it.
+                let isCalled = target != nil && sameTitle
+                guard let first = exact else { exact = (song, isFree, kinship, isCalled); continue }
+                if song.collection == first.song.collection,
+                   (isFree ? 1 : 0, kinship, isCalled ? 1 : 0) > (first.isFree ? 1 : 0, first.kinship, first.isCalled ? 1 : 0) { exact = (song, isFree, kinship, isCalled) }
                 continue
             }
             let sameNumber = !record.ccliNumber.isEmpty && song.ccli == record.ccliNumber
@@ -256,7 +331,8 @@ nonisolated enum SongMatch: Sendable {
             let fit = incoming.flatMap { v in song.versions.map { v.fit(over: $0, title: title) } }.max() ?? 0
             // The licence number is certain. The title alone is not, nor the
             // title with the first line: a third of the lines have to agree.
-            let kind = sameNumber ? 2 : sameTitle && fit > 0 || places.contains { $0 != nil } ? 1 : 0
+            // A page that has another title now is still that page.
+            let kind = sameNumber ? 2 : sameTitle && fit > 0 || target != nil && fit > 4 || places.contains { $0 != nil } ? 1 : 0
             // Then the one it is most alike: by the lines they share alone, a
             // short song that is all in it came before the song itself. Those of
             // the collection it goes to are first, and one line in twenty is no
